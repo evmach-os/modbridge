@@ -1,0 +1,1373 @@
+// ModBridge — Control API (gRPC), entre o host C# e o bridge Rust.
+//
+// Transporte: named pipe \\.\pipe\modbridge-control (Windows) ou socket Unix;
+// TCP 127.0.0.1:47900 como fallback.
+//
+// Convenções:
+//  * Toda requisição de jogo tem `session`. Vazio = a única sessão conectada
+//    (erro FAILED_PRECONDITION se houver zero ou mais de uma).
+//  * `player_id` vazio = jogador local/principal da sessão.
+//  * Respostas de sucesso sempre têm status OK; falhas viram status gRPC:
+//    NOT_FOUND, INVALID_ARGUMENT, UNIMPLEMENTED (capacidade ausente),
+//    UNAVAILABLE (sessão/lado desconectado), DEADLINE_EXCEEDED, INTERNAL.
+//  * Nunca existe RPC exclusivo de um jogo; o que for específico vai em `extra`.
+syntax = "proto3";
+
+package modbridge.v1;
+
+import "modbridge/v1/common.proto";
+
+option csharp_namespace = "ModBridge.Protocol.V1";
+option java_package = "com.evmach.modbridge.protocol.v1";
+option java_multiple_files = true;
+
+// Resposta genérica de comandos que alteram estado.
+message CommandReply {
+  ResultCode code = 1;
+  string message = 2;
+  map<string, Value> data = 3;
+  // Entidade afetada/criada, quando fizer sentido.
+  EntityState entity = 4;
+}
+
+// =====================================================================
+// Session
+// =====================================================================
+
+message ListSessionsRequest {}
+
+message SessionInfo {
+  string id = 1;
+  string game = 2;
+  string game_version = 3;
+  // Lados conectados (ex.: CLIENT e SERVER no Minecraft single-player).
+  repeated Side sides = 4;
+  repeated Capability capabilities = 5;
+  int64 connected_at_ms = 6;
+  ProtocolVersion protocol_version = 7;
+  string instance_id = 8;
+  uint32 process_id = 9;
+  map<string, Value> extra = 15;
+}
+
+message ListSessionsResponse {
+  repeated SessionInfo sessions = 1;
+}
+
+message GetCapabilitiesRequest {
+  string session = 1;
+}
+
+message GetCapabilitiesResponse {
+  string session = 1;
+  // Capacidades da sessão (shim) + capacidades do bridge (input.*, media.*).
+  repeated Capability capabilities = 2;
+}
+
+// Sem `session`: o bridge responde direto (mede host <-> bridge).
+// Com `session`: o bridge faz um LinkPing até o shim (resposta na thread de
+// rede do jogo, sem esperar tick) e devolve o RTT bridge <-> jogo.
+message PingRequest {
+  string session = 1;
+  int64 client_time_us = 2;
+  bytes payload = 3;
+}
+
+message PingResponse {
+  int64 client_time_us = 1;
+  int64 bridge_time_us = 2;
+  int64 link_rtt_us = 3;
+  string session = 4;
+  bytes payload = 5;
+}
+
+service Session {
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Ping(PingRequest) returns (PingResponse);
+}
+
+// =====================================================================
+// Player (protagonista)
+// =====================================================================
+
+message GetPlayersRequest {
+  string session = 1;
+}
+
+message GetPlayersResponse {
+  repeated EntityState players = 1;
+}
+
+// forward/strafe em [-1, 1]. duration_ms = 0 mantém até o próximo comando;
+// forward = strafe = 0 com sprint/sneak = false solta o movimento.
+message SetMovementRequest {
+  string session = 1;
+  string player_id = 2;
+  float forward = 3;
+  float strafe = 4;
+  bool sprint = 5;
+  bool sneak = 6;
+  int64 duration_ms = 7;
+}
+
+message LookRequest {
+  string session = 1;
+  string player_id = 2;
+  oneof target {
+    Rotation rotation = 3;
+    Rotation delta = 4;
+    Vec3 position = 5;
+    string entity_id = 6;
+  }
+  // Tempo do giro ("mira suave"). Ausente = automático pelo ângulo (no Minecraft, 100 a 250 ms, acelera e freia);
+  // 0 = instantâneo; > 0 = esse tempo (até 5000 ms). Num jogo com giro suave, a resposta só chega quando a mira
+  // termina (com entity_id, a mira acompanha o alvo durante o giro). Quem não suporta ignora (gira na hora).
+  optional int64 duration_ms = 7;
+}
+
+message JumpRequest {
+  string session = 1;
+  string player_id = 2;
+}
+
+message TeleportRequest {
+  string session = 1;
+  // Qualquer entidade (vazio = jogador principal).
+  string entity_id = 2;
+  Vec3 position = 3;
+  Rotation rotation = 4;
+  bool keep_rotation = 5;
+  string world = 6;
+}
+
+message UseItemRequest {
+  string session = 1;
+  string player_id = 2;
+  // "main" | "off"
+  string hand = 3;
+  // > 0: segura o uso (arco, comer, escudo) por esse tempo.
+  int64 hold_ms = 4;
+}
+
+message AttackRequest {
+  string session = 1;
+  string player_id = 2;
+  // Vazio = o que estiver na mira.
+  string target_id = 3;
+}
+
+// Mensagem que começa com "/" é executada como comando do jogo.
+message ChatRequest {
+  string session = 1;
+  string player_id = 2;
+  string message = 3;
+}
+
+// ---- Inventário do protagonista (protocolo 1.3) -------------------------
+// Capacidades: "player.inventory" (GetInventory) e "player.equip" (SelectSlot, SwapHands).
+// No Minecraft são do lado cliente (o próprio personagem: sempre permitidas, também em servidor).
+
+message GetInventoryRequest {
+  string session = 1;
+  string player_id = 2;
+}
+
+// Um item (ou um slot vazio: id "" e count 0).
+message InventoryItem {
+  // Índice do slot no inventário do jogo (Minecraft: 0-8 barra, 9-35 mochila; -1 = mão secundária/armadura).
+  int32 slot = 1;
+  // ID no formato do jogo, ex.: "minecraft:bow". Vazio = slot vazio.
+  string id = 2;
+  // Nome exibido (com nome personalizado, se houver).
+  string name = 3;
+  int32 count = 4;
+  int32 max_count = 5;
+  // Categorias genéricas que o jogo souber marcar: "food", "weapon", "melee", "sword", "axe", "ranged",
+  // "bow", "crossbow", "ammo", "arrow", "shield", "tool", "block", "potion", "armor", "throwable".
+  repeated string kinds = 6;
+  // Durabilidade restante e máxima (0 e 0 = sem durabilidade).
+  int32 durability = 7;
+  int32 max_durability = 8;
+  // Específico do jogo, ex.: "nutrition" e "saturation" (comida), "charged" (besta carregada).
+  map<string, Value> extra = 9;
+}
+
+message InventoryState {
+  EntityRef player = 1;
+  // Barra de atalhos, um item por slot, na ordem (Minecraft: 9, teclas 1 a 9; slot vazio = id "").
+  repeated InventoryItem hotbar = 2;
+  // Slot selecionado na barra (0-based).
+  int32 selected_slot = 3;
+  InventoryItem main_hand = 4;
+  InventoryItem off_hand = 5;
+  // Armadura vestida (só os slots ocupados).
+  repeated InventoryItem armor = 6;
+  // Resto do inventário (sem a barra), só os slots ocupados.
+  repeated InventoryItem backpack = 7;
+  // Fome: 0..max_food (Minecraft 0..20); max_food 0 = o jogo não tem fome.
+  double food = 8;
+  double max_food = 9;
+  double saturation = 10;
+  // Específico do jogo.
+  map<string, Value> extra = 11;
+}
+
+// Seleciona um slot da barra de atalhos (0-based; Minecraft 0-8 = teclas 1 a 9).
+message SelectSlotRequest {
+  string session = 1;
+  string player_id = 2;
+  int32 slot = 3;
+}
+
+// Troca os itens das duas mãos (Minecraft: tecla F).
+message SwapHandsRequest {
+  string session = 1;
+  string player_id = 2;
+}
+
+// ---- Piloto automático do protagonista (protocolo 1.7) -------------------
+// Capacidades: "player.autopilot" (lado cliente: walk, mine_block, place, eat, collect) e "player.tasks" (lado
+// servidor: path, craft, smelt, scan); stop vai a todos os lados que declaram uma das duas (cliente + servidor).
+// Respostas: CommandReply com data (path → points, reachable, length, needs_build; scan → blocks [{position, block}],
+// sites [{kind, position, visible, distance}]; craft/smelt → crafted, missing). As ações longas do cliente (walk,
+// mine_block, collect, eat) respondem na hora ("aceito"), terminam com o evento player.task_finished (action, success,
+// reason, dados) e informam o andamento por player.task_progress (action, step, detail, progress).
+message PlayerTaskRequest {
+  string session = 1;
+  oneof action {
+    PlayerPath path = 10;            // servidor: caminho do jogo até um alvo (pontos); opcional: o host tem o seu
+    PlayerWalk walk = 11;            // cliente: anda pelos pontos (teclas + mira), pula, nada
+    PlayerMineBlock mine_block = 12; // cliente: mira e segura o ataque até quebrar; escolhe a ferramenta da barra
+    PlayerPlace place = 13;          // cliente: seleciona o bloco e usa na face (torre/ponte/tocha)
+    PlayerEat eat = 14;              // cliente: seleciona comida e segura usar
+    PlayerCollect collect = 15;      // cliente: anda por cima dos itens no chão num raio
+    CompanionCraft craft = 16;       // servidor: fabrica no inventário do jogador (3x3 exige bancada a até 4 blocos)
+    PlayerSmelt smelt = 17;          // servidor: usa a fornalha perto (põe, espera, tira; combustível da mochila)
+    // APOSENTADA no protocolo 1.8 (nenhum adaptador implementa: UNIMPLEMENTED). Procurar é decisão do host:
+    // World.GetBlocks + a biblioteca de voxel do SDK (ModBridge.Sdk.Voxels).
+    PlayerScan scan = 18;
+    PlayerStop stop = 19;            // cliente+servidor: larga tudo, solta as teclas
+    // Protocolo 1.9 (player.autopilot): ativa um objeto como o jogador faria (porta, alavanca, baú, corpo; no
+    // Minecraft, clique direito no bloco/entidade). Resposta imediata; fim por player.task_finished (action = "activate").
+    PlayerActivate activate = 20;
+  }
+}
+// allow_build/allow_dig: APOSENTADOS no protocolo 1.8 (o jogo ignora; sem caminho a pé → reachable = false). Caminho que
+// cava ou constrói é decisão do host (pathfinder de voxel do SDK).
+message PlayerPath { Vec3 target = 1; double arrive_m = 2; bool allow_build = 3; bool allow_dig = 4; }
+message PlayerWalk { repeated Vec3 points = 1; double arrive_m = 2; bool sprint = 3; }
+message PlayerMineBlock { Vec3 position = 1; bool collect = 2; }
+message PlayerPlace { Vec3 position = 1; string block = 2; string face = 3; } // face: up|down|north|...|"" = melhor
+message PlayerEat { string item = 1; }                                       // vazio = a melhor comida
+message PlayerCollect { double radius_m = 1; }
+message PlayerSmelt { string item = 1; int32 count = 2; }                   // ex.: raw_iron x3 → iron_ingot
+message PlayerScan { string target = 1; double max_distance_m = 2; bool sites = 3; } // alvo como no explore/mine
+message PlayerStop {}
+// Protocolo 1.9: entity_id (referência do jogo) OU position (bloco/objeto no ponto). Os dois vazios = o que está na mira.
+message PlayerActivate { string entity_id = 1; Vec3 position = 2; }
+
+service Player {
+  rpc GetPlayers(GetPlayersRequest) returns (GetPlayersResponse);
+  rpc SetMovement(SetMovementRequest) returns (CommandReply);
+  rpc Look(LookRequest) returns (CommandReply);
+  rpc Jump(JumpRequest) returns (CommandReply);
+  rpc Teleport(TeleportRequest) returns (CommandReply);
+  rpc UseItem(UseItemRequest) returns (CommandReply);
+  rpc Attack(AttackRequest) returns (CommandReply);
+  rpc Chat(ChatRequest) returns (CommandReply);
+  // Protocolo 1.3.
+  rpc GetInventory(GetInventoryRequest) returns (InventoryState);
+  rpc SelectSlot(SelectSlotRequest) returns (CommandReply);
+  rpc SwapHands(SwapHandsRequest) returns (CommandReply);
+  // Protocolo 1.7: piloto automático (capacidade por ação: player.autopilot ou player.tasks).
+  rpc Task(PlayerTaskRequest) returns (CommandReply);
+}
+
+// =====================================================================
+// World (ambiente)
+// =====================================================================
+
+message GetWorldRequest {
+  string session = 1;
+  string world = 2;
+}
+
+message SetTimeRequest {
+  string session = 1;
+  int64 time_of_day_ms = 2;
+  string world = 3;
+}
+
+message SetWeatherRequest {
+  string session = 1;
+  // "clear" | "rain" | "thunder"
+  string weather = 2;
+  int64 duration_ms = 3;
+  string world = 4;
+}
+
+message SetBlockRequest {
+  string session = 1;
+  Vec3 position = 2;
+  // ID no formato do jogo, ex.: "minecraft:stone". Propriedades em extra.
+  string block = 3;
+  string world = 4;
+  map<string, Value> extra = 15;
+}
+
+message SpawnEntityRequest {
+  string session = 1;
+  string type = 2;
+  Vec3 position = 3;
+  Rotation rotation = 4;
+  string name = 5;
+  string world = 6;
+  map<string, Value> extra = 15;
+}
+
+message DespawnRequest {
+  string session = 1;
+  string entity_id = 2;
+}
+
+// Protocolo 1.2: ajusta parâmetros da entidade (EntityState.parameters). entity_id vazio = jogador
+// principal. Só os nomes enviados mudam. Exige a capacidade "entity.parameters".
+message SetEntityParametersRequest {
+  string session = 1;
+  string entity_id = 2;
+  map<string, Value> parameters = 3;
+}
+
+// ---- Leitura do mundo em blocos (protocolo 1.8) ---------------------------
+// Capacidade "world.blocks" (jogos de voxel). É o "olho" do host: com isso ele procura, planeja caminho e decide o que
+// quebrar ou colocar, sem lógica no jogo.
+
+// Região [min, max], inclusiva, em coordenadas de bloco (cada eixo arredondado para baixo; min/max podem vir trocados).
+// No máximo 32768 células por pedido (ex.: 32x32x32); mais → INVALID_ARGUMENT (o SDK divide sozinho).
+message GetBlocksRequest {
+  string session = 1;
+  // Vazio = o mundo do jogador principal.
+  string world = 2;
+  Vec3 min = 3;
+  Vec3 max = 4;
+  // Preenche BlocksResponse.info (propriedades de cada tipo da paleta).
+  bool include_info = 5;
+}
+
+// Propriedades de um tipo de bloco, do jeito que o jogo as vê. Serve para o host decidir sem ter as regras do jogo
+// gravadas no código.
+message BlockInfo {
+  // Id no formato do jogo ("minecraft:stone"). "" = desconhecido (fora do mundo ou região não carregada).
+  string id = 1;
+  // Bloco cheio que colide: dá para pisar em cima e não dá para atravessar.
+  bool solid = 2;
+  // Dá para atravessar andando (ar, grama alta, tocha, flor...).
+  bool passable = 3;
+  bool liquid = 4;
+  // Fere ao encostar ou ficar dentro (lava, fogo, cacto, magma, pó de neve...).
+  bool dangerous = 5;
+  // Cai sem apoio (areia, cascalho).
+  bool falls = 6;
+  // Colocar um bloco aqui substitui este (ar, água, grama alta).
+  bool replaceable = 7;
+  // Dureza do jogo (segundos-base de quebra); < 0 = inquebrável.
+  double hardness = 8;
+  // Ferramenta certa: "pickaxe" | "axe" | "shovel" | "hoe" | "shears" | "sword" | "" (a mão serve).
+  string tool = 9;
+  // Nível mínimo da ferramenta para o bloco dropar algo: 0 = qualquer (ou a mão); 1 madeira/ouro, 2 pedra, 3 ferro,
+  // 4 diamante, 5 netherite.
+  int32 tier = 10;
+  // O que costuma cair quebrando com a ferramenta certa (id; vazio = nada ou varia).
+  string drop = 11;
+  // Tags/categorias do jogo ("minecraft:base_stone_overworld", "minecraft:logs"...).
+  repeated string tags = 12;
+  map<string, Value> extra = 15;
+}
+
+message BlocksResponse {
+  string world = 1;
+  // Canto mínimo (coordenadas inteiras) e tamanho da região.
+  Vec3 origin = 2;
+  int32 size_x = 3;
+  int32 size_y = 4;
+  int32 size_z = 5;
+  // Ids distintos da região. palette[0] é sempre o ar do jogo; "" = desconhecido (não carregado/fora do mundo).
+  repeated string palette = 6;
+  // Índice na paleta de cada célula, na ordem x, depois z, depois y: i = x + size_x * (z + size_z * y).
+  repeated uint32 cells = 7;
+  // Com include_info: um por entrada da paleta, na mesma ordem.
+  repeated BlockInfo info = 8;
+}
+
+// ---- Objetos do mundo (protocolo 1.9, complemento) ------------------------
+// Capacidade "world.objects". O "olho" do host para o que não é bloco nem NPC: portas, baús, veios de minério, estações
+// de fabricação, corpos, luzes, alavancas. Só lista; quem decide o que usar é o host (interact/activate com o id).
+
+// Objetos num raio. center vazio = o jogador principal. radius_m: 0 = 16; máximo 64 (mais → INVALID_ARGUMENT).
+// kinds: filtra pelos kinds neutros do WorldObject (vazio = todos). limit: 0 = 64; máximo 256 (mais → INVALID_ARGUMENT).
+// A resposta vem do mais perto para o mais longe; truncated = havia mais que limit.
+message GetObjectsRequest {
+  string session = 1;
+  Vec3 center = 2;
+  double radius_m = 3;
+  repeated string kinds = 4;
+  // Vazio = o mundo do jogador principal.
+  string world = 5;
+  int32 limit = 6;
+}
+
+// Um objeto do mundo, em vocabulário neutro.
+message WorldObject {
+  // Id aceito por CompanionInteract.entity_id / PlayerActivate.entity_id (Minecraft: "block:x,y,z" para blocos ou o
+  // UUID da entidade; Skyrim: RefID "0x00012345").
+  string id = 1;
+  // "door" | "container" | "corpse" | "ore_vein" | "station" | "light" | "lever" | "button" | "bed" | "item" | "other".
+  string kind = 2;
+  // Nome para gente ("Baú", "Porta de Whiterun", "Veio de ferro").
+  string name = 3;
+  Vec3 position = 4;
+  // "open" | "closed" | "on" | "off" | "lit" | "unlit" | "empty" | "" (quando não faz sentido).
+  string state = 5;
+  bool locked = 6;
+  // Dificuldade da fechadura ("novice", "apprentice", "adept", "expert", "master", "key", "" = sem fechadura/não sei).
+  string lock_level = 7;
+  // Forma base / bloco ("minecraft:chest", "Skyrim.esm|0x0001A332").
+  string base = 8;
+  // Distância até o centro do pedido, em metros.
+  double distance_m = 9;
+  // Específico: station = "forge" | "smelter" | "workbench" | "grindstone" | "alchemy" | "enchanting" | "cooking" |
+  // "tanning" | "crafting_table" | "furnace" | ...; ore = o minério do veio; item = "id xN"; owner; ...
+  map<string, Value> extra = 15;
+}
+
+message ObjectsResponse {
+  string world = 1;
+  repeated WorldObject objects = 2;
+  bool truncated = 3;
+}
+
+service World {
+  rpc GetWorld(GetWorldRequest) returns (WorldState);
+  rpc SetTime(SetTimeRequest) returns (CommandReply);
+  rpc SetWeather(SetWeatherRequest) returns (CommandReply);
+  rpc SetBlock(SetBlockRequest) returns (CommandReply);
+  rpc SpawnEntity(SpawnEntityRequest) returns (EntityState);
+  rpc Despawn(DespawnRequest) returns (CommandReply);
+  rpc SetEntityParameters(SetEntityParametersRequest) returns (CommandReply);
+  // Protocolo 1.8: lê os blocos de uma região (capacidade world.blocks).
+  rpc GetBlocks(GetBlocksRequest) returns (BlocksResponse);
+  // Protocolo 1.9 (complemento): objetos por perto (capacidade world.objects).
+  rpc GetObjects(GetObjectsRequest) returns (ObjectsResponse);
+}
+
+// =====================================================================
+// Npc
+// =====================================================================
+
+message ListNpcsRequest {
+  string session = 1;
+  // Filtro opcional por proximidade (radius_m = 0 ignora).
+  Vec3 near = 2;
+  double radius_m = 3;
+  string type = 4;
+  uint32 limit = 5;
+  bool include_goals = 6;
+}
+
+message ListNpcsResponse {
+  repeated EntityState npcs = 1;
+}
+
+message GetNpcRequest {
+  string session = 1;
+  string npc_id = 2;
+}
+
+// speed é multiplicador da velocidade normal do NPC (1.0 = normal).
+message MoveToRequest {
+  string session = 1;
+  string npc_id = 2;
+  Vec3 position = 3;
+  double speed = 4;
+  double stop_distance_m = 5;
+}
+
+message FollowRequest {
+  string session = 1;
+  string npc_id = 2;
+  string target_id = 3;
+  double min_distance_m = 4;
+  double max_distance_m = 5;
+  double speed = 6;
+  // true = parar de seguir.
+  bool stop = 7;
+}
+
+message AttackTargetRequest {
+  string session = 1;
+  string npc_id = 2;
+  // Vazio = limpa o alvo.
+  string target_id = 3;
+}
+
+message LookAtRequest {
+  string session = 1;
+  string npc_id = 2;
+  oneof target {
+    Vec3 position = 3;
+    string entity_id = 4;
+  }
+}
+
+message PlayAnimationRequest {
+  string session = 1;
+  string npc_id = 2;
+  string animation = 3;
+  bool loop = 4;
+  int64 duration_ms = 5;
+}
+
+message SayRequest {
+  string session = 1;
+  string npc_id = 2;
+  string text = 3;
+  // Raio de quem recebe a fala (0 = padrão do jogo).
+  double radius_m = 4;
+}
+
+service Npc {
+  rpc ListNpcs(ListNpcsRequest) returns (ListNpcsResponse);
+  rpc GetNpc(GetNpcRequest) returns (EntityState);
+  rpc MoveTo(MoveToRequest) returns (CommandReply);
+  rpc Follow(FollowRequest) returns (CommandReply);
+  rpc AttackTarget(AttackTargetRequest) returns (CommandReply);
+  rpc LookAt(LookAtRequest) returns (CommandReply);
+  rpc PlayAnimation(PlayAnimationRequest) returns (CommandReply);
+  rpc Say(SayRequest) returns (CommandReply);
+}
+
+// =====================================================================
+// Companion ("player 2")
+// =====================================================================
+
+message SpawnCompanionRequest {
+  string session = 1;
+  // Vazio = ao lado do dono.
+  Vec3 position = 2;
+  string name = 3;
+  // Dono (jogador). Vazio = jogador principal.
+  string owner_id = 4;
+  string variant = 5;
+  map<string, Value> extra = 15;
+}
+
+message ListCompanionsRequest {
+  string session = 1;
+}
+
+message ListCompanionsResponse {
+  repeated EntityState companions = 1;
+}
+
+message CompanionMoveTo {
+  Vec3 position = 1;
+  double speed = 2;
+}
+
+// Segue com a navegação do próprio jogo (o mesmo que move_to, atualizado), sem cavar nem construir caminho: protocolo
+// 1.8 tirou a construção de caminho do jogo. Preso ou sem caminho a pé, é o host que decide (pathfinder de voxel do SDK).
+// Além de max_distance_m (perdeu o alvo de vista), o jogo pode teleportá-lo para perto do alvo.
+message CompanionFollow {
+  // Vazio = o dono.
+  string target_id = 1;
+  double min_distance_m = 2;
+  double max_distance_m = 3;
+  double speed = 4;
+}
+
+message CompanionAttack {
+  string target_id = 1;
+}
+
+// Pega um item do chão: um item específico (entity_id) ou o mais próximo do
+// tipo `item` dentro de radius_m (item vazio = de qualquer tipo).
+message CompanionPickUp {
+  string item = 1;
+  string entity_id = 2;
+  double radius_m = 3;
+}
+
+// Entrega um item para uma entidade (vazio = o dono). item vazio = o último item
+// coletado que ele ainda carrega (protocolo 1.4; antes: o da mão); count 0 = pilha inteira.
+// drop (protocolo 1.8): em vez de pôr no inventário do alvo, solta a pilha no chão, no pé dele
+// (o jogador pega andando por cima). Shim antigo ignora: entrega direto.
+message CompanionGive {
+  string target_id = 1;
+  string item = 2;
+  int32 count = 3;
+  bool drop = 4;
+}
+
+message CompanionSay {
+  string text = 1;
+  double radius_m = 2;
+}
+
+message CompanionStop {}
+
+message CompanionLookAt {
+  oneof target {
+    Vec3 position = 1;
+    string entity_id = 2;
+  }
+}
+
+message CompanionPlayAnimation {
+  string animation = 1;
+  bool loop = 2;
+  int64 duration_ms = 3;
+}
+
+// ---- Equipamento e mineração do companheiro (protocolo 1.4) -----------
+// Capacidades: "companion.inventory" (GetCompanionInventory + ação equip) e "companion.mine" (ação mine).
+
+// Equipa um item que o companheiro carrega. item vazio = escolhe sozinho (melhor arma na mão, melhor
+// armadura, escudo na secundária). slot: "auto" (padrão) | "main" | "off" | "head" | "chest" | "legs" | "feet".
+message CompanionEquip {
+  string item = 1;
+  string slot = 2;
+}
+
+// Minera blocos à vista num raio (sem cavar túneis) e recolhe o que cair, com a regra de ferramenta do jogo.
+// target: ID de bloco ("minecraft:iron_ore"), tag ("#minecraft:iron_ores") ou categoria genérica:
+// "ore" (qualquer minério), "stone", "wood", "dirt", "sand", "gravel", "any".
+message CompanionMine {
+  string target = 1;
+  // Quantos blocos quebrar (0 = 1).
+  int32 count = 2;
+  // Raio de busca em metros (0 = padrão do jogo; Minecraft: 12, máximo 16).
+  double radius_m = 3;
+}
+
+message ControlCompanionRequest {
+  string session = 1;
+  string companion_id = 2;
+  oneof action {
+    CompanionMoveTo move_to = 3;
+    CompanionFollow follow = 4;
+    CompanionAttack attack = 5;
+    CompanionPickUp pick_up = 6;
+    CompanionGive give = 7;
+    CompanionSay say = 8;
+    CompanionStop stop = 9;
+    CompanionLookAt look_at = 10;
+    CompanionPlayAnimation play_animation = 11;
+    // Protocolo 1.4.
+    CompanionEquip equip = 12;
+    // APOSENTADA no protocolo 1.8 (capacidade companion.mine não é mais declarada: UNIMPLEMENTED). Use break_block.
+    CompanionMine mine = 13;
+    // Protocolo 1.5.
+    CompanionRename rename = 14;
+    // Protocolo 1.6.
+    CompanionCraft craft = 15;
+    CompanionPlace place = 16;
+    // APOSENTADAS no protocolo 1.8 (capacidade companion.explore não é mais declarada: UNIMPLEMENTED). Procurar,
+    // obter e cavar escada são decisões do host, montadas com get_blocks + break_block + place + walk.
+    CompanionExplore explore = 17;
+    CompanionObtain obtain = 18;
+    CompanionStaircase staircase = 19;
+    CompanionExpression expression = 20;
+    // Protocolo 1.8: primitivas. O host decide onde e em que ordem; o jogo só executa.
+    CompanionBreakBlock break_block = 21;
+    CompanionWalk walk = 22;
+    // Protocolo 1.9 (regra dos dois jogos: Minecraft e Skyrim). wait/appearance usam "companion.control" /
+    // "companion.appearance"; interact usa "companion.interact"; use_ability usa "companion.abilities".
+    CompanionWait wait = 23;
+    CompanionInteract interact = 24;
+    CompanionUseAbility use_ability = 25;
+    CompanionAppearance appearance = 26;
+    // Protocolo 1.10. Capacidade "companion.voice".
+    CompanionVoiceChunk voice = 27;
+  }
+}
+
+// ---- Parceiro autônomo e aparência (protocolo 1.6) ----------------------
+// Capacidades: "companion.craft" (craft, place) e "companion.explore" (explore, obtain, staircase); expression usa
+// "companion.control". Ações longas terminam com o evento companion.action_finished e informam o andamento por
+// companion.task_progress.
+
+// Fabrica pela receita do jogo com o que carrega (3x3 → mesa de trabalho perto; sem mesa, coloca a que carregar e
+// recolhe no fim).
+message CompanionCraft {
+  string item = 1;
+  int32 count = 2;
+  // Protocolo 1.9 (complemento): a estação de fabricação ("forge", "smelter", "workbench", "crafting_table", "furnace",
+  // "smithing_table", ...; os nomes de WorldObject.extra.station) ou o id de um objeto do GetObjects. Vazio = o jogo
+  // escolhe a mais perto que serve. Estação que não serve / não existe por perto → falha "no_station".
+  string station = 3;
+}
+
+// Coloca um bloco que carrega. Sem posição = à frente dele, no chão.
+// face (protocolo 1.8): face do bloco de apoio onde encostar ("up", "down", "north", "south", "east", "west"; vazio = a
+// melhor), como no PlayerPlace.
+message CompanionPlace {
+  string block = 1;
+  Vec3 position = 2;
+  bool pick_up_after = 3;
+  string face = 4;
+}
+
+// ---- Primitivas do companheiro (protocolo 1.8) ---------------------------
+// Capacidades: "companion.dig" (break_block) e "companion.control" (walk). Ações longas: respondem na hora
+// (data.accepted) e terminam com companion.action_finished (action = "break_block" | "walk").
+
+// Quebra UM bloco na posição, como um jogador: escolhe a ferramenta que carrega, leva o tempo de quebra do jogo, gasta a
+// ferramenta e (com collect) recolhe o que cair. Não anda: fora do alcance das mãos → falha "too_far". Respeita as
+// regras de proteção do jogo (construções do jogador → "protected"). Fim: block, position, drop ("id xN"), collected,
+// tool; falha: no_block, too_far, missing_tool (+ needed), protected, unbreakable, inventory_full, timeout, interrupted.
+message CompanionBreakBlock {
+  Vec3 position = 1;
+  bool collect = 2;
+  // Só abrir passagem: sem a ferramenta certa, quebra com o que tiver (mais devagar e sem drop) em vez de "missing_tool".
+  bool any_tool = 3;
+  // Pode ser um bloco posto por um jogador, de construção ou colado numa. Nunca: baú e outros blocos com conteúdo, cama,
+  // porta, zona protegida (perto da cama do dono e as do host) e o que o servidor não permite. O padrão é não poder; o host
+  // só pede depois de um "protected", quando não há outro caminho.
+  bool allow_building = 4;
+}
+
+// Anda pelos pontos, em ordem, sem procurar caminho (controle motor: passo, pulo de 1 bloco, nado, escada de mão).
+// arrive_m: tolerância no último ponto (0 = padrão do jogo, ~0,5 m). speed: multiplicador (0 = 1). Pontos entre si a no
+// máximo ~1,5 m na horizontal e 1 bloco na vertical para subir (descer até 3). Fim: position, reached, points;
+// falha: stuck (não avança), unsafe (lava/queda > 3 à frente), timeout, interrupted.
+message CompanionWalk {
+  repeated Vec3 points = 1;
+  double arrive_m = 2;
+  double speed = 3;
+}
+
+// ---- Companheira humana e RPGs (protocolo 1.9) ---------------------------
+// Ações longas (interact, use_ability) respondem na hora (data.accepted) e terminam com companion.action_finished.
+
+// Espera. sandbox = false: fica parado (sem seguir); true: anda à toa / usa móveis num raio. position vazia = onde está.
+// Termina com outra ordem (follow, move_to, stop...). Minecraft: para ou passeia no raio; Skyrim: pacote de espera ou
+// sandbox.
+message CompanionWait {
+  bool sandbox = 1;
+  // Raio do sandbox em metros (0 = padrão do jogo: Minecraft 6, Skyrim ~7).
+  double radius_m = 2;
+  Vec3 position = 3;
+}
+
+// Ativa um objeto: entity_id (referência) OU position (bloco/objeto no ponto). Anda até ele se precisar.
+// Minecraft: porta, alçapão, portão, alavanca, botão, baú (abre e fecha). Skyrim: porta, alavanca, baú, corpo.
+// Fim (companion.action_finished, action = "interact"): target, kind ("door", "lever", "container", "button", "corpse",
+// ...), state ("open"/"closed"/"on"/"off" quando fizer sentido); falha: not_found, too_far, locked, unreachable.
+message CompanionInteract {
+  string entity_id = 1;
+  Vec3 position = 2;
+}
+
+// Usa uma habilidade do conjunto dela (capacidade "companion.abilities", params.list = os nomes). Skyrim: feitiço,
+// grito ou poção ("healing", "flames", "unrelenting_force", "potion_health"...). target_id OU position (vazio = ela mesma
+// ou o alvo atual de combate). Falha: unknown_ability, no_magicka, cooldown, no_target.
+message CompanionUseAbility {
+  string ability = 1;
+  string target_id = 2;
+  Vec3 position = 3;
+}
+
+// Troca a aparência (capacidade "companion.appearance", params.avatars = os nomes aceitos). Minecraft: um preset de cores
+// do corpo (os mesmos nomes de CompanionExpression.skin); Skyrim: um avatar "baked" do ModBridge.esp. avatar vazio = o
+// padrão. Falha: unknown_avatar.
+message CompanionAppearance {
+  string avatar = 1;
+}
+
+// ---- Voz da companheira pelo jogo (protocolo 1.10) -----------------------
+// Um pedaço de uma fala. O jogo só toca, na posição dela, para o dono e (sem skip_others) para os jogadores por perto; o
+// texto, a voz, a fila, o corte e o volume são do host. Só leva som gerado por IA, nunca um microfone. Não mexe na ação em
+// andamento. Capacidade "companion.voice" (params: codec, sample_rate, max_piece_bytes, max_seconds, default_range_m,
+// max_range_m). Resposta na hora, data: "owner" (bool: o dono vai ouvir pelo jogo), "listeners" (quantos vão ouvir, com o
+// dono). Recusas: PERMISSION_DENIED; INVALID_ARGUMENT; UNAVAILABLE com a mensagem começando por "voice_rate" (rápido
+// demais), "voice_too_long", "voice_busy" (falas demais ao mesmo tempo) ou "voice_unknown" (pedaço de fala que não começou).
+message CompanionVoiceChunk {
+  // A fala, escolhida pelo host (> 0). Um número novo substitui a fala anterior desta companheira.
+  uint64 utterance = 1;
+  // 0 = o primeiro pedaço. Repetido ou atrasado é descartado.
+  uint32 seq = 2;
+  // IMA ADPCM mono; cada pedaço se decodifica sozinho: int16 LE (valor de partida), uint8 (índice do passo), uint8 0 e
+  // depois 4 bits por amostra (os 4 de baixo primeiro).
+  bytes data = 3;
+  // Amostras por segundo (8000 a 24000).
+  uint32 sample_rate = 4;
+  // Último pedaço (data pode vir vazio): toca até o fim.
+  bool end = 5;
+  // Cala na hora (data vazio).
+  bool cancel = 6;
+  // 0 a 1; vale a partir deste pedaço.
+  float volume = 7;
+  // Até onde se ouve, em metros (0 = padrão do jogo).
+  double range_m = 8;
+  // Quem não ouve (lidos no primeiro pedaço).
+  bool skip_owner = 9;
+  bool skip_others = 10;
+  // Protocolo 1.11: a boca, um byte a cada 40 ms de som deste pedaço (o jogo que não souber ignora).
+  // 4 bits de baixo = abertura (0 fechada a 15 toda aberta); 4 de cima = formato (0 neutro, 1 A, 2 E, 3 I, 4 O, 5 U).
+  bytes mouth = 11;
+  // Protocolo 1.11: a emoção da fala ("happy", "sad", "angry", "afraid", "surprised", "whisper"; vazio = neutra). Lida no
+  // primeiro pedaço.
+  string emotion = 12;
+  // Protocolo 1.11: só muda o volume, na hora, também do que já chegou (data vazio; seq não conta).
+  bool set_volume = 13;
+}
+
+// "Procurar em volta": acha e vai até o melhor lugar (ravina > caverna > paredão) com o alvo à vista.
+// target: minério/bloco/categoria ("iron", "#minecraft:iron_ores", "ore", "wood", "stone") ou forma ("cave",
+// "ravine", "mountain"). max_distance_m: a partir do dono (0 = 64, que é também o máximo).
+message CompanionExplore {
+  string target = 1;
+  double max_distance_m = 2;
+}
+
+// Ação completa: garante a ferramenta (madeira → mesa → picareta...), procura, cava escada se preciso, minera o alvo
+// (+ o que achar no caminho) e volta ao dono.
+message CompanionObtain {
+  string target = 1;
+  int32 count = 2;
+  double max_distance_m = 3;
+  bool collect_extras = 4;
+}
+
+// Cava uma escada para baixo (1x2 com degraus) até depth blocos (máx. 48) ou até achar caverna/minério.
+message CompanionStaircase {
+  int32 depth = 1;
+}
+
+// Expressão na viseira e estado da antena. face: "" = não muda; "auto" = volta ao automático; neutral, happy, angry,
+// resting, thinking, focused, surprised, hurt, sad, love, talking. antenna: "" = não muda; "on" | "off" | "blink".
+// skin (cor do corpo; campo novo e opcional, compatível com o protocolo 1.6): "" = não muda; "default" = volta ao
+// padrão (azul); senão um nome da paleta: azul, vermelho, verde, amarelo, roxo, laranja, rosa, grafite. Nome
+// desconhecido = INVALID_ARGUMENT. Só o corpo/roupa muda (viseira, rosto e antena não); fica salvo no mundo, todos os
+// jogadores com o mod veem a mesma cor e o EntityState passa a ter extra.skin ("" = padrão).
+message CompanionExpression {
+  string face = 1;
+  int64 duration_ms = 2;
+  string antenna = 3;
+  string skin = 4;
+}
+
+// Protocolo 1.5: troca o nome exibido em cima do companheiro (vazio = sem nome visível).
+message CompanionRename {
+  string name = 1;
+}
+
+message GetCompanionInventoryRequest {
+  string session = 1;
+  string companion_id = 2;
+}
+
+message DespawnCompanionRequest {
+  string session = 1;
+  string companion_id = 2;
+}
+
+service Companion {
+  rpc SpawnCompanion(SpawnCompanionRequest) returns (EntityState);
+  rpc ListCompanions(ListCompanionsRequest) returns (ListCompanionsResponse);
+  rpc ControlCompanion(ControlCompanionRequest) returns (CommandReply);
+  rpc DespawnCompanion(DespawnCompanionRequest) returns (CommandReply);
+  // Protocolo 1.4: o que o companheiro carrega (mesmo formato do inventário do jogador: main_hand,
+  // off_hand, armor, backpack; hotbar vazio; max_food 0).
+  rpc GetCompanionInventory(GetCompanionInventoryRequest) returns (InventoryState);
+}
+
+// =====================================================================
+// Perception
+// =====================================================================
+
+message GetPerceptionRequest {
+  string session = 1;
+  string observer_id = 2;
+}
+
+message SetPerceptionParamsRequest {
+  string session = 1;
+  // Vazio = parâmetros padrão para todos os observadores.
+  string observer_id = 2;
+  PerceptionParams params = 3;
+}
+
+service Perception {
+  rpc GetPerception(GetPerceptionRequest) returns (PerceptionReport);
+  rpc SetPerceptionParams(SetPerceptionParamsRequest) returns (CommandReply);
+}
+
+// =====================================================================
+// Input (universal, fora do jogo: SendInput e controle virtual ViGEmBus)
+// =====================================================================
+
+enum KeyActionType {
+  KEY_ACTION_TYPE_TAP = 0;
+  KEY_ACTION_TYPE_PRESS = 1;
+  KEY_ACTION_TYPE_RELEASE = 2;
+}
+
+// key: nome de tecla virtual, ex.: "W", "SPACE", "LSHIFT", "ESCAPE", "F3", "ENTER".
+message KeyAction {
+  string key = 1;
+  KeyActionType type = 2;
+  // TAP: tempo pressionada (0 = padrão ~30 ms).
+  int64 hold_ms = 3;
+}
+
+message SendKeysRequest {
+  repeated KeyAction actions = 1;
+  // Texto Unicode digitado depois das ações.
+  string text = 2;
+  // Intervalo entre ações.
+  int64 interval_ms = 3;
+  // Se preenchido, foca a janela cujo título contém esse texto antes.
+  string focus_window = 4;
+}
+
+enum MouseActionType {
+  MOUSE_ACTION_TYPE_MOVE_RELATIVE = 0;
+  MOUSE_ACTION_TYPE_MOVE_ABSOLUTE = 1;
+  MOUSE_ACTION_TYPE_BUTTON_TAP = 2;
+  MOUSE_ACTION_TYPE_BUTTON_PRESS = 3;
+  MOUSE_ACTION_TYPE_BUTTON_RELEASE = 4;
+  MOUSE_ACTION_TYPE_WHEEL = 5;
+}
+
+message MouseAction {
+  MouseActionType type = 1;
+  // MOVE_RELATIVE: deslocamento em pixels; MOVE_ABSOLUTE: coordenadas de tela.
+  int32 x = 2;
+  int32 y = 3;
+  // "left" | "right" | "middle" | "x1" | "x2"
+  string button = 4;
+  // WHEEL: cliques (positivo = para cima).
+  int32 wheel = 5;
+  int64 hold_ms = 6;
+}
+
+message SendMouseRequest {
+  repeated MouseAction actions = 1;
+  int64 interval_ms = 2;
+  string focus_window = 3;
+}
+
+// Estado completo de um controle Xbox 360 virtual.
+message GamepadState {
+  // "A","B","X","Y","LB","RB","BACK","START","GUIDE","LS","RS",
+  // "DPAD_UP","DPAD_DOWN","DPAD_LEFT","DPAD_RIGHT"
+  repeated string buttons = 1;
+  // Analógicos em [-1, 1] (y positivo = para cima).
+  float left_x = 2;
+  float left_y = 3;
+  float right_x = 4;
+  float right_y = 5;
+  // Gatilhos em [0, 1].
+  float left_trigger = 6;
+  float right_trigger = 7;
+}
+
+message SendGamepadRequest {
+  uint32 pad_index = 1;
+  GamepadState state = 2;
+  // > 0: mantém o estado por esse tempo.
+  int64 hold_ms = 3;
+  // Depois de hold_ms, volta ao estado neutro.
+  bool release_after = 4;
+}
+
+message GetInputStatusRequest {}
+
+message InputStatus {
+  bool keyboard = 1;
+  bool mouse = 2;
+  bool gamepad = 3;
+  // Motivo quando o controle virtual está indisponível.
+  string gamepad_reason = 4;
+  string gamepad_driver_version = 5;
+}
+
+service Input {
+  rpc SendKeys(SendKeysRequest) returns (CommandReply);
+  rpc SendMouse(SendMouseRequest) returns (CommandReply);
+  rpc SendGamepad(SendGamepadRequest) returns (CommandReply);
+  rpc GetInputStatus(GetInputStatusRequest) returns (InputStatus);
+}
+
+// =====================================================================
+// Media (captura de tela e áudio para memória compartilhada; universal)
+// =====================================================================
+
+message StartScreenCaptureRequest {
+  // Alvo, na ordem de prioridade: janela do processo da sessão, process_id,
+  // título de janela (contém), monitor.
+  string session = 1;
+  uint32 process_id = 2;
+  string window_title = 3;
+  uint32 monitor_index = 4;
+  // Resolução máxima (mantém proporção). 0 = padrão reduzido (1280x720).
+  uint32 max_width = 5;
+  uint32 max_height = 6;
+  // Taxa máxima de quadros escritos (0 = 30).
+  uint32 fps = 7;
+  // true = só grava quadro quando pedido via CaptureFrame.
+  bool on_demand = 8;
+}
+
+message StopScreenCaptureRequest {}
+
+message CaptureFrameRequest {
+  int64 timeout_ms = 1;
+}
+
+message CaptureFrameResponse {
+  uint64 seq = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  int64 timestamp_us = 4;
+}
+
+message StartAudioCaptureRequest {
+  string session = 1;
+  // > 0 com process_only = true: só o áudio desse processo (process loopback).
+  uint32 process_id = 2;
+  bool process_only = 3;
+}
+
+message StopAudioCaptureRequest {}
+
+message GetMediaStatusRequest {}
+
+message MediaStatus {
+  bool screen_active = 1;
+  string screen_target = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  double fps = 5;
+  uint64 frames_written = 6;
+  // Nome do mapeamento de memória: "Local\\ModBridge.Frames".
+  string frames_mapping = 7;
+  bool audio_active = 8;
+  uint32 sample_rate = 9;
+  uint32 channels = 10;
+  uint64 audio_bytes_written = 11;
+  // Nome do mapeamento de memória: "Local\\ModBridge.Audio".
+  string audio_mapping = 12;
+  // "f32le" | "s16le"
+  string audio_format = 13;
+}
+
+// ---------- Ferramentas de mídia: prints, clipes de áudio e de vídeo (CONTRACTS §15) ----------
+
+enum ImageFormat {
+  IMAGE_FORMAT_PNG = 0;
+  IMAGE_FORMAT_JPEG = 1;
+}
+
+// Alvo como no StartScreenCapture (sessão → process_id → window_title → monitor). Tudo vazio =
+// janela da captura de tela ativa, ou a janela do jogo da única sessão.
+message CaptureScreenshotRequest {
+  string session = 1;
+  uint32 process_id = 2;
+  string window_title = 3;
+  uint32 monitor_index = 4;
+  ImageFormat format = 5;
+  // JPEG: 1..100 (0 = 85).
+  uint32 jpeg_quality = 6;
+  // Tamanho máximo (mantém a proporção). 0 = tamanho nativo.
+  uint32 max_width = 7;
+  uint32 max_height = 8;
+  // Devolve os bytes na resposta.
+  bool include_data = 9;
+  // Grava o arquivo na pasta de mídia (e emite media.screenshot).
+  bool save_file = 10;
+}
+
+message Screenshot {
+  string path = 1;
+  bytes data = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  ImageFormat format = 5;
+  int64 timestamp_us = 6;
+  uint64 size_bytes = 7;
+}
+
+enum AudioClipMode {
+  // Clipes de duração fixa (clip_ms, padrão 3000).
+  AUDIO_CLIP_MODE_FIXED = 0;
+  // Um clipe por trecho com som: fecha após silence_ms de silêncio (padrão 300) ou ao atingir
+  // clip_ms (padrão 15000).
+  AUDIO_CLIP_MODE_SILENCE = 1;
+}
+
+message StartAudioClipsRequest {
+  // Fonte: o áudio do processo do jogo da sessão (padrão). system_audio = true pega o sistema todo
+  // e precisa ser pedido explicitamente.
+  string session = 1;
+  uint32 process_id = 2;
+  bool system_audio = 3;
+  AudioClipMode mode = 4;
+  uint32 clip_ms = 5;
+  uint32 silence_ms = 6;
+  // Limiar de silêncio em dBFS (0 = -45).
+  float silence_threshold_db = 7;
+  // SILENCE: descarta clipes menores que isso (0 = 250).
+  uint32 min_clip_ms = 8;
+  // Os eventos media.audio_clip também levam os bytes do WAV.
+  bool include_data = 9;
+}
+
+message StopAudioClipsRequest {}
+
+message StartVideoClipsRequest {
+  // Alvo como no StartScreenCapture.
+  string session = 1;
+  uint32 process_id = 2;
+  string window_title = 3;
+  uint32 monitor_index = 4;
+  // Tamanho máximo (0 = 1280x720, HD). Mantém a proporção.
+  uint32 max_width = 5;
+  uint32 max_height = 6;
+  // Quadros por segundo (0 = 15; máximo 15).
+  uint32 fps = 7;
+  // > 0: grava clipes contínuos de N segundos (cada um gera media.video_clip).
+  uint32 clip_seconds = 8;
+  // > 0: mantém os últimos N segundos para SaveReplay (replay buffer).
+  uint32 replay_seconds = 9;
+  // Inclui o áudio do jogo (AAC). O SDK usa true por padrão.
+  bool include_audio = 10;
+  // Taxa de bits do vídeo em kbit/s (0 = 4000).
+  uint32 bitrate_kbps = 11;
+}
+
+message StopVideoClipsRequest {}
+
+// Salva os últimos N segundos do replay buffer num MP4 (0 = tudo que houver).
+message SaveReplayRequest {
+  uint32 seconds = 1;
+  string label = 2;
+}
+
+message MediaFile {
+  string path = 1;
+  // "screenshot" | "audio_clip" | "video_clip" | "replay"
+  string kind = 2;
+  int64 start_us = 3;
+  int64 duration_ms = 4;
+  uint32 width = 5;
+  uint32 height = 6;
+  uint64 size_bytes = 7;
+  bool has_audio = 8;
+}
+
+message GetMediaToolsStatusRequest {}
+
+message MediaToolsStatus {
+  bool audio_clips_active = 1;
+  string audio_clips_source = 2;
+  bool video_active = 3;
+  string video_target = 4;
+  uint32 video_width = 5;
+  uint32 video_height = 6;
+  uint32 video_fps = 7;
+  uint32 replay_seconds_buffered = 8;
+  string output_dir = 9;
+  uint64 disk_used_bytes = 10;
+  uint64 disk_limit_bytes = 11;
+}
+
+service Media {
+  rpc StartScreenCapture(StartScreenCaptureRequest) returns (MediaStatus);
+  rpc StopScreenCapture(StopScreenCaptureRequest) returns (MediaStatus);
+  rpc CaptureFrame(CaptureFrameRequest) returns (CaptureFrameResponse);
+  rpc StartAudioCapture(StartAudioCaptureRequest) returns (MediaStatus);
+  rpc StopAudioCapture(StopAudioCaptureRequest) returns (MediaStatus);
+  rpc GetMediaStatus(GetMediaStatusRequest) returns (MediaStatus);
+  // Ferramentas (CONTRACTS §15).
+  rpc CaptureScreenshot(CaptureScreenshotRequest) returns (Screenshot);
+  rpc StartAudioClips(StartAudioClipsRequest) returns (MediaToolsStatus);
+  rpc StopAudioClips(StopAudioClipsRequest) returns (MediaToolsStatus);
+  rpc StartVideoClips(StartVideoClipsRequest) returns (MediaToolsStatus);
+  rpc StopVideoClips(StopVideoClipsRequest) returns (MediaToolsStatus);
+  rpc SaveReplay(SaveReplayRequest) returns (MediaFile);
+  rpc GetMediaToolsStatus(GetMediaToolsStatusRequest) returns (MediaToolsStatus);
+}
+
+// =====================================================================
+// Events
+// =====================================================================
+
+message SubscribeRequest {
+  // Vazio = todas as sessões.
+  string session = 1;
+  // Filtro por tipo; aceita prefixo com curinga ("entity.*"). Vazio = todos.
+  repeated string types = 2;
+  // Filtro por entidade (source ou target). Vazio = todas.
+  repeated string entity_ids = 3;
+  // Inclui um evento "entity.updated" por entidade alterada a cada tick.
+  bool include_entity_updates = 4;
+}
+
+service Events {
+  rpc Subscribe(SubscribeRequest) returns (stream Event);
+}
+
+// =====================================================================
+// Listening — ouvir o microfone e o som do jogo (CONTRACTS §23)
+//
+// Só quem iniciou o bridge pode usar: o Studio cria uma chave aleatória, passa ao processo do
+// bridge em MODBRIDGE_AUDIO_KEY e a manda no metadado "x-modbridge-audio-key" de cada chamada.
+// Sem a chave: PERMISSION_DENIED. Assim um script, a IA ou outro programa que fala com o Control
+// API não consegue ligar o microfone nem fingir que o usuário falou.
+//
+// O dispositivo fica aberto só enquanto a chamada Listen estiver aberta (e sem mudo). O áudio
+// fica em memória e vai só para quem abriu a chamada; nunca passa por Events nem pelo disco.
+// =====================================================================
+
+enum ListenSource {
+  LISTEN_SOURCE_UNSPECIFIED = 0;
+  LISTEN_SOURCE_MICROPHONE = 1;
+  // Só o processo do jogo da sessão (process loopback).
+  LISTEN_SOURCE_GAME = 2;
+}
+
+// Quão fácil o detector aceita um som como fala. Os limiares de cada fonte são diferentes.
+enum SpeechSensitivity {
+  SPEECH_SENSITIVITY_UNSPECIFIED = 0; // média
+  SPEECH_SENSITIVITY_LOW = 1;
+  SPEECH_SENSITIVITY_MEDIUM = 2;
+  SPEECH_SENSITIVITY_HIGH = 3;
+}
+
+// A primeira mensagem abre; as seguintes trocam os ajustes na hora. A fonte não muda.
+message ListenConfig {
+  ListenSource source = 1;
+  // Microfone: id de AudioDevice. Vazio = o padrão do Windows (e acompanha a troca).
+  string device_id = 2;
+  // Som do jogo: a sessão (vazio = a única conectada).
+  string session = 3;
+  // Volume de captação, -30 a 30 dB, com limitador (padrão 0).
+  optional float gain_db = 4;
+  // Disparo: nível a partir do qual o detector de fala é consultado, -80 a 0 dBFS (padrão -45).
+  optional float trigger_db = 5;
+  SpeechSensitivity sensitivity = 6;
+  // Voz somada mínima (padrão: pela sensibilidade).
+  optional uint32 min_speech_ms = 7;
+  // Pré-gravação (padrão 300).
+  optional uint32 pre_roll_ms = 8;
+  // Silêncio de FALA que encerra o trecho (padrão 700).
+  optional uint32 end_silence_ms = 9;
+  // Duração máxima de um trecho (padrão 15000, até 28000).
+  optional uint32 max_ms = 10;
+  // Só microfone: capta enquanto talk_key estiver apertada, em vez do disparo automático.
+  bool push_to_talk = 11;
+  // Código de tecla virtual do Windows (ex.: 0x56 = V).
+  uint32 talk_key = 12;
+  // Mudo: solta o dispositivo sem encerrar a chamada.
+  bool muted = 13;
+  // Só microfone: desconta do que ele capta o som que sai por este computador (o cancelamento de eco do Windows 11).
+  // Onde o Windows não oferece, abre do jeito comum.
+  bool cancel_echo = 14;
+}
+
+enum ListenState {
+  LISTEN_STATE_UNSPECIFIED = 0;
+  LISTEN_STATE_SILENCE = 1;
+  // Há volume, mas não é fala: ignorado.
+  LISTEN_STATE_NOISE = 2;
+  LISTEN_STATE_SPEECH = 3;
+  // Mudo: dispositivo solto.
+  LISTEN_STATE_MUTED = 4;
+  // Dispositivo desconectado ou indisponível; tentando de novo.
+  LISTEN_STATE_WAITING_DEVICE = 5;
+}
+
+// Dispositivo aberto (também depois de trocar ou voltar).
+message ListenOpened {
+  string device_id = 1;
+  string device_name = 2;
+}
+
+// Medidor, ~10 vezes por segundo.
+message ListenLevel {
+  float rms_db = 1;
+  float peak_db = 2;
+  ListenState state = 3;
+  float speech_probability = 4;
+  // O limitador está segurando o volume: captação alta demais.
+  bool limited = 5;
+}
+
+// Um trecho com fala: PCM s16le, 16 kHz, mono.
+message ListenSegment {
+  bytes pcm = 1;
+  uint32 duration_ms = 2;
+  uint32 voiced_ms = 3;
+  float speech_probability = 4;
+  float rms_db = 5;
+  // silence | max_duration | key_released | stopped
+  string reason = 6;
+}
+
+// O que foi ouvido e apagado sem virar trecho.
+message ListenDiscarded {
+  // noise | too_short | no_speech
+  string reason = 1;
+  uint32 duration_ms = 2;
+  float speech_probability = 3;
+  float rms_db = 4;
+}
+
+message ListenUpdate {
+  oneof kind {
+    ListenOpened opened = 1;
+    ListenLevel level = 2;
+    ListenSegment segment = 3;
+    ListenDiscarded discarded = 4;
+    // Aviso para a tela (dispositivo sumiu, acesso negado nas configurações do Windows...).
+    string problem = 5;
+  }
+}
+
+message ListAudioDevicesRequest {}
+
+message AudioDevice {
+  string id = 1;
+  string name = 2;
+  bool is_default = 3;
+}
+
+message ListAudioDevicesResponse {
+  repeated AudioDevice microphones = 1;
+}
+
+// Uma fala já transcrita, para virar evento: player.voice (microfone) ou hearing.speech (jogo).
+message HeardSpeech {
+  ListenSource source = 1;
+  string session = 2;
+  string text = 3;
+  // 0 a 1.
+  float confidence = 4;
+  uint32 duration_ms = 5;
+  string language = 6;
+  // Microfone: o jogador que falou (source_id do evento).
+  string player_id = 7;
+  // Microfone: ele apertou a tecla para falar (data "push_to_talk" do evento).
+  bool push_to_talk = 8;
+}
+
+message PublishHeardResponse {}
+
+service Listening {
+  rpc ListAudioDevices(ListAudioDevicesRequest) returns (ListAudioDevicesResponse);
+  rpc Listen(stream ListenConfig) returns (stream ListenUpdate);
+  rpc PublishHeard(HeardSpeech) returns (PublishHeardResponse);
+}

@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 06 — Memória da companheira (com IA)",
+  "description": "A companheira que lembra da aventura deste personagem (lugares, missões, escolhas nos diálogos) e CONVERSA sobre ela com a IA local: a memória vai no pedido, as ferramentas de memória (anotar, lembrar, guardar fato, opinião) e as da companheira (esperar, interagir, usar habilidade, mudar aparência — protocolo 1.9) ficam com a IA. Sem o motor, frases prontas e os comandos do chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "conversa",
+    "profiles": {
+      "conversa": { "model": "gemma-4-E4B-it", "device": "gpu:0", "preload": true, "timeoutMs": 30000, "maxTokens": 120, "temperature": 0.7 }
+    }
+  }
+}

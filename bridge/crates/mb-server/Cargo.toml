@@ -1,0 +1,22 @@
+[package]
+name = "mb-server"
+description = "ModBridge: servidor gRPC do Control API (named pipe/socket Unix + TCP)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+mb-media.workspace = true
+mb-peer.workspace = true
+tonic.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros", "io-util"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "rt", "rt-multi-thread", "sync", "time", "macros", "io-util"] }

@@ -1,0 +1,72 @@
+{
+  "receita": "abrigo_noturno",
+  "descricao": "Abrigo para a noite: junta 9 blocos (terra ou pedra), fecha um abrigo 1x1 em volta (4 lados e teto), espera o dia e abre de novo.",
+  "objetivo": "Passar a noite num abrigo",
+  "passos": [
+    {
+      "id": "blocos",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "terra",
+        "quantidade": 9
+      },
+      "descricao": "Juntar 9 blocos para o abrigo",
+      "pular_se": [
+        "tem:blocos>=9"
+      ],
+      "prazo_s": 240,
+      "alternativas": [
+        {
+          "id": "blocos_pedra",
+          "habilidade": "obter",
+          "args": {
+            "alvo": "pedra",
+            "quantidade": 9
+          },
+          "descricao": "Juntar 9 pedras para o abrigo"
+        }
+      ]
+    },
+    {
+      "id": "fechar",
+      "habilidade": "colocar",
+      "args": {
+        "bloco": "blocos",
+        "onde": "cercar"
+      },
+      "descricao": "Fechar o abrigo em volta",
+      "pular_se": [
+        "abrigado"
+      ]
+    },
+    {
+      "id": "esperar",
+      "habilidade": "esperar",
+      "args": {
+        "segundos": 600,
+        "ate": "!escuro"
+      },
+      "descricao": "Esperar amanhecer",
+      "pular_se": [
+        "!escuro"
+      ],
+      "prazo_s": 660
+    },
+    {
+      "id": "abrir",
+      "habilidade": "minerar",
+      "args": {
+        "alvo": "abrigo"
+      },
+      "descricao": "Abrir o abrigo e recolher os blocos"
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 4
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

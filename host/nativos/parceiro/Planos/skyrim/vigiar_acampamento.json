@@ -1,0 +1,40 @@
+// vigiar_acampamento — receita da Companheira no Skyrim (Planos/skyrim/: só vale no Skyrim). Editável no Studio; no
+// nativo vinculado, "tornar seu" para editar.
+// Acampa: fica passeando perto (o sandbox do wait, protocolo 1.9) por {segundos} e depois volta a seguir. Se uma luta
+// começar, o reflexo/combate vem antes (a companheira larga o passeio para defender) e o plano retoma depois.
+{
+  "receita": "vigiar_acampamento",
+  "descricao": "Acampar e vigiar por um tempo (passeando perto) e depois voltar a seguir o dono.",
+  "objetivo": "Vigiar o acampamento",
+  "padroes": { "segundos": 120 },
+  "passos": [
+    {
+      "id": "perto",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Chegar perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 60
+    },
+    {
+      "id": "avisar",
+      "habilidade": "falar",
+      "args": { "texto": "Vou ficar de olho por aqui." },
+      "descricao": "Avisar que vai vigiar"
+    },
+    {
+      "id": "vigiar",
+      "habilidade": "vaguear",
+      "args": { "segundos": "{segundos}", "raio": 8 },
+      "descricao": "Vigiar passeando por perto",
+      "prazo_s": 1900
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar a seguir você",
+      "prazo_s": 90
+    }
+  ]
+}

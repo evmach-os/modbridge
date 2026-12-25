@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Clipes de áudio",
+  "description": "Clipes do áudio do jogo separados por silêncio; mostra duração e nível de cada um e usa os bytes do WAV que vêm no evento (include_data).",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

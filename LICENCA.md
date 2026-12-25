@@ -1,0 +1,53 @@
+# Licença do ModBridge
+
+Copyright (C) 2026 EvMach
+
+O ModBridge tem **licença dupla**. Escolha uma:
+
+1. **AGPL-3.0** (`AGPL-3.0-only`), no arquivo [LICENSE](LICENSE). É livre e gratuita, também para uso comercial. Quem distribui
+   o programa, modificado ou não, ou oferece uma versão modificada pela rede, precisa entregar o código-fonte dela sob a mesma
+   licença.
+2. **Licença comercial da EvMach**, para quem quer usar o código num produto fechado, sem as obrigações da AGPL. **Valores e
+   condições sob consulta**, combinados caso a caso; só vale com contrato assinado pela EvMach. Para pedir,
+   abra uma [issue](https://github.com/evmach-os/modbridge/issues/new/choose) com o assunto "Licença comercial", sem dados confidenciais.
+
+Este resumo não substitui o texto das licenças.
+
+## Permissões adicionais
+
+Com base na seção 7 da AGPL-3.0, a EvMach acrescenta estas permissões ao código dela neste repositório:
+
+- **Jogos e carregadores:** é permitido combinar e distribuir os mods do ModBridge com os jogos para os quais foram feitos e com os
+  carregadores que eles usam (Fabric, SKSE64), cada um sob a própria licença.
+- **WebView2:** é permitido combinar e distribuir o Studio com o WebView2 da Microsoft.
+- **O que você cria é seu:** scripts, projetos, personagens e avatares feitos com o ModBridge não ficam sob a AGPL só por usarem a
+  API pública ou por terem sido criados no Studio.
+- **Exemplos e modelos de projeto** (`host/examples/`, `host/scripts/` e os que o Studio cria) podem ser copiados, mudados e
+  distribuídos sem nenhuma condição.
+- **Programas que só conversam com o ModBridge** pelo Control API, pelo Game Link ou pelo MCP são obras separadas. Os contratos em
+  `proto/` podem ser copiados em qualquer programa, mantendo o aviso de copyright.
+
+
+Quem modifica o programa pode manter ou retirar estas permissões na própria versão.
+
+## O que não está incluído
+
+- **Terceiros:** veja [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md). A extensão do Blender (`tools/mb-blender`) é
+  GPL-3.0-or-later, como o Blender exige. Nenhum arquivo dos jogos está neste repositório.
+- **Marca:** o nome EvMach, os logotipos e os ícones não são licenciados pela AGPL. Uma versão modificada precisa de outro nome
+  e outro logotipo.
+
+## Sem garantia e limite de responsabilidade
+
+O ModBridge é entregue **"como está", sem garantia de nenhum tipo**, expressa ou implícita, inclusive de funcionamento, de adequação
+a um uso ou de compatibilidade com um jogo. **Você usa por sua conta e risco.** Até onde a lei permitir, a EvMach, os autores e quem
+contribui não respondem por danos ligados ao uso, ao mau uso ou à impossibilidade de usar o programa. Isso inclui, por exemplo:
+
+- saves, mundos, configurações ou arquivos perdidos ou corrompidos: **faça cópias antes de usar**;
+- suspensão ou banimento de contas, jogos ou servidores: confira antes as regras de cada um;
+- travamentos, incompatibilidades ou falhas do jogo, do Windows ou do equipamento;
+- mods, scripts, projetos, modelos e avatares feitos ou distribuídos por outras pessoas;
+- o que uma inteligência artificial disser, criar ou fizer pelo programa.
+
+Este resumo explica as **seções 15 e 16 da AGPL-3.0**, que valem por inteiro, e não afasta direitos que a lei não permite afastar.
+Garantia ou suporte só existem se a EvMach os assumir por escrito, em contrato.

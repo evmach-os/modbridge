@@ -1,0 +1,209 @@
+// ModBridge — Game Link, entre o shim dentro do jogo e o bridge.
+//
+// Transporte: TCP local 127.0.0.1:47800. Cada mensagem é um protobuf com
+// prefixo de tamanho varint (writeDelimitedTo / encode_length_delimited).
+// O shim envia ShimMessage; o bridge envia BridgeMessage.
+//
+// Fluxo:
+//  1. O shim conecta e envia Hello (primeira mensagem, obrigatória).
+//  2. O bridge responde HelloAck. accepted = false (ex.: major diferente)
+//     encerra a conexão; o shim registra o motivo e tenta de novo depois.
+//  3. O bridge manda Command; o shim enfileira e aplica no tick do jogo e
+//     responde CommandResult com o mesmo request_id.
+//  4. A cada tick em que algo mudou (entidade, mundo ou evento), o shim manda um
+//     TickSnapshot só com o que mudou (delta), com os eventos do tick agrupados
+//     no mesmo frame. Tick sem mudança não gera mensagem. `seq` só cresce dentro
+//     de uma conexão. Um lado que não acompanha entidades (ex.: o lado cliente do
+//     Minecraft) pode não mandar snapshot nenhum.
+//  5. LinkPing/LinkPong em qualquer direção, respondidos na thread de rede
+//     (nunca esperam o tick). O bridge manda LinkPing a cada
+//     HelloAck.heartbeat_interval_ms; sem nenhuma mensagem por
+//     HelloAck.link_timeout_ms, o lado que espera derruba a conexão.
+//  6. O shim reconecta sozinho com backoff (0,5 s até 5 s).
+syntax = "proto3";
+
+package modbridge.v1;
+
+import "modbridge/v1/common.proto";
+import "modbridge/v1/control.proto";
+import "modbridge/v1/coop.proto";
+
+option csharp_namespace = "ModBridge.Protocol.V1";
+option java_package = "com.evmach.modbridge.protocol.v1";
+option java_multiple_files = true;
+
+message Hello {
+  ProtocolVersion protocol_version = 1;
+  // Identificador do jogo, ex.: "minecraft", "bg3", "witcher3", "cyberpunk".
+  string game = 2;
+  string game_version = 3;
+  Side side = 4;
+  // Mesmo valor para todas as conexões do mesmo processo do jogo; o bridge
+  // junta conexões com o mesmo (game, instance_id) numa única sessão.
+  string instance_id = 5;
+  repeated Capability capabilities = 6;
+  string shim_version = 7;
+  uint32 process_id = 8;
+  map<string, Value> extra = 15;
+}
+
+message HelloAck {
+  bool accepted = 1;
+  string session_id = 2;
+  string reason = 3;
+  ProtocolVersion protocol_version = 4;
+  string bridge_version = 5;
+  uint32 heartbeat_interval_ms = 6;
+  uint32 link_timeout_ms = 7;
+}
+
+message LinkPing {
+  uint64 nonce = 1;
+  int64 sent_us = 2;
+}
+
+message LinkPong {
+  uint64 nonce = 1;
+  int64 sent_us = 2;
+}
+
+message Goodbye {
+  string reason = 1;
+}
+
+// Pede ao shim que o próximo TickSnapshot seja completo (full = true).
+message ResyncRequest {}
+
+// Protocolo 1.1: o shim troca as capacidades declaradas deste link em tempo de execução (ex.:
+// o lado cliente do Minecraft entrou num servidor multiplayer com ModBridge e ganhou, por
+// permissão do servidor, operações que são repassadas a ele). Substitui a lista inteira.
+message CapabilitiesUpdate {
+  repeated Capability capabilities = 1;
+  // Motivo legível (ex.: "entrou no servidor X", "permissões recarregadas").
+  string reason = 2;
+  map<string, Value> extra = 15;
+}
+
+// Comando genérico. Usa as mesmas mensagens do Control API (mesmo vocabulário).
+message Command {
+  uint64 request_id = 1;
+  // Tempo máximo que o bridge espera o resultado.
+  int64 timeout_ms = 2;
+  oneof op {
+    GetPlayersRequest get_players = 10;
+    SetMovementRequest set_movement = 11;
+    LookRequest look = 12;
+    JumpRequest jump = 13;
+    TeleportRequest teleport = 14;
+    UseItemRequest use_item = 15;
+    AttackRequest attack = 16;
+    ChatRequest chat = 17;
+    // Protocolo 1.3: inventário do protagonista.
+    GetInventoryRequest get_inventory = 18;
+    SelectSlotRequest select_slot = 19;
+    SwapHandsRequest swap_hands = 60;
+    // Protocolo 1.7: piloto automático do protagonista (a ação diz o lado: ver CONTRACTS §20).
+    PlayerTaskRequest player_task = 61;
+
+    GetWorldRequest get_world = 20;
+    SetTimeRequest set_time = 21;
+    SetWeatherRequest set_weather = 22;
+    SetBlockRequest set_block = 23;
+    SpawnEntityRequest spawn_entity = 24;
+    DespawnRequest despawn = 25;
+    SetEntityParametersRequest set_entity_parameters = 26;
+    // Protocolo 1.8: leitura de blocos (resultado no payload `blocks`).
+    GetBlocksRequest get_blocks = 27;
+    // Protocolo 1.9 (complemento): objetos por perto (resultado no payload `objects`).
+    GetObjectsRequest get_objects = 28;
+
+    ListNpcsRequest list_npcs = 30;
+    GetNpcRequest get_npc = 31;
+    MoveToRequest move_to = 32;
+    FollowRequest follow = 33;
+    AttackTargetRequest attack_target = 34;
+    LookAtRequest look_at = 35;
+    PlayAnimationRequest play_animation = 36;
+    SayRequest say = 37;
+
+    SpawnCompanionRequest spawn_companion = 40;
+    ListCompanionsRequest list_companions = 41;
+    ControlCompanionRequest control_companion = 42;
+    DespawnCompanionRequest despawn_companion = 43;
+    // Protocolo 1.4.
+    GetCompanionInventoryRequest get_companion_inventory = 44;
+
+    GetPerceptionRequest get_perception = 50;
+    SetPerceptionParamsRequest set_perception_params = 51;
+
+    // Protocolo 1.11: primitivas do co-op (CONTRACTS §26).
+    CoopRequest coop = 62;
+  }
+}
+
+message CommandResult {
+  uint64 request_id = 1;
+  ResultCode code = 2;
+  string message = 3;
+  oneof payload {
+    CommandReply reply = 10;
+    GetPlayersResponse players = 11;
+    ListNpcsResponse npcs = 12;
+    EntityState entity = 13;
+    WorldState world = 14;
+    PerceptionReport perception = 15;
+    ListCompanionsResponse companions = 16;
+    // Protocolo 1.3.
+    InventoryState inventory = 17;
+    // Protocolo 1.8.
+    BlocksResponse blocks = 18;
+    // Protocolo 1.9 (complemento).
+    ObjectsResponse objects = 19;
+  }
+}
+
+// Delta de um tick (só o que mudou, por entidade). O primeiro snapshot de um lado
+// que acompanha entidades e o seguinte a um ResyncRequest vêm com full = true.
+message TickSnapshot {
+  uint64 seq = 1;
+  int64 game_time_ms = 2;
+  bool full = 3;
+  // Entidades novas ou alteradas, com o estado completo de cada uma.
+  repeated EntityState entities = 4;
+  // IDs de entidades que deixaram de existir ou saíram do alcance.
+  repeated string removed = 5;
+  // Presente só quando o mundo mudou (ou em snapshot completo).
+  WorldState world = 6;
+  // Eventos do tick, agrupados.
+  repeated Event events = 7;
+  Side side = 8;
+}
+
+// jogo -> bridge
+message ShimMessage {
+  oneof msg {
+    Hello hello = 1;
+    CommandResult result = 2;
+    TickSnapshot snapshot = 3;
+    LinkPing ping = 4;
+    LinkPong pong = 5;
+    Goodbye goodbye = 6;
+    CapabilitiesUpdate capabilities = 7;
+    // Protocolo 1.11: poses das entidades compartilhadas (sem resposta).
+    CoopPoseFrame coop_poses = 8;
+  }
+}
+
+// bridge -> jogo
+message BridgeMessage {
+  oneof msg {
+    HelloAck hello_ack = 1;
+    Command command = 2;
+    LinkPing ping = 3;
+    LinkPong pong = 4;
+    ResyncRequest resync = 5;
+    Goodbye goodbye = 6;
+    // Protocolo 1.11: poses recebidas de outro computador (sem resposta).
+    CoopPoseFrame coop_poses = 7;
+  }
+}

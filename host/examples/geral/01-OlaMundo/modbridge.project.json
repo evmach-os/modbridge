@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Olá, mundo",
+  "description": "O primeiro projeto: uma ação principal que cumprimenta, conta os ticks e mostra o chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

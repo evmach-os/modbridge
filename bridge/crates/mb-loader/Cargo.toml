@@ -1,0 +1,13 @@
+[package]
+name = "mb-loader"
+description = "ModBridge: base do carregador próprio (proxy DLL, pattern scan, hooks) para BG3, Witcher 3 e Cyberpunk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Sem dependências por enquanto: o scanner de padrões é Rust puro.
+# TODO(fase-8, comum): adicionar `windows` (workspace) com as features de
+# LibraryLoader/Memory/ProcessStatus quando a proxy DLL e os hooks forem implementados.
+[dependencies]

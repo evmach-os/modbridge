@@ -1,0 +1,26 @@
+{
+  "sobre": "Os 20 pedidos fixos de \"Criar mod\" (PLANO-EVOLUCAO-MULTIPLAYER.md, seção 8). Não mude o texto entre uma medição e outra: o número só compara modelos se o pedido for o mesmo. Rodar: host/tools/ModBridge.ModEval. \"confere\" é o que olhar no jogo para marcar se funcionou.",
+  "respostaPadrao": "Decida você o que for mais simples.",
+  "pedidos": [
+    { "id": "s01", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando anoitecer, escreva no chat \"Cuidado, já é noite\".", "confere": ["A mensagem aparece uma vez por noite", "Não repete durante a mesma noite"] },
+    { "id": "s02", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando eu escrever \"oi\" no chat, responda \"Olá, aventureiro!\".", "confere": ["Responde ao oi", "Não responde às próprias mensagens"] },
+    { "id": "s03", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando eu escrever \"sol\" no chat, tire a chuva.", "confere": ["Com chuva, escrever sol limpa o tempo"] },
+    { "id": "s04", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando eu escrever \"dia\" no chat, mude a hora para de manhã.", "confere": ["De noite, escrever dia amanhece"] },
+    { "id": "s05", "nivel": "simples", "jogo": "minecraft", "pedido": "Avise no chat quando a minha vida ficar abaixo da metade.", "confere": ["Avisa ao cair abaixo da metade", "Avisa de novo só depois de a vida subir e cair outra vez"] },
+    { "id": "s06", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando eu escrever \"casa\" no chat, me teleporte para o lugar em que eu estava quando o mod começou.", "confere": ["Volta ao lugar do começo", "Não teleporta sem o pedido"] },
+    { "id": "s07", "nivel": "simples", "jogo": "skyrim", "pedido": "Mostre um aviso na tela quando começar a chover.", "confere": ["O aviso aparece quando o clima vira chuva", "Uma vez por chuva"] },
+    { "id": "s08", "nivel": "simples", "jogo": "skyrim", "pedido": "Quando eu entrar num lugar novo, mostre o nome dele na tela.", "confere": ["O nome aparece ao entrar", "O nome está certo"] },
+    { "id": "s09", "nivel": "simples", "jogo": "skyrim", "pedido": "Conte quantas criaturas morrem perto de mim e mostre o total a cada cinco.", "confere": ["Avisa na quinta e na décima", "A conta está certa"] },
+    { "id": "s10", "nivel": "simples", "jogo": "vrchat", "pedido": "A cada cinco minutos, escreva no chat que horas são.", "confere": ["A mensagem sai a cada cinco minutos", "A hora é a do computador"] },
+    { "id": "m01", "nivel": "medio", "jogo": "minecraft", "pedido": "Quero um vendedor de poções que só aparece à noite, perto de mim, e vai embora quando amanhece.", "confere": ["Um vendedor surge à noite e some de manhã", "Nunca há dois ao mesmo tempo", "O cartão diz que não há janela de loja"] },
+    { "id": "m02", "nivel": "medio", "jogo": "minecraft", "pedido": "Quando um creeper chegar a menos de dez blocos de mim, avise no chat de que lado ele vem.", "confere": ["O lado está certo", "Não enche o chat enquanto o creeper continua perto"] },
+    { "id": "m03", "nivel": "medio", "jogo": "minecraft", "pedido": "Faça um lobo que me segue e ataca os monstros que chegarem perto.", "confere": ["O lobo segue", "Ataca monstro e não ataca o jogador"] },
+    { "id": "m04", "nivel": "medio", "jogo": "minecraft", "pedido": "Quando eu escrever \"ponte\" no chat, coloque cinco blocos de madeira na minha frente, na altura do chão.", "confere": ["Cinco blocos em linha, para onde o jogador olha", "Não troca blocos que já existem"] },
+    { "id": "m05", "nivel": "medio", "jogo": "minecraft", "pedido": "Guarde os lugares que eu marcar escrevendo \"marcar mina\" e diga a distância quando eu escrever \"onde mina\". Tem que lembrar depois de fechar o jogo.", "confere": ["A distância está certa", "Lembra depois de parar e rodar de novo"] },
+    { "id": "m06", "nivel": "medio", "jogo": "skyrim", "pedido": "Quando a minha vida estiver baixa durante uma luta, mude o tempo para tempestade; quando eu me curar, volte ao tempo limpo.", "confere": ["A tempestade vem com a vida baixa", "O tempo limpa depois da cura", "Não fica trocando sem parar"] },
+    { "id": "m07", "nivel": "medio", "jogo": "skyrim", "pedido": "Quero uma companheira que me segue de dia e fica esperando onde estiver à noite.", "confere": ["Segue de dia", "Espera à noite", "Só uma companheira"] },
+    { "id": "d01", "nivel": "dificil", "jogo": "minecraft", "pedido": "Um guarda que patrulha entre quatro pontos que eu marco pelo chat, persegue monstros que vir e volta para a patrulha depois.", "confere": ["Marca os quatro pontos", "Persegue e volta", "Continua depois de rodar de novo"] },
+    { "id": "d02", "nivel": "dificil", "jogo": "minecraft", "pedido": "Ondas de zumbis: escrevo \"começar\" e vêm três; a cada onda vencida vêm mais dois, até a quinta. No fim mostre quanto tempo levei. Escrever \"parar\" cancela e tira os zumbis.", "confere": ["As ondas crescem certo", "A onda só acaba com todos mortos", "Parar limpa tudo"] },
+    { "id": "d03", "nivel": "dificil", "jogo": "skyrim", "pedido": "Uma companheira com personalidade, que comenta com a IA local os lugares em que entramos e lembra deles nas conversas seguintes.", "confere": ["Comenta o lugar certo", "Lembra em outra sessão", "Não trava o jogo enquanto pensa"] }
+  ]
+}

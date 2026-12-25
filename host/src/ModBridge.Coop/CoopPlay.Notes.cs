@@ -1,0 +1,420 @@
+using ModBridge.Coop.Rules;
+using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
+
+namespace ModBridge.Coop;
+
+// O que cada mensagem faz, e os eventos do jogo daqui.
+public sealed partial class CoopPlay
+{
+    private const int MaxChat = 300;
+
+    /// <summary>Convidado: os inimigos que o host anunciou.</summary>
+    private readonly Dictionary<uint, EnemyInfo> _enemyInfo = [];
+    private readonly Dictionary<uint, int> _bindTries = [];
+    private DateTimeOffset _weatherAt;
+
+    // Vai do convidado para todos, passando pelo host.
+    private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote;
+
+    /// <summary>Host: o que um convidado pode dizer, já limpo. Nulo = descartar.</summary>
+    private CoopNote? Accept(CoopNote note)
+    {
+        var mine = (uint key) => CoopKeys.IsPerson(key) && CoopKeys.PeerOf(key) == note.From;
+        return note switch
+        {
+            EquipNote n => mine(n.Key) && n.Worn is { Count: <= 32 } ? n : null,
+            ActionNote n => mine(n.Key) ? n : null,
+            HitNote n => mine(n.By) ? n : null,
+            ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "" },
+            WhereNote n => double.IsFinite(n.X + n.Y + n.Z) && n.World is not null ? n : null,
+            ChatNote n => Clean(n.Text) is { Length: > 0 } text ? n with { Text = text } : null,
+            DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote => note,
+            _ => null, // só o host diz isto
+        };
+    }
+
+    private static string Clean(string? text)
+    {
+        var clean = new string((text ?? "").Where(c => !char.IsControl(c)).Take(MaxChat).ToArray());
+        return clean.Trim();
+    }
+
+    private async Task ReceiveAsync(CoopNote note, CancellationToken ct)
+    {
+        switch (note)
+        {
+            // ---- de cada um, para todos
+            case ProfileNote n:
+                var before = _profiles.GetValueOrDefault(n.From);
+                _profiles[n.From] = n;
+                if (n.From != Self && before is not null && before with { From = n.From } != n)
+                {
+                    await RemovePuppetAsync(CoopKeys.Player(n.From), ct).ConfigureAwait(false);
+                    await RemovePuppetAsync(CoopKeys.Companion(n.From), ct).ConfigureAwait(false);
+                }
+
+                break;
+            case WhereNote n when n.From != Self:
+                _where[n.From] = n;
+                if (_puppets.Contains(CoopKeys.Player(n.From)))
+                {
+                    await DoAsync(new CoopRequest { Life = new CoopLife { Key = CoopKeys.Player(n.From), Health = Math.Clamp(n.Health, 0, 1) * 100, MaxHealth = 100 } }, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case EquipNote n:
+                _equip[n.Key] = n;
+                if (n.From != Self && _puppets.Contains(n.Key))
+                {
+                    await EquipAsync(n, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case ActionNote n when n.From != Self && _puppets.Contains(n.Key):
+                await DoAsync(new CoopRequest { PuppetAction = new CoopPuppetAction { Key = n.Key, Action = n.Action, Hand = n.Hand ?? "" } }, ct).ConfigureAwait(false);
+                break;
+            case DoorNote n when n.From != Self && n.World == _where.GetValueOrDefault(Self)?.World:
+                await DoAsync(new CoopRequest { Door = new CoopDoor { EntityId = n.Id, Open = n.Open } }, ct).ConfigureAwait(false);
+                break;
+            case ChatNote n:
+                Line(NameOf(n.From), n.Text);
+                if (n.From != Self)
+                {
+                    await TryAsync("conversa no jogo", () => _game.NoticeAsync($"{NameOf(n.From)}: {n.Text}", ct)).ConfigureAwait(false);
+                }
+
+                break;
+
+            // ---- do host, para cada um
+            case NoticeNote n:
+                await SayAsync(n.Text, ct).ConfigureAwait(false);
+                break;
+            case RulesNote n:
+                _options = n.Options.Clean();
+                break;
+            case SkyNote n when !IsHost:
+                await SkyAsync(n, ct).ConfigureAwait(false);
+                break;
+            case EnemiesNote n when !IsHost:
+                foreach (var enemy in n.Enemies.Take(128))
+                {
+                    _enemyInfo[enemy.Key] = enemy;
+                    await LifeAsync(enemy, ct).ConfigureAwait(false);
+                }
+
+                await LinkEnemiesAsync(ct).ConfigureAwait(false);
+                break;
+            case LivesNote n when !IsHost:
+                foreach (var life in n.Lives)
+                {
+                    if (_enemyInfo.TryGetValue(life.Key, out var enemy))
+                    {
+                        _enemyInfo[life.Key] = enemy = enemy with { Health = life.Health, MaxHealth = life.MaxHealth, Dead = life.Dead };
+                        await LifeAsync(enemy, ct).ConfigureAwait(false);
+                    }
+                }
+
+                break;
+            case GoneNote n when !IsHost:
+                foreach (var key in n.Keys)
+                {
+                    _enemyInfo.Remove(key);
+                    await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case HurtNote n:
+                await HurtAsync(n, ct).ConfigureAwait(false);
+                break;
+            case DownedNote n:
+                await DownedAsync(n, ct).ConfigureAwait(false);
+                break;
+            case RiseNote n:
+                await RiseAsync(n, ct).ConfigureAwait(false);
+                break;
+            case VisitAnswerNote n:
+                await VisitAnsweredAsync(n, ct).ConfigureAwait(false);
+                break;
+            case OfferNote or OwnNote or GrantNote or DroppedNote or DropsGoneNote:
+                await LootNoteAsync(note, ct).ConfigureAwait(false);
+                break;
+            default:
+                if (IsHost)
+                {
+                    await DecideAsync(note, ct).ConfigureAwait(false);
+                }
+
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------ o jogo daqui avisou
+
+    private async Task GameEventAsync(GameEvent e, CancellationToken ct)
+    {
+        switch (e.Type)
+        {
+            case EventTypes.CoopHit:
+                await HitAsync(e, ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopLootRequested when e.SourceId == _playerId || e.SourceId.Length == 0:
+                await ActivatedAsync(e.TargetId, ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopItemDropped:
+                await ItemDroppedAsync(e, ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopEquipment when _keys.TryGetValue(e.SourceId, out var key) && Mine(key):
+                var worn = e.Data.TryGetValue("worn", out var list) ? list.AsStringList() : [];
+                await ToAllAsync(new EquipNote(key, [.. worn.Take(32)], Text(e.Data, "main_hand"), Text(e.Data, "off_hand")), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopAction when _keys.TryGetValue(e.SourceId, out var key) && Mine(key):
+                await ToAllAsync(new ActionNote(key, Text(e.Data, "action"), Text(e.Data, "hand")), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopDoor when _where.TryGetValue(Self, out var at) && (_near || IsHost):
+                await ToAllAsync(new DoorNote(at.World, e.SourceId, Flag(e.Data, "open") == true), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopDowned:
+                await ToHostAsync(new FellNote(), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopGotoRequested:
+                await AskVisitAsync(ct).ConfigureAwait(false);
+                break;
+            case EventTypes.PlayerChat when e.SourceId == _playerId:
+                var text = Text(e.Data, "message").Trim();
+                if (text.StartsWith("!sala ", StringComparison.OrdinalIgnoreCase))
+                {
+                    await SendChatAsync(text["!sala ".Length..], ct).ConfigureAwait(false);
+                }
+                else if (text.Equals("!host", StringComparison.OrdinalIgnoreCase))
+                {
+                    await AskVisitAsync(ct).ConfigureAwait(false);
+                }
+
+                break;
+        }
+    }
+
+    // É daqui (jogador, companheira ou, no host, um inimigo dele)?
+    private bool Mine(uint key) => CoopKeys.PeerOf(key) == Self && !_puppets.Contains(key);
+
+    private async Task SendChatAsync(string text, CancellationToken ct)
+    {
+        text = Clean(text);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        if (!IsHost)
+        {
+            Line(NameOf(Self), text); // o host repassa aos outros, não de volta
+        }
+
+        await ToAllAsync(new ChatNote(text), ct).ConfigureAwait(false);
+        Refresh();
+    }
+
+    /// <summary>Um golpe em alguém que é de outro computador. Aqui não tirou vida: quem decide é o host.</summary>
+    private async Task HitAsync(GameEvent e, CancellationToken ct)
+    {
+        if (!_keys.TryGetValue(e.SourceId, out var victim))
+        {
+            return;
+        }
+
+        var amount = Number(e.Data, "amount");
+        var cause = Text(e.Data, "cause");
+        var attacker = _keys.GetValueOrDefault(e.TargetId);
+        if (attacker != 0 && CoopKeys.IsPerson(attacker) && Mine(attacker))
+        {
+            await ToHostAsync(new HitNote(victim, attacker, amount, cause), ct).ConfigureAwait(false);
+        }
+        else if (IsHost && CoopKeys.IsPerson(victim) && !CoopKeys.IsPerson(attacker) && amount > 0 && !_downs.IsDown(CoopKeys.PeerOf(victim)))
+        {
+            // Um inimigo do host acertou o boneco de um amigo: o dano é dele, no jogo dele.
+            await ToPeerAsync(CoopKeys.PeerOf(victim), new HurtNote(victim, Math.Min(amount, HitRules.MaxAmount) * _options.EnemyDamage, cause), ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task HurtAsync(HurtNote n, CancellationToken ct)
+    {
+        var entity = n.Key == CoopKeys.Player(Self) ? "" : n.Key == CoopKeys.Companion(Self) ? _companionId : null;
+        if (entity is null || (entity.Length == 0 && _down.ContainsKey(Self)) || !(n.Amount > 0))
+        {
+            return;
+        }
+
+        await DoAsync(new CoopRequest { Life = new CoopLife { EntityId = entity, Damage = n.Amount, DamageKind = n.Cause ?? "" } }, ct).ConfigureAwait(false);
+    }
+
+    // ------------------------------------------------------------ quedas
+
+    private async Task DownedAsync(DownedNote n, CancellationToken ct)
+    {
+        var before = _down;
+        _down = n.Seconds;
+        foreach (var peer in before.Keys.Union(_down.Keys).Where(p => p != Self && before.ContainsKey(p) != _down.ContainsKey(p)))
+        {
+            var down = _down.ContainsKey(peer);
+            await SayAsync(down ? $"{NameOf(peer)} caiu: chegue perto e ative para levantar." : $"{NameOf(peer)} não está mais caído.", ct).ConfigureAwait(false);
+            if (_entities.TryGetValue(CoopKeys.Player(peer), out var entity))
+            {
+                await LockAsync(entity, down, ct).ConfigureAwait(false); // ativar um caído = ajudar
+            }
+        }
+    }
+
+    private async Task RiseAsync(RiseNote n, CancellationToken ct)
+    {
+        var life = new CoopLife { EntityId = _playerId, Dead = !n.Up };
+        if (n.Up)
+        {
+            var max = (await _game.PlayerAsync(ct).ConfigureAwait(false)).MaxHealth;
+            (life.Health, life.MaxHealth) = (Math.Max(1, max * Math.Clamp(n.Health, 0.05, 1)), 0);
+        }
+
+        await DoAsync(new CoopRequest { Life = life }, ct).ConfigureAwait(false);
+    }
+
+    // ------------------------------------------------------------ hora e clima do host
+
+    private async Task SkyAsync(SkyNote n, CancellationToken ct)
+    {
+        var here = await _game.WorldAsync(ct).ConfigureAwait(false);
+        if (n.DayLengthMs > 0 && here.DayLengthMs == n.DayLengthMs)
+        {
+            var off = Math.Abs(here.TimeOfDayMs - n.TimeOfDayMs) % n.DayLengthMs;
+            if (Math.Min(off, n.DayLengthMs - off) > 60_000) // 1 minuto do jogo
+            {
+                await _game.SetTimeAsync(n.TimeOfDayMs, ct).ConfigureAwait(false);
+            }
+        }
+
+        // O clima é da região: longe do host cada um vê o seu. Trocar leva uns segundos no jogo, então não insiste.
+        if (_near && Flag(here.Extra, "interior") != true && n.World == here.World && WeatherOf(here) != n.Weather && Now - _weatherAt > TimeSpan.FromSeconds(15))
+        {
+            _weatherAt = Now;
+            await _game.SetWeatherAsync(n.Weather, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static string WeatherOf(WorldState w) => Text(w.Extra, "weather_form") is { Length: > 0 } form ? form : w.Weather;
+
+    // ------------------------------------------------------------ convidado: os inimigos do host
+
+    private Task LifeAsync(EnemyInfo e, CancellationToken ct) =>
+        _puppets.Contains(e.Key)
+            ? TryAsync("vida do inimigo", async () =>
+            {
+                await DoAsync(new CoopRequest { Life = new CoopLife { Key = e.Key, Health = e.Health, MaxHealth = e.MaxHealth, Dead = e.Dead } }, ct).ConfigureAwait(false);
+                if (e.Dead && _entities.TryGetValue(e.Key, out var body))
+                {
+                    await LockAsync(body, true, ct).ConfigureAwait(false);
+                }
+            })
+            : Task.CompletedTask;
+
+    // Na região do host, cada inimigo dele é ligado ao mesmo inimigo daqui; se ele não existe (nasceu na partida, ou aqui já
+    // morreu), vira um boneco. Fora da região, os daqui voltam a ser do jogo.
+    private async Task LinkEnemiesAsync(CancellationToken ct)
+    {
+        if (!_near)
+        {
+            foreach (var key in _enemyInfo.Keys.Where(_puppets.Contains).ToList())
+            {
+                await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        var world = _where.GetValueOrDefault(Self)?.World;
+        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && e.World == world).ToList();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        var here = (await _game.NpcsAsync(ct).ConfigureAwait(false)).ToDictionary(n => n.Id, StringComparer.Ordinal);
+        foreach (var e in missing)
+        {
+            var linked = !e.Dynamic && here.TryGetValue(e.Id, out var local) && local.Alive && await TryAsync($"ligar {e.Name}", async () =>
+            {
+                await DoAsync(new CoopRequest { PuppetBind = new CoopPuppetBind { Key = e.Key, EntityId = e.Id } }, ct).ConfigureAwait(false);
+                _puppets.Add(e.Key);
+                Map(e.Key, e.Id);
+            }).ConfigureAwait(false);
+
+            // O que devia existir aqui ganha alguns segundos para o jogo carregar.
+            if (!linked && (e.Dynamic || (here.TryGetValue(e.Id, out var body) && !body.Alive) || (_bindTries[e.Key] = _bindTries.GetValueOrDefault(e.Key) + 1) > 8))
+            {
+                linked = await TryAsync($"criar {e.Name}", () => SpawnAsync(
+                    new CoopPuppetSpawn { Key = e.Key, Name = e.Name, Base = e.Base, Position = new Vec3(e.X, e.Y, e.Z) }, ct)).ConfigureAwait(false);
+            }
+
+            if (linked)
+            {
+                _bindTries.Remove(e.Key);
+                await TryAsync("dano do host", () => DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[e.Key], Enabled = true } }, ct)).ConfigureAwait(false);
+                await LifeAsync(e, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
+    {
+        _bindTries.Remove(key);
+        if (_entities.TryGetValue(key, out var entity) && _puppets.Contains(key))
+        {
+            await TryAsync("dano local", () => DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = entity, Enabled = false } }, ct)).ConfigureAwait(false);
+            await RemovePuppetAsync(key, ct).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ ir até o host
+
+    private async Task AskVisitAsync(CancellationToken ct)
+    {
+        var refusal = IsHost ? "Você é o host." : VisitRules.Refusal(_where.GetValueOrDefault(CoopKeys.Host), _where.GetValueOrDefault(Self));
+        if (refusal is not null)
+        {
+            await SayAsync(refusal, ct).ConfigureAwait(false);
+            Refresh();
+            return;
+        }
+
+        await ToHostAsync(new VisitNote(), ct).ConfigureAwait(false);
+    }
+
+    private async Task VisitAnsweredAsync(VisitAnswerNote n, CancellationToken ct)
+    {
+        // Confere de novo: entre o pedido e a resposta pode ter começado uma briga.
+        await WhereAmIAsync(ct).ConfigureAwait(false);
+        var refusal = n.Refused ?? VisitRules.Refusal(new WhereNote(n.Place, n.Place, 0, 0, 0, 0, false, false, true, 1), _where.GetValueOrDefault(Self));
+        if (refusal is not null)
+        {
+            await SayAsync(refusal, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var companion = _companionId;
+        await _game.TeleportAsync(null, new Vec3(n.X, n.Y, n.Z), n.Yaw, n.Place, ct).ConfigureAwait(false);
+        if (companion is not null)
+        {
+            _ = Task.Run(() => BringCompanionAsync(companion, n), CancellationToken.None); // espera a área carregar, fora da fila
+        }
+    }
+
+    private async Task BringCompanionAsync(string companion, VisitAnswerNote n)
+    {
+        for (var i = 0; i < 10 && !_stop.IsCancellationRequested; i++)
+        {
+            await Task.Delay(1500, CancellationToken.None).ConfigureAwait(false);
+            if (await TryAsync("levar a companheira", () => _game.TeleportAsync(companion, new Vec3(n.X, n.Y, n.Z), n.Yaw, n.Place, _stop.Token)).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+    }
+}

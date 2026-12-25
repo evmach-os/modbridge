@@ -1,0 +1,4 @@
+<Project>
+  <!-- O mb-esp segue as propriedades comuns do host (net10.0, nullable, determinístico...). -->
+  <Import Project="..\..\host\Directory.Build.props" />
+</Project>

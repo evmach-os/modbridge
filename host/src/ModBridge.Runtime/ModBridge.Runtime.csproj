@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Runtime</RootNamespace>
+    <AssemblyName>ModBridge.Runtime</AssemblyName>
+    <Description>Execução em segundo plano do ModBridge: supervisor do bridge, agente do projeto ativo, iniciar com o Windows.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\ModBridge.Installers\ModBridge.Installers.csproj" />
+    <!-- Status da IA local (AiStatusMonitor): cliente do motor-llm e AiMotors. Também vêm pelo Scripting; explícito
+         porque o Runtime usa os tipos. -->
+    <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Testes da lógica pura (status por jogo e da IA, linha MODBRIDGE_READY, busca do executável). -->
+    <InternalsVisibleTo Include="ModBridge.Runtime.Tests" />
+  </ItemGroup>
+
+</Project>

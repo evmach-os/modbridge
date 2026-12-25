@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Guarda em patrulha",
+  "description": "Um NPC patrulha (ação assíncrona), percebe o jogador (perception.changed), soa o alarme e volta à ronda.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

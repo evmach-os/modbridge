@@ -1,0 +1,74 @@
+[package]
+name = "mb-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ModBridge: input virtual (SendInput, ViGEmBus), captura de tela (Windows Graphics Capture) e de áudio (WASAPI loopback) para memória compartilhada, prints, clipes de áudio/vídeo e replay buffer"
+publish = false
+
+[dependencies]
+mb-proto = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+serde_json = { workspace = true }
+parking_lot = { workspace = true }
+sha2 = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+vigem-client = { workspace = true }
+# `#[implement]` (handler de ActivateAudioInterfaceAsync) gera caminhos `::windows_core::...`,
+# então o crate precisa ser dependência direta, na mesma versão do `windows`.
+windows-core = "0.101.0"
+windows = { workspace = true, features = [
+    # WinRT
+    "Foundation",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    # Win32 básicos
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Com_Urlmon",
+    "Win32_System_Variant",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_Storage_FileSystem",
+    # input
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    # janelas / monitores
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    # captura de tela
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics",
+    "Win32_System_WinRT_Graphics_Capture",
+    # áudio
+    "Win32_Media_Audio",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_UI_Shell_PropertiesSystem",
+    # ferramentas de mídia (CONTRACTS §15): H.264/AAC/MP4, PNG/JPEG, VARIANT (ICodecAPI,
+    # IPropertyBag2), hora local nos nomes de arquivo
+    "Win32_Media_MediaFoundation",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Ole",
+    "Win32_System_SystemInformation",
+    # assinatura Authenticode do instalador do ViGEmBus
+    "Win32_Security_WinTrust",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+] }

@@ -1,0 +1,355 @@
+using ModBridge.Coop.Rules;
+using ModBridge.Protocol.V1;
+
+namespace ModBridge.Coop;
+
+// O lado que decide. Nada aqui roda num convidado.
+public sealed partial class CoopPlay
+{
+    private const int MaxEnemies = 40;
+
+    /// <summary>Um inimigo a até esta distância de alguém vai no ritmo dos jogadores.</summary>
+    private const double CloseM = 20;
+
+    private static readonly TimeSpan EnemyPatience = TimeSpan.FromSeconds(3);
+
+    private sealed class Enemy
+    {
+        public required uint Key { get; init; }
+
+        public required string Id { get; init; }
+
+        public required EnemyInfo Info { get; set; }
+
+        public uint Every { get; set; }
+
+        public DateTimeOffset Seen { get; set; }
+    }
+
+    private readonly Dictionary<string, Enemy> _enemies = new(StringComparer.Ordinal);
+    private readonly Dictionary<uint, CoopAskView> _joinAsks = [];
+    private readonly Dictionary<uint, DateTimeOffset> _joinUntil = [];
+    private readonly Dictionary<uint, CoopAskView> _visitAsks = [];
+    private readonly Dictionary<uint, string> _tokens = [];
+    private readonly HitRules _hits = new();
+    private readonly DownedRules _downs = new();
+    private Dictionary<string, Vec3> _positions = [];
+    private uint _lastEnemy;
+    private double _day;
+
+    private async Task HostCycleAsync(CancellationToken ct)
+    {
+        await TryAsync("inimigos", () => EnemiesAsync(ct)).ConfigureAwait(false);
+        if (Due("quedas", 0.25))
+        {
+            await TryAsync("quedas", () => DownsAsync(ct)).ConfigureAwait(false);
+        }
+
+        if (Due("céu", 1))
+        {
+            await TryAsync("hora e clima", async () =>
+            {
+                var w = await _game.WorldAsync(ct).ConfigureAwait(false);
+                _day = w.DayLengthMs > 0 ? w.GameTimeMs / (double)w.DayLengthMs : 0;
+                await ToAllAsync(new SkyNote(w.World, w.TimeOfDayMs, w.DayLengthMs, WeatherOf(w)), ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+
+        if (Due("entregas", 5))
+        {
+            foreach (var peer in Players.ToList())
+            {
+                await GrantAgainAsync(peer, ct).ConfigureAwait(false);
+            }
+
+            SaveLedger();
+            foreach (var old in _joinUntil.Where(j => j.Value < Now).Select(j => j.Key).ToList())
+            {
+                _joinUntil.Remove(old);
+                _joinAsks.Remove(old);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ inimigos: identidade, ritmo, vida
+
+    private async Task EnemiesAsync(CancellationToken ct)
+    {
+        var npcs = await _game.NpcsAsync(ct).ConfigureAwait(false);
+        _positions = npcs.Where(n => n.Position is not null).ToDictionary(n => n.Id, n => n.Position, StringComparer.Ordinal);
+        var people = Players.Select(p => _where.GetValueOrDefault(p)).OfType<WhereNote>().Where(w => w.Ready).ToList();
+        double Nearest(EntityState n) => people.Where(w => w.World == n.World)
+            .Select(w => n.DistanceTo(new Vec3(w.X, w.Y, w.Z))).DefaultIfEmpty(double.PositiveInfinity).Min();
+
+        List<EnemyInfo> added = [];
+        List<LifeInfo> lives = [];
+        var now = Now;
+        foreach (var (n, near) in npcs.Where(n => n.Position is not null && (_enemies.ContainsKey(n.Id) || (n.IsHostile && n.Alive && !n.IsCompanion && !_keys.ContainsKey(n.Id))))
+                     .Select(n => (n, Nearest(n))).OrderBy(x => x.Item2))
+        {
+            var every = near <= CloseM || Flag(n.Extra, "in_combat") == true ? 1 : FarEvery;
+            if (!_enemies.TryGetValue(n.Id, out var enemy))
+            {
+                if (_enemies.Count >= MaxEnemies)
+                {
+                    continue;
+                }
+
+                var key = CoopKeys.Enemy(_lastEnemy++);
+                await DoAsync(new CoopRequest { Share = new CoopShare { Key = key, EntityId = n.Id, Every = every } }, ct).ConfigureAwait(false);
+                Map(key, n.Id);
+                enemy = new Enemy { Key = key, Id = n.Id, Info = InfoOf(key, n), Every = every };
+                _enemies[n.Id] = enemy;
+                added.Add(enemy.Info);
+            }
+
+            enemy.Seen = now;
+            if (enemy.Every != every && !enemy.Info.Dead)
+            {
+                enemy.Every = every;
+                await DoAsync(new CoopRequest { Share = new CoopShare { Key = enemy.Key, EntityId = n.Id, Every = every } }, ct).ConfigureAwait(false);
+            }
+
+            var info = InfoOf(enemy.Key, n);
+            var died = info.Dead && !enemy.Info.Dead;
+            if (died || Math.Abs(info.Health - enemy.Info.Health) > 0.5 || Math.Abs(info.MaxHealth - enemy.Info.MaxHealth) > 0.5)
+            {
+                lives.Add(new LifeInfo(info.Key, info.Health, info.MaxHealth, info.Dead));
+            }
+
+            enemy.Info = info;
+            if (died)
+            {
+                await TryAsync("loot do inimigo", () => RecordAsync(n.Id, n.Name, info.Dynamic, ct)).ConfigureAwait(false);
+            }
+        }
+
+        if (added.Count > 0)
+        {
+            await SendEnemiesAsync(0, added, ct).ConfigureAwait(false);
+        }
+
+        if (lives.Count > 0)
+        {
+            await ToAllAsync(new LivesNote(lives), ct).ConfigureAwait(false);
+        }
+
+        var gone = _enemies.Values.Where(e => now - e.Seen > EnemyPatience).ToList();
+        foreach (var e in gone)
+        {
+            _enemies.Remove(e.Id);
+            Unmap(e.Key);
+            await TryAsync("inimigo longe", () => DoAsync(new CoopRequest { Unshare = new CoopUnshare { Key = e.Key } }, ct)).ConfigureAwait(false);
+        }
+
+        if (gone.Count > 0)
+        {
+            await ToAllAsync(new GoneNote([.. gone.Select(e => e.Key)]), ct).ConfigureAwait(false);
+        }
+    }
+
+    private static EnemyInfo InfoOf(uint key, EntityState n) => new(
+        key, n.Id, n.Type, n.Name, Flag(n.Extra, "dynamic") == true, n.World, n.Position.X, n.Position.Y, n.Position.Z, n.Health, n.MaxHealth, !n.Alive);
+
+    // Em pedaços: cada mensagem tem um limite de tamanho.
+    private async Task SendEnemiesAsync(uint peer, IReadOnlyList<EnemyInfo> list, CancellationToken ct)
+    {
+        foreach (var part in list.Chunk(20))
+        {
+            var note = new EnemiesNote(part);
+            await (peer == 0 ? ToAllAsync(note, ct) : ToPeerAsync(peer, note, ct)).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ os pedidos
+
+    /// <summary>Decide um pedido (de um convidado ou do próprio host).</summary>
+    private Task DecideAsync(CoopNote note, CancellationToken ct) => note switch
+    {
+        HelloNote n => HelloAsync(n, ct),
+        HitNote n => JudgeAsync(n, ct),
+        FellNote n => FellAsync(n.From, ct),
+        HelpNote n => HelpAsync(n, ct),
+        VisitNote n => VisitAsync(n.From, ct),
+        OpenNote n => OpenAsync(n, ct),
+        TakeNote n => TakeAsync(n, ct),
+        DropNote n => DropAsync(n, ct),
+        GotNote n => Confirm(n),
+        _ => Task.CompletedTask,
+    };
+
+    private Task Confirm(GotNote n)
+    {
+        _ledger.Confirm(TokenOf(n.From), n.Grant ?? "");
+        _ledgerDirty = true;
+        return Task.CompletedTask;
+    }
+
+    private string TokenOf(uint peer) => peer == Self ? _me.Token : _tokens.GetValueOrDefault(peer) ?? $"sem-codigo-{peer}";
+
+    private async Task HelloAsync(HelloNote n, CancellationToken ct)
+    {
+        // Dois com o mesmo código (a pasta de dados copiada para o outro computador) dividiriam a mesma cópia: um deles vira outro.
+        var token = n.Token is { Length: >= 16 and <= 64 } t ? t : Guid.NewGuid().ToString("N");
+        if (token == _me.Token || _tokens.Any(k => k.Key != n.From && k.Value == token))
+        {
+            token = $"{token}-{NameOf(n.From)}";
+        }
+
+        _tokens[n.From] = token;
+        await SyncAsync(n.From, ct).ConfigureAwait(false);
+        await SayAsync($"{NameOf(n.From)} está na sala.", ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Tudo que um convidado precisa saber agora.</summary>
+    private async Task SyncAsync(uint peer, CancellationToken ct)
+    {
+        await ToPeerAsync(peer, new RulesNote(_options) { From = Self }, ct).ConfigureAwait(false);
+        foreach (var note in _profiles.Values.Cast<CoopNote>().Concat(_where.Select(w => w.Value with { From = w.Key })).Concat(_equip.Values).Where(n => n.From != peer).ToList())
+        {
+            await ToPeerAsync(peer, note, ct).ConfigureAwait(false);
+        }
+
+        await SendEnemiesAsync(peer, [.. _enemies.Values.Select(e => e.Info)], ct).ConfigureAwait(false);
+        await ToPeerAsync(peer, new DownedNote(_downs.Seconds(Now)), ct).ConfigureAwait(false);
+        foreach (var drop in _dropped.Values.ToList())
+        {
+            await ToPeerAsync(peer, drop, ct).ConfigureAwait(false);
+        }
+
+        await GrantAgainAsync(peer, ct).ConfigureAwait(false);
+    }
+
+    private async Task HostForgetAsync(uint peer, CancellationToken ct)
+    {
+        _downs.Forget(peer);
+        _tokens.Remove(peer);
+        _visitAsks.Remove(peer);
+        var left = _dropped.Values.Where(d => d.Owner == peer).Select(d => d.Key).ToList();
+        if (left.Count > 0)
+        {
+            await ToAllAsync(new DropsGoneNote(left, false), ct).ConfigureAwait(false); // o item ficou no save de quem largou
+        }
+
+        await TellDownsAsync(ct).ConfigureAwait(false);
+        await SayAsync("Um jogador saiu da sala.", ct).ConfigureAwait(false);
+    }
+
+    // Onde está um participante: o boneco dele no jogo do host é mais recente que o último aviso.
+    private Vec3? PlaceOf(uint key)
+    {
+        if (_entities.TryGetValue(key, out var id) && _positions.TryGetValue(id, out var at))
+        {
+            return at;
+        }
+
+        return _where.TryGetValue(CoopKeys.PeerOf(key), out var w) && w.Ready && w.World == _where.GetValueOrDefault(Self)?.World ? new Vec3(w.X, w.Y, w.Z) : null;
+    }
+
+    private async Task JudgeAsync(HitNote n, CancellationToken ct)
+    {
+        if (_downs.IsDown(CoopKeys.PeerOf(n.By)))
+        {
+            return;
+        }
+
+        if (CoopKeys.IsPerson(n.Key))
+        {
+            if (!HitRules.Allowed(n.By, n.Key, _options) || _downs.IsDown(CoopKeys.PeerOf(n.Key)))
+            {
+                return;
+            }
+
+            var hurt = _hits.Judge(n.By, n.Amount, n.Cause ?? "", PlaceOf(n.By), PlaceOf(n.Key), 1, Now);
+            if (hurt > 0)
+            {
+                await ToPeerAsync(CoopKeys.PeerOf(n.Key), new HurtNote(n.Key, hurt, n.Cause ?? ""), ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (!_entities.TryGetValue(n.Key, out var id) || !_enemies.TryGetValue(id, out var enemy) || enemy.Info.Dead)
+        {
+            return;
+        }
+
+        var amount = _hits.Judge(n.By, n.Amount, n.Cause ?? "", PlaceOf(n.By), _positions.GetValueOrDefault(id), _options.PlayerDamage, Now);
+        if (amount > 0)
+        {
+            // Tira da vida de agora; a vida nova vai a todos no próximo ciclo, junto com o que o host bateu.
+            await DoAsync(new CoopRequest { Life = new CoopLife { EntityId = id, Damage = amount, DamageKind = n.Cause ?? "" } }, ct).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ quedas
+
+    private async Task FellAsync(uint peer, CancellationToken ct)
+    {
+        if (_downs.Fell(peer, _options, Now))
+        {
+            await TellDownsAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private Task TellDownsAsync(CancellationToken ct) => ToAllAsync(new DownedNote(_downs.Seconds(Now)), ct);
+
+    private double Between(uint a, uint b) => RegionRules.Distance(_where.GetValueOrDefault(a), _where.GetValueOrDefault(b));
+
+    private async Task HelpAsync(HelpNote n, CancellationToken ct)
+    {
+        var refused = _downs.Help(n.From, n.Peer, Between(n.From, n.Peer), Now);
+        await ToPeerAsync(n.From, new NoticeNote(refused ?? $"Levantando {NameOf(n.Peer)}: fique ao lado por {DownedRules.HelpTime.TotalSeconds:0} segundos."), ct).ConfigureAwait(false);
+        if (refused is null)
+        {
+            await ToPeerAsync(n.Peer, new NoticeNote($"{NameOf(n.From)} está levantando você."), ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DownsAsync(CancellationToken ct)
+    {
+        var ended = _downs.Tick(Between, Players.ToList(), Now);
+        foreach (var (peer, end, _) in ended)
+        {
+            await ToPeerAsync(peer, new RiseNote(end == DownedEnd.Raised, DownedRules.HealthAfter), ct).ConfigureAwait(false);
+        }
+
+        if (ended.Count > 0)
+        {
+            await TellDownsAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ visitas
+
+    private async Task VisitAsync(uint peer, CancellationToken ct)
+    {
+        var refusal = VisitRules.Refusal(_where.GetValueOrDefault(Self), _where.GetValueOrDefault(peer));
+        if (refusal is null && _options.AskBeforeVisit)
+        {
+            _visitAsks[peer] = new CoopAskView(peer, NameOf(peer), "");
+            await ToPeerAsync(peer, new NoticeNote("Pedido enviado: esperando o host."), ct).ConfigureAwait(false);
+            await SayAsync($"{NameOf(peer)} quer vir até você: responda em \"Jogar com amigos\".", ct).ConfigureAwait(false);
+            return;
+        }
+
+        await AnswerAsync(peer, refusal, ct).ConfigureAwait(false);
+    }
+
+    private async Task AnswerVisitAsync(uint peer, bool accept, CancellationToken ct)
+    {
+        if (IsHost && _visitAsks.Remove(peer))
+        {
+            await AnswerAsync(peer, accept ? VisitRules.Refusal(_where.GetValueOrDefault(Self), _where.GetValueOrDefault(peer)) : "O host não aceitou agora.", ct).ConfigureAwait(false);
+            Refresh();
+        }
+    }
+
+    private Task AnswerAsync(uint peer, string? refusal, CancellationToken ct)
+    {
+        var at = _where.GetValueOrDefault(Self);
+        return ToPeerAsync(peer, refusal is not null || at is null
+            ? new VisitAnswerNote(refusal ?? "O host está carregando uma área. Tente daqui a pouco.", "", 0, 0, 0, 0)
+            : new VisitAnswerNote(null, at.Place, at.X, at.Y, at.Z, at.Yaw), ct);
+    }
+}

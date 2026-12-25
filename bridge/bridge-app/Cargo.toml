@@ -1,0 +1,51 @@
+[package]
+name = "modbridge-bridge-app"
+description = "ModBridge: binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "modbridge-bridge"
+
+[lib]
+name = "modbridge_bridge_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "modbridge-bridge"
+path = "src/bin/modbridge-bridge.rs"
+
+[[bin]]
+name = "modbridge"
+path = "src/bin/modbridge.rs"
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+mb-gamelink.workspace = true
+mb-server.workspace = true
+mb-media.workspace = true
+mb-adapter-mock.workspace = true
+mb-adapter-minecraft.workspace = true
+mb-adapter-skyrim.workspace = true
+mb-adapter-bg3.workspace = true
+mb-adapter-witcher3.workspace = true
+mb-adapter-cyberpunk.workspace = true
+mb-adapter-vrchat.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tonic.workspace = true
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "signal", "net", "time", "sync", "io-util"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+tower = { workspace = true, features = ["util"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }
+
+[dev-dependencies]
+futures.workspace = true
+tokio-util = { workspace = true, features = ["codec"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }

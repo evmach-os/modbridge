@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Kestrel em named pipe só existe no Windows (os testes que usam o FakeMotor se pulam fora dele). -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <RootNamespace>ModBridge.Testing</RootNamespace>
+    <AssemblyName>ModBridge.Testing</AssemblyName>
+    <Description>Biblioteca de apoio aos testes: FakeMotor, um servidor gRPC do contrato motorllm.v1 num named pipe (Kestrel, HTTP/2).</Description>
+    <IsPackable>false</IsPackable>
+    <!-- Biblioteca usada pelos projetos de teste; não é um projeto de teste. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Llm\ModBridge.Llm.csproj" />
+  </ItemGroup>
+
+</Project>

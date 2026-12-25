@@ -1,0 +1,110 @@
+// obter_ferro — receita do Parceiro no Minecraft (Planos/minecraft/: só vale no Minecraft). Editável no Studio; no nativo vinculado, "tornar seu" para editar.
+// RECEITA-DE-FABRICA: com esta linha, um pedido comum usa o plano que ele PENSA na hora, a partir do que carrega; esta receita
+// só roda pelo nome ("!plano obter_ferro"). Editou e quer que ela valha sempre? Apague estas duas linhas.
+// Garante a picareta de pedra (pulando o que ele já tem), procura ferro, minera e volta para perto de você.
+// A reserva de cada etapa é o "obter" do mod (a tarefa completa, que faz tudo sozinha). Depois dela, as etapas que
+// faltam são puladas pelo "tem:ferro>={quantidade}".
+// Condições: "tem:<item>>=n", "picareta:pedra" (de pedra ou melhor), "perto_do_dono", "algum:a;b" (a OU b), "!x" (não x).
+// {quantidade} vem do pedido ("procura 5 de ferro", "!obter ferro 5"); sem ela, vale o padrão (3).
+{
+  "receita": "obter_ferro",
+  "descricao": "Conseguir ferro bruto: faz a picareta de pedra (se faltar), procura ferro, minera e volta.",
+  "objetivo": "Conseguir {quantidade} de ferro",
+  "padroes": { "quantidade": 3 },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": { "alvo": "madeira", "quantidade": 3 },
+      "descricao": "Juntar um pouco de madeira",
+      "pular_se": [ "algum:picareta:pedra;tem:madeira>=3;tem:ferro>={quantidade}" ],
+      "prazo_s": 600,
+      "alternativas": [
+        { "id": "madeira_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "mesa",
+      "habilidade": "fabricar",
+      "args": { "item": "mesa", "quantidade": 1 },
+      "descricao": "Fazer uma mesa de trabalho",
+      "pular_se": [ "algum:picareta:pedra;tem:mesa;tem:ferro>={quantidade}" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "mesa_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": { "item": "picareta de madeira", "quantidade": 1 },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [ "algum:picareta:madeira;tem:ferro>={quantidade}" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "picareta_madeira_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": { "alvo": "pedra", "quantidade": 3 },
+      "descricao": "Juntar um pouco de pedra",
+      "pular_se": [ "algum:picareta:pedra;tem:pedra>=3;tem:ferro>={quantidade}" ],
+      "prazo_s": 600,
+      "alternativas": [
+        { "id": "pedra_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "picareta_pedra",
+      "habilidade": "fabricar",
+      "args": { "item": "picareta de pedra", "quantidade": 1 },
+      "descricao": "Fazer uma picareta de pedra",
+      "pular_se": [ "algum:picareta:pedra;tem:ferro>={quantidade}" ],
+      "pronto_quando": [ "algum:picareta:pedra;tem:ferro>={quantidade}" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "picareta_pedra_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "procurar_ferro",
+      "habilidade": "procurar",
+      "args": { "alvo": "ferro" },
+      "descricao": "Procurar onde tem ferro à vista",
+      "pular_se": [ "tem:ferro>={quantidade}" ],
+      "prazo_s": 300,
+      "alternativas": [
+        { "id": "procurar_ferro_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "minerar_ferro",
+      "habilidade": "minerar",
+      "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+      "descricao": "Minerar o ferro",
+      "pular_se": [ "tem:ferro>={quantidade}" ],
+      "pronto_quando": [ "tem:ferro>={quantidade}" ],
+      "prazo_s": 240,
+      "alternativas": [
+        { "id": "minerar_ferro_reserva", "habilidade": "obter", "args": { "alvo": "ferro", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar o ferro que faltou (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 120
+    }
+  ]
+}

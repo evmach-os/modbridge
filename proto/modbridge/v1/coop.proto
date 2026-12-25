@@ -1,0 +1,343 @@
+// ModBridge — co-op entre computadores (protocolo 1.11, CONTRACTS §26).
+//
+// Três caminhos, de propósito separados:
+//  1. POSES (30 ms, sem garantia): jogo → bridge (ShimMessage.coop_poses) → bridge do amigo → jogo dele
+//     (BridgeMessage.coop_poses). Não passam pelo C#: perdeu uma, vale a próxima.
+//  2. MENSAGENS da sala (com garantia e em ordem): o host C# de cada lado (ModBridge.Coop) troca bytes pelo serviço Coop.
+//     É por aqui que vão dano, morte, loot, equipamento, clima, chat e voz. O bridge não lê o conteúdo.
+//  3. PRIMITIVAS no jogo (Command.coop): o C# manda e o jogo executa. O jogo não conhece sala, host nem regra.
+//
+// Uma entidade da sala tem uma CHAVE (`key`), igual em todos os computadores: `participante << 24 | número`. O bridge só
+// aceita de um convidado poses das chaves dele; o host da sala (participante 1) pode mandar qualquer uma. O jogo liga a
+// chave a uma entidade dele com `share` (é minha: mande a pose) ou `puppet_spawn`/`puppet_bind` (é de outro: siga a pose).
+syntax = "proto3";
+
+package modbridge.v1;
+
+import "modbridge/v1/common.proto";
+import "modbridge/v1/control.proto";
+
+option csharp_namespace = "ModBridge.Protocol.V1";
+option java_package = "com.evmach.modbridge.protocol.v1";
+option java_multiple_files = true;
+
+// ---- 1. Poses -----------------------------------------------------------
+
+// Uma pose. Unidades do jogo já convertidas: metros e graus, nas convenções da sessão (§12).
+message CoopPose {
+  // Chave da entidade na sala (> 0).
+  uint32 key = 1;
+  float x = 2;
+  float y = 3;
+  float z = 4;
+  float yaw = 5;
+  float pitch = 6;
+  // Velocidade no mundo, m/s (a previsão curta quando falta um pacote).
+  float vx = 7;
+  float vy = 8;
+  float vz = 9;
+  // Bits de CoopPoseFlag.
+  uint32 flags = 10;
+}
+
+enum CoopPoseFlag {
+  COOP_POSE_FLAG_NONE = 0;
+  COOP_POSE_FLAG_RUNNING = 1;
+  COOP_POSE_FLAG_SPRINTING = 2;
+  COOP_POSE_FLAG_SNEAKING = 4;
+  COOP_POSE_FLAG_SWIMMING = 8;
+  COOP_POSE_FLAG_AIRBORNE = 16;
+  COOP_POSE_FLAG_WEAPON_DRAWN = 32;
+  COOP_POSE_FLAG_BLOCKING = 64;
+  COOP_POSE_FLAG_DOWNED = 128;
+  // Não interpolar até aqui: porta, teleporte, viagem.
+  COOP_POSE_FLAG_TELEPORTED = 256;
+}
+
+message CoopPoseFrame {
+  // De quem são (o participante da sala; o bridge preenche ao receber da rede: não confie no que veio de fora).
+  uint32 peer = 1;
+  // Cresce a cada quadro de quem manda; quadro velho é descartado.
+  uint32 seq = 2;
+  // Relógio de quem manda, em ms (a interpolação usa a diferença entre quadros, nunca o valor absoluto).
+  uint32 time_ms = 3;
+  // Lugar de quem manda (espaço de mundo ou célula, como em EntityState.world).
+  string world = 4;
+  repeated CoopPose poses = 5;
+}
+
+// ---- 3. Primitivas no jogo ----------------------------------------------
+// Capacidades: "coop.pose" (stream, share, unshare), "coop.puppet" (puppet_*) e "coop.combat" (life, guard, loot_*).
+
+message CoopRequest {
+  string session = 1;
+  oneof action {
+    CoopStream stream = 2;
+    CoopShare share = 3;
+    CoopUnshare unshare = 4;
+    CoopPuppetSpawn puppet_spawn = 5;
+    CoopPuppetBind puppet_bind = 6;
+    CoopPuppetRemove puppet_remove = 7;
+    CoopPuppetEquip puppet_equip = 8;
+    CoopPuppetAction puppet_action = 9;
+    CoopLife life = 10;
+    CoopGuard guard = 11;
+    CoopLootRead loot_read = 12;
+    CoopLootTake loot_take = 13;
+    CoopLootLock loot_lock = 14;
+    CoopReset reset = 15;
+    CoopDoor door = 16;
+  }
+}
+
+// Liga (ou desliga, enabled = false) o envio de poses.
+message CoopStream {
+  bool enabled = 1;
+  // 0 = 30 ms. O jogo não manda mais rápido que os próprios quadros.
+  uint32 period_ms = 2;
+  // Atraso proposital de quem recebe, para deslizar entre poses (0 = 75 ms).
+  uint32 interpolation_ms = 3;
+  // Não pausar o mundo com menus abertos.
+  bool unpaused_menus = 4;
+}
+
+// Manda a pose desta entidade local com esta chave (vazio = o jogador).
+message CoopShare {
+  uint32 key = 1;
+  string entity_id = 2;
+  // A cada quantos quadros de pose ela vai (0 ou 1 = todos; 3 = a cada 90 ms).
+  uint32 every = 3;
+}
+
+message CoopUnshare {
+  uint32 key = 1;
+}
+
+// Cria um boneco: sem IA, nunca gravado no save, e que não causa dano neste jogo. Responde com a entidade.
+// Com a forma base de um ITEM, cria o objeto parado no chão (item largado por um jogador; também fora do save).
+message CoopPuppetSpawn {
+  uint32 key = 1;
+  string name = 2;
+  // Forma base (como em World.SpawnEntity). Vazio = o corpo padrão de jogador do ModBridge.
+  string base = 3;
+  // Avatar do ModBridge (vazio = o corpo da forma base).
+  string appearance = 4;
+  Vec3 position = 5;
+  Rotation rotation = 6;
+}
+
+// Uma entidade que JÁ existe neste jogo passa a seguir as poses desta chave (a IA dela fica suspensa).
+message CoopPuppetBind {
+  uint32 key = 1;
+  string entity_id = 2;
+}
+
+// Boneco criado: some. Entidade ligada: volta a ser do jogo, com a IA.
+message CoopPuppetRemove {
+  uint32 key = 1;
+}
+
+// O equipamento visível, por forma base. Substitui o anterior inteiro.
+message CoopPuppetEquip {
+  uint32 key = 1;
+  repeated string worn = 2;
+  string main_hand = 3;
+  string off_hand = 4;
+}
+
+// Um gesto que não cabe na pose ("attack", "power_attack", "bash", "bow", "cast", "stagger", "jump", "activate").
+message CoopPuppetAction {
+  uint32 key = 1;
+  string action = 2;
+  string hand = 3;
+}
+
+// Impõe a vida decidida pelo host da sala. O jogo não decide nada: aplica.
+message CoopLife {
+  // Chave de um boneco, ou 0 com entity_id.
+  uint32 key = 1;
+  string entity_id = 2;
+  double health = 3;
+  double max_health = 4;
+  bool dead = 5;
+  // > 0: em vez de um valor de vida, TIRA isto. Sem key e sem entity_id = o jogador local, antes da armadura dele. Com
+  // entity_id = da vida dela agora, já calculado (não apaga um golpe que o jogo local deu no mesmo instante).
+  double damage = 6;
+  string damage_kind = 7;
+}
+
+// O dano local nesta entidade não vale: o jogo desfaz e avisa com o evento coop.hit.
+message CoopGuard {
+  string entity_id = 1;
+  bool enabled = 2;
+}
+
+message CoopItem {
+  // Forma base ("Skyrim.esm|0x00000F").
+  string id = 1;
+  string name = 2;
+  int32 count = 3;
+  // Item de missão NESTE save (preso a uma missão em andamento aqui).
+  bool quest = 4;
+  // É o dinheiro do jogo.
+  bool money = 5;
+}
+
+// Lê o conteúdo de um corpo ou baú, sem mudar nada. Responde em data.items.
+message CoopLootRead {
+  string entity_id = 1;
+}
+
+// O que acontece com o corpo ou baú DESTE jogo quando o jogador recebe a cópia dele. Quem controla as cópias é o host da
+// sala; isto só evita que o mesmo loot sobre no save depois que a sala fechar.
+enum CoopLootEffect {
+  COOP_LOOT_EFFECT_KEEP = 0;
+  // Tira do corpo/baú estes mesmos itens (os que houver).
+  COOP_LOOT_EFFECT_REMOVE = 1;
+  // Esvazia o corpo/baú, menos itens de missão que não estejam em `items`.
+  COOP_LOOT_EFFECT_EMPTY = 2;
+}
+
+// Dá estes itens ao jogador local.
+message CoopLootTake {
+  // Vazio = só dá os itens.
+  string entity_id = 1;
+  repeated CoopItem items = 2;
+  CoopLootEffect effect = 3;
+}
+
+// Abre ou fecha uma porta (sem atravessar, sem destrancar e sem gerar coop.door de volta).
+message CoopDoor {
+  string entity_id = 1;
+  bool open = 2;
+}
+
+// Abrir este corpo ou baú não abre o menu do jogo: vira o evento coop.loot_requested.
+message CoopLootLock {
+  string entity_id = 1;
+  bool enabled = 2;
+}
+
+// Fim da sala: para as poses, some com os bonecos e solta tudo que estava preso. Sempre seguro repetir.
+message CoopReset {}
+
+// ---- 2. A sala (Control API) --------------------------------------------
+
+enum CoopRole {
+  COOP_ROLE_NONE = 0;
+  COOP_ROLE_HOST = 1;
+  COOP_ROLE_GUEST = 2;
+}
+
+message CoopHostRequest {
+  string session = 1;
+  // Como você aparece para os outros.
+  string player_name = 2;
+  // Porta UDP (0 = 47810).
+  uint32 port = 3;
+  // Endereço a pôr no convite (vazio = o melhor candidato; ver CoopRoom.addresses).
+  string address = 4;
+  // De 2 a 4, contando o host (0 = 4).
+  uint32 max_players = 5;
+  // O que precisa ser igual nos dois lados (versões, plugins). Diferente → entrada recusada com a lista.
+  map<string, string> requirements = 6;
+}
+
+message CoopJoinRequest {
+  string session = 1;
+  string player_name = 2;
+  string invite = 3;
+  map<string, string> requirements = 4;
+}
+
+message CoopApproveRequest {
+  uint32 peer = 1;
+  bool accept = 2;
+  string reason = 3;
+}
+
+message CoopLeaveRequest {
+  string reason = 1;
+}
+
+message CoopKickRequest {
+  uint32 peer = 1;
+  string reason = 2;
+}
+
+message CoopRoomRequest {}
+
+message CoopPeer {
+  // 1 = o host da sala; os convidados recebem de 2 em diante.
+  uint32 id = 1;
+  string name = 2;
+  bool self = 3;
+  // Conectado e aprovado. Falso = esperando a aprovação ou caiu e pode voltar.
+  bool ready = 4;
+  uint32 rtt_ms = 5;
+  double loss = 6;
+}
+
+message CoopRoom {
+  CoopRole role = 1;
+  // Só no host.
+  string invite = 2;
+  repeated CoopPeer peers = 3;
+  // Endereços deste computador que servem no convite, com o nome da placa ("Radmin VPN: 26.1.2.3").
+  repeated string addresses = 4;
+  uint32 port = 5;
+  uint32 self_peer = 6;
+}
+
+message CoopSendRequest {
+  // Destino (0 = todos os outros). Convidado só fala com o host: outro destino é recusado.
+  uint32 peer = 1;
+  // Assunto curto, para quem recebe separar ("hit", "loot", "chat").
+  string topic = 2;
+  // Até 64 KiB; o bridge não interpreta.
+  bytes data = 3;
+}
+
+message CoopWatchRequest {}
+
+message CoopMessage {
+  uint32 peer = 1;
+  string topic = 2;
+  bytes data = 3;
+}
+
+message CoopJoinAsked {
+  uint32 peer = 1;
+  string name = 2;
+  string address = 3;
+}
+
+message CoopUpdate {
+  oneof update {
+    // O estado da sala mudou (também o primeiro item do stream).
+    CoopRoom room = 1;
+    CoopMessage message = 2;
+    // Alguém com o convite certo quer entrar: responda com Approve em até 60 s.
+    CoopJoinAsked join_asked = 3;
+    // A sala acabou para este computador.
+    CoopClosed closed = 4;
+  }
+}
+
+message CoopClosed {
+  string reason = 1;
+}
+
+service Coop {
+  rpc Host(CoopHostRequest) returns (CoopRoom);
+  // Volta quando o host aprovar ou recusar (até 60 s).
+  rpc Join(CoopJoinRequest) returns (CoopRoom);
+  rpc Approve(CoopApproveRequest) returns (CoopRoom);
+  rpc Kick(CoopKickRequest) returns (CoopRoom);
+  rpc Leave(CoopLeaveRequest) returns (CoopRoom);
+  rpc GetRoom(CoopRoomRequest) returns (CoopRoom);
+  rpc Send(CoopSendRequest) returns (CoopRoom);
+  rpc Watch(CoopWatchRequest) returns (stream CoopUpdate);
+  // Uma primitiva no jogo local (Command.coop).
+  rpc Control(CoopRequest) returns (CommandReply);
+}

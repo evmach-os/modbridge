@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 07 — Parceiro autônomo",
+  "description": "O Parceiro com IA com a Iniciativa no máximo: vive a própria rotina (madeira, pedra, ferramentas, tochas, vigiar, explorar), decide o que fazer e por quê, e larga tudo quando você chama. Terminou o seu pedido, volta ao que fazia. Funciona sem a IA; com ela, conversa e cria objetivos.",
+  "sdkVersion": "0.1",
+  "session": "",
+  "nativeRef": "parceiro-ia",
+  "optionValues": {
+    "iniciativa": "autônomo",
+    "jogo": "minecraft"
+  }
+}

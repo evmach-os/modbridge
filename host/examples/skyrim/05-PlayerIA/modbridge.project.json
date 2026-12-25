@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 05 — Player IA",
+  "description": "O próprio jogador explorando sozinho, só com player.* e o activate do protocolo 1.9: percorre os pontos de interesse, abre as portas e os baús que encontra, bebe poção com a vida baixa e revida. A IA local escolhe o próximo ponto (e você pode pedir \"ia, vai ao baú\"); sem o motor, a regra simples segue a lista. Memória dos lugares já visitados.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "rapido",
+    "profiles": {
+      "rapido": { "model": "gemma-4-E4B-it", "device": "gpu:0", "preload": true, "timeoutMs": 30000, "maxTokens": 120, "temperature": 0.3 }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+---
+description: Projeto ModBridge — siga o AGENTS.md e a documentação em .modbridge/ai/
+globs:
+alwaysApply: true
+---
+
+<!-- Gerado pelo ModBridge Studio {{versao}}. Se você editar este arquivo, o ModBridge não o sobrescreve mais. -->
+
+Este é um projeto do **ModBridge** ("{{projeto}}", jogo: {{jogo}}). Leia e siga o **`AGENTS.md`** na raiz do projeto: é a
+fonte única das instruções.
+
+Antes de escrever código:
+
+- `.modbridge/ai/GUIA.md` — como o projeto funciona (pastas, ciclo de vida, ações, eventos, cérebros, reflexos, memória,
+  opções, diagnósticos MB);
+- `.modbridge/ai/REFERENCIA-API.md` — a API exata desta versão; confira cada tipo e membro antes de usar;
+- `.modbridge/ai/JOGO.md` — o jogo, o catálogo de eventos e as capacidades;
+- `.modbridge/ai/receitas/` — passo a passo das tarefas comuns.
+
+Depois de cada mudança, use o servidor MCP `modbridge` (`.cursor/mcp.json`): `verificar_projeto`, depois `rodar_projeto`
+com `mock = true`. Não edite `.modbridge/ai/` nem os blocos entre `modbridge:inicio`/`modbridge:fim`.

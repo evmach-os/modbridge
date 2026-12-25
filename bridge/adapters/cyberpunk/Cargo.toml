@@ -1,0 +1,13 @@
+[package]
+name = "mb-adapter-cyberpunk"
+description = "ModBridge: adaptador de Cyberpunk 2077 (stub; DLL própria + RTTI da REDengine 4 na fase 11)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+async-trait.workspace = true

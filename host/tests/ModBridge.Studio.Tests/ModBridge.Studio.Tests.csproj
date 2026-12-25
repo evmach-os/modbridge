@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Studio.Tests</RootNamespace>
+    <AssemblyName>ModBridge.Studio.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Studio.Language\ModBridge.Studio.Language.csproj" />
+    <!-- Memória dos personagens (aba Memória do Studio): MemoryBrowserTests. -->
+    <ProjectReference Include="..\..\src\ModBridge.Memory\ModBridge.Memory.csproj" />
+    <!-- Arquivos de IA dos projetos (AGENTS.md, .modbridge/ai/, referência da API): AiFilesTests. -->
+    <ProjectReference Include="..\..\src\ModBridge.AiFiles\ModBridge.AiFiles.csproj" />
+    <!-- Configurações do Studio (studio.json na pasta de dados: ModBridgeHome): StudioAiDefaultModelTests. -->
+    <ProjectReference Include="..\..\src\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+  </ItemGroup>
+
+  <!--
+    Partes do Studio sem WPF (o app é net10.0-windows/WinExe, não referenciável daqui): compiladas neste projeto direto
+    do código-fonte. Só dependem do Scripting, do ModBridge.Memory e do ModBridge.Runtime.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\src\ModBridge.Studio\Services\ExampleCatalog.cs" Link="Studio\ExampleCatalog.cs" />
+    <Compile Include="..\..\src\ModBridge.Studio\Services\MemoryBrowser.cs" Link="Studio\MemoryBrowser.cs" />
+    <Compile Include="..\..\src\ModBridge.Studio\Settings\StudioSettings.cs" Link="Studio\StudioSettings.cs" />
+    <Compile Include="..\..\src\ModBridge.Studio\StudioDiagnostics.cs" Link="Studio\StudioDiagnostics.cs" />
+  </ItemGroup>
+
+</Project>

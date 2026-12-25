@@ -1,0 +1,11 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 06 — Memória do parceiro",
+  "description": "O \"player 2\" com nome próprio e memória persistente: lembra o nome dele (um nome de IA, trocado com !nome) e o do dono em qualquer mundo, os lugares marcados pelo chat (!marcar casa, !ir casa) em cada mundo, quantos itens entregou, o que minerou, as ameaças, vitórias e quedas com o dia do jogo e o que sente por cada jogador (presentes e pancadas); recebe itens (agachado + clique, ou jogados perto) e equipa sozinho, minera blocos à vista (!minerar ferro 3), entrega o que carrega (!me-da pão) e só enfrenta hostis com arma; cumprimenta pelo nome ao voltar e conta o que lembra (!lembra). Sem IA.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "memory": {
+    "storage": "json"
+  }
+}

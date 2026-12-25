@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Bench</RootNamespace>
+    <AssemblyName>ModBridge.Bench</AssemblyName>
+    <Description>Benchmark de latência do ModBridge (Ping host → bridge e host → bridge → jogo).</Description>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

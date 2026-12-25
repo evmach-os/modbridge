@@ -1,0 +1,892 @@
+using System.Threading.Channels;
+using ModBridge.Coop.Rules;
+using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
+
+namespace ModBridge.Coop;
+
+/// <summary>
+/// Uma partida co-op neste computador, do lado do host ou de um convidado (CONTRACTS §26). O host é o dono da verdade: os
+/// convidados mandam pedidos (<see cref="ToHostAsync"/>), ele confere, decide e avisa. O host usa os mesmos pedidos consigo
+/// mesmo, então vale a mesma regra para todos.
+/// <para>
+/// Tudo que mexe no estado passa por uma fila só, uma coisa de cada vez. Poses não passam por aqui (vão de bridge a bridge) nem
+/// a voz (fila própria, para não esperar).
+/// </para>
+/// </summary>
+public sealed partial class CoopPlay : IAsyncDisposable
+{
+    /// <summary>O ritmo das poses de jogadores e de inimigos perto deles.</summary>
+    public const uint PoseMs = 30;
+
+    /// <summary>Os outros inimigos: um quadro de pose a cada três (90 ms).</summary>
+    private const uint FarEvery = 3;
+
+    private static readonly TimeSpan TickTime = TimeSpan.FromMilliseconds(100);
+
+    private readonly ICoopGame _game;
+    private readonly ICoopLink _link;
+    private readonly CoopSelf _me;
+    private readonly string? _ledgerPath;
+    private readonly TimeProvider _clock;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Channel<Func<CancellationToken, Task>> _work = Channel.CreateBounded<Func<CancellationToken, Task>>(
+        new BoundedChannelOptions(4096) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
+
+    private readonly Channel<(uint Key, byte[] Data, bool Mine)> _voice = Channel.CreateBounded<(uint, byte[], bool)>(
+        new BoundedChannelOptions(256) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
+
+    private readonly Dictionary<uint, WhereNote> _where = [];
+    private readonly Dictionary<uint, ProfileNote> _profiles = [];
+    private readonly Dictionary<uint, EquipNote> _equip = [];
+    private readonly Dictionary<uint, string> _entities = [];    // chave → entidade neste jogo
+    private readonly Dictionary<string, uint> _keys = [];        // e o contrário
+    private readonly HashSet<uint> _puppets = [];                // chaves criadas ou ligadas aqui com puppet_*
+    private readonly Dictionary<string, DateTimeOffset> _next = [];
+    private readonly LinkedList<CoopLineView> _lines = [];
+    private readonly HashSet<uint> _arrived = [];
+    private IReadOnlyDictionary<uint, int> _down = new Dictionary<uint, int>();
+    private CoopRoom _room;
+    private CoopOptions _options;
+    private string _playerId = "";
+    private string? _companionId;
+    private ProfileNote? _sentProfile;
+    private WhereNote? _sentWhere;
+    private string _place = "";
+    private string? _problem;
+    private bool _near;
+    private bool _begun;
+    private Task _running = Task.CompletedTask;
+    private Task _worker = Task.CompletedTask;
+    private volatile CoopView _view;
+    private int _closed;
+
+    /// <param name="game">O jogo daqui.</param>
+    /// <param name="link">A sala, já aberta ou já dentro dela.</param>
+    /// <param name="room">O estado dela.</param>
+    /// <param name="me">Você.</param>
+    /// <param name="options">As regras (só valem no host).</param>
+    /// <param name="ledgerPath">Onde o host guarda o livro do loot deste save (nulo = só na memória).</param>
+    /// <param name="clock">O relógio.</param>
+    public CoopPlay(ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null)
+    {
+        (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, options.Clean(), ledgerPath, clock ?? TimeProvider.System);
+        IsHost = room.Role == CoopRole.Host;
+        Self = room.SelfPeer;
+        _ledger = LootLedger.Load(IsHost && ledgerPath is not null && File.Exists(ledgerPath) ? File.ReadAllText(ledgerPath) : null);
+        _view = BuildView();
+    }
+
+    /// <summary>A tela precisa se redesenhar.</summary>
+    public event Action? Changed;
+
+    /// <summary>A partida acabou, com o motivo.</summary>
+    public event Action<string>? Closed;
+
+    /// <summary>Algo para o log (nunca conversa nem convite).</summary>
+    public event Action<string>? Log;
+
+    /// <summary>Este computador manda nas regras.</summary>
+    public bool IsHost { get; }
+
+    /// <summary>O número deste computador na sala.</summary>
+    public uint Self { get; }
+
+    /// <summary>O estado para a tela.</summary>
+    public CoopView View => _view;
+
+    private DateTimeOffset Now => _clock.GetUtcNow();
+
+    private IEnumerable<uint> Players => _room.Peers.Where(p => p.Ready).Select(p => p.Id);
+
+    /// <summary>Começa.</summary>
+    public void Start()
+    {
+        _worker = Task.Run(WorkAsync);
+        _running = Task.WhenAll(
+            _worker, Task.Run(WatchRoomAsync), Task.Run(WatchGameAsync), Task.Run(TickAsync), Task.Run(VoiceAsync));
+    }
+
+    /// <summary>Sai da sala (no host, encerra para todos) e devolve o jogo ao normal.</summary>
+    public async Task LeaveAsync()
+    {
+        try
+        {
+            using var late = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _link.LeaveAsync(late.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log?.Invoke($"sair da sala: {ex.Message}");
+        }
+
+        await EndAsync(IsHost ? "Você encerrou a sala." : "Você saiu da sala.").ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        await EndAsync("").ConfigureAwait(false);
+        try
+        {
+            await _running.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // esperado
+        }
+
+        _stop.Dispose();
+    }
+
+    // ------------------------------------------------------------ pedidos da tela
+
+    /// <summary>Fala com a sala.</summary>
+    public void Chat(string text) => Post(ct => SendChatAsync(text, ct));
+
+    /// <summary>Responde a quem quer entrar.</summary>
+    public Task ApproveAsync(uint peer, bool accept, CancellationToken ct)
+    {
+        Post(_ =>
+        {
+            _joinAsks.Remove(peer);
+            Refresh();
+            return Task.CompletedTask;
+        });
+        return _link.ApproveAsync(peer, accept, ct);
+    }
+
+    /// <summary>Tira alguém da sala.</summary>
+    public Task KickAsync(uint peer, CancellationToken ct) => _link.KickAsync(peer, ct);
+
+    /// <summary>Vai até o host. O motivo de não poder aparece nos avisos.</summary>
+    public void Visit() => Post(AskVisitAsync);
+
+    /// <summary>O host responde a um pedido de visita.</summary>
+    public void AnswerVisit(uint peer, bool accept) => Post(ct => AnswerVisitAsync(peer, accept, ct));
+
+    /// <summary>Pega itens de uma oferta (nulo = todos).</summary>
+    public void Take(LootRef from, IReadOnlyList<LootItem>? items) => Post(ct => ToHostAsync(new TakeNote(from, items), ct));
+
+    /// <summary>Muda as regras (só o host).</summary>
+    public void SetOptions(CoopOptions options) => Post(async ct =>
+    {
+        if (IsHost)
+        {
+            _options = options.Clean();
+            await ToAllAsync(new RulesNote(_options), ct).ConfigureAwait(false);
+            Refresh();
+        }
+    });
+
+    /// <summary>
+    /// Um pedaço da voz da companheira daqui, para os amigos. Nunca espera. Devolve quantos vão ouvir.
+    /// </summary>
+    public int RelayVoice(string companionId, CompanionVoiceChunk chunk)
+    {
+        ArgumentNullException.ThrowIfNull(chunk);
+        if (companionId != Volatile.Read(ref _companionId) || _stop.IsCancellationRequested)
+        {
+            return 0;
+        }
+
+        var key = CoopKeys.Companion(Self);
+        var data = new byte[4 + chunk.CalculateSize()];
+        BitConverter.TryWriteBytes(data, key);
+        using (var output = new Google.Protobuf.CodedOutputStream(new MemoryStream(data, 4, data.Length - 4)))
+        {
+            chunk.WriteTo(output);
+        }
+
+        _voice.Writer.TryWrite((key, data, true));
+        return _view.Players.Count(p => !p.Self && p.Connected);
+    }
+
+    // ------------------------------------------------------------ as filas
+
+    private void Post(Func<CancellationToken, Task> work)
+    {
+        if (!_work.Writer.TryWrite(work) && !_stop.IsCancellationRequested)
+        {
+            Log?.Invoke("a fila do co-op encheu: o jogo parou de responder?");
+        }
+    }
+
+    private async Task WorkAsync()
+    {
+        var ct = _stop.Token;
+        try
+        {
+            await foreach (var work in _work.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                await TryAsync("co-op", () => work(ct)).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // fim da partida
+        }
+    }
+
+    // Um pedido que o jogo ou a rede recusou não derruba a partida: fica no log e o próximo ciclo tenta de novo.
+    private async Task<bool> TryAsync(string what, Func<Task> action)
+    {
+        try
+        {
+            await action().ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            var text = $"{what}: {ex.Message}";
+            if (text != _problem)
+            {
+                _problem = text;
+                Log?.Invoke(text);
+            }
+
+            return false;
+        }
+    }
+
+    private async Task WatchRoomAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var update in _link.WatchAsync(_stop.Token).ConfigureAwait(false))
+                {
+                    if (update.UpdateCase == CoopUpdate.UpdateOneofCase.Closed)
+                    {
+                        await EndAsync(update.Closed.Reason).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await _work.Writer.WriteAsync(ct => UpdateAsync(update, ct), _stop.Token).ConfigureAwait(false);
+                }
+
+                await EndAsync("a ligação com o ModBridge caiu").ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (ModBridgeUnavailableException)
+            {
+                await EndAsync("a ligação com o ModBridge caiu").ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex)
+            {
+                // Novidades perdidas: recomeça e pede tudo de novo, para os jogos não se desencontrarem.
+                Log?.Invoke($"novidades da sala: {ex.Message}");
+                Post(ResyncAsync);
+                await Task.Delay(500, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task WatchGameAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var e in _game.EventsAsync(_stop.Token).ConfigureAwait(false))
+                {
+                    await _work.Writer.WriteAsync(ct => GameEventAsync(e, ct), _stop.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                Log?.Invoke($"eventos do jogo: {ex.Message}");
+            }
+
+            await Task.Delay(1000, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TickTime);
+        var pending = 0;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
+            {
+                if (Interlocked.CompareExchange(ref pending, 1, 0) != 0)
+                {
+                    continue; // o jogo está lento: um ciclo na fila basta
+                }
+
+                Post(async ct =>
+                {
+                    Interlocked.Exchange(ref pending, 0);
+                    await CycleAsync(ct).ConfigureAwait(false);
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // fim da partida
+        }
+    }
+
+    private async Task VoiceAsync()
+    {
+        try
+        {
+            await foreach (var (key, data, mine) in _voice.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            {
+                await TryAsync("voz", async () =>
+                {
+                    if (mine)
+                    {
+                        await _link.SendAsync(IsHost ? 0 : CoopKeys.Host, CoopWire.Voice, data, _stop.Token).ConfigureAwait(false);
+                        return;
+                    }
+
+                    string? entity;
+                    lock (_entities)
+                    {
+                        entity = _entities.GetValueOrDefault(key);
+                    }
+
+                    if (entity is not null)
+                    {
+                        var chunk = CompanionVoiceChunk.Parser.ParseFrom(data, 4, data.Length - 4);
+                        (chunk.SkipOwner, chunk.SkipOthers) = (false, true);
+                        await _game.VoiceAsync(entity, chunk, _stop.Token).ConfigureAwait(false);
+                    }
+                }).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // fim da partida
+        }
+    }
+
+    private async Task EndAsync(string reason)
+    {
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+        {
+            return;
+        }
+
+        await _stop.CancelAsync().ConfigureAwait(false);
+        await Task.WhenAny(_worker, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false); // o que estava no meio termina antes
+        try
+        {
+            using var late = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _game.ControlAsync(new CoopRequest { Reset = new CoopReset() }, late.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log?.Invoke($"devolver o jogo ao normal: {ex.Message}"); // o jogo fechou: não há o que devolver
+        }
+
+        SaveLedger();
+        Closed?.Invoke(reason);
+    }
+
+    // ------------------------------------------------------------ mandar
+
+    private Task ToHostAsync(CoopNote note, CancellationToken ct) =>
+        IsHost ? ReceiveAsync(note with { From = Self }, ct) : SendAsync(CoopKeys.Host, note, ct);
+
+    private Task ToPeerAsync(uint peer, CoopNote note, CancellationToken ct) =>
+        peer == Self ? ReceiveAsync(note with { From = Self }, ct) : SendAsync(peer, note, ct);
+
+    /// <summary>Host: para todos, inclusive ele. Convidado: ao host, que repassa.</summary>
+    private async Task ToAllAsync(CoopNote note, CancellationToken ct)
+    {
+        note = note with { From = Self };
+        if (!IsHost)
+        {
+            await SendAsync(CoopKeys.Host, note, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (_room.Peers.Count > 1)
+        {
+            await SendAsync(0, note, ct).ConfigureAwait(false);
+        }
+
+        await ReceiveAsync(note, ct).ConfigureAwait(false);
+    }
+
+    private async Task SendAsync(uint peer, CoopNote note, CancellationToken ct)
+    {
+        var (topic, data) = CoopWire.Write(note);
+        await _link.SendAsync(peer, topic, data, ct).ConfigureAwait(false);
+    }
+
+    private Task<CommandReply> DoAsync(CoopRequest request, CancellationToken ct) => _game.ControlAsync(request, ct);
+
+    // ------------------------------------------------------------ receber
+
+    private async Task UpdateAsync(CoopUpdate update, CancellationToken ct)
+    {
+        switch (update.UpdateCase)
+        {
+            case CoopUpdate.UpdateOneofCase.Room when update.Room.Role != CoopRole.None:
+                await RoomAsync(update.Room, ct).ConfigureAwait(false);
+                break;
+            case CoopUpdate.UpdateOneofCase.JoinAsked:
+                _joinAsks[update.JoinAsked.Peer] = new CoopAskView(update.JoinAsked.Peer, update.JoinAsked.Name, update.JoinAsked.Address);
+                _joinUntil[update.JoinAsked.Peer] = Now + TimeSpan.FromSeconds(60);
+                break;
+            case CoopUpdate.UpdateOneofCase.Message:
+                var m = update.Message;
+                if (m.Topic == CoopWire.Voice)
+                {
+                    await VoiceInAsync(m.Peer, m.Data.ToByteArray(), ct).ConfigureAwait(false);
+                    return;
+                }
+
+                if (CoopWire.Read(m.Topic, m.Data.Span, IsHost ? m.Peer : null) is not { } note)
+                {
+                    return;
+                }
+
+                if (!IsHost)
+                {
+                    await ReceiveAsync(note, ct).ConfigureAwait(false);
+                }
+                else if (Accept(note) is { } clean)
+                {
+                    await ReceiveAsync(clean, ct).ConfigureAwait(false);
+                    if (Relayed(clean))
+                    {
+                        foreach (var peer in Players.Where(p => p != Self && p != m.Peer).ToList())
+                        {
+                            await SendAsync(peer, clean, ct).ConfigureAwait(false);
+                        }
+                    }
+                }
+
+                break;
+        }
+
+        Refresh();
+    }
+
+    private async Task VoiceInAsync(uint from, byte[] data, CancellationToken ct)
+    {
+        if (data.Length < 4 || BitConverter.ToUInt32(data) is var key && IsHost && key != CoopKeys.Companion(from))
+        {
+            return;
+        }
+
+        _voice.Writer.TryWrite((BitConverter.ToUInt32(data), data, false));
+        if (IsHost)
+        {
+            foreach (var peer in Players.Where(p => p != Self && p != from).ToList())
+            {
+                await _link.SendAsync(peer, CoopWire.Voice, data, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // Quem saiu, quem voltou.
+    private async Task RoomAsync(CoopRoom room, CancellationToken ct)
+    {
+        _room = room;
+        var here = room.Peers.Select(p => p.Id).ToHashSet();
+        foreach (var gone in _arrived.Where(p => !here.Contains(p)).ToList())
+        {
+            _arrived.Remove(gone);
+            await ForgetAsync(gone, ct).ConfigureAwait(false);
+        }
+
+        var hostBack = !IsHost && room.Peers.Any(p => p.Id == CoopKeys.Host && p.Ready);
+        if (!IsHost && !hostBack)
+        {
+            _arrived.Remove(CoopKeys.Host); // caiu: quando voltar, pede tudo de novo
+        }
+
+        foreach (var peer in room.Peers.Where(p => p.Ready && _arrived.Add(p.Id)).ToList())
+        {
+            if (!IsHost && peer.Id == CoopKeys.Host)
+            {
+                await ResyncAsync(ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ForgetAsync(uint peer, CancellationToken ct)
+    {
+        _where.Remove(peer);
+        _profiles.Remove(peer);
+        foreach (var key in new[] { CoopKeys.Player(peer), CoopKeys.Companion(peer) })
+        {
+            _equip.Remove(key);
+            await RemovePuppetAsync(key, ct).ConfigureAwait(false);
+        }
+
+        if (IsHost)
+        {
+            await HostForgetAsync(peer, ct).ConfigureAwait(false);
+        }
+    }
+
+    // Convidado: apresenta-se e o host manda tudo. Host: manda tudo a todos.
+    private async Task ResyncAsync(CancellationToken ct)
+    {
+        if (IsHost)
+        {
+            foreach (var peer in Players.Where(p => p != Self).ToList())
+            {
+                await SyncAsync(peer, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        await ToHostAsync(new HelloNote(_me.Token), ct).ConfigureAwait(false);
+        (_sentProfile, _sentWhere) = (null, null);
+        foreach (var equip in _equip.Values.Where(e => CoopKeys.PeerOf(e.Key) == Self).ToList())
+        {
+            await ToHostAsync(equip, ct).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ o ciclo
+
+    private bool Due(string what, double seconds)
+    {
+        var now = Now;
+        if (_next.TryGetValue(what, out var at) && now < at)
+        {
+            return false;
+        }
+
+        _next[what] = now + TimeSpan.FromSeconds(seconds);
+        return true;
+    }
+
+    private async Task BeginAsync(CancellationToken ct)
+    {
+        await DoAsync(new CoopRequest { Reset = new CoopReset() }, ct).ConfigureAwait(false); // resto de uma partida que caiu
+        await DoAsync(new CoopRequest { Stream = new CoopStream { Enabled = true, PeriodMs = PoseMs, UnpausedMenus = true } }, ct).ConfigureAwait(false);
+        await DoAsync(new CoopRequest { Share = new CoopShare { Key = CoopKeys.Player(Self), Every = 1 } }, ct).ConfigureAwait(false);
+    }
+
+    private async Task CycleAsync(CancellationToken ct)
+    {
+        // Numa tela de carregamento o jogo recusa: insiste até ele aceitar.
+        if (!_begun && !(Due("início", 2) && (_begun = await TryAsync("preparar o jogo", () => BeginAsync(ct)).ConfigureAwait(false))))
+        {
+            return;
+        }
+
+        if (Due("eu", 0.25))
+        {
+            await TryAsync("posição", () => WhereAmIAsync(ct)).ConfigureAwait(false);
+        }
+
+        if (Due("companheira", 2))
+        {
+            await TryAsync("companheira", () => ProfileAsync(ct)).ConfigureAwait(false);
+        }
+
+        if (Due("bonecos", 0.5))
+        {
+            await PuppetsAsync(ct).ConfigureAwait(false);
+        }
+
+        if (IsHost)
+        {
+            await HostCycleAsync(ct).ConfigureAwait(false);
+        }
+        else if (Due("inimigos", 0.5))
+        {
+            await LinkEnemiesAsync(ct).ConfigureAwait(false);
+        }
+
+        if (Due("loot", 2))
+        {
+            await TryAsync("baús", () => LockLootAsync(ct)).ConfigureAwait(false);
+        }
+
+        if (Due("tela", 1))
+        {
+            Refresh();
+        }
+    }
+
+    private async Task WhereAmIAsync(CancellationToken ct)
+    {
+        WhereNote now;
+        try
+        {
+            var p = await _game.PlayerAsync(ct).ConfigureAwait(false);
+            _playerId = p.Id;
+            Map(CoopKeys.Player(Self), p.Id);
+            var at = p.Position ?? Vec3.Zero;
+            if (_sentWhere is not { Ready: true } || _sentWhere.World != p.World || Due("lugar", 5))
+            {
+                // Num interior, o nome do mundo pode se repetir: o teleporte quer a célula exata.
+                var world = await _game.WorldAsync(ct).ConfigureAwait(false);
+                _place = Flag(world.Extra, "interior") == true && world.Extra.TryGetValue("cell_form", out var cell) ? cell.AsString() ?? p.World : p.World;
+            }
+
+            now = new WhereNote(
+                p.World, _place, at.X, at.Y, at.Z, p.Rotation?.Yaw ?? 0, Flag(p.Extra, "in_combat") == true, _down.ContainsKey(Self), p.World.Length > 0,
+                p.MaxHealth > 0 ? Math.Clamp(p.Health / p.MaxHealth, 0, 1) : 1);
+        }
+        catch (ModBridgeException)
+        {
+            now = new WhereNote("", "", 0, 0, 0, 0, false, _down.ContainsKey(Self), false, 1); // tela de carregamento
+        }
+
+        var old = _sentWhere;
+        if (old is not null && old.World != now.World)
+        {
+            await WorldChangedAsync(ct).ConfigureAwait(false);
+        }
+
+        if (old is null || old.World != now.World || old.InCombat != now.InCombat || old.Downed != now.Downed || old.Ready != now.Ready || Due("onde", 1))
+        {
+            _sentWhere = now;
+            await ToAllAsync(now, ct).ConfigureAwait(false);
+        }
+
+        _where[Self] = now;
+        await RegionAsync(ct).ConfigureAwait(false);
+    }
+
+    // Outra área: o jogo descarregou os bonecos daqui. O próximo ciclo recria os que estiverem no mesmo lugar.
+    private async Task WorldChangedAsync(CancellationToken ct)
+    {
+        foreach (var key in _puppets.ToList())
+        {
+            await RemovePuppetAsync(key, ct).ConfigureAwait(false);
+        }
+
+        _locked.Clear();
+    }
+
+    private async Task RegionAsync(CancellationToken ct)
+    {
+        var near = IsHost || RegionRules.Inside(_where.GetValueOrDefault(CoopKeys.Host), _where.GetValueOrDefault(Self), _near);
+        if (near == _near)
+        {
+            return;
+        }
+
+        _near = near;
+        if (!IsHost)
+        {
+            await SayAsync(near ? "Na região do host: combate e loot divididos." : "Fora da região do host: aqui você joga sozinho.", ct).ConfigureAwait(false);
+            if (!near)
+            {
+                await UnlockLootAsync(ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ProfileAsync(CancellationToken ct)
+    {
+        var companion = (await _game.CompanionsAsync(ct).ConfigureAwait(false)).FirstOrDefault(c => c.Alive && !_puppets.Contains(_keys.GetValueOrDefault(c.Id)));
+        var key = CoopKeys.Companion(Self);
+        if (companion?.Id != _companionId)
+        {
+            if (_companionId is not null)
+            {
+                await DoAsync(new CoopRequest { Unshare = new CoopUnshare { Key = key } }, ct).ConfigureAwait(false);
+                Unmap(key);
+            }
+
+            if (companion is not null)
+            {
+                await DoAsync(new CoopRequest { Share = new CoopShare { Key = key, EntityId = companion.Id, Every = 1 } }, ct).ConfigureAwait(false);
+                Map(key, companion.Id);
+            }
+
+            Volatile.Write(ref _companionId, companion?.Id);
+        }
+
+        var profile = new ProfileNote(
+            _me.Name, _me.Avatar, companion is null ? null : new CompanionInfo(companion.Name, companion.Type, Text(companion.Extra, "appearance")));
+        if (profile != _sentProfile)
+        {
+            _sentProfile = profile;
+            await ToAllAsync(profile, ct).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------ bonecos dos amigos
+
+    private async Task PuppetsAsync(CancellationToken ct)
+    {
+        var me = _where.GetValueOrDefault(Self);
+        foreach (var (peer, profile) in _profiles.Where(p => p.Key != Self).ToList())
+        {
+            var at = _where.GetValueOrDefault(peer);
+            var together = me is { Ready: true } && at is { Ready: true } && at.World == me.World;
+            await PuppetAsync(CoopKeys.Player(peer), together, profile.Name, "", profile.Avatar, at, ct).ConfigureAwait(false);
+            var c = profile.Companion;
+            await PuppetAsync(CoopKeys.Companion(peer), together && c is not null, c?.Name ?? "", c?.Base ?? "", c?.Avatar ?? "", at, ct).ConfigureAwait(false);
+        }
+
+        foreach (var (key, drop) in _dropped.ToList())
+        {
+            if (drop.Owner != Self && me is { Ready: true } && drop.World == me.World && !_entities.ContainsKey(key))
+            {
+                await TryAsync("item no chão", async () =>
+                {
+                    await SpawnAsync(new CoopPuppetSpawn { Key = key, Name = drop.Item.Name, Base = drop.Item.Id, Position = new Vec3(drop.X, drop.Y, drop.Z) }, ct).ConfigureAwait(false);
+                    await LockAsync(_entities[key], true, ct).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task PuppetAsync(uint key, bool wanted, string name, string form, string avatar, WhereNote? at, CancellationToken ct)
+    {
+        if (!wanted)
+        {
+            await RemovePuppetAsync(key, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (_puppets.Contains(key))
+        {
+            return;
+        }
+
+        await TryAsync($"boneco de {name}", async () =>
+        {
+            await SpawnAsync(
+                new CoopPuppetSpawn
+                {
+                    Key = key, Name = name, Base = form, Appearance = avatar, Position = new Vec3(at!.X, at.Y, at.Z), Rotation = new Rotation(at.Yaw, 0),
+                }, ct).ConfigureAwait(false);
+            await DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[key], Enabled = true } }, ct).ConfigureAwait(false);
+            if (_equip.TryGetValue(key, out var equip))
+            {
+                await EquipAsync(equip, ct).ConfigureAwait(false);
+            }
+
+            if (key == CoopKeys.Player(CoopKeys.PeerOf(key)) && _down.ContainsKey(CoopKeys.PeerOf(key)))
+            {
+                await LockAsync(_entities[key], true, ct).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    private async Task SpawnAsync(CoopPuppetSpawn spawn, CancellationToken ct)
+    {
+        var reply = await DoAsync(new CoopRequest { PuppetSpawn = spawn }, ct).ConfigureAwait(false);
+        var id = Text(reply.Data, "entity_id");
+        if (id.Length == 0)
+        {
+            throw new ModBridgeException("o jogo criou o boneco sem dizer qual é");
+        }
+
+        _puppets.Add(spawn.Key);
+        Map(spawn.Key, id);
+    }
+
+    private async Task RemovePuppetAsync(uint key, CancellationToken ct)
+    {
+        if (_puppets.Remove(key))
+        {
+            Unmap(key);
+            await TryAsync("tirar o boneco", () => DoAsync(new CoopRequest { PuppetRemove = new CoopPuppetRemove { Key = key } }, ct)).ConfigureAwait(false);
+        }
+    }
+
+    private Task EquipAsync(EquipNote e, CancellationToken ct)
+    {
+        var equip = new CoopPuppetEquip { Key = e.Key, MainHand = e.MainHand ?? "", OffHand = e.OffHand ?? "" };
+        equip.Worn.AddRange(e.Worn);
+        return DoAsync(new CoopRequest { PuppetEquip = equip }, ct);
+    }
+
+    private Task LockAsync(string entity, bool on, CancellationToken ct) =>
+        DoAsync(new CoopRequest { LootLock = new CoopLootLock { EntityId = entity, Enabled = on } }, ct);
+
+    private void Map(uint key, string entity)
+    {
+        lock (_entities)
+        {
+            if (_entities.TryGetValue(key, out var old))
+            {
+                _keys.Remove(old);
+            }
+
+            _entities[key] = entity;
+            _keys[entity] = key;
+        }
+    }
+
+    private void Unmap(uint key)
+    {
+        lock (_entities)
+        {
+            if (_entities.Remove(key, out var entity))
+            {
+                _keys.Remove(entity);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ miudezas
+
+    private static bool? Flag(IDictionary<string, Value> extra, string name) => extra.TryGetValue(name, out var v) ? v.AsBool() : null;
+
+    private static string Text(IDictionary<string, Value> extra, string name) => extra.TryGetValue(name, out var v) ? v.AsString() ?? "" : "";
+
+    private static double Number(IDictionary<string, Value> extra, string name) => extra.TryGetValue(name, out var v) ? v.AsDouble() ?? 0 : 0;
+
+    private string NameOf(uint peer) => _room.Peers.FirstOrDefault(p => p.Id == peer)?.Name is { Length: > 0 } name ? name : $"Jogador {peer}";
+
+    private async Task SayAsync(string text, CancellationToken ct)
+    {
+        Line("", text);
+        await TryAsync("aviso no jogo", () => _game.NoticeAsync(text, ct)).ConfigureAwait(false);
+    }
+
+    private void Line(string who, string text)
+    {
+        _lines.AddLast(new CoopLineView(who, text, Now));
+        while (_lines.Count > 100)
+        {
+            _lines.RemoveFirst();
+        }
+    }
+
+    private void Refresh()
+    {
+        _view = BuildView();
+        Changed?.Invoke();
+    }
+
+    private CoopView BuildView()
+    {
+        var host = _where.GetValueOrDefault(CoopKeys.Host);
+        var players = _room.Peers.Select(p =>
+        {
+            var at = _where.GetValueOrDefault(p.Id);
+            return new CoopPlayerView(
+                p.Id, p.Name, p.Self, p.Id == CoopKeys.Host, p.Ready, p.RttMs, p.Loss, at?.Health ?? 1, _down.ContainsKey(p.Id),
+                p.Id == CoopKeys.Host || RegionRules.Inside(host, at, true), at?.World ?? "", _profiles.GetValueOrDefault(p.Id)?.Companion?.Name ?? "");
+        }).ToList();
+        return new CoopView(
+            IsHost, _room.Invite, _room.Port, players, _options, [.. _joinAsks.Values], [.. _visitAsks.Values], [.. _offers.Values], [.. _lines], _near,
+            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem);
+    }
+}

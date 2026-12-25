@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 04 — Companheira de aventura",
+  "description": "A companheira completa, só com as primitivas do protocolo 1.9: segue, espera e acampa, abre portas e baús, revista os corpos depois da luta, cura você, troca de aparência — e respeita o jogo: numa cena, num diálogo ou caída, espera o control_restored e retoma o que fazia. Combate antes de comentário.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

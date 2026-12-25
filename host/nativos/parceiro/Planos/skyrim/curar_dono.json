@@ -1,0 +1,42 @@
+// curar_dono — receita da Companheira no Skyrim (Planos/skyrim/: só vale no Skyrim). Editável no Studio; no nativo
+// vinculado, "tornar seu" para editar.
+// Chega perto de você, espera a magia voltar (se faltar) e usa a cura em você. Só com as primitivas do protocolo 1.9:
+// follow, wait e use_ability (a habilidade de cura declarada em companion.abilities — "heal" no mock).
+// Condições: "perto_do_dono", "magia>=n" (a magia dela), "dono_ferido[:pct]" (sua vida abaixo de pct %, padrão 60),
+// "habilidade:cura" (o jogo declarou uma cura).
+{
+  "receita": "curar_dono",
+  "descricao": "Curar o dono: chega perto, espera a magia se faltar e usa a magia de cura nele.",
+  "objetivo": "Curar você",
+  "passos": [
+    {
+      "id": "perto",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Chegar perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 60
+    },
+    {
+      "id": "magia",
+      "habilidade": "esperar",
+      "args": { "segundos": 4 },
+      "descricao": "Esperar a magia voltar",
+      "pular_se": [ "magia>=15" ],
+      "prazo_s": 20
+    },
+    {
+      "id": "curar",
+      "habilidade": "curar_jogador",
+      "args": {},
+      "descricao": "Usar a cura em você",
+      "prazo_s": 40,
+      "alternativas": [
+        { "id": "curar_de_novo", "habilidade": "usar_habilidade", "args": { "habilidade": "cura" },
+          "descricao": "Tentar a cura de novo", "prazo_s": 40 },
+        { "id": "sem_cura", "habilidade": "falar", "args": { "texto": "Não consegui te curar agora, bebe uma poção." },
+          "descricao": "Avisar que não deu" }
+      ]
+    }
+  ]
+}

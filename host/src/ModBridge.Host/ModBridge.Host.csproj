@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Host</RootNamespace>
+    <AssemblyName>ModBridge.Host</AssemblyName>
+    <Description>Host do ModBridge: conecta no bridge, carrega os scripts C# e recarrega ao salvar.</Description>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <!-- "ModBridge.Host mcp (opção project) <pasta>": o mesmo servidor MCP do ModBridge.exe. -->
+    <ProjectReference Include="..\ModBridge.Mcp\ModBridge.Mcp.csproj" />
+  </ItemGroup>
+
+</Project>

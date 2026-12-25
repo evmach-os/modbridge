@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 02 — Portas e baús",
+  "description": "A companheira usa objetos como o jogador: abre e fecha portas, puxa alavancas, abre baús e revista corpos (interact do protocolo 1.9). O fim chega em companion.action_finished com o tipo do objeto e o estado; o script fala o resultado.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

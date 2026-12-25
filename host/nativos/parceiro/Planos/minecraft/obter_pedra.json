@@ -1,0 +1,70 @@
+// obter_pedra — receita do Parceiro no Minecraft (Planos/minecraft/: só vale no Minecraft). Editável no Studio; no nativo vinculado, "tornar seu" para editar.
+// RECEITA-DE-FABRICA: com esta linha, um pedido comum usa o plano que ele PENSA na hora, a partir do que carrega; esta receita
+// só roda pelo nome ("!plano obter_pedra"). Editou e quer que ela valha sempre? Apague estas duas linhas.
+// Garante uma picareta (de madeira já basta), minera a pedra à vista e volta. A reserva de cada etapa é o "obter" do
+// mod (a tarefa completa). {quantidade} = quantos blocos (padrão 8); "tem:pedra" conta o pedregulho.
+{
+  "receita": "obter_pedra",
+  "descricao": "Conseguir pedra: faz uma picareta (se faltar), minera a pedra à vista e volta.",
+  "objetivo": "Conseguir {quantidade} de pedra",
+  "padroes": { "quantidade": 8 },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": { "alvo": "madeira", "quantidade": 2 },
+      "descricao": "Juntar um pouco de madeira",
+      "pular_se": [ "algum:picareta:madeira;tem:madeira>=2;tem:pedra>={quantidade}" ],
+      "prazo_s": 600,
+      "alternativas": [
+        { "id": "madeira_reserva", "habilidade": "obter", "args": { "alvo": "pedra", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar a pedra do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "mesa",
+      "habilidade": "fabricar",
+      "args": { "item": "mesa", "quantidade": 1 },
+      "descricao": "Fazer uma mesa de trabalho",
+      "pular_se": [ "algum:picareta:madeira;tem:mesa;tem:pedra>={quantidade}" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "mesa_reserva", "habilidade": "obter", "args": { "alvo": "pedra", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar a pedra do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": { "item": "picareta de madeira", "quantidade": 1 },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [ "algum:picareta:madeira;tem:pedra>={quantidade}" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "picareta_madeira_reserva", "habilidade": "obter", "args": { "alvo": "pedra", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar a pedra do começo ao fim (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "minerar",
+      "args": { "alvo": "pedra", "quantidade": "{quantidade}" },
+      "descricao": "Minerar a pedra à vista",
+      "pular_se": [ "tem:pedra>={quantidade}" ],
+      "pronto_quando": [ "tem:pedra>={quantidade}" ],
+      "prazo_s": 240,
+      "alternativas": [
+        { "id": "pedra_reserva", "habilidade": "obter", "args": { "alvo": "pedra", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar a pedra em volta (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 120
+    }
+  ]
+}

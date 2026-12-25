@@ -1,0 +1,117 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/mb-proto",
+    "crates/mb-core",
+    "crates/mb-gamelink",
+    "crates/mb-peer",
+    "crates/mb-server",
+    "crates/mb-media",
+    "crates/mb-loader",
+    "crates/mb-shim",
+    "adapters/mock",
+    "adapters/minecraft",
+    "adapters/skyrim",
+    "adapters/bg3",
+    "adapters/witcher3",
+    "adapters/cyberpunk",
+    "adapters/vrchat",
+    "bridge-app",
+]
+
+[workspace.package]
+version = "0.7.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+rust-version = "1.88"
+publish = false
+
+# Versões fixadas em docs/CONTRACTS.md §2. Os membros usam `{ workspace = true }` e
+# acrescentam só as features que precisam (`features = [...]` soma às daqui).
+[workspace.dependencies]
+# --- crates internos ---
+mb-proto = { path = "crates/mb-proto" }
+mb-core = { path = "crates/mb-core" }
+mb-gamelink = { path = "crates/mb-gamelink" }
+mb-server = { path = "crates/mb-server" }
+mb-peer = { path = "crates/mb-peer" }
+mb-media = { path = "crates/mb-media" }
+mb-loader = { path = "crates/mb-loader" }
+mb-shim = { path = "crates/mb-shim" }
+mb-adapter-mock = { path = "adapters/mock" }
+mb-adapter-minecraft = { path = "adapters/minecraft" }
+mb-adapter-skyrim = { path = "adapters/skyrim" }
+mb-adapter-bg3 = { path = "adapters/bg3" }
+mb-adapter-witcher3 = { path = "adapters/witcher3" }
+mb-adapter-cyberpunk = { path = "adapters/cyberpunk" }
+mb-adapter-vrchat = { path = "adapters/vrchat" }
+
+# --- protobuf / gRPC ---
+tonic = "0.14.11"
+tonic-prost = "0.14.11"
+tonic-prost-build = "0.14.11"
+prost = "0.14.6"
+prost-build = "0.14.6"
+prost-types = "0.14.6"
+protoc-bin-vendored = "3.3.0"
+# JSON canônico do proto3 (serde gerado para os tipos prost; usados pelo mb-shim)
+pbjson = "0.9.0"
+pbjson-build = "0.9.0"
+
+# --- async / rede ---
+tokio = "1.54"
+tokio-stream = "0.1.19"
+tokio-util = "0.7.20"
+futures = "0.3.34"
+bytes = "1.12"
+hyper-util = "0.1.21"
+tower = "0.5.3"
+
+# --- co-op entre computadores (usados pelo mb-peer; só o ring, sem aws-lc, que pede NASM) ---
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "ring", "tls12"] }
+rcgen = { version = "0.13.2", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17.14"
+if-addrs = "0.15.0"
+
+# --- VRChat (OSC + OSCQuery; usados pelo mb-adapter-vrchat) ---
+rosc = "0.11.4"
+mdns-sd = "0.23.1"
+
+# --- Windows / mídia (usados pelo mb-media; sem features aqui) ---
+windows = "0.101.0"
+vigem-client = "0.1.4"
+sha2 = "0.10.9"
+
+# --- utilitários ---
+clap = { version = "4.6", features = ["derive"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+anyhow = "1.0"
+thiserror = "2.0"
+async-trait = "0.1.92"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0"
+# Leitura do modbridge.toml (mb-shim; sem features aqui)
+toml = { version = "1.2", default-features = false }
+dashmap = "6.2"
+parking_lot = "0.13"
+
+# Build release rápido (pedido do usuário: o ModBridge.exe deve gerar sem demorar). Sem LTO e com
+# vários codegen-units: compila bem mais rápido; a diferença de desempenho é desprezível para o bridge.
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+debug = "line-tables-only"
+strip = "debuginfo"
+incremental = true
+
+# Dependências pesadas (prost/tonic/h2) otimizadas mesmo em debug: o bridge
+# continua com latência baixa ao rodar testes e o benchmark em modo dev.
+[profile.dev.package."*"]
+opt-level = 2
+
+# O mb-media converte pixels (BGRA → NV12) por CPU: sem otimização não sustenta 15 fps em debug.
+[profile.dev.package.mb-media]
+opt-level = 2

@@ -1,0 +1,79 @@
+# Release do ModBridge: gera o ModBridge.exe único (Studio + bridge + mod do Minecraft) com
+# tools/publish.ps1 -Compress e anexa o .exe, o .sha256 e o lançador portátil (ModBridge-portatil.cmd) à release.
+# No CI o tamanho importa mais que o tempo de build, por isso a compressão do single-file vai ligada.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release onde anexar os arquivos (vazio = só gera o artefato do workflow)"
+        required: false
+        default: ""
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  publish:
+    name: ModBridge.exe
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: microsoft
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Gerar dist/ModBridge.exe
+        shell: pwsh
+        run: ./tools/publish.ps1 -Compress
+
+      - name: Publicar como artefato do workflow
+        uses: actions/upload-artifact@v5
+        with:
+          name: ModBridge
+          path: |
+            dist/ModBridge.exe
+            dist/ModBridge.exe.sha256
+            dist/ModBridge-portatil.cmd
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Anexar à release do GitHub
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+          files: |
+            dist/ModBridge.exe
+            dist/ModBridge.exe.sha256
+            dist/ModBridge-portatil.cmd
+          fail_on_unmatched_files: true
+          token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+id = "mb_blender"
+version = "0.7.0"
+name = "ModBridge ao vivo"
+tagline = "O ModBridge Studio modela neste Blender enquanto você acompanha"
+maintainer = "EvMach"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+tags = ["3D View", "Object"]
+
+[permissions]
+network = "Servidor local (127.0.0.1) para o ModBridge Studio, com chave por sessão"
+files = "Salvar o .blend e exportar o .glb pedidos no Studio"

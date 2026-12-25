@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Prints",
+  "description": "Prints da janela do jogo a cada 10 s e a cada morte (entity.died); guarda só os 20 mais recentes.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

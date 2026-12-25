@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "name": "IA 04 — Companheiro com cérebro",
+  "description": "A companheira Lia tem um cérebro e memória: a cada ciclo vê a tela, o contexto do jogo e o que lembra (combinados, lugares, conversas), conversa e age com as ferramentas de companheiro (seguir, parar, andar, olhar, falar) e de memória (anotar, lembrar, guardar fato, opinião). Sem o motor, responde frases prontas.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "maxTokens": 120, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "maxTokens": 60, "temperature": 0, "fallback": ["visao"] }
+    }
+  }
+}

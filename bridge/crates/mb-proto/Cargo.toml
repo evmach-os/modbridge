@@ -1,0 +1,23 @@
+[package]
+name = "mb-proto"
+description = "ModBridge: código gerado (prost + tonic) a partir de proto/modbridge/v1 e utilitários de mensagens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+# Os comentários dos .proto viram doc comments; não são exemplos de código.
+doctest = false
+
+[dependencies]
+prost.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+prost-build.workspace = true
+protoc-bin-vendored.workspace = true

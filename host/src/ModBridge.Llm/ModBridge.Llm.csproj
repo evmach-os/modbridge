@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Llm</RootNamespace>
+    <AssemblyName>ModBridge.Llm</AssemblyName>
+    <Description>Cliente opcional do motor-llm (gRPC local): conversa, sessões, imagem, áudio, quadros ao vivo, JSON tipado, ferramentas, gestão de modelos e modelos online (com consentimento no motor).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fonte da verdade: proto/motorllm/v1/motorllm.proto, cópia do contrato do motor-llm (namespace C# MotorLlm.Protocolo.V1).
+         EXATA (versão 9 do motor — vídeo e movimento, LlmVideos.cs e LlmMotion.cs; e, das anteriores: baixar modelos, reserva de
+         memória, sons e imagens, LlmDownloads.cs, LlmReservation.cs, LlmSounds.cs e LlmImages.cs; texto → voz e padrões por função, LlmVoice.cs; fala → texto, LlmSpeech.cs; o nível 2 "Escolher" — Escolher/Escolha/Resultado, capacidades escolher/aprendizado
+         e os rpcs Tarefas…Reprocessar — e os modelos ONLINE: rpcs Online/DecidirConsentimento, Modelo.online/provedor,
+         Metricas.provedor/custo_usd, Erro.motivo; ver LlmOnline.cs). Ao mudar o contrato no motor-llm, copie o arquivo de lá de novo.
+         GrpcServices="Both": a base do servidor (Motor.MotorBase) só usa o Grpc.Core.Api, que já vem com o Grpc.Net.Client;
+         o FakeMotor dos testes (host/tests/ModBridge.Testing) herda dela. -->
+    <Protobuf Include="..\..\..\proto\motorllm\v1\motorllm.proto" ProtoRoot="..\..\..\proto" GrpcServices="Both" />
+  </ItemGroup>
+
+</Project>

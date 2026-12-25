@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "name": "IA 05 — Conselho de IAs",
+  "description": "O cérebro Piloto decide a próxima ação do jogador por votação entre duas IAs locais (visao e rapido). Começa só registrando (DryRun); a ação assumir-controle deixa ele mexer no jogador.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "maxTokens": 100, "temperature": 0, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "maxTokens": 100, "temperature": 0, "fallback": ["visao"] }
+    }
+  }
+}

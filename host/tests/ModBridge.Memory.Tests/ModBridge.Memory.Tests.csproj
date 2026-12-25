@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- xunit.v3: projetos de teste são executáveis (Microsoft Testing Platform, pelo global.json). -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Memory.Tests</RootNamespace>
+    <AssemblyName>ModBridge.Memory.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Memory\ModBridge.Memory.csproj" />
+  </ItemGroup>
+
+</Project>

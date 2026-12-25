@@ -1,0 +1,58 @@
+{
+  "receita": "picareta_pedra",
+  "descricao": "Da mão vazia à picareta de pedra: madeira → mesa de trabalho → picareta de madeira → pedra → picareta de pedra (pula o que já tem).",
+  "objetivo": "Fazer uma picareta de pedra",
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Juntar 3 troncos",
+      "pular_se": [
+        "madeira_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira (coloca a mesa de trabalho e recolhe)",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "pedra",
+        "quantidade": 3
+      },
+      "descricao": "Minerar 3 pedras",
+      "pular_se": [
+        "pedra_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_pedra",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de pedra"
+      },
+      "descricao": "Fazer uma picareta de pedra",
+      "pular_se": [
+        "picareta:pedra"
+      ],
+      "pronto_quando": [
+        "picareta:pedra"
+      ]
+    }
+  ]
+}

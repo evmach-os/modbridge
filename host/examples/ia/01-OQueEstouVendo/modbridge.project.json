@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "name": "IA 01 — O que estou vendo",
+  "description": "A ação descrever-tela manda o print do jogo, o pedido, o papel da IA e o contexto do jogo à IA local (motor-llm) numa linha só; a resposta vai para o log e para o chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "maxTokens": 120, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "maxTokens": 60, "temperature": 0, "fallback": ["visao"] }
+    }
+  }
+}

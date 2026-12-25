@@ -1,0 +1,41 @@
+{
+  "receita": "comer",
+  "descricao": "Matar a fome: come o que tiver; sem comida, recolhe do chão e caça (vaca, porco, galinha, ovelha).",
+  "objetivo": "Matar a fome",
+  "passos": [
+    {
+      "id": "comida",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "comida",
+        "quantidade": 2
+      },
+      "descricao": "Conseguir comida (caçar)",
+      "pular_se": [
+        "tem:comida"
+      ],
+      "prazo_s": 900
+    },
+    {
+      "id": "comer",
+      "habilidade": "comer",
+      "args": {
+        "cacar": false
+      },
+      "descricao": "Comer até ficar satisfeito",
+      "pular_se": [
+        "fome>=18"
+      ],
+      "alternativas": [
+        {
+          "id": "comer_cacando",
+          "habilidade": "comer",
+          "args": {
+            "cacar": true
+          },
+          "descricao": "Caçar e comer"
+        }
+      ]
+    }
+  ]
+}

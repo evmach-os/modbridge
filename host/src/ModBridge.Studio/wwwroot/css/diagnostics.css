@@ -1,0 +1,14 @@
+/* Diagnóstico com 1 clique. */
+.diag { gap: 10px; }
+.diag h3 { margin: 6px 0 0; font-size: 13px; color: var(--fg-strong); }
+.diag-summary { margin: 0; color: var(--fg-strong); }
+.diag-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.diag-item { display: flex; align-items: flex-start; gap: 10px; }
+.diag-dot { flex: none; width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; background: var(--fg-muted); }
+.diag-ok .diag-dot { background: #3fb950; }
+.diag-warning .diag-dot { background: #e3b341; }
+.diag-error .diag-dot { background: #f85149; }
+.diag-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.4; overflow-wrap: anywhere; }
+.diag-text strong { color: var(--fg-strong); font-weight: 600; }
+.diag-preview pre { max-height: 260px; overflow: auto; margin: 6px 0; padding: 8px; background: var(--bg-input); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diag-preview summary { cursor: pointer; padding: 3px 0; }

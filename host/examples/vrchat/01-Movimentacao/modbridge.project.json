@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 01 — Movimentação",
+  "description": "O avatar anda num quadrado (SetMovement + giro relativo de 90°) e pula no fim de cada volta. Mostra o player.look só relativo do VRChat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

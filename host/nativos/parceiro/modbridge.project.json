@@ -1,0 +1,83 @@
+{
+  "formatVersion": 1,
+  "name": "Parceiro sem IA",
+  "description": "O \"player 2\" completo, por comandos no chat: segue, coleta, defende, entrega, minera, e — com o ModBridge 0.3.6 — busca recursos do começo ao fim (!obter ferro 3), procura cavernas e ravinas (!procurar caverna), fabrica (!fabricar tocha 8), coloca blocos e cava escadas. Reflexos de combate que aprendem, cura com minérios, desliga em vez de morrer, nome próprio e memória entre mundos. Não precisa de IA.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "native": {
+    "id": "parceiro",
+    "title": "Parceiro sem IA",
+    "description": "Um parceiro por comandos no chat (!seguir, !obter ferro 3, !procurar caverna, !fabricar tocha 8, !escada 20...): faz as tarefas do começo ao fim, aprende a lutar e lembra de tudo entre mundos. Não precisa de IA.",
+    "titles": { "minecraft": "Parceiro sem IA", "skyrim": "Companheira sem IA" },
+    "requiresAi": false,
+    "version": "0.3.7"
+  },
+  "options": [
+    {
+      "key": "nome",
+      "label": "Nome do parceiro",
+      "type": "string",
+      "default": "",
+      "help": "Vazio = um nome da lista (Nova, Kai, Íris...), lembrado em todos os mundos. Preenchido, este nome manda (o !nome não troca)."
+    },
+    {
+      "key": "cor",
+      "label": "Cor do parceiro",
+      "type": "choice",
+      "default": "auto",
+      "choices": ["auto", "azul", "vermelho", "verde", "amarelo", "roxo", "laranja", "rosa", "grafite"],
+      "help": "A cor do corpo dele (a viseira e a antena não mudam). auto = cada parceiro ganha uma cor diferente; a cor pedida no chat (!cor vermelho) fica lembrada em todos os mundos. Escolhida aqui, esta cor manda (o !cor não troca)."
+    },
+    {
+      "key": "vozPersonagem",
+      "label": "Voz do parceiro",
+      "type": "ai-voice",
+      "default": "",
+      "help": "Qual voz do motor-llm fala por ele: a padrão, uma do gênero escolhido (Masculino, Feminino, Outros) ou uma voz pelo nome. Só se ouve com \"A companheira fala\" ligada na tela Áudio. As vozes são criadas no motor-llm, na tela Voz."
+    },
+    {
+      "key": "distanciaSeguir",
+      "label": "Distância ao seguir (blocos)",
+      "type": "double",
+      "default": 4.5,
+      "min": 2,
+      "max": 12,
+      "help": "A que distância ele para ao seguir você (de 2 a 12). Ele só volta a andar quando você se afasta mais 2,5 blocos."
+    },
+    {
+      "key": "reflexos",
+      "label": "Reflexos de combate",
+      "type": "bool",
+      "default": true,
+      "help": "O cérebro reativo que reage ao perigo em milissegundos (atacar, fugir, recuar, bloquear...) e aprende com o que acontece."
+    },
+    {
+      "key": "treinoReflexos",
+      "label": "Modo treino dos reflexos",
+      "type": "bool",
+      "default": false,
+      "help": "Experimenta mais para aprender mais rápido (ainda evita arriscar em perigo crítico)."
+    },
+    {
+      "key": "diasLugares",
+      "label": "Lugares lembrados envelhecem em (dias de jogo)",
+      "type": "int",
+      "default": 5,
+      "min": 1,
+      "max": 365,
+      "help": "Lugares mudam: depois destes dias de jogo, a lembrança de onde ele achou um recurso perde peso. Quando ele volta lá e não acha mais, ela é rebaixada; na segunda vez, esquecida."
+    },
+    {
+      "key": "jogo",
+      "label": "Jogo (perfil)",
+      "type": "choice",
+      "default": "auto",
+      "choices": ["auto", "minecraft", "skyrim", "generico"],
+      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
+    }
+  ],
+  "memory": {
+    "storage": "json"
+  }
+}

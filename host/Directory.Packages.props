@@ -1,0 +1,27 @@
+<Project>
+  <!-- Gerenciamento central de versões (docs/CONTRACTS.md, seção 2). -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- gRPC / protobuf -->
+    <PackageVersion Include="Grpc.Net.Client" Version="2.85.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
+    <!-- Scripting e Studio: todo o Roslyn na mesma versão (o CSharp.Features exige versões idênticas). -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
+    <!-- Studio -->
+    <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <!-- Memória de personagem (ModBridge.Memory): formato SQLite opcional; o motor nativo e_sqlite3 vem no pacote. -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <!-- Testes -->
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <!-- Só no ModBridge.Testing (FakeMotor, servidor gRPC do motor-llm): mesma família do Grpc.Net.Client. -->
+    <PackageVersion Include="Grpc.AspNetCore.Server" Version="2.85.0" />
+  </ItemGroup>
+</Project>

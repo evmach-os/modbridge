@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Installers</RootNamespace>
+    <AssemblyName>ModBridge.Installers</AssemblyName>
+    <Description>Instalação assistida dos mods/shims do ModBridge em cada jogo.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Testes da varredura de perfis e da escolha do jar do pacote (membros internos). -->
+    <InternalsVisibleTo Include="ModBridge.Runtime.Tests" />
+  </ItemGroup>
+
+</Project>

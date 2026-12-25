@@ -1,0 +1,22 @@
+ModBridge + motor-llm
+=====================
+
+1. Extraia a pasta inteira para um lugar em que você possa gravar (não em "Arquivos de Programas").
+2. Abra o ModBridge.exe.
+3. Para usar IA local, voz ou modelos 3D, abra também o EvMachMotorLLM.exe: por ele mesmo, pelo ícone do
+   ModBridge na bandeja ("Abrir motor-llm") ou, em Configurações, junto com o ModBridge.
+
+- O motor-llm é opcional. Sem ele, só a IA fica desligada; se não quiser usar, pode apagar o EvMachMotorLLM.exe.
+- O movimento.zip é um programa opcional do motor-llm (GEM-X), com licenças próprias dentro dele. Deixe-o ao lado: o
+  motor só o instala se você escolher esse modelo e aceitar as licenças.
+- Os modelos de IA não vêm no pacote: baixe pelas telas do motor-llm só os que for usar.
+- Na primeira vez, cada programa pergunta onde guardar os dados e os modelos:
+    C:\ProgramData\Evmach (recomendado) ou a pasta "dados", junto com o programa.
+  Com a pasta "dados", para mudar de computador basta levar a pasta inteira.
+  As chaves de provedores online precisam ser digitadas de novo no outro computador.
+- Para atualizar, feche os dois programas e troque só os .exe. Não apague a pasta dos dados.
+- Se você já usava o ModBridge, ele oferece trazer as configurações na primeira vez.
+
+Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da EvMach). O que é de outros autores está em
+AVISOS-DE-TERCEIROS e LICENCAS-DEPENDENCIAS; os arquivos com "-motor-llm" são os do motor.
+Código-fonte: https://github.com/evmach-os/modbridge e https://github.com/evmach-os/motor-llm

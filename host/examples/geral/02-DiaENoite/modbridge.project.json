@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Dia e noite",
+  "description": "Ação principal que comanda o relógio do mundo chamando ações síncronas (hora e clima).",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

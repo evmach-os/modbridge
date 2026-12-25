@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "name": "IA 03 — Reação ao perigo",
+  "description": "Quando o jogador leva dano, a IA local decide (DecideAsync<Reacao>) entre fugir, lutar ou ignorar, com o contexto do jogo; sem o motor, vale uma regra simples.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "maxTokens": 80, "temperature": 0, "timeoutMs": 5000, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "maxTokens": 80, "temperature": 0, "fallback": ["visao"] }
+    }
+  }
+}

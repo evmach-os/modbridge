@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 06 — Memória do parceiro (com IA)",
+  "description": "O \"player 2\" com nome próprio, memória persistente e um cérebro de IA: atende pelo nome (que o dono troca pelo chat ou pedindo à IA), conversa no chat lembrando do que já aconteceu (nomes, lugares, presentes, pancadas, ameaças, o dia do jogo), anota o que vale lembrar e muda a opinião sobre cada jogador pelas ferramentas de memória, cumprimenta quem volta e conta o que lembra; episódios antigos viram resumo. Pela conversa, minera (\"minera 5 de ferro\"), entrega (\"me dá 1 pão\", \"dá os itens pra Ana\") e equipa (\"usa a espada\") o que ganhou. Sem o motor, frases prontas e os comandos do chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "timeoutMs": 30000, "maxTokens": 120, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "preload": true, "timeoutMs": 45000, "maxTokens": 60, "temperature": 0.7, "fallback": ["visao"] }
+    }
+  }
+}

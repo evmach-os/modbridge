@@ -1,0 +1,55 @@
+{
+  "receita": "obter_pedra",
+  "descricao": "Junta pedra (pedregulho): faz a picareta de madeira se faltar e minera a pedra mais perto.",
+  "objetivo": "Juntar {quantidade} de pedra",
+  "padroes": {
+    "quantidade": 32
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Madeira para a picareta",
+      "pular_se": [
+        "picareta:madeira"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "pedra",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Minerar até ter {quantidade} de pedra",
+      "pular_se": [
+        "tem:pedra>={quantidade}"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 8
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

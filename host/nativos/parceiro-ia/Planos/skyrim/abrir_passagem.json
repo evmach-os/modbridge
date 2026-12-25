@@ -1,0 +1,35 @@
+// abrir_passagem — receita da Companheira no Skyrim (Planos/skyrim/: só vale no Skyrim). Editável no Studio; no nativo
+// vinculado, "tornar seu" para editar.
+// Abre a porta (ou puxa a alavanca) pedida — {alvo} = o id do objeto; vazio = o que estiver à frente dela — e, se
+// estiver TRANCADA, tenta destrancar (só se o jogo declarar a habilidade "unlock"; senão avisa). Depois volta.
+// TODO(fase-8, skyrim): a alternativa "destrancar" só existe quando o shim expuser o destrancar como habilidade
+// ("unlock" em companion.abilities.params.list); sem ela, a receita só avisa que está trancado.
+{
+  "receita": "abrir_passagem",
+  "descricao": "Abrir uma porta ou puxar uma alavanca (destrancar, se o jogo souber) e voltar para perto do dono.",
+  "objetivo": "Abrir a passagem",
+  "padroes": { "alvo": "" },
+  "passos": [
+    {
+      "id": "abrir",
+      "habilidade": "interagir",
+      "args": { "alvo": "{alvo}" },
+      "descricao": "Abrir a porta",
+      "prazo_s": 60,
+      "alternativas": [
+        { "id": "destrancar", "habilidade": "abrir_fechadura", "args": { "alvo": "{alvo}" },
+          "descricao": "Destrancar a fechadura", "prazo_s": 60 },
+        { "id": "trancada", "habilidade": "falar", "args": { "texto": "Tá trancado e eu não consigo abrir." },
+          "descricao": "Avisar que está trancado" }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 90
+    }
+  ]
+}

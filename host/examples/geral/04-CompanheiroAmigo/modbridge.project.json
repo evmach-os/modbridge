@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Companheiro amigo",
+  "description": "Chama um companheiro que segue o jogador e conversa quando o jogador interage com ele.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

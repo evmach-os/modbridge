@@ -1,0 +1,119 @@
+{
+  "receita": "picareta_ferro",
+  "descricao": "Até a picareta de ferro: picareta de pedra, 3 de ferro, combustível (carvão, ou madeira), fundir o ferro na fornalha e fabricar (pula o que já tem).",
+  "objetivo": "Fazer uma picareta de ferro",
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Juntar 3 troncos",
+      "pular_se": [
+        "madeira_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "pedra",
+        "quantidade": 3
+      },
+      "descricao": "Minerar 3 pedras",
+      "pular_se": [
+        "pedra_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_pedra",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de pedra"
+      },
+      "descricao": "Fazer uma picareta de pedra",
+      "pular_se": [
+        "picareta:pedra"
+      ]
+    },
+    {
+      "id": "ferro",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "ferro",
+        "quantidade": 3
+      },
+      "descricao": "Conseguir 3 de ferro",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 900
+    },
+    {
+      "id": "combustivel",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "carvão",
+        "quantidade": 2
+      },
+      "descricao": "Carvão para a fornalha",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 300,
+      "alternativas": [
+        {
+          "id": "combustivel_madeira",
+          "habilidade": "obter",
+          "args": {
+            "alvo": "madeira",
+            "quantidade": 6
+          },
+          "descricao": "Madeira para queimar na fornalha"
+        }
+      ]
+    },
+    {
+      "id": "fundir",
+      "habilidade": "fundir",
+      "args": {
+        "item": "ferro",
+        "quantidade": 3
+      },
+      "descricao": "Fundir 3 de ferro bruto (fabrica e coloca a fornalha se precisar)",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 240
+    },
+    {
+      "id": "picareta_ferro",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de ferro"
+      },
+      "descricao": "Fazer a picareta de ferro",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "pronto_quando": [
+        "tem:picareta_ferro"
+      ]
+    }
+  ]
+}

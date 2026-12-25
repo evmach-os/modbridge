@@ -1,0 +1,170 @@
+{
+  "formatVersion": 1,
+  "name": "Parceiro com IA",
+  "description": "O \"player 2\" completo, com IA local: conversa no chat lembrando do que já aconteceu, entende pedidos em linguagem natural (\"procura ferro\", \"acha uma caverna\", \"faz uma picareta\") e faz a tarefa do começo ao fim (ferramenta, busca, mineração e volta). Sem ordens, escolhe uma tarefa útil perto de você e avisa antes. Reflexos de combate que aprendem, cura com minérios, desliga em vez de morrer, nome próprio e memória entre mundos.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "native": {
+    "id": "parceiro-ia",
+    "title": "Parceiro com IA",
+    "description": "Um parceiro que conversa e entende pedidos em linguagem natural (\"procura ferro\", \"acha uma caverna\", \"faz uma picareta\"), planeja e faz as tarefas sozinho, escolhe o que fazer quando você não pede nada, aprende a lutar e lembra de tudo entre mundos.",
+    "titles": { "minecraft": "Parceiro com IA", "skyrim": "Companheira com IA" },
+    "requiresAi": true,
+    "version": "0.4.0"
+  },
+  "options": [
+    {
+      "key": "nome",
+      "label": "Nome do parceiro",
+      "type": "string",
+      "default": "",
+      "help": "Vazio = um nome da lista (Nova, Kai, Íris...), lembrado em todos os mundos. Preenchido, este nome manda (o !nome não troca)."
+    },
+    {
+      "key": "cor",
+      "label": "Cor do parceiro",
+      "type": "choice",
+      "default": "auto",
+      "choices": ["auto", "azul", "vermelho", "verde", "amarelo", "roxo", "laranja", "rosa", "grafite"],
+      "help": "A cor do corpo dele (a viseira e a antena não mudam). auto = cada parceiro ganha uma cor diferente; a cor pedida no chat (\"fica vermelho\", !cor vermelho) fica lembrada em todos os mundos. Escolhida aqui, esta cor manda (o pedido no chat não troca)."
+    },
+    {
+      "key": "modelo",
+      "label": "Modelo de IA",
+      "type": "ai-model",
+      "default": "",
+      "choices": ["gemma-4-E4B-it", "gemma-4-E2B-it"],
+      "help": "O modelo do motor-llm que conversa e planeja. Vazio = o modelo de IA padrão do ModBridge (IA e modelos). A lista mostra todos os modelos do motor (Gemma, Nemotron...). Gemma 4 E4B entende bem; E2B é mais leve e mais rápido."
+    },
+    {
+      "key": "vozPersonagem",
+      "label": "Voz do parceiro",
+      "type": "ai-voice",
+      "default": "",
+      "help": "Qual voz do motor-llm fala por ele: a padrão, uma do gênero escolhido (Masculino, Feminino, Outros) ou uma voz pelo nome. Só se ouve com \"A companheira fala\" ligada na tela Áudio. As vozes são criadas no motor-llm, na tela Voz."
+    },
+    {
+      "key": "distanciaSeguir",
+      "label": "Distância ao seguir (blocos)",
+      "type": "double",
+      "default": 4.5,
+      "min": 2,
+      "max": 12,
+      "help": "A que distância ele para ao seguir você (de 2 a 12). Ele só volta a andar quando você se afasta mais 2,5 blocos."
+    },
+    {
+      "key": "iniciativa",
+      "label": "Iniciativa",
+      "type": "choice",
+      "default": "ajuda de vez em quando",
+      "choices": ["só quando peço", "ajuda de vez em quando", "autônomo"],
+      "help": "só quando peço = não faz nada sozinho. ajuda de vez em quando = sem ordens há uns minutos, faz uma tarefa útil perto de você e avisa antes. autônomo = sempre tem um objetivo, plano e motivo (veja em Planos, linha Agora). Uma ordem sua sempre vem antes. \"fica comigo\" e \"para\" seguram; \"pode ir\" devolve."
+    },
+    {
+      "key": "objetivo",
+      "label": "Objetivo do modo autônomo",
+      "type": "string",
+      "default": "",
+      "help": "Em poucas palavras: \"conseguir 16 de ferro\", \"fazer uma picareta de ferro\". Vazio = ele escolhe os objetivos dele. Um objetivo fora das receitas precisa da IA para virar plano."
+    },
+    {
+      "key": "alcance",
+      "label": "Até onde ele vai sozinho (metros)",
+      "type": "int",
+      "default": 64,
+      "min": 16,
+      "max": 64,
+      "help": "Distância máxima de você no modo autônomo. Mais longe que isso o jogo descarrega a área."
+    },
+    {
+      "key": "ficarDepois",
+      "label": "Fica com você depois de um pedido (segundos)",
+      "type": "int",
+      "default": 60,
+      "min": 5,
+      "max": 1800,
+      "help": "No modo autônomo: acabado o seu pedido, espera este tempo ao seu lado antes de voltar ao que fazia."
+    },
+    {
+      "key": "autonomoComOutros",
+      "label": "Autônomo com outros jogadores (Minecraft)",
+      "type": "bool",
+      "default": false,
+      "help": "Desligado, ele não age sozinho num mundo de Minecraft com mais gente."
+    },
+    {
+      "key": "reflexao",
+      "label": "Refletir sobre os planos (nível 4)",
+      "type": "bool",
+      "default": true,
+      "help": "Durante uma tarefa em várias etapas (um plano), a IA confere de vez em quando se está dando certo — logo depois de aceitar o pedido, quando uma etapa para ou falha, a cada minuto em tarefa longa e depois de cada luta — e muda o caminho sozinha avisando no chat (mudar o que você pediu, só perguntando). O que ela aprende vira lição para as próximas vezes."
+    },
+    {
+      "key": "reflexos",
+      "label": "Reflexos de combate",
+      "type": "bool",
+      "default": true,
+      "help": "O cérebro reativo que reage ao perigo em milissegundos (atacar, fugir, recuar, bloquear...) e aprende com o que acontece."
+    },
+    {
+      "key": "treinoReflexos",
+      "label": "Modo treino dos reflexos",
+      "type": "bool",
+      "default": false,
+      "help": "Experimenta mais para aprender mais rápido (ainda evita arriscar em perigo crítico)."
+    },
+    {
+      "key": "diasLugares",
+      "label": "Lugares lembrados envelhecem em (dias de jogo)",
+      "type": "int",
+      "default": 5,
+      "min": 1,
+      "max": 365,
+      "help": "Lugares mudam: depois destes dias de jogo, a lembrança de onde ele achou um recurso perde peso. Quando ele volta lá e não acha mais, ela é rebaixada; na segunda vez, esquecida."
+    },
+    {
+      "key": "voz",
+      "label": "Quando você fala no microfone",
+      "type": "choice",
+      "default": "chamado",
+      "choices": ["chamado", "sempre"],
+      "help": "Vale com o microfone ligado na tela Áudio do Studio. chamado = atende quando você diz o nome, dá uma ordem que ele conhece (\"vem\", \"fica aí\") ou continua uma conversa de até um minuto. sempre = responde a tudo o que você falar. Com \"Apertar para falar\" ligado na tela Áudio, apertou a tecla é com ele, sem dizer o nome."
+    },
+    {
+      "key": "verTela",
+      "label": "Ver a sua tela",
+      "type": "choice",
+      "default": "perguntar",
+      "choices": ["perguntar", "sozinho", "nunca"],
+      "help": "Um print só da janela do jogo, que não é gravado. perguntar = olha quando você pergunta (\"o que é aquilo?\", \"lê essa placa\"). sozinho = no modo autônomo, também olha a cada poucos minutos, nunca em combate. Precisa de um modelo que enxergue imagens; a resposta demora mais que a de texto."
+    },
+    {
+      "key": "verTelaOnline",
+      "label": "Ver a tela com modelo online",
+      "type": "bool",
+      "default": false,
+      "help": "ATENÇÃO: com um modelo online, o print da sua tela sai do computador e vai para o provedor. Desligado, ele só olha com um modelo local."
+    },
+    {
+      "key": "jogo",
+      "label": "Jogo (perfil)",
+      "type": "choice",
+      "default": "auto",
+      "choices": ["auto", "minecraft", "skyrim", "generico"],
+      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
+    }
+  ],
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "parceiro",
+    "profiles": {
+      "parceiro": { "preload": true, "timeoutMs": 45000, "maxTokens": 160, "imageTokens": 140, "conversationTokens": 6144 },
+      "gemma-4-E4B-it": { "model": "gemma-4-E4B-it", "device": "gpu:0", "timeoutMs": 45000, "maxTokens": 160, "imageTokens": 140, "conversationTokens": 6144 },
+      "gemma-4-E2B-it": { "model": "gemma-4-E2B-it", "device": "gpu:0", "timeoutMs": 30000, "maxTokens": 120, "imageTokens": 140, "conversationTokens": 6144 }
+    }
+  }
+}

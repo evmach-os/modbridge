@@ -1,0 +1,34 @@
+// obter_madeira — receita do Parceiro no Minecraft (Planos/minecraft/: só vale no Minecraft). Editável no Studio; no nativo vinculado, "tornar seu" para editar.
+// RECEITA-DE-FABRICA: com esta linha, um pedido comum usa o plano que ele PENSA na hora, a partir do que carrega; esta receita
+// só roda pelo nome ("!plano obter_madeira"). Editou e quer que ela valha sempre? Apague estas duas linhas.
+// Corta as árvores à vista; sem árvore por perto (ou se faltar), a reserva é o "obter" do mod, que procura em volta.
+// {quantidade} = quantos troncos (padrão 8). "tem:madeira" conta qualquer tronco que ele carrega.
+{
+  "receita": "obter_madeira",
+  "descricao": "Conseguir troncos: corta as árvores à vista (ou deixa o jogo procurar em volta) e volta.",
+  "objetivo": "Conseguir {quantidade} de madeira",
+  "padroes": { "quantidade": 8 },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "minerar",
+      "args": { "alvo": "madeira", "quantidade": "{quantidade}" },
+      "descricao": "Cortar as árvores aqui perto",
+      "pular_se": [ "tem:madeira>={quantidade}" ],
+      "pronto_quando": [ "tem:madeira>={quantidade}" ],
+      "prazo_s": 240,
+      "alternativas": [
+        { "id": "madeira_reserva", "habilidade": "obter", "args": { "alvo": "madeira", "quantidade": "{quantidade}" },
+          "descricao": "Deixar o jogo buscar a madeira em volta (atalho do mod)", "prazo_s": 900 }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 120
+    }
+  ]
+}

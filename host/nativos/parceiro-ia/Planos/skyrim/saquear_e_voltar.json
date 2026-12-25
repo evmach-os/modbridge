@@ -1,0 +1,31 @@
+// saquear_e_voltar — receita da Companheira no Skyrim (Planos/skyrim/: só vale no Skyrim). Editável no Studio; no
+// nativo vinculado, "tornar seu" para editar.
+// Depois da luta: revista o corpo pedido (ou o morto mais perto dela, pelo npc.query) e volta para perto de você.
+// Saquear = o interact NO CORPO (companion.interact, protocolo 1.9). {alvo} vem do pedido ("!plano saquear_e_voltar").
+{
+  "receita": "saquear_e_voltar",
+  "descricao": "Revistar um corpo (o pedido ou o mais perto) e voltar para perto do dono.",
+  "objetivo": "Revistar o corpo e voltar",
+  "padroes": { "alvo": "" },
+  "passos": [
+    {
+      "id": "saquear",
+      "habilidade": "saquear_corpo",
+      "args": { "alvo": "{alvo}" },
+      "descricao": "Revistar o corpo",
+      "prazo_s": 60,
+      "alternativas": [
+        { "id": "sem_corpo", "habilidade": "falar", "args": { "texto": "Não achei corpo pra revistar." },
+          "descricao": "Avisar que não achou corpo" }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 90
+    }
+  ]
+}

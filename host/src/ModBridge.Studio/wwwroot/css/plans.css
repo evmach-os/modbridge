@@ -1,0 +1,209 @@
+/* Painel "Planos" (js/plans-panel.js, plans-views.js; prefixo pl-) e a aba "Sugestões" do painel Aprendizado
+   (js/learning-suggestions.js; prefixo lr-sg-). A estrutura (faixa ao vivo, abas, corpo que rola, estado vazio) reusa as
+   classes lr-* de learning.css; aqui só o que é dos planos. Cores dos temas em themes.css. */
+
+/* Veredito do nível 4 (e status dos passos): a cor vem sempre com o texto do veredito (nunca só a cor). */
+:root,
+:root[data-theme="dark"] {
+  --pl-seguir: #3fb950;
+  --pl-reforcar: #3794ff;
+  --pl-ajustar: #cca700;
+  --pl-replanejar: #c586c0;
+  --pl-desistir: #f14c4c;
+  --pl-perguntar: #4ec9b0;
+  --pl-icon: #8fb7ff;
+}
+
+:root[data-theme="light"] {
+  --pl-seguir: #2f7d32;
+  --pl-reforcar: #0062a3;
+  --pl-ajustar: #8a6100;
+  --pl-replanejar: #8f08c4;
+  --pl-desistir: #c4252b;
+  --pl-perguntar: #0f7b6c;
+  --pl-icon: #0062a3;
+}
+
+.pl-right { text-align: right; justify-self: end; white-space: nowrap; }
+.pl-strong { color: var(--fg-strong); font-weight: 600; }
+
+/* ---------------------------------------------------------------- estrutura */
+
+.pl-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pl-head { min-height: 29px; }
+.pl-empty-icon { color: var(--pl-icon); }
+.lr-tab .panel-count.pl-tab-count,
+.lr-tab .panel-count.lr-tab-count { display: inline-block; margin-left: 5px; line-height: 16px; }
+.pl-note {
+  padding: 4px 8px; border-left: 2px solid var(--pl-ajustar); border-radius: 3px;
+  background: var(--bg-elev); font-size: 12px; color: var(--fg);
+}
+.pl-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.pl-said { font-style: italic; color: var(--fg); }
+
+/* Selos: veredito, status do plano, gatilho, origem */
+.badge.pl-verdict { font-weight: 600; }
+.badge.pl-v-seguir { background: color-mix(in srgb, var(--pl-seguir) 18%, transparent); color: var(--pl-seguir); }
+.badge.pl-v-reforcar { background: color-mix(in srgb, var(--pl-reforcar) 18%, transparent); color: var(--pl-reforcar); }
+.badge.pl-v-ajustar { background: color-mix(in srgb, var(--pl-ajustar) 20%, transparent); color: var(--pl-ajustar); }
+.badge.pl-v-replanejar { background: color-mix(in srgb, var(--pl-replanejar) 20%, transparent); color: var(--pl-replanejar); }
+.badge.pl-v-desistir { background: color-mix(in srgb, var(--pl-desistir) 16%, transparent); color: var(--pl-desistir); }
+.badge.pl-v-perguntar { background: color-mix(in srgb, var(--pl-perguntar) 18%, transparent); color: var(--pl-perguntar); }
+.badge.pl-st-running { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+.badge.pl-st-failed { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
+.badge.pl-trigger { background: var(--bg-elev2); color: var(--fg); }
+.badge.pl-origin { background: var(--bg-elev2); color: var(--fg-muted); }
+.badge.pl-origin-ia { background: color-mix(in srgb, var(--kind-brains) 18%, transparent); color: var(--kind-brains); }
+.badge.pl-sb-failed { background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--error); }
+.badge.pl-sb-alternative { background: color-mix(in srgb, var(--pl-replanejar) 20%, transparent); color: var(--pl-replanejar); }
+.badge.pl-sb-stalled { background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); }
+.badge.pl-sb-skipped, .badge.pl-sb-cancelled { background: var(--bg-elev2); color: var(--fg-muted); }
+.badge.pl-src-json { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
+.badge.pl-src-code { background: color-mix(in srgb, var(--kind-async) 20%, transparent); color: var(--kind-async); }
+
+/* ---------------------------------------------------------------- plano ativo (cartão por agente) */
+
+.pl-active { display: flex; flex-direction: column; gap: 10px; }
+.pl-card { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); min-width: 0; }
+.pl-card.pl-card-waitinganswer { border-color: var(--pl-ajustar); }
+.pl-card.pl-card-failed { border-color: color-mix(in srgb, var(--error) 60%, var(--border)); }
+.pl-card-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  padding: 5px 10px; border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; background: var(--bg-elev);
+}
+.pl-agent { font-weight: 600; color: var(--fg-strong); }
+.pl-card-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 10px 10px; min-width: 0; }
+.pl-goal-line, .pl-order { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pl-goal { font-size: 13px; font-weight: 600; color: var(--fg-strong); }
+.pl-order-text { color: var(--fg); }
+
+/* Passos */
+.pl-steps { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.pl-step {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: start;
+  padding: 3px 8px; border-bottom: 1px solid var(--border); min-width: 0;
+}
+.pl-step:last-child { border-bottom: none; }
+.pl-step.current { background: var(--bg-active); box-shadow: inset 3px 0 0 var(--info); }
+.pl-step.pl-step-pending .pl-step-desc { color: var(--fg-muted); }
+.pl-step.pl-step-skipped .pl-step-desc { color: var(--fg-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+.pl-step-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pl-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.pl-step-n { min-width: 1.6em; }
+.pl-step-desc { color: var(--fg-strong); }
+.pl-time { padding-top: 1px; color: var(--fg-muted); white-space: nowrap; text-align: right; }
+.pl-step.current .pl-time { color: var(--fg-strong); }
+
+.pl-step-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 18px; }
+.pl-step-icon .icon { width: 14px; height: 14px; }
+.pl-s-done { color: var(--pl-seguir); }
+.pl-s-failed { color: var(--pl-desistir); }
+.pl-s-skipped { color: var(--fg-muted); }
+.pl-s-running { color: var(--info); }
+.pl-s-stalled { color: var(--warning); }
+.pl-s-alternative { color: var(--pl-replanejar); }
+.pl-s-cancelled { color: var(--fg-muted); }
+.pl-s-pending { color: var(--fg-muted); opacity: 0.6; }
+.pl-s-running .icon { animation: pl-spin 0.9s linear infinite; }
+@keyframes pl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .pl-s-running .icon { animation-duration: 2.5s; }
+}
+
+.pl-progress-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pl-progress {
+  position: relative; flex: none; width: 90px; height: 6px; border-radius: 3px;
+  background: var(--bg-elev2); overflow: hidden;
+}
+.pl-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--info); }
+
+.pl-earlier summary { cursor: pointer; color: var(--link); margin: 2px 0 4px; }
+.pl-earlier .pl-steps { opacity: 0.85; }
+
+/* Revisões do nível 4 */
+.pl-revs { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-rev {
+  display: grid; grid-template-columns: 64px auto minmax(0, 1fr); gap: 8px; align-items: start;
+  padding: 3px 8px; border-bottom: 1px solid var(--border);
+}
+.pl-rev:last-child { border-bottom: none; }
+.pl-rev-main { min-width: 0; }
+.pl-reason { color: var(--fg); }
+
+/* Legenda dos passos (faixa da aba) */
+.pl-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.pl-legend-item { display: inline-flex; align-items: center; gap: 3px; }
+.pl-legend .pl-s-running .icon { animation: none; }
+
+/* ---------------------------------------------------------------- Reflexões e Histórico (linhas do tempo) */
+
+.pl-timeline { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.pl-refl, .pl-hist { border-bottom: 1px solid var(--border); }
+.pl-refl:last-child, .pl-hist:last-child { border-bottom: none; }
+.pl-refl-line {
+  display: grid; grid-template-columns: 64px minmax(60px, 0.35fr) auto minmax(0, 1fr) 64px 72px;
+  gap: 8px; align-items: center; min-width: 0; padding: 3px 8px;
+}
+.pl-refl-extra { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 0 8px 4px 80px; }
+.pl-lesson-inline { color: var(--pl-perguntar); }
+
+.pl-hist-line {
+  display: grid; grid-template-columns: 116px minmax(60px, 0.35fr) minmax(0, 1fr) auto 84px 72px;
+  gap: 8px; align-items: center; min-width: 0; padding: 3px 8px; cursor: pointer;
+}
+.pl-hist-line:hover, .pl-hist-line:focus { background: var(--bg-hover); outline: none; }
+.pl-hist-line:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.pl-hist.open > .pl-hist-line { background: var(--bg-active); }
+.pl-hist-reason { padding: 0 8px 3px 132px; }
+.pl-hist-body {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 6px 10px 10px 28px; border-top: 1px solid var(--border); background: var(--bg-elev);
+}
+.pl-hist-meta { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-hist-meta:empty { display: none; }
+
+/* ---------------------------------------------------------------- Lições */
+
+.pl-lessons { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-lesson {
+  display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+  padding: 4px 8px; border-bottom: 1px solid var(--border);
+}
+.pl-lesson:last-child { border-bottom: none; }
+.pl-lesson-mark { color: var(--pl-perguntar); font-weight: 700; }
+.pl-lesson-text { color: var(--fg-strong); }
+.pl-lesson-meta { display: inline-flex; flex-wrap: wrap; gap: 0 10px; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Receitas */
+
+.pl-recipes { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-recipe {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 5px 8px; border-bottom: 1px solid var(--border);
+}
+.pl-recipe:last-child { border-bottom: none; }
+.pl-recipe.overridden { opacity: 0.6; }
+.pl-recipe-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pl-recipe-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.pl-recipe-name { font-weight: 600; color: var(--fg-strong); }
+
+/* ---------------------------------------------------------------- Sugestões (painel Aprendizado) */
+
+.lr-sg-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.lr-sg { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; border-bottom: 1px solid var(--border); min-width: 0; }
+.lr-sg:last-child { border-bottom: none; }
+.lr-sg.done { opacity: 0.6; }
+.lr-sg-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.badge.lr-sg-kind { flex: none; }
+.badge.lr-sg-kind-impacto { background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); }
+.badge.lr-sg-kind-bomsenso { background: color-mix(in srgb, var(--kind-main) 22%, transparent); color: var(--kind-main); }
+.lr-sg-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.lr-sg-change .mono { font-size: 13px; }
+.lr-sg-arrow { color: var(--fg-muted); }
+.lr-sg-reason { color: var(--fg); }
+.lr-sg-buttons { gap: 6px; margin-top: 2px; }
+
+/* Linha "Agora": o que o personagem faz por conta própria. */
+.pl-now { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.pl-now[hidden] { display: none; }
+.pl-now-controls { display: flex; gap: 6px; margin-left: auto; }

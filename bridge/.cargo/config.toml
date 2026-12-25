@@ -1,0 +1,8 @@
+# Runtime C estático no Windows (MSVC): os executáveis do bridge não dependem do VCRUNTIME140.dll
+# (Visual C++ Redistributable) e rodam num Windows limpo — o ModBridge.exe leva tudo dentro.
+# As api-ms-win-crt-* (UCRT) que sobram fazem parte do próprio Windows 10/11.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

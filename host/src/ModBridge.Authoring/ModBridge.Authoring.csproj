@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Authoring</RootNamespace>
+    <AssemblyName>ModBridge.Authoring</AssemblyName>
+    <Description>Criação assistida no Studio: motor-llm como IA de programação, Blender ao vivo e avatares do Skyrim.</Description>
+    <!-- CS1573: records internos com só parte dos parâmetros documentada. -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\ModBridge.Studio.Language\ModBridge.Studio.Language.csproj" />
+    <ProjectReference Include="..\ModBridge.Installers\ModBridge.Installers.csproj" />
+    <!-- Jogo simulado do ensaio (MockGame). -->
+    <ProjectReference Include="..\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+  </ItemGroup>
+
+  <!-- Gerador do ModBridge.esp (tools/mb-esp): o mesmo código da ferramenta, sem o Program/Main dela. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\tools\mb-esp\src\MbEsp\*.cs" Exclude="..\..\..\tools\mb-esp\src\MbEsp\Program.cs"
+             Link="Avatars\MbEsp\%(Filename)%(Extension)" />
+    <!-- Descrição base do plugin: a do pacote; os avatares do usuário entram por cima (nunca renumeram os daqui). -->
+    <EmbeddedResource Include="..\..\..\games\skyrim\esp\ModBridge.esp.toml" LogicalName="ModBridge.esp.toml" />
+    <EmbeddedResource Include="..\..\..\games\skyrim\esp\vanilla.lock.toml" LogicalName="vanilla.lock.toml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Authoring.Tests" />
+  </ItemGroup>
+
+</Project>

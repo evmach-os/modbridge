@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 06 — Memória do avatar",
+  "description": "Um assistente que lembra de você entre sessões e mundos: nome e preferências, sessões e tempo jogado, emotes, humor do avatar, lugares, momentos e rotinas — e cumprimenta no chatbox com o que lembra (\"Oi de novo, Pedro! 3ª sessão hoje.\"). Memória persistente em JSON.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "memory": { "storage": "json", "autosaveSeconds": 3, "maxEpisodes": 300 }
+}

@@ -1,0 +1,83 @@
+Version 1
+SubGoalCombiner SGC_AND
+INITSECTION
+// ModBridge - goal Osiris do lado BG3 (esqueleto, fase 9).
+//
+// Conteudo proprio, editado com o Story Editor do Larian Toolkit (ferramenta oficial).
+// Nao depende do Script Extender nem de nenhum mod de terceiros.
+//
+// Papel: ponte fina entre a DLL do ModBridge (proxy DLL propria, ver games/bg3/README.md) e o
+// Osiris. A DLL:
+//   - insere pedidos em DB_ModBridge_Request quando for mais simples resolver algo em regra;
+//   - le DB_ModBridge_Result e DB_ModBridge_Event;
+//   - chama funcoes nativas do Osiris diretamente para o resto.
+// Nenhuma logica de mod aqui: a logica fica nos scripts C# do host. Este goal so traduz.
+//
+// Mantenha este arquivo em ASCII (sem acentos).
+//
+// Bancos (DB) usados pela DLL:
+//   DB_ModBridge_Loaded((INTEGER)_Version)
+//   DB_ModBridge_Request((INTEGER)_RequestId, (STRING)_Op, (GUIDSTRING)_Target, (REAL)_X, (REAL)_Y, (REAL)_Z, (STRING)_Arg)
+//   DB_ModBridge_Result((INTEGER)_RequestId, (INTEGER)_Code, (STRING)_Message)
+//   DB_ModBridge_Event((STRING)_Type, (GUIDSTRING)_Source, (GUIDSTRING)_Target, (STRING)_Data)
+//   DB_ModBridge_Companion((GUIDSTRING)_Companion, (GUIDSTRING)_Owner)
+//
+// _Code segue o ResultCode do protocolo: 0 OK, 1 ERROR, 2 NOT_FOUND, 3 UNSUPPORTED,
+// 4 INVALID_ARGUMENT, 5 TIMEOUT, 6 UNAVAILABLE.
+
+DB_ModBridge_Loaded(1);
+
+// TODO(fase-9, bg3): confirmar no Story Editor do Toolkit o cabecalho (Version, SubGoalCombiner) e o ParentTargetEdge; gerar o goal pelo editor e trazer estas regras para ele.
+KBSECTION
+// ---------------------------------------------------------------------------
+// Pedidos da DLL -> chamadas do Osiris
+// ---------------------------------------------------------------------------
+// TODO(fase-9, bg3): mapear personagens, status e eventos do Osiris para Npc e Events (pedidos move_to, follow, attack, animation, say).
+// Exemplo (nomes e assinaturas das funcoes nativas a confirmar no Story Editor):
+//
+// IF
+// DB_ModBridge_Request((INTEGER)_Id, "move_to", (CHARACTER)_Npc, (REAL)_X, (REAL)_Y, (REAL)_Z, (STRING)_Arg)
+// THEN
+// NOT DB_ModBridge_Request(_Id, "move_to", _Npc, _X, _Y, _Z, _Arg);
+// CharacterMoveToPosition(_Npc, _X, _Y, _Z, "Walk", "ModBridge_MoveTo_Done");
+// DB_ModBridge_Result(_Id, 0, "");
+//
+// IF
+// DB_ModBridge_Request((INTEGER)_Id, "animation", (CHARACTER)_Npc, (REAL)_X, (REAL)_Y, (REAL)_Z, (STRING)_Animation)
+// THEN
+// NOT DB_ModBridge_Request(_Id, "animation", _Npc, _X, _Y, _Z, _Animation);
+// PlayAnimation(_Npc, _Animation, "ModBridge_Animation_Done");
+// DB_ModBridge_Result(_Id, 0, "");
+
+// ---------------------------------------------------------------------------
+// Eventos do Osiris -> DB_ModBridge_Event (a DLL tambem pode interceptar direto)
+// ---------------------------------------------------------------------------
+// TODO(fase-9, bg3): decidir por evento se a DLL intercepta o despacho do Osiris ou le DB_ModBridge_Event; registrar a escolha no README.
+// Exemplos (eventos do Osiris do BG3, assinaturas a confirmar):
+//
+// IF
+// Died(_Character)
+// THEN
+// DB_ModBridge_Event("entity.died", _Character, NULL_00000000-0000-0000-0000-000000000000, "");
+//
+// IF
+// AttackedBy(_Defender, _AttackerOwner, _Attacker, _DamageType, _DamageAmount, _DamageCause, _StoryActionID)
+// THEN
+// DB_ModBridge_Event("entity.damaged", _Defender, _AttackerOwner, _DamageCause);
+
+// ---------------------------------------------------------------------------
+// Companheiro ("player 2")
+// ---------------------------------------------------------------------------
+// TODO(fase-9, bg3): NPC novo a partir de templates do Larian Toolkit para Companion (spawn a partir do template de Public/ModBridge, registro em DB_ModBridge_Companion, interacao -> companion.interact).
+// Exemplo (assinatura a confirmar):
+//
+// IF
+// DB_ModBridge_Request((INTEGER)_Id, "spawn_companion", (GUIDSTRING)_Owner, (REAL)_X, (REAL)_Y, (REAL)_Z, (STRING)_Template)
+// THEN
+// NOT DB_ModBridge_Request(_Id, "spawn_companion", _Owner, _X, _Y, _Z, _Template);
+// CreateAt(_Template, _X, _Y, _Z, 0, 1, "ModBridge_Companion_Spawned");
+// DB_ModBridge_Result(_Id, 0, "");
+EXITSECTION
+NOT DB_ModBridge_Loaded(1);
+ENDEXITSECTION
+ParentTargetEdge "__Start"

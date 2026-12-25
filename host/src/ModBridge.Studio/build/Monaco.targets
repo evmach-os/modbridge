@@ -1,0 +1,100 @@
+<Project>
+  <!--
+    Monaco Editor (monaco-editor no npm, licença MIT) para o ModBridge Studio.
+
+    Não fica versionado no repositório. Antes do build:
+      1. baixa o pacote do npm UMA vez para $(BaseIntermediateOutputPath)monaco\ (cache em obj\);
+      2. confere o SHA-512 (integridade publicada pelo npm) — divergência = erro de build;
+      3. extrai package/min/vs com o tar do Windows (C:\Windows\System32\tar.exe);
+      4. copia min/vs/** para <saída>\wwwroot\monaco\vs\ (build AMD: vs/loader.js + vs/editor/editor.main.js).
+
+    Já extraído (arquivo-marcador .extracted presente) = nada é baixado de novo. Para forçar, apague obj\monaco\.
+  -->
+
+  <PropertyGroup>
+    <MbMonacoVersion>0.58.0</MbMonacoVersion>
+    <MbMonacoUrl>https://registry.npmjs.org/monaco-editor/-/monaco-editor-$(MbMonacoVersion).tgz</MbMonacoUrl>
+    <MbMonacoSha512>Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==</MbMonacoSha512>
+    <MbMonacoDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'monaco'))</MbMonacoDir>
+    <MbMonacoTarballName>monaco-editor-$(MbMonacoVersion).tgz</MbMonacoTarballName>
+    <MbMonacoTarball>$(MbMonacoDir)$(MbMonacoTarballName)</MbMonacoTarball>
+    <!-- Sem barra no fim: vai entre aspas na linha de comando do tar. -->
+    <MbMonacoExtractRoot>$(MbMonacoDir)$(MbMonacoVersion)</MbMonacoExtractRoot>
+    <MbMonacoStamp>$(MbMonacoExtractRoot)\.extracted</MbMonacoStamp>
+    <MbMonacoVsDir>$(MbMonacoExtractRoot)\package\min\vs\</MbMonacoVsDir>
+    <MbTarExe Condition="'$(MbTarExe)' == '' And Exists('$(SystemRoot)\System32\tar.exe')">$(SystemRoot)\System32\tar.exe</MbTarExe>
+    <MbTarExe Condition="'$(MbTarExe)' == ''">tar</MbTarExe>
+  </PropertyGroup>
+
+  <!-- Baixa, confere e extrai (só quando ainda não foi extraído). -->
+  <Target Name="MbAcquireMonaco"
+          Condition="'$(DesignTimeBuild)' != 'true' And !Exists('$(MbMonacoStamp)')">
+
+    <Message Importance="high"
+             Text="ModBridge Studio: baixando o Monaco $(MbMonacoVersion) de $(MbMonacoUrl) (só na primeira vez)..."
+             Condition="!Exists('$(MbMonacoTarball)')" />
+
+    <MakeDir Directories="$(MbMonacoDir)" />
+
+    <DownloadFile SourceUrl="$(MbMonacoUrl)"
+                  DestinationFolder="$(MbMonacoDir)"
+                  DestinationFileName="$(MbMonacoTarballName)"
+                  Retries="3"
+                  RetryDelayMilliseconds="2000"
+                  ContinueOnError="WarnAndContinue"
+                  Condition="!Exists('$(MbMonacoTarball)')" />
+
+    <Error Code="MBSTUDIO001"
+           Condition="!Exists('$(MbMonacoTarball)')"
+           Text="ModBridge Studio: não foi possível baixar o Monaco Editor $(MbMonacoVersion) de $(MbMonacoUrl). Verifique a conexão com a internet (ou o proxy) e compile de novo. Alternativa offline: coloque o arquivo $(MbMonacoTarballName) em $(MbMonacoDir)" />
+
+    <GetFileHash Files="$(MbMonacoTarball)" Algorithm="SHA512" HashEncoding="base64">
+      <Output TaskParameter="Hash" PropertyName="_MbMonacoActualSha512" />
+    </GetFileHash>
+
+    <PropertyGroup>
+      <!-- String.Equals: comparação exata (as condições do MSBuild ignoram maiúsculas/minúsculas). -->
+      <_MbMonacoHashOk>$(_MbMonacoActualSha512.Equals('$(MbMonacoSha512)'))</_MbMonacoHashOk>
+    </PropertyGroup>
+
+    <Delete Files="$(MbMonacoTarball)" Condition="'$(_MbMonacoHashOk)' != 'true'" />
+
+    <Error Code="MBSTUDIO002"
+           Condition="'$(_MbMonacoHashOk)' != 'true'"
+           Text="ModBridge Studio: o SHA-512 do pacote do Monaco não confere (esperado $(MbMonacoSha512), obtido $(_MbMonacoActualSha512)). O arquivo foi apagado; compile de novo para baixar outra vez. Se persistir, o download está sendo alterado no caminho (proxy?)." />
+
+    <RemoveDir Directories="$(MbMonacoExtractRoot)" />
+    <MakeDir Directories="$(MbMonacoExtractRoot)" />
+
+    <Exec Command="&quot;$(MbTarExe)&quot; -xzf &quot;$(MbMonacoTarball)&quot; -C &quot;$(MbMonacoExtractRoot)&quot; package/min/vs"
+          ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="ExitCode" PropertyName="_MbMonacoTarExitCode" />
+    </Exec>
+
+    <Error Code="MBSTUDIO003"
+           Condition="'$(_MbMonacoTarExitCode)' != '0' Or !Exists('$(MbMonacoVsDir)loader.js') Or !Exists('$(MbMonacoVsDir)editor\editor.main.js')"
+           Text="ModBridge Studio: falha ao extrair o Monaco ($(MbMonacoTarball)) com '$(MbTarExe)' (código $(_MbMonacoTarExitCode)). O Windows 10 1803+ traz o tar em $(SystemRoot)\System32\tar.exe. Apague $(MbMonacoDir) e compile de novo." />
+
+    <Touch Files="$(MbMonacoStamp)" AlwaysCreate="true" />
+
+    <Message Importance="high" Text="ModBridge Studio: Monaco $(MbMonacoVersion) pronto em $(MbMonacoVsDir)" />
+  </Target>
+
+  <!-- Copia min/vs/** para <saída>\wwwroot\monaco\vs\ (entra no pipeline normal de cópia para a saída/publish). -->
+  <Target Name="MbIncludeMonaco"
+          DependsOnTargets="MbAcquireMonaco"
+          AfterTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_MbMonacoFile Include="$(MbMonacoVsDir)**\*" />
+      <ContentWithTargetPath Include="@(_MbMonacoFile)"
+                             TargetPath="wwwroot\monaco\vs\%(_MbMonacoFile.RecursiveDir)%(_MbMonacoFile.Filename)%(_MbMonacoFile.Extension)"
+                             CopyToOutputDirectory="PreserveNewest"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Code="MBSTUDIO004"
+           Condition="'@(_MbMonacoFile)' == ''"
+           Text="ModBridge Studio: a pasta do Monaco está vazia ($(MbMonacoVsDir)). Apague $(MbMonacoDir) e compile de novo." />
+  </Target>
+
+</Project>

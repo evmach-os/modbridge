@@ -1,0 +1,11 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 06 — Memória da companheira",
+  "description": "A companheira lembra da aventura DESTE personagem: os lugares por onde vocês passaram (location.changed), as missões (quest.updated) e as escolhas nos diálogos (dialogue.line). No Skyrim a memória \"do mundo\" é a do personagem (o GUID do co-save): outro personagem começa do zero, mas o nome dela e o dono ficam. Comenta o que muda — depois da luta — e conta o que lembra (!missoes, !locais, !lembra). Sem IA.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "memory": {
+    "storage": "json"
+  }
+}

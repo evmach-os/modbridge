@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Esp</RootNamespace>
+    <AssemblyName>mb-esp</AssemblyName>
+    <Description>Gera o ModBridge.esp (Skyrim SE, ESL) a partir de uma descrição em texto; lê ESM/ESP para resolver EditorIDs.</Description>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MbEsp.Tests" />
+  </ItemGroup>
+
+</Project>

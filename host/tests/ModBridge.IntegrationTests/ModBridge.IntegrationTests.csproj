@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- xunit.v3: projetos de teste são executáveis. -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.IntegrationTests</RootNamespace>
+    <AssemblyName>ModBridge.IntegrationTests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Os leitores de memória compartilhada são só Windows; os testes se pulam fora dele. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\ModBridge.Testing\ModBridge.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Scripts de exemplo copiados para a saída: os testes rodam exatamente esses arquivos contra o mock. -->
+    <None Include="..\..\scripts\**\*.cs" Exclude="..\..\scripts\.state\**" Link="scripts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Projetos de exemplo (modo projeto): os testes compilam e rodam exatamente esses projetos contra o mock. -->
+    <None Include="..\..\examples\**\*.cs;..\..\examples\**\*.json;..\..\examples\**\*.md"
+          Exclude="..\..\examples\**\.state\**;..\..\examples\**\.studio\**;..\..\examples\**\bin\**;..\..\examples\**\obj\**"
+          Link="examples\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <!-- Nativos do app (host/nativos/<id>): BuiltInNativesTests compila exatamente esses projetos. -->
+    <None Include="..\..\nativos\**\*.cs;..\..\nativos\**\*.json;..\..\nativos\**\*.md"
+          Exclude="..\..\nativos\**\.state\**;..\..\nativos\**\.studio\**;..\..\nativos\**\bin\**;..\..\nativos\**\obj\**"
+          Link="nativos\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,54 @@
+{
+  "receita": "explorar",
+  "descricao": "Explora: acha uma caverna, ravina ou paredão NOVO (longe dos já visitados) até 64 m; sem nada novo por perto, sai em EXPEDIÇÃO numa direção ainda não explorada até achar um lugar novo. Vai até lá, lembra o lugar e recolhe o que estiver no chão.",
+  "objetivo": "Explorar um lugar novo",
+  "passos": [
+    {
+      "id": "lugar",
+      "habilidade": "procurar",
+      "args": {
+        "alvo": "caverna",
+        "distancia": 64
+      },
+      "descricao": "Achar uma caverna nova",
+      "prazo_s": 300,
+      "alternativas": [
+        {
+          "id": "ravina",
+          "habilidade": "procurar",
+          "args": {
+            "alvo": "ravina",
+            "distancia": 64
+          },
+          "descricao": "Achar uma ravina nova"
+        },
+        {
+          "id": "montanha",
+          "habilidade": "procurar",
+          "args": {
+            "alvo": "montanha",
+            "distancia": 64
+          },
+          "descricao": "Achar um paredão novo"
+        },
+        {
+          "id": "longe",
+          "habilidade": "procurar",
+          "args": {
+            "alvo": "lugar"
+          },
+          "descricao": "Expedição: achar um lugar novo longe daqui",
+          "prazo_s": 1200
+        }
+      ]
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 8
+      },
+      "descricao": "Recolher o que estiver no chão"
+    }
+  ]
+}

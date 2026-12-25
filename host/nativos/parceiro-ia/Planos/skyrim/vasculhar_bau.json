@@ -1,0 +1,46 @@
+// vasculhar_bau — receita da Companheira no Skyrim (Planos/skyrim/: só vale no Skyrim). Editável no Studio; no nativo
+// vinculado, "tornar seu" para editar.
+// Abre o baú pedido ({alvo} = o id; no mock, "mock:chest"), espera um instante e fecha; depois volta para perto de você.
+// Abrir e fechar = dois interact (companion.interact, protocolo 1.9): o jogo responde o estado (open/closed).
+// TODO(fase-8, skyrim): o contrato não lista os baús por perto (o npc.query só traz atores): sem {alvo}, ela usa o que
+// estiver à frente dela.
+{
+  "receita": "vasculhar_bau",
+  "descricao": "Abrir um baú, olhar o que tem e fechar; depois voltar para perto do dono.",
+  "objetivo": "Vasculhar o baú",
+  "padroes": { "alvo": "" },
+  "passos": [
+    {
+      "id": "abrir",
+      "habilidade": "interagir",
+      "args": { "alvo": "{alvo}" },
+      "descricao": "Abrir o baú",
+      "prazo_s": 60
+    },
+    {
+      "id": "olhar",
+      "habilidade": "esperar",
+      "args": { "segundos": 2 },
+      "descricao": "Olhar o que tem dentro",
+      "prazo_s": 10
+    },
+    {
+      "id": "fechar",
+      "habilidade": "interagir",
+      "args": { "alvo": "{alvo}" },
+      "descricao": "Fechar o baú",
+      "prazo_s": 60,
+      "alternativas": [
+        { "id": "deixar_aberto", "habilidade": "esperar", "args": { "segundos": 1 }, "descricao": "Deixar aberto" }
+      ]
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 90
+    }
+  ]
+}

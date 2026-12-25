@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Voxels</RootNamespace>
+    <AssemblyName>ModBridge.Voxels</AssemblyName>
+    <Description>Decisões de mundo em blocos no host (protocolo 1.8): mapa de blocos, pathfinder que cava e constrói, padrões de escavação (túnel, 3x3, escada), busca, e os comportamentos (ir, minerar, obter, seguir) montados só com as primitivas do jogo.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Ai.Tests" />
+    <InternalsVisibleTo Include="ModBridge.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

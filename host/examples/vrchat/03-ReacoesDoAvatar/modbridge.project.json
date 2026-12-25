@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 03 — Reações do avatar",
+  "description": "Reage ao evento entity.parameters_changed: AFK ligado → \"Volto já!\" no chatbox; um toggle do avatar → emote (VRCEmote). Lista os parâmetros do avatar ao conectar.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

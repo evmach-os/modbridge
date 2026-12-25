@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Scripting</RootNamespace>
+    <AssemblyName>ModBridge.Scripting</AssemblyName>
+    <Description>Scripting C# do ModBridge: Roslyn, AssemblyLoadContext coletável, hot reload e biblioteca de comandos.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- Aprendizado dos reflexos no formato SQLite (.state/aprendizado/<nome>/aprendizado.db); o mesmo pacote da memória. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Testes do aprendizado (pacote do Minecraft): leem a declaração montada (ReflexBuilder.Build). -->
+    <InternalsVisibleTo Include="ModBridge.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+    <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
+    <ProjectReference Include="..\ModBridge.Voxels\ModBridge.Voxels.csproj" />
+    <!-- Memória persistente de personagem (ctx.Memory): JSON ou SQLite. -->
+    <ProjectReference Include="..\ModBridge.Memory\ModBridge.Memory.csproj" />
+  </ItemGroup>
+
+</Project>

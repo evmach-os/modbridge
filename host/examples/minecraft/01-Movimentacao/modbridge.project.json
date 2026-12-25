@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 01 — Movimentação",
+  "description": "O protagonista percorre uma rota de pontos relativa à posição inicial (olhar + andar), com trechos corridos, detecção de travamento (pulo e passo de lado) e volta ao início; resumo no chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

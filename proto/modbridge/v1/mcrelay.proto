@@ -1,0 +1,155 @@
+// ModBridge — canal de rede do mod do Minecraft (cliente <-> servidor), id "modbridge:link".
+//
+// Só do Minecraft (docs/CONTRACTS.md §13.3): NÃO faz parte do protocolo genérico do Game Link e o
+// bridge não usa estas mensagens. Cada custom payload "modbridge:link" leva exatamente um McRelay
+// serializado (sem prefixo de tamanho). Limites: cliente -> servidor até 32 000 bytes; servidor ->
+// cliente até 1 000 000 bytes (listas grandes são divididas ou truncadas pelo mod).
+//
+// Fluxo:
+//  1. Ao entrar num mundo de um servidor remoto (sem servidor integrado), o cliente com o mod manda
+//     McClientHello. Servidor sem o mod ignora o payload (o cliente desiste depois de alguns segundos).
+//  2. O servidor com o mod responde McServerHelloAck: grupos de permissão concedidos, capacidades
+//     correspondentes (CONTRACTS.md §4), limites, escopo de leitura e se o id numérico de
+//     modbridge:companion bate. O cliente declara ao bridge (CapabilitiesUpdate) as capacidades de
+//     cliente mais as concedidas.
+//  3. Comandos de servidor que o bridge manda ao link cliente viram McRelayCommand; o servidor aplica
+//     no tick (com permissões, dono e escopo de leitura) e responde McRelayResult com o mesmo relay_id.
+//  4. O servidor manda McRelayEvents (eventos já filtrados para o jogador, agrupados por tick),
+//     McPermissionsChanged (config recarregada / op mudou) e McOwnedEntities (entidades do jogador).
+//  5. O cliente avisa com McClientState se quer receber eventos (link com o bridge conectado).
+syntax = "proto3";
+
+package modbridge.v1;
+
+import "modbridge/v1/common.proto";
+import "modbridge/v1/gamelink.proto";
+
+option csharp_namespace = "ModBridge.Protocol.V1";
+option java_package = "com.evmach.modbridge.protocol.v1";
+option java_multiple_files = true;
+// Evita colisão (em sistemas de arquivos sem distinção de maiúsculas) entre a classe externa
+// derivada do nome do arquivo ("Mcrelay") e a mensagem McRelay.
+option java_outer_classname = "McRelayProto";
+
+// cliente -> servidor: primeira mensagem do canal, ao entrar no mundo.
+message McClientHello {
+  ProtocolVersion protocol_version = 1;
+  // Versão do mod no cliente (ex.: "0.1.0").
+  string mod_version = 2;
+  // Id numérico local de "modbridge:companion" no registro de tipos de entidade; -1 = não registrado.
+  int32 companion_type_id = 3;
+  string game_version = 4;
+  // O cliente tem o Fabric API (que sincroniza registros).
+  bool fabric_api = 5;
+  // O cliente quer receber eventos (o link dele com o bridge está conectado).
+  bool want_events = 6;
+  // Protocolo 1.10: este cliente toca a voz das companheiras (McVoice).
+  bool voice = 7;
+  map<string, Value> extra = 15;
+}
+
+// Limites por jogador aplicados pelo servidor (-1 = sem limite).
+message McRelayLimits {
+  int32 max_companions = 1;
+  int32 max_npcs = 2;
+  // Tamanho máximo de um payload cliente -> servidor, em bytes.
+  uint32 max_serverbound_bytes = 3;
+}
+
+// servidor -> cliente: resposta ao McClientHello.
+message McServerHelloAck {
+  bool accepted = 1;
+  // Motivo legível quando accepted = false.
+  string reason = 2;
+  ProtocolVersion protocol_version = 3;
+  string mod_version = 4;
+  // Grupos concedidos: "self", "companion", "companion.voice", "npc.own", "npc.any", "world", "player.others", "read.all".
+  repeated string groups = 5;
+  // Capacidades (CONTRACTS.md §4) que o servidor aceita por este relé, já com params.
+  repeated Capability capabilities = 6;
+  McRelayLimits limits = 7;
+  // false: o id de modbridge:companion difere; o servidor não manda companheiros a este cliente.
+  bool companion_id_match = 8;
+  // "tracked" (só o que o servidor já rastreia para o jogador) ou "all".
+  string read_scope = 9;
+  // "owner" | "ops-only" | "everyone".
+  string policy = 10;
+  // UUID do jogador no servidor.
+  string player_id = 11;
+  map<string, Value> extra = 15;
+}
+
+// cliente -> servidor: um comando de servidor do bridge, repassado pelo relé.
+message McRelayCommand {
+  // Escolhido pelo cliente; volta igual no McRelayResult.
+  uint64 relay_id = 1;
+  Command command = 2;
+}
+
+// servidor -> cliente: resultado de um McRelayCommand.
+message McRelayResult {
+  uint64 relay_id = 1;
+  CommandResult result = 2;
+}
+
+// servidor -> cliente: eventos do tick já filtrados para o jogador (CONTRACTS.md §13.5).
+message McRelayEvents {
+  repeated Event events = 1;
+}
+
+// servidor -> cliente: as permissões do jogador mudaram (config recarregada, op/deop).
+message McPermissionsChanged {
+  repeated string groups = 1;
+  repeated Capability capabilities = 2;
+  McRelayLimits limits = 3;
+  string reason = 4;
+  string read_scope = 5;
+}
+
+// servidor -> cliente: entidades que pertencem ao jogador (companheiros e NPCs criados por ele).
+// Substitui a lista inteira; mandado quando muda.
+message McOwnedEntities {
+  repeated string ids = 1;
+}
+
+// cliente -> servidor: estado do cliente que muda o que o servidor manda.
+message McClientState {
+  bool want_events = 1;
+  // Protocolo 1.10: como em McClientHello.voice (muda se a saída de som do jogo cair ou voltar).
+  bool voice = 2;
+}
+
+// servidor -> cliente (protocolo 1.10): um pedaço da voz de uma companheira, para tocar na posição dela. Também vai ao dono
+// do mundo num servidor integrado, sem handshake. Mesmo formato do CompanionVoiceChunk.
+message McVoice {
+  // Escolhido pelo servidor: único entre todas as companheiras.
+  uint64 stream = 1;
+  uint32 seq = 2;
+  // Id numérico de rede da entidade.
+  int32 entity_id = 3;
+  uint32 sample_rate = 4;
+  bytes data = 5;
+  float volume = 6;
+  float range_m = 7;
+  bool end = 8;
+  bool cancel = 9;
+  // Protocolo 1.11: como no CompanionVoiceChunk (a emoção só no primeiro pedaço; set_volume não conta na sequência).
+  bytes mouth = 10;
+  string emotion = 11;
+  bool set_volume = 12;
+}
+
+// Envelope: corpo de todo payload "modbridge:link".
+message McRelay {
+  oneof msg {
+    McClientHello client_hello = 1;
+    McServerHelloAck server_hello_ack = 2;
+    McRelayCommand relay_command = 3;
+    McRelayResult relay_result = 4;
+    McRelayEvents relay_events = 5;
+    McPermissionsChanged permissions_changed = 6;
+    McOwnedEntities owned_entities = 7;
+    McClientState client_state = 8;
+    McVoice voice = 9;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 05 — Assistente de avatar",
+  "description": "Máquina de estados (ativo, ocioso, ausente, sentado, desligado) que combina parâmetros do avatar, chatbox, emotes temporizados, detecção de AFK e, com media.screen, o brilho da tela (\"está escuro aqui\").",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

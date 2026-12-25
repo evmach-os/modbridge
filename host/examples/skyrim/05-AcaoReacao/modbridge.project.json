@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 05 — Ação e reação (jogador)",
+  "description": "Reflexos do PRÓPRIO jogador, sem IA, só com player.* e o activate do protocolo 1.9: vira e revida quando apanha, bebe uma poção com a vida baixa, abre a porta/baú à frente (!ativar), anda até um ponto (!ir x y z) e conta o resultado de cada tarefa.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

@@ -1,0 +1,45 @@
+<Window x:Class="ModBridge.Studio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="ModBridge Studio"
+        Width="1440"
+        Height="900"
+        MinWidth="820"
+        MinHeight="520"
+        WindowStartupLocation="CenterScreen"
+        Background="#1E1E1E">
+    <Grid>
+        <wv2:WebView2 x:Name="WebView" />
+
+        <Border x:Name="ErrorPanel" Visibility="Collapsed" Background="#1E1E1E">
+            <StackPanel MaxWidth="680" Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ErrorTitle"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="#F0F0F0"
+                           TextWrapping="Wrap"
+                           Text="Não foi possível abrir o ModBridge Studio" />
+                <TextBlock x:Name="ErrorText"
+                           Margin="0,14,0,0"
+                           FontSize="14"
+                           Foreground="#C8C8C8"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="ErrorLinkBlock" Margin="0,18,0,0" FontSize="14" Visibility="Collapsed">
+                    <Hyperlink x:Name="ErrorLink"
+                               Foreground="#4FC1FF"
+                               NavigateUri="https://developer.microsoft.com/microsoft-edge/webview2/"
+                               RequestNavigate="OnErrorLinkRequestNavigate">
+                        <Run Text="Baixar o Microsoft Edge WebView2 Runtime (Evergreen)" />
+                    </Hyperlink>
+                </TextBlock>
+                <Button x:Name="RetryButton"
+                        Margin="0,22,0,0"
+                        Padding="16,6"
+                        HorizontalAlignment="Left"
+                        Content="Tentar de novo"
+                        Click="OnRetryClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

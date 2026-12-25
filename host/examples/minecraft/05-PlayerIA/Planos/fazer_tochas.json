@@ -1,0 +1,59 @@
+{
+  "receita": "fazer_tochas",
+  "descricao": "Faz tochas: carvão (minério ou carvão vegetal) e gravetos de madeira; cada carvão rende 4 tochas.",
+  "objetivo": "Fazer {quantidade} tochas",
+  "padroes": {
+    "quantidade": 8
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 1
+      },
+      "descricao": "Madeira para os gravetos",
+      "pular_se": [
+        "tem:graveto>=2"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "carvao",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "carvão",
+        "quantidade": 2
+      },
+      "descricao": "Conseguir 2 de carvão",
+      "pular_se": [
+        "tem:carvao>=2"
+      ],
+      "prazo_s": 480,
+      "alternativas": [
+        {
+          "id": "carvao_vegetal",
+          "habilidade": "fundir",
+          "args": {
+            "item": "madeira",
+            "quantidade": 2
+          },
+          "descricao": "Fazer carvão vegetal na fornalha"
+        }
+      ]
+    },
+    {
+      "id": "tochas",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "tocha",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Fabricar {quantidade} tochas",
+      "pular_se": [
+        "tem:tocha>={quantidade}"
+      ]
+    }
+  ]
+}

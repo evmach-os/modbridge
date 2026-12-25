@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Ai</RootNamespace>
+    <AssemblyName>ModBridge.Ai</AssemblyName>
+    <Description>Camada de IA local para jogos sobre o motor-llm: perfis, reserva entre modelos, contexto do jogo, ferramentas de jogo, memória dos personagens, votação, roteador e rastro das chamadas.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+    <ProjectReference Include="..\ModBridge.Voxels\ModBridge.Voxels.csproj" />
+    <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <ProjectReference Include="..\ModBridge.Memory\ModBridge.Memory.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Os testes chamam ferramentas de jogo direto (GameToolset.InvokeAsync é interno). -->
+    <InternalsVisibleTo Include="ModBridge.Ai.Tests" />
+    <InternalsVisibleTo Include="ModBridge.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Contador de quedas",
+  "description": "Ação de evento entity.died com estado: placar de mortes por causa, quedas e abates do jogador.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

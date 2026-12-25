@@ -1,0 +1,66 @@
+{
+  "receita": "obter_carvao",
+  "descricao": "Junta carvão: picareta de madeira se faltar, procura minério de carvão em anéis; sem achar, faz carvão vegetal na fornalha com madeira.",
+  "objetivo": "Juntar {quantidade} de carvão",
+  "padroes": {
+    "quantidade": 8
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Madeira para a picareta",
+      "pular_se": [
+        "picareta:madeira"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "carvao",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "carvão",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Minerar até ter {quantidade} de carvão",
+      "pular_se": [
+        "tem:carvao>={quantidade}"
+      ],
+      "prazo_s": 600,
+      "alternativas": [
+        {
+          "id": "carvao_vegetal",
+          "habilidade": "fundir",
+          "args": {
+            "item": "madeira",
+            "quantidade": "{quantidade}"
+          },
+          "descricao": "Fazer carvão vegetal com madeira na fornalha"
+        }
+      ]
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 8
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

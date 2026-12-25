@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Runtime.Tests</RootNamespace>
+    <AssemblyName>ModBridge.Runtime.Tests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Job Object, registro (HKCU\...\Run) e mutex/pipe locais são do Windows; os testes se pulam fora dele. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\ModBridge.Installers\ModBridge.Installers.csproj" />
+    <ProjectReference Include="..\ModBridge.Testing\ModBridge.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Replay de momentos",
+  "description": "Replay buffer de 30 s do jogo; salva um MP4 quando algo marcante acontece (morte, interação com o companheiro, emote do VRChat ou \"clip\" no chat).",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

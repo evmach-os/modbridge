@@ -1,0 +1,38 @@
+{
+  "receita": "dar_espaco",
+  "descricao": "Dá espaço a quem não respondeu, se afastou ou está ignorando: por alguns minutos não cumprimenta nem puxa assunto com a pessoa (pesoRespeito), vira para o outro lado e se afasta uns passos, sem dizer nada.",
+  "objetivo": "Dar espaço a {pessoa}",
+  "padroes": { "pessoa": "alguém" },
+  "passos": [
+    {
+      "id": "virar",
+      "habilidade": "virar",
+      "args": { "graus": 150 },
+      "descricao": "Virar para o outro lado",
+      "prazo_s": 20
+    },
+    {
+      "id": "afastar",
+      "habilidade": "andar",
+      "args": { "passos": 2, "checar": true },
+      "descricao": "Afastar-se uns passos",
+      "prazo_s": 60,
+      "alternativas": [
+        {
+          "id": "ficar",
+          "habilidade": "esperar",
+          "args": { "segundos": 2 },
+          "descricao": "Ficar onde está (sem caminho livre)",
+          "prazo_s": 10
+        }
+      ]
+    },
+    {
+      "id": "pausa",
+      "habilidade": "esperar",
+      "args": { "segundos": 20 },
+      "descricao": "Esperar sem insistir",
+      "prazo_s": 40
+    }
+  ]
+}

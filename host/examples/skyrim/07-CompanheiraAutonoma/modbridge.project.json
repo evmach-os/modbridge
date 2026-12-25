@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 07 — Companheira autônoma",
+  "description": "A Companheira com IA com a Iniciativa no máximo: cura você, revista corpos depois da luta, abre baús sem dono, vigia à noite, descansa na cidade e comenta o lugar, sem você pedir. Larga tudo quando você chama e não mexe no que tem dono.",
+  "sdkVersion": "0.1",
+  "session": "",
+  "nativeRef": "parceiro-ia",
+  "optionValues": {
+    "iniciativa": "autônomo",
+    "jogo": "skyrim"
+  }
+}

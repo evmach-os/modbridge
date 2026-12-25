@@ -1,0 +1,36 @@
+namespace ModBridge.Coop.Rules;
+
+/// <summary>A região do host: combate e loot só são divididos perto dele, porque só ali o jogo dele simula.</summary>
+public static class RegionRules
+{
+    /// <summary>Entra a esta distância (o que o jogo do host acompanha).</summary>
+    public const double EnterM = 60;
+
+    /// <summary>Sai a esta (a folga evita entrar e sair na beira).</summary>
+    public const double LeaveM = 72;
+
+    /// <summary>Metros entre os dois; infinito em mundos diferentes ou sem resposta do jogo.</summary>
+    public static double Distance(WhereNote? a, WhereNote? b) =>
+        a is null || b is null || !a.Ready || !b.Ready || a.World.Length == 0 || a.World != b.World
+            ? double.PositiveInfinity
+            : Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
+
+    /// <summary>Está na região?</summary>
+    public static bool Inside(WhereNote? host, WhereNote? guest, bool before) => Distance(host, guest) <= (before ? LeaveM : EnterM);
+}
+
+/// <summary>"Ir até o host": quando não dá, e por quê.</summary>
+public static class VisitRules
+{
+    /// <summary>O motivo de não poder ir agora, ou nulo.</summary>
+    public static string? Refusal(WhereNote? host, WhereNote? guest) => (host, guest) switch
+    {
+        (_, null or { Ready: false }) => "O seu jogo está carregando.",
+        (_, { Downed: true }) => "Você está caído: espere um amigo levantar você.",
+        (_, { InCombat: true }) => "Você está em combate.",
+        (null or { Ready: false }, _) => "O host está carregando uma área. Tente daqui a pouco.",
+        ({ Downed: true }, _) => "O host está caído.",
+        ({ InCombat: true }, _) => "O host está em combate.",
+        _ => null,
+    };
+}

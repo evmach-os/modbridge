@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.E2E</RootNamespace>
+    <AssemblyName>ModBridge.E2E</AssemblyName>
+    <Description>Roteiros ponta a ponta do ModBridge contra o Minecraft real (fase de verificação da v0.1).</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+  </ItemGroup>
+
+</Project>

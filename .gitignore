@@ -1,0 +1,86 @@
+# ---------------------------------------------------------------------------
+# ModBridge — arquivos que nunca entram no repositório
+# Padrões com escopo de pasta de propósito: um "bin/" ou "target/" global
+# esconderia código-fonte (ex.: bridge/*/src/bin/, um pacote Java "target").
+# ---------------------------------------------------------------------------
+
+# --- Rust (bridge/) ---------------------------------------------------------
+# Cargo.lock NÃO é ignorado: o workspace gera binários (modbridge-bridge, modbridge).
+/bridge/target/
+**/*.rs.bk
+
+# --- .NET (host/) -----------------------------------------------------------
+/host/**/bin/
+/host/**/obj/
+/host/**/TestResults/
+# Ferramenta mb-esp (tools/mb-esp, na solução do host).
+/tools/mb-esp/**/bin/
+/tools/mb-esp/**/obj/
+/tools/mb-esp/**/TestResults/
+*.user
+*.suo
+*.userprefs
+*.rsuser
+.vs/
+*.nupkg
+*.snupkg
+
+# --- Java / Gradle (games/minecraft/) ---------------------------------------
+/games/**/.gradle/
+/games/**/build/
+/games/*/run/
+/games/*/out/
+/games/*/bin/
+/games/*/.kotlin/
+hs_err_pid*.log
+replay_pid*.log
+# O wrapper do Gradle é versionado (o CI e o README usam ./gradlew).
+!**/gradle/wrapper/gradle-wrapper.jar
+!**/gradle/wrapper/gradle-wrapper.properties
+
+# --- Python (ferramentas do Blockbench em blockbench/tools/) -----------------
+__pycache__/
+*.py[cod]
+
+# --- IDEs e editores --------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.fleet/
+*.swp
+*~
+
+# --- Logs e temporários -----------------------------------------------------
+*.log
+/logs/
+docs/benchmarks/*.tmp
+
+# --- Sistema operacional ----------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# --- Estado local do ModBridge ----------------------------------------------
+# O bridge grava config/estado em %LOCALAPPDATA%\ModBridge (fora do repo). Se alguém
+# apontar MODBRIDGE_HOME para .modbridge/ na raiz durante testes, não versionar:
+/.modbridge/
+
+# --- Pacote (tools/publish.ps1) ---------------------------------------------
+tools/.cache/
+# Saída do publish (a montagem intermediária fica em host/obj/publish/, já ignorada).
+/dist/
+
+# --- Skyrim (games/skyrim/) -------------------------------------------------
+/games/skyrim/plugin/.deps/
+/games/skyrim/plugin/build/
+/games/skyrim/dist/
+/games/skyrim/dist-avatar-*/
+
+# --- Propostas: áudios de teste de voz (só nesta máquina) --------------------
+/docs/propostas/voz/

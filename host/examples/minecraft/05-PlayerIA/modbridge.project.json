@@ -1,0 +1,142 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 05 — Player IA",
+  "description": "O próprio jogador jogando sozinho, sem esperar ordens: começa com um OBJETIVO (padrão: chegar ao diamante) e PESOS editáveis, e a cada ciclo escolhe o que fazer agora (urgência × peso, com histerese) — madeira, pedra, ferro, picareta de ferro, descer em escada até a camada do diamante e minerar. Planos e receitas editáveis (Planos/), a IA local desempata, interpreta o objetivo em texto livre e compõe planos novos, o nível 4 confere e replaneja, e os reflexos de combate (que aprendem) cuidam do perigo. Memória do progresso entre sessões, dos lugares e das lições. Precisa do piloto automático do mod 0.3.7 nos dois lados.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "options": [
+    {
+      "key": "objetivo",
+      "label": "Objetivo",
+      "type": "choice",
+      "default": "diamante",
+      "choices": [
+        { "value": "diamante", "label": "Chegar ao diamante" },
+        { "value": "recursos", "label": "Juntar recursos" },
+        { "value": "abrigo", "label": "Abrigo e sobrevivência" },
+        { "value": "explorar", "label": "Explorar" },
+        { "value": "livre", "label": "Livre (texto abaixo; a IA interpreta)" }
+      ],
+      "help": "O que ele persegue sozinho. Chegar ao diamante: madeira → pedra → ferro → picareta de ferro → descer em escada até a camada do diamante → minerar 3 diamantes. Juntar recursos: um estoque de madeira, pedra, carvão e ferro. Abrigo: sobreviver às noites com abrigo e blocos de reserva. Explorar: achar cavernas, ravinas e paredões e lembrar onde ficam. Livre: o texto abaixo, que a IA transforma em plano."
+    },
+    {
+      "key": "objetivoTexto",
+      "label": "Objetivo em texto livre",
+      "type": "string",
+      "default": "",
+      "help": "Vale com o objetivo \"Livre\" (ex.: \"fazer uma armadura de ferro\", \"juntar 64 de pedra e 16 tochas\"). A IA escolhe uma receita ou compõe um plano com as habilidades; sem a IA, palavras-chave escolhem a receita mais parecida. Com os outros objetivos, vira só um lembrete para a IA."
+    },
+    {
+      "key": "pesoSeguranca",
+      "label": "Peso: segurança",
+      "type": "int",
+      "default": 9,
+      "min": 0,
+      "max": 10,
+      "help": "Vida baixa ou muitos monstros por perto: quanto isso pesa na escolha do que fazer (abrigo ou comer para recuperar). 0 = nunca escolhe por isso (os reflexos de combate continuam)."
+    },
+    {
+      "key": "pesoFome",
+      "label": "Peso: fome",
+      "type": "int",
+      "default": 7,
+      "min": 0,
+      "max": 10,
+      "help": "Barra de fome baixa: quanto pesa ir comer (ou caçar, sem comida na mochila)."
+    },
+    {
+      "key": "pesoFerramentas",
+      "label": "Peso: ferramentas",
+      "type": "int",
+      "default": 6,
+      "min": 0,
+      "max": 10,
+      "help": "Falta a picareta do próximo degrau do objetivo (madeira, pedra, ferro): quanto pesa fazer a ferramenta antes de seguir."
+    },
+    {
+      "key": "pesoRecursos",
+      "label": "Peso: recursos (objetivo)",
+      "type": "int",
+      "default": 5,
+      "min": 0,
+      "max": 10,
+      "help": "O próprio objetivo: juntar o que ele pede e avançar nas etapas."
+    },
+    {
+      "key": "pesoAbrigo",
+      "label": "Peso: abrigo",
+      "type": "int",
+      "default": 6,
+      "min": 0,
+      "max": 10,
+      "help": "Noite (ou entardecer) sem abrigo: quanto pesa se fechar num abrigo até o dia."
+    },
+    {
+      "key": "pesoExploracao",
+      "label": "Peso: exploração",
+      "type": "int",
+      "default": 3,
+      "min": 0,
+      "max": 10,
+      "help": "Explorar lugares novos (cavernas, ravinas, paredões). Cresce sozinho quando ele não acha o que procura por perto — e quando fica parado à toa."
+    },
+    {
+      "key": "expedicaoMax",
+      "label": "Expedição: até quantos metros",
+      "type": "int",
+      "default": 1000,
+      "min": 0,
+      "max": 100000,
+      "help": "Quando um recurso não existe por perto (ex.: madeira no deserto), ele sai em expedição: escolhe uma direção ainda não explorada, anda em trechos de ~56 m procurando a cada parada e lembra o que viu. Este é o teto de cada expedição; 0 = sem teto (só a noite, a fome, a vida baixa ou outra necessidade mais urgente param)."
+    },
+    {
+      "key": "narrar",
+      "label": "Narrar no chat",
+      "type": "bool",
+      "default": true,
+      "help": "Conta no chat o que decidiu e por quê (sem encher: no máximo uma fala a cada 10 s, as importantes passam). Desligado, tudo vai só para o log. Num servidor, o chat é público."
+    },
+    {
+      "key": "modelo",
+      "label": "Modelo de IA",
+      "type": "ai-model",
+      "default": "",
+      "choices": ["gemma-4-E4B-it", "gemma-4-E2B-it"],
+      "help": "O modelo do motor-llm dos níveis 2, 3 e 4 (escolher a reação, decidir e refletir). Vazio = o modelo de IA padrão do ModBridge (IA e modelos). A lista mostra todos os modelos do motor (Gemma, Nemotron...)."
+    },
+    {
+      "key": "reflexao",
+      "label": "Refletir (nível 4)",
+      "type": "bool",
+      "default": true,
+      "help": "A IA confere de tempos em tempos se o plano está dando certo e decide seguir, ajustar, replanejar ou desistir — e grava lições."
+    },
+    {
+      "key": "reflexos",
+      "label": "Reflexos de combate",
+      "type": "bool",
+      "default": true,
+      "help": "O nível 1: reage ao perigo em milissegundos (atacar, recuar, bloquear, comer, fugir, arco) e aprende com o que acontece. Tem prioridade sobre o plano."
+    },
+    {
+      "key": "treinoReflexos",
+      "label": "Modo treino dos reflexos",
+      "type": "bool",
+      "default": false,
+      "help": "Experimenta mais para aprender mais rápido (ainda evita arriscar em perigo crítico)."
+    }
+  ],
+  "memory": {
+    "storage": "json"
+  },
+  "ai": {
+    "defaultProfile": "jogador",
+    "profiles": {
+      "jogador": { "preload": true, "timeoutMs": 45000, "maxTokens": 220, "imageTokens": 140 },
+      "gemma-4-E4B-it": { "model": "gemma-4-E4B-it", "device": "gpu:0", "timeoutMs": 45000, "maxTokens": 220, "imageTokens": 140 },
+      "gemma-4-E2B-it": { "model": "gemma-4-E2B-it", "device": "gpu:0", "timeoutMs": 30000, "maxTokens": 180, "imageTokens": 140 }
+    }
+  }
+}

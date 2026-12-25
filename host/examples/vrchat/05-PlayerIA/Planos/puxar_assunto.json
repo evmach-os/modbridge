@@ -1,0 +1,32 @@
+{
+  "receita": "puxar_assunto",
+  "descricao": "Puxa um assunto com quem já conversou com ele e a conversa parou: uma pergunta leve, criada pela IA com a memória da pessoa (sem repetir perguntas), e espera a resposta. Se a pessoa falou no último minuto, não precisa: a conversa está viva. Sem resposta, não insiste.",
+  "objetivo": "Puxar assunto com {pessoa}",
+  "padroes": { "pessoa": "alguém", "assunto": "" },
+  "passos": [
+    {
+      "id": "virar_para_a_pessoa",
+      "habilidade": "virar",
+      "args": { "para": "gente" },
+      "descricao": "Virar para a pessoa (pela visão)",
+      "pular_se": ["pessoa_na_frente"],
+      "prazo_s": 40
+    },
+    {
+      "id": "pergunta",
+      "habilidade": "falar",
+      "args": { "gerar": "assunto", "pessoa": "{pessoa}", "assunto": "{assunto}" },
+      "descricao": "Uma pergunta leve",
+      "pular_se": ["respondeu:{pessoa}"],
+      "prazo_s": 60
+    },
+    {
+      "id": "ouvir",
+      "habilidade": "esperar",
+      "args": { "segundos": 35, "ate": "resposta", "pessoa": "{pessoa}" },
+      "descricao": "Esperar a resposta, sem insistir",
+      "pular_se": ["respondeu:{pessoa}"],
+      "prazo_s": 50
+    }
+  ]
+}

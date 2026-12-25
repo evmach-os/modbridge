@@ -1,0 +1,29 @@
+# ModBridge — configuração da DLL própria dentro do jogo (modelo; fase 8–10).
+#
+# Fica ao lado da proxy DLL: <jogo>\bin\x64\modbridge.toml (ou bin\x64_dx12\).
+# O mesmo formato vale para BG3 (<jogo>\bin\) e Cyberpunk (<jogo>\bin\x64\); só a seção do jogo muda.
+#
+# TODO(fase-8, comum): o mb-loader (bridge/crates/mb-loader) lê este arquivo na inicialização da DLL; sem arquivo, usa os padrões abaixo.
+
+[gamelink]
+# Endereço do bridge sidecar. A variável de ambiente MODBRIDGE_GAMELINK tem prioridade.
+address = "127.0.0.1:47800"
+
+[log]
+# info | debug | trace
+level = "info"
+# Relativo à pasta da DLL.
+file = "modbridge.log"
+
+[loader]
+# DLL de sistema que a nossa proxy substitui e para a qual repassa os exports.
+# TODO(fase-10, witcher3): escolher pela tabela de imports do witcher3.exe (candidatas: version.dll, dxgi.dll, dinput8.dll, winmm.dll).
+proxy_of = "version.dll"
+# Próxima DLL da cadeia, se outro mod já usar o mesmo nome de proxy. Vazio = a original em System32.
+chain = ""
+# Executável com versão desconhecida (sem assinaturas validadas): só leitura, sem hooks de escrita.
+read_only_on_unknown_version = true
+
+[witcher3]
+# Pasta do mod em <jogo>\mods\ (o jogo só carrega pastas que começam com "mod").
+mod_folder = "modModBridge"

@@ -1,0 +1,215 @@
+{
+  "receita": "chegar_ao_diamante",
+  "descricao": "O caminho até o diamante: madeira → picareta de madeira → pedra → picareta de pedra → ferro → fundir → picareta de ferro → comida e tochas (se der) → escada até a camada do diamante (y -54) → minerar. Pula o que já foi feito.",
+  "objetivo": "Chegar ao diamante ({quantidade} diamantes)",
+  "padroes": {
+    "quantidade": 3
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Juntar 3 troncos",
+      "pular_se": [
+        "madeira_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "pedra",
+        "quantidade": 3
+      },
+      "descricao": "Minerar 3 pedras",
+      "pular_se": [
+        "pedra_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_pedra",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de pedra"
+      },
+      "descricao": "Fazer uma picareta de pedra",
+      "pular_se": [
+        "picareta:pedra"
+      ]
+    },
+    {
+      "id": "ferro",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "ferro",
+        "quantidade": 3
+      },
+      "descricao": "Conseguir 3 de ferro",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 900
+    },
+    {
+      "id": "combustivel",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "carvão",
+        "quantidade": 2
+      },
+      "descricao": "Carvão para a fornalha",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 300,
+      "alternativas": [
+        {
+          "id": "combustivel_madeira",
+          "habilidade": "obter",
+          "args": {
+            "alvo": "madeira",
+            "quantidade": 6
+          },
+          "descricao": "Madeira para queimar na fornalha"
+        }
+      ]
+    },
+    {
+      "id": "fundir",
+      "habilidade": "fundir",
+      "args": {
+        "item": "ferro",
+        "quantidade": 3
+      },
+      "descricao": "Fundir o ferro",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "prazo_s": 240
+    },
+    {
+      "id": "picareta_ferro",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de ferro"
+      },
+      "descricao": "Fazer a picareta de ferro",
+      "pular_se": [
+        "tem:picareta_ferro"
+      ],
+      "pronto_quando": [
+        "tem:picareta_ferro"
+      ]
+    },
+    {
+      "id": "comida",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "comida",
+        "quantidade": 4
+      },
+      "descricao": "Levar comida para a descida (se der)",
+      "pular_se": [
+        "tem:comida>=4"
+      ],
+      "prazo_s": 240,
+      "alternativas": [
+        {
+          "id": "sem_comida",
+          "habilidade": "esperar",
+          "args": {
+            "segundos": 1
+          },
+          "descricao": "Seguir sem comida extra"
+        }
+      ]
+    },
+    {
+      "id": "tochas",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "tocha",
+        "quantidade": 8
+      },
+      "descricao": "Fazer tochas para o subsolo (se der)",
+      "pular_se": [
+        "tem:tocha>=4"
+      ],
+      "alternativas": [
+        {
+          "id": "sem_tochas",
+          "habilidade": "esperar",
+          "args": {
+            "segundos": 1
+          },
+          "descricao": "Seguir sem tochas"
+        }
+      ]
+    },
+    {
+      "id": "descer",
+      "habilidade": "cavar_escada",
+      "args": {
+        "ate_y": -54
+      },
+      "descricao": "Descer em escada até a camada do diamante (y -54)",
+      "pular_se": [
+        "altura<=-50"
+      ],
+      "prazo_s": 1800
+    },
+    {
+      "id": "diamante",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "diamante",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Achar e minerar {quantidade} diamantes",
+      "pular_se": [
+        "tem:diamante>={quantidade}"
+      ],
+      "pronto_quando": [
+        "tem:diamante>={quantidade}"
+      ],
+      "prazo_s": 1500,
+      "alternativas": [
+        {
+          "id": "diamante_perto",
+          "habilidade": "minerar",
+          "args": {
+            "alvo": "diamante",
+            "quantidade": "{quantidade}",
+            "raio": 32
+          },
+          "descricao": "Minerar os diamantes à vista"
+        }
+      ]
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 6
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

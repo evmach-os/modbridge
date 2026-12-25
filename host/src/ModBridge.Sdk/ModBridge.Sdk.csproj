@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Sdk</RootNamespace>
+    <AssemblyName>ModBridge.Sdk</AssemblyName>
+    <Description>SDK C# do ModBridge: cliente gRPC do Control API, API tipada e leitores de memória compartilhada.</Description>
+    <!-- Leitores de memória compartilhada (FrameReader/AudioReader) usam ponteiros. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="All" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fonte da verdade: proto/modbridge/v1/*.proto (namespace C# ModBridge.Protocol.V1). -->
+    <!-- Só os protos genéricos: mcrelay.proto é exclusivo do mod do Minecraft (nenhum nome de jogo no SDK). -->
+    <Protobuf Include="..\..\..\proto\modbridge\v1\common.proto;..\..\..\proto\modbridge\v1\control.proto;..\..\..\proto\modbridge\v1\coop.proto;..\..\..\proto\modbridge\v1\gamelink.proto" ProtoRoot="..\..\..\proto" GrpcServices="Client" />
+  </ItemGroup>
+
+</Project>

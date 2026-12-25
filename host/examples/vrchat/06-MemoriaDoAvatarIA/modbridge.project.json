@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 06 — Memória do avatar (com IA)",
+  "description": "O assistente com memória persistente da versão sem IA, agora com um cérebro: responde no chatbox lembrando de você (nome, preferências, sessões, humor, lugares, rotinas) e anota sozinho o que for importante com as ferramentas de memória. Memória em SQLite; sem o motor, frases prontas.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "memory": { "storage": "sqlite", "autosaveSeconds": 3, "maxEpisodes": 300 },
+  "ai": {
+    "defaultProfile": "visao",
+    "profiles": {
+      "visao": { "model": "gemma-4-E2B-it", "device": "gpu:0", "preload": true, "maxTokens": 120, "imageTokens": 140 },
+      "rapido": { "model": "Qwen3.5-0.8B", "device": "gpu:1", "maxTokens": 60, "temperature": 0, "fallback": ["visao"] }
+    }
+  }
+}

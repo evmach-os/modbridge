@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.ModEval</RootNamespace>
+    <AssemblyName>ModBridge.ModEval</AssemblyName>
+    <Description>Mede "Criar mod" com os 20 pedidos fixos (host/tests/pedidos-mods), por modelo.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Authoring\ModBridge.Authoring.csproj" />
+  </ItemGroup>
+
+  <!-- A mesma leitura dos exemplos do Studio (sem WPF). -->
+  <ItemGroup>
+    <Compile Include="..\..\src\ModBridge.Studio\Services\ExampleCatalog.cs" Link="Studio\ExampleCatalog.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Mcp</RootNamespace>
+    <AssemblyName>ModBridge.Mcp</AssemblyName>
+    <Description>Servidor MCP do ModBridge (stdio, JSON-RPC 2.0): ferramentas para IAs verificarem, rodarem e observarem um projeto.</Description>
+    <!-- Job Object (bridge do jogo simulado) e mutex/pipe locais são do Windows, como no ModBridge.Runtime. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Supervisor do bridge (jogo simulado), BridgeLocator, ModBridgeHome; traz Scripting, SDK, Memory e IA. -->
+    <ProjectReference Include="..\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+    <!-- verificar_projeto: diagnósticos do compilador + regras MB, os mesmos do painel Problemas do Studio. -->
+    <ProjectReference Include="..\ModBridge.Studio.Language\ModBridge.Studio.Language.csproj" />
+  </ItemGroup>
+
+  <!--
+    Documentação embutida (buscar_documentacao quando o projeto ainda não tem .modbridge/ai/): os guias do usuário e os
+    guias dos jogos. Os contratos internos, propostas e verificações ficam de fora. Recurso "docs/<arquivo>".
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\docs\*.md"
+                      Exclude="..\..\..\docs\*CONTRACTS.md;..\..\..\docs\VERIFICACAO*.md;..\..\..\docs\PROTOCOL.md;..\..\..\docs\ROADMAP.md;..\..\..\docs\TESTING.md;..\..\..\docs\ARCHITECTURE.md"
+                      LogicalName="docs/%(Filename)%(Extension)"
+                      Visible="false" />
+    <EmbeddedResource Include="..\..\..\docs\jogos\**\*.md"
+                      LogicalName="docs/jogos/%(RecursiveDir)%(Filename)%(Extension)"
+                      Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,111 @@
+/* Painéis em que a IA trabalha: "Programar" (js/coding-panel.js, prefixo cd-) e "Blender" (js/blender-panel.js, prefixo bl-).
+   O que é comum (js/agent-ui.js) usa ag-. Cores dos temas em themes.css. */
+
+.ag-panel { flex-direction: row; }
+.ag-left { flex: 1 1 46%; min-width: 280px; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+.ag-right { flex: 1 1 54%; min-width: 0; display: flex; flex-direction: column; }
+.ag-spacer { flex: 1; }
+.ag-bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  min-height: 34px; padding: 5px 10px; border-bottom: 1px solid var(--border); font-size: 12px;
+}
+
+/* Registro dos passos */
+.ag-log { flex: 1; min-height: 0; overflow: auto; padding: 6px 10px; font-size: 12px; }
+.ag-empty { margin: 4px 0; max-width: 60ch; line-height: 1.5; }
+.ag-step { padding: 2px 0; }
+.ag-step-head { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; max-width: calc(100% - 18px); }
+.ag-step > .ag-step-head { display: flex; max-width: none; }
+.ag-mark { flex: none; min-width: 14px; color: var(--fg-muted); font-size: 11px; }
+.ag-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag-ms { flex: none; }
+.ag-op { padding-left: 14px; color: var(--fg-muted); }
+.ag-text { color: var(--fg-strong); }
+.ag-user { margin: 8px 0 4px; padding: 5px 8px; border-radius: 4px; background: var(--bg-elev2); color: var(--fg-strong); }
+.ag-done .ag-mark { color: var(--success); }
+.ag-bad .ag-mark, .ag-error { color: var(--error); }
+.ag-step summary { cursor: pointer; }
+.ag-detail {
+  max-height: 220px; margin: 3px 0 5px 22px; padding: 6px 8px; overflow: auto; border-radius: 4px; background: var(--bg-elev);
+  font: 12px/1.4 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* Caixa do pedido */
+.ag-composer { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.ag-prompt { width: 100%; height: 48px; min-height: 40px; padding: 5px 8px; resize: vertical; font: inherit; }
+.ag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ag-row select.input { width: auto; max-width: 260px; height: 26px; font-size: 12px; }
+.ag-row .btn { height: 26px; }
+.ag-online { display: inline-flex; min-width: 0; }
+.ag-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.ag-motor { display: flex; gap: 8px; font-size: 12px; color: var(--warning); }
+.ag-motor[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- Programar */
+
+.cd-good { color: var(--success); }
+.cd-bad { color: var(--error); }
+.cd-review { flex: 1; min-height: 0; display: flex; }
+.cd-files { flex: 0 0 230px; overflow: auto; padding: 4px 0; border-right: 1px solid var(--border); }
+.cd-file {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 10px; border: none; background: none;
+  color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+}
+.cd-file:hover { background: var(--bg-hover); }
+.cd-file.active { background: var(--bg-active); color: var(--fg-strong); }
+.cd-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-diff { flex: 1; min-width: 0; overflow: auto; padding: 4px 0; font: 12px/1.5 "Cascadia Mono", Consolas, monospace; }
+.cd-line { display: flex; min-width: max-content; }
+.cd-no { flex: none; width: 36px; padding-right: 8px; text-align: right; color: var(--fg-muted); user-select: none; }
+.cd-sign { flex: none; width: 16px; text-align: center; user-select: none; }
+.cd-code { padding-right: 16px; white-space: pre; tab-size: 4; }
+.cd-add { background: color-mix(in srgb, var(--success) 16%, transparent); }
+.cd-del { background: color-mix(in srgb, var(--error) 14%, transparent); }
+.cd-gap { background: var(--bg-elev); color: var(--fg-muted); }
+
+/* ---------------------------------------------------------------- Blender */
+
+.bl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fg-muted); }
+.bl-dot.on { background: var(--success); }
+.bl-dot.wait { background: var(--warning); }
+.bl-status { font-weight: 600; color: var(--fg-strong); }
+.bl-warn { color: var(--warning); font-size: 12px; }
+.bl-bar .bl-warn { flex-basis: 100%; }
+.bl-view {
+  position: relative; flex: 1 1 60%; min-height: 80px; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; background: var(--bg-elev);
+}
+.bl-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.bl-refresh { position: absolute; top: 6px; right: 6px; background: var(--bg-elev2); }
+.bl-actions { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); }
+.bl-actions progress { flex: none; width: 120px; accent-color: var(--accent); }
+.bl-progress { flex: 1; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.bl-avatars { flex: 0 1 auto; max-height: 34%; overflow: auto; padding: 4px 10px 8px; border-top: 1px solid var(--border); font-size: 12px; }
+.bl-avatar { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.badge.bl-nodist { background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); }
+.bl-code {
+  max-height: 50vh; margin: 8px 0 0; padding: 10px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; background: var(--bg);
+  font: 12px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* Gerar modelo 3D */
+.bl-mesh { display: flex; flex-direction: column; gap: 8px; }
+.bl-mesh p { margin: 0; }
+.bl-mesh .ag-prompt { min-height: 56px; }
+.bl-mesh [hidden] { display: none; }
+.bl-mesh-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: end; }
+.bl-mesh-cost { min-height: 18px; font-weight: 600; color: var(--fg-strong); }
+.bl-mesh-run { display: flex; align-items: center; gap: 6px; flex-basis: 100%; }
+.bl-actions { flex-wrap: wrap; }
+
+/* Animação de vídeo */
+.bl-motion-stage { display: flex; flex-direction: column; gap: 6px; }
+.bl-motion-stage [hidden] { display: none; }
+.bl-motion-frame { position: relative; align-self: center; max-width: 100%; line-height: 0; cursor: crosshair; background: var(--bg); }
+.bl-motion-frame video { display: block; max-width: 100%; max-height: 300px; }
+.bl-motion-mark {
+  position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid var(--accent); border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--bg), inset 0 0 0 1px var(--bg); pointer-events: none;
+}
+.bl-motion-stage input[type="range"] { flex: 1; min-width: 80px; }
+.bl-motion-checks { flex-wrap: wrap; }

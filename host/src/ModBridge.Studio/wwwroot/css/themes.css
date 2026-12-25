@@ -1,0 +1,82 @@
+/* Temas do Studio (variáveis). O editor usa os temas do Monaco mb-dark / mb-light (js/monaco-setup.js). */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --bg-elev: #252526;
+  --bg-elev2: #2d2d30;
+  --bg-input: #3c3c3c;
+  --bg-hover: #2a2d2e;
+  --bg-active: #37373d;
+  --bg-selected: #094771;
+  --toolbar-bg: #2d2d30;
+  --statusbar-bg: #007acc;
+  --statusbar-fg: #ffffff;
+  --statusbar-running: #16825d;
+  --border: #3e3e42;
+  --border-strong: #555558;
+  --fg: #cccccc;
+  --fg-strong: #f0f0f0;
+  --fg-muted: #9d9d9d;
+  --accent: #0e639c;
+  --accent-hover: #1177bb;
+  --accent-fg: #ffffff;
+  --focus: #007fd4;
+  --link: #3794ff;
+  --error: #f14c4c;
+  --warning: #cca700;
+  --info: #3794ff;
+  --success: #3fb950;
+  --danger: #c72e2e;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  --scrollbar: rgba(121, 121, 121, 0.4);
+  --kind-main: #e2c08d;
+  --kind-events: #f0a35e;
+  --kind-sync: #4fc1ff;
+  --kind-async: #c586c0;
+  --kind-connections: #89d185;
+  --kind-shared: #9cdcfe;
+  --kind-brains: #f48fb1;
+  --kind-other: #9d9d9d;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-elev: #f3f3f3;
+  --bg-elev2: #e8e8e8;
+  --bg-input: #ffffff;
+  --bg-hover: #e8e8e8;
+  --bg-active: #e4e6f1;
+  --bg-selected: #cce4f7;
+  --toolbar-bg: #dddddd;
+  --statusbar-bg: #007acc;
+  --statusbar-fg: #ffffff;
+  --statusbar-running: #16825d;
+  --border: #d0d0d0;
+  --border-strong: #b0b0b0;
+  --fg: #333333;
+  --fg-strong: #000000;
+  --fg-muted: #6e6e6e;
+  --accent: #007acc;
+  --accent-hover: #0062a3;
+  --accent-fg: #ffffff;
+  --focus: #0090f1;
+  --link: #006ab1;
+  --error: #e51400;
+  --warning: #bf8803;
+  --info: #1a85ff;
+  --success: #388a34;
+  --danger: #c72e2e;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  --scrollbar: rgba(100, 100, 100, 0.4);
+  --kind-main: #a16c00;
+  --kind-events: #c25e00;
+  --kind-sync: #0070c1;
+  --kind-async: #8f08c4;
+  --kind-connections: #388a34;
+  --kind-shared: #2b91af;
+  --kind-brains: #b0306a;
+  --kind-other: #6e6e6e;
+}

@@ -1,0 +1,114 @@
+using System.Runtime.CompilerServices;
+using Google.Protobuf;
+using Grpc.Core;
+using ModBridge.Protocol.V1;
+
+namespace ModBridge.Sdk;
+
+/// <summary>
+/// A sala entre computadores (serviço <c>Coop</c>, protocolo 1.11, §26): abrir, entrar, aprovar e trocar mensagens. As regras
+/// do co-op ficam em <c>ModBridge.Coop</c>; aqui só passa o transporte.
+/// </summary>
+public sealed class CoopApi
+{
+    /// <summary>A espera de quem entra: o host tem 60 s para aprovar.</summary>
+    private static readonly TimeSpan JoinTimeout = TimeSpan.FromSeconds(75);
+
+    private readonly ModBridgeClient _client;
+
+    internal CoopApi(ModBridgeClient client) => _client = client;
+
+    /// <summary>Abre a sala e a porta; o convite vem em <c>Invite</c>.</summary>
+    public Task<CoopRoom> HostAsync(CoopHostRequest request, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.HostAsync(request, o), CapabilityNames.CoopPuppet, ct);
+
+    /// <summary>Entra numa sala; volta quando o host aprovar (ou recusar, com o motivo no erro).</summary>
+    public async Task<CoopRoom> JoinAsync(CoopJoinRequest request, CancellationToken ct = default)
+    {
+        try
+        {
+            return await _client.Raw.Coop.JoinAsync(request, deadline: DateTime.UtcNow + JoinTimeout, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (RpcException ex)
+        {
+            throw ModBridgeErrors.FromRpc(ex, CapabilityNames.CoopPuppet, ct);
+        }
+    }
+
+    /// <summary>Responde a quem quer entrar (só o host).</summary>
+    public Task<CoopRoom> ApproveAsync(uint peer, bool accept, string reason = "", CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.ApproveAsync(new CoopApproveRequest { Peer = peer, Accept = accept, Reason = reason }, o), ct: ct);
+
+    /// <summary>Tira alguém da sala (só o host).</summary>
+    public Task<CoopRoom> KickAsync(uint peer, string reason = "", CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.KickAsync(new CoopKickRequest { Peer = peer, Reason = reason }, o), ct: ct);
+
+    /// <summary>Sai; no host, encerra a sala. Sem sala, não faz nada.</summary>
+    public Task<CoopRoom> LeaveAsync(string reason = "", CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.LeaveAsync(new CoopLeaveRequest { Reason = reason }, o), ct: ct);
+
+    /// <summary>A sala agora (<c>Role</c> nenhum = sem sala).</summary>
+    public Task<CoopRoom> GetRoomAsync(CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.GetRoomAsync(new CoopRoomRequest(), o), ct: ct);
+
+    /// <summary>Manda uma mensagem com garantia e em ordem (peer 0 = todos os outros; até 64 KiB).</summary>
+    public Task SendAsync(uint peer, string topic, ReadOnlyMemory<byte> data, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.SendAsync(new CoopSendRequest { Peer = peer, Topic = topic, Data = ByteString.CopyFrom(data.Span) }, o), ct: ct);
+
+    /// <summary>As novidades da sala; a primeira é o estado de agora.</summary>
+    public async IAsyncEnumerable<CoopUpdate> WatchAsync([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        using var call = _client.Raw.Coop.Watch(new CoopWatchRequest(), cancellationToken: ct);
+        while (true)
+        {
+            try
+            {
+                if (!await call.ResponseStream.MoveNext(ct).ConfigureAwait(false))
+                {
+                    yield break;
+                }
+            }
+            catch (RpcException ex)
+            {
+                throw ModBridgeErrors.FromRpc(ex, null, ct);
+            }
+
+            yield return call.ResponseStream.Current;
+        }
+    }
+}
+
+/// <summary>
+/// As primitivas de co-op num jogo (<c>Coop.Control</c>, §26.3). O jogo só executa: quem é dono do quê e quanto dano vale é
+/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c> e <c>coop.combat</c>.
+/// </summary>
+public sealed class CoopGameApi : SessionApi
+{
+    internal CoopGameApi(GameSession session)
+        : base(session)
+    {
+    }
+
+    /// <summary>Manda uma primitiva (a sessão é preenchida aqui).</summary>
+    public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        request.Session = SessionId;
+        return CommandAsync(o => Raw.Coop.ControlAsync(request, o), CapabilityFor(request), ct);
+    }
+
+    /// <summary>A capacidade que a primitiva exige.</summary>
+    public static string CapabilityFor(CoopRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return request.ActionCase switch
+        {
+            CoopRequest.ActionOneofCase.PuppetSpawn or CoopRequest.ActionOneofCase.PuppetBind
+                or CoopRequest.ActionOneofCase.PuppetRemove or CoopRequest.ActionOneofCase.PuppetEquip
+                or CoopRequest.ActionOneofCase.PuppetAction or CoopRequest.ActionOneofCase.Door => CapabilityNames.CoopPuppet,
+            CoopRequest.ActionOneofCase.Life or CoopRequest.ActionOneofCase.Guard or CoopRequest.ActionOneofCase.LootRead
+                or CoopRequest.ActionOneofCase.LootTake or CoopRequest.ActionOneofCase.LootLock => CapabilityNames.CoopCombat,
+            _ => CapabilityNames.CoopPose,
+        };
+    }
+}

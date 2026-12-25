@@ -1,0 +1,78 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 05 — Player IA (anfitrião social)",
+  "description": "A versão completa do 05: uma IA local que É o jogador no VRChat e persegue um objetivo sozinha — conhecer pessoas e manter boas conversas. Percebe quem está por perto (jogo, visão pelo print da tela e conversa), escolhe o que fazer por utilidade com pesos editáveis (social, exploração, descanso, respeito), age por planos com receitas editáveis (cumprimentar, puxar assunto, explorar, descansar, dar espaço), conversa no chatbox lembrando das pessoas e reflete sobre os planos (nível 4). Não espera ordens: só para pelo botão Parar do Studio.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "requiresAi": true,
+  "options": [
+    {
+      "key": "objetivoTexto",
+      "label": "Objetivo (texto livre)",
+      "type": "string",
+      "default": "Conhecer pessoas e manter boas conversas",
+      "help": "O que ele persegue. A IA lê este texto ao começar e ajusta os pesos abaixo (de -3 a +3 cada), e ele entra em todas as conversas. Ex.: \"fazer amigos que gostam de música\", \"explorar o mundo e mostrar os lugares a quem chegar\"."
+    },
+    {
+      "key": "pesoSocial",
+      "label": "Peso: social",
+      "type": "int",
+      "default": 7,
+      "min": 0,
+      "max": 10,
+      "help": "Vontade de cumprimentar quem chega e de puxar assunto quando a conversa para. 0 = nunca puxa conversa (ainda responde a quem fala com ele)."
+    },
+    {
+      "key": "pesoExploracao",
+      "label": "Peso: exploração",
+      "type": "int",
+      "default": 4,
+      "min": 0,
+      "max": 10,
+      "help": "Vontade de andar pelo mundo procurando gente quando está sozinho (passos curtos, olhando antes pela visão)."
+    },
+    {
+      "key": "pesoDescanso",
+      "label": "Peso: descanso",
+      "type": "int",
+      "default": 3,
+      "min": 0,
+      "max": 10,
+      "help": "Vontade de parar um pouco (AFK) depois de muito tempo ativo. Maior = descansa mais cedo e por mais tempo (45 s a 3 min). 0 = nunca descansa."
+    },
+    {
+      "key": "pesoRespeito",
+      "label": "Peso: respeito",
+      "type": "int",
+      "default": 8,
+      "min": 0,
+      "max": 10,
+      "help": "Quanto ele dá espaço a quem não responde ou se afasta. Com 7 ou mais, desiste depois de 1 tentativa sem resposta; de 3 a 6, depois de 2; abaixo de 3, depois de 3. Também diz por quanto tempo deixa a pessoa em paz (de 2 a 10 min)."
+    },
+    {
+      "key": "usarVisao",
+      "label": "Usar a visão (print + IA)",
+      "type": "bool",
+      "default": true,
+      "help": "Tira um print da janela do VRChat e pergunta ao modelo de imagem: tem gente na frente? parede ou obstáculo? para onde parece interessante? Precisa da captura de tela do bridge (media.screen). Desligada, ele anda às cegas (só sente que travou pela velocidade do avatar)."
+    },
+    {
+      "key": "intervaloVisao",
+      "label": "Intervalo da visão (s)",
+      "type": "int",
+      "default": 8,
+      "min": 3,
+      "max": 120,
+      "help": "Menor tempo entre dois prints. Ele só olha quando é útil (antes de andar, ao virar, procurando gente ou conferindo se a pessoa ainda está ali) e reaproveita o último olhar dentro deste intervalo."
+    }
+  ],
+  "memory": { "storage": "json", "autosaveSeconds": 3, "maxEpisodes": 400 },
+  "ai": {
+    "defaultProfile": "anfitriao",
+    "profiles": {
+      "anfitriao": { "model": "gemma-4-E4B-it", "device": "gpu:0", "preload": true, "timeoutMs": 45000, "maxTokens": 160, "imageTokens": 140, "fallback": ["leve"] },
+      "leve": { "model": "gemma-4-E2B-it", "device": "gpu:0", "timeoutMs": 30000, "maxTokens": 160, "imageTokens": 140 }
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "receita": "obter_madeira",
+  "descricao": "Junta troncos de madeira: procura árvores em anéis até 64 m e corta; sem árvore por perto (deserto...), sai em expedição até achar (fica com pelo menos a quantidade).",
+  "objetivo": "Juntar {quantidade} de madeira",
+  "padroes": {
+    "quantidade": 16
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Cortar árvores até ter {quantidade} troncos",
+      "pular_se": [
+        "tem:madeira>={quantidade}"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 8
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

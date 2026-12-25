@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 05 — Ação e reação",
+  "description": "Reflexos do protagonista integrados: arma pela distância (arco de longe, espada e aproximação, espada + escudo de perto, escudo contra esqueletos), esquiva ou escudo ao levar dano, comer da barra com fome ou vida baixa, reforço do companheiro, rotina noturna e modo construtor pelo chat — com a escolha de ação síncrona × assíncrona, de concorrência e o uso compartilhado das mãos explicados.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

@@ -1,0 +1,137 @@
+using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
+
+namespace ModBridge.Coop;
+
+/// <summary>O jogo deste computador, no que o co-op usa.</summary>
+public interface ICoopGame
+{
+    /// <summary>Uma primitiva (§26.3).</summary>
+    Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct);
+
+    /// <summary>O jogador daqui.</summary>
+    Task<EntityState> PlayerAsync(CancellationToken ct);
+
+    /// <summary>Os personagens por perto.</summary>
+    Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct);
+
+    /// <summary>As companheiras daqui.</summary>
+    Task<IReadOnlyList<EntityState>> CompanionsAsync(CancellationToken ct);
+
+    /// <summary>Corpos e baús por perto.</summary>
+    Task<IReadOnlyList<WorldObject>> LootablesAsync(CancellationToken ct);
+
+    /// <summary>Hora, clima e lugar.</summary>
+    Task<WorldState> WorldAsync(CancellationToken ct);
+
+    /// <summary>Acerta a hora.</summary>
+    Task SetTimeAsync(long timeOfDayMs, CancellationToken ct);
+
+    /// <summary>Acerta o clima.</summary>
+    Task SetWeatherAsync(string weather, CancellationToken ct);
+
+    /// <summary>Leva uma entidade (nulo = o jogador).</summary>
+    Task TeleportAsync(string? entityId, Vec3 position, float yaw, string world, CancellationToken ct);
+
+    /// <summary>Tira do mundo um objeto real.</summary>
+    Task DespawnAsync(string entityId, CancellationToken ct);
+
+    /// <summary>Mostra um aviso no jogo.</summary>
+    Task NoticeAsync(string text, CancellationToken ct);
+
+    /// <summary>Toca um pedaço de voz numa entidade.</summary>
+    Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct);
+
+    /// <summary>Os eventos do jogo.</summary>
+    IAsyncEnumerable<GameEvent> EventsAsync(CancellationToken ct);
+}
+
+/// <summary>A sala, no que o co-op usa.</summary>
+public interface ICoopLink
+{
+    /// <summary>Manda (0 = todos os outros).</summary>
+    Task SendAsync(uint peer, string topic, ReadOnlyMemory<byte> data, CancellationToken ct);
+
+    /// <summary>As novidades.</summary>
+    IAsyncEnumerable<CoopUpdate> WatchAsync(CancellationToken ct);
+
+    /// <summary>Responde a quem quer entrar.</summary>
+    Task ApproveAsync(uint peer, bool accept, CancellationToken ct);
+
+    /// <summary>Tira alguém.</summary>
+    Task KickAsync(uint peer, CancellationToken ct);
+
+    /// <summary>Sai ou encerra.</summary>
+    Task LeaveAsync(CancellationToken ct);
+}
+
+/// <summary>O jogo de uma sessão do bridge.</summary>
+public sealed class SessionGame(GameSession session) : ICoopGame
+{
+    private static readonly string[] s_events = ["coop.*", EventTypes.PlayerChat];
+
+    /// <inheritdoc/>
+    public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct) => session.Coop.ControlAsync(request, ct);
+
+    /// <inheritdoc/>
+    public Task<EntityState> PlayerAsync(CancellationToken ct) => session.Player.GetLocalAsync(ct);
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => session.Npcs.ListAsync(ct: ct);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<EntityState>> CompanionsAsync(CancellationToken ct) =>
+        session.Capabilities.Has(CapabilityNames.CompanionSpawn) ? await session.Companions.ListAsync(ct).ConfigureAwait(false) : [];
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<WorldObject>> LootablesAsync(CancellationToken ct) =>
+        session.Capabilities.Has(CapabilityNames.WorldObjects)
+            ? (await session.World.GetObjectsAsync(radiusM: ObjectKinds.MaxRadiusM, kinds: [ObjectKinds.Container, ObjectKinds.Corpse],
+                limit: ObjectKinds.MaxLimit, ct: ct).ConfigureAwait(false)).Objects
+            : [];
+
+    /// <inheritdoc/>
+    public Task<WorldState> WorldAsync(CancellationToken ct) => session.World.GetAsync(ct: ct);
+
+    /// <inheritdoc/>
+    public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) => session.World.SetTimeAsync(timeOfDayMs, ct: ct);
+
+    /// <inheritdoc/>
+    public Task SetWeatherAsync(string weather, CancellationToken ct) => session.World.SetWeatherAsync(weather, ct: ct);
+
+    /// <inheritdoc/>
+    public Task TeleportAsync(string? entityId, Vec3 position, float yaw, string world, CancellationToken ct) =>
+        session.Player.TeleportAsync(position, new Rotation(yaw, 0), entityId, world, ct);
+
+    /// <inheritdoc/>
+    public Task DespawnAsync(string entityId, CancellationToken ct) => session.World.DespawnAsync(entityId, ct);
+
+    /// <inheritdoc/>
+    public Task NoticeAsync(string text, CancellationToken ct) =>
+        session.Player.ChatAsync(text.TrimStart('/', ' '), ct: ct); // "/..." seria um comando do jogo
+
+    /// <inheritdoc/>
+    public Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct) => session.Companions.SendVoiceAsync(entityId, chunk, ct);
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<GameEvent> EventsAsync(CancellationToken ct) => session.SubscribeAsync(EventFilter.ForTypes(s_events), ct);
+}
+
+/// <summary>A sala do bridge.</summary>
+public sealed class BridgeLink(ModBridgeClient client) : ICoopLink
+{
+    /// <inheritdoc/>
+    public Task SendAsync(uint peer, string topic, ReadOnlyMemory<byte> data, CancellationToken ct) => client.Coop.SendAsync(peer, topic, data, ct);
+
+    /// <inheritdoc/>
+    public IAsyncEnumerable<CoopUpdate> WatchAsync(CancellationToken ct) => client.Coop.WatchAsync(ct);
+
+    /// <inheritdoc/>
+    public Task ApproveAsync(uint peer, bool accept, CancellationToken ct) => client.Coop.ApproveAsync(peer, accept, ct: ct);
+
+    /// <inheritdoc/>
+    public Task KickAsync(uint peer, CancellationToken ct) => client.Coop.KickAsync(peer, ct: ct);
+
+    /// <inheritdoc/>
+    public Task LeaveAsync(CancellationToken ct) => client.Coop.LeaveAsync(ct: ct);
+}

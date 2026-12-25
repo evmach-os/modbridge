@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 02 — Chatbox",
+  "description": "Mensagens de status no chatbox (relógio, tempo online, frases em rodízio) com ações síncronas, respeitando o limite do VRChat de 1 mensagem a cada 1,5 s.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

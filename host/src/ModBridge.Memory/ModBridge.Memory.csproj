@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Memory</RootNamespace>
+    <AssemblyName>ModBridge.Memory</AssemblyName>
+    <Description>Memória persistente de personagem do ModBridge: fatos, episódios, relações e resumo, gravados em JSON (padrão) ou SQLite.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      SQLite opcional por projeto. O pacote traz o motor nativo (SQLitePCLRaw.bundle_e_sqlite3: runtimes/<rid>/native/e_sqlite3.dll);
+      no ModBridge.exe (single-file com IncludeAllContentForSelfExtract, tools/publish.ps1) ele vai dentro do .exe e é extraído
+      junto com o resto: nada para instalar.
+    -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Memory.Tests" />
+  </ItemGroup>
+
+</Project>

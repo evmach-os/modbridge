@@ -1,0 +1,21 @@
+[package]
+name = "mb-gamelink"
+description = "ModBridge: servidor TCP do Game Link (protobuf delimitado por varint)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+prost.workspace = true
+bytes.workspace = true
+futures.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net", "rt", "sync", "time", "macros", "io-util"] }
+tokio-util = { workspace = true, features = ["codec", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net", "rt", "rt-multi-thread", "sync", "time", "macros", "io-util"] }

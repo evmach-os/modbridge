@@ -1,0 +1,74 @@
+// abrigo_noturno — receita do Parceiro no Minecraft (Planos/minecraft/: só vale no Minecraft). Editável no Studio; no nativo vinculado, "tornar seu" para editar.
+// Um abrigo simples para passar a noite PERTO DE VOCÊ: junta terra, faz tochas (se tiver carvão), cava um buraco curto
+// em degraus, põe uma tocha lá dentro e fecha a entrada com terra (ou pedra).
+// Os passos que não são essenciais têm uma alternativa que só avisa ("falar") ou segue em frente ("esperar"): o plano não
+// falha por falta de tocha. "!tem:tocha" = não tem tocha.
+{
+  "receita": "abrigo_noturno",
+  "descricao": "Abrigo para a noite perto do dono: buraco curto, tocha dentro e a entrada fechada com terra.",
+  "objetivo": "Fazer um abrigo para a noite",
+  "passos": [
+    {
+      "id": "perto",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Ficar perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 120
+    },
+    {
+      "id": "terra",
+      "habilidade": "minerar",
+      "args": { "alvo": "terra", "quantidade": 4 },
+      "descricao": "Juntar um pouco de terra",
+      "pular_se": [ "algum:tem:terra>=2;tem:pedra>=2" ],
+      "prazo_s": 120,
+      "alternativas": [
+        { "id": "terra_pedra", "habilidade": "obter", "args": { "alvo": "pedra", "quantidade": 4 },
+          "descricao": "Juntar pedra no lugar da terra", "prazo_s": 600 }
+      ]
+    },
+    {
+      "id": "tochas",
+      "habilidade": "fabricar",
+      "args": { "item": "tocha", "quantidade": 4 },
+      "descricao": "Fazer umas tochas",
+      "pular_se": [ "tem:tocha>=1" ],
+      "prazo_s": 180,
+      "alternativas": [
+        { "id": "sem_tochas", "habilidade": "falar", "args": { "texto": "Tô sem carvão pra tochas, o abrigo vai ficar escuro." },
+          "descricao": "Avisar que vai ficar sem tocha" }
+      ]
+    },
+    {
+      "id": "buraco",
+      "habilidade": "cavar_escada",
+      "args": { "profundidade": 3 },
+      "descricao": "Cavar o abrigo aqui (uma escada curta para baixo)",
+      "prazo_s": 180
+    },
+    {
+      "id": "tocha",
+      "habilidade": "colocar",
+      "args": { "bloco": "tocha" },
+      "descricao": "Pôr uma tocha lá dentro",
+      "pular_se": [ "!tem:tocha" ],
+      "prazo_s": 30,
+      "alternativas": [
+        { "id": "tocha_depois", "habilidade": "esperar", "args": { "segundos": 1 }, "descricao": "Seguir sem a tocha" }
+      ]
+    },
+    {
+      "id": "fechar",
+      "habilidade": "colocar",
+      "args": { "bloco": "terra" },
+      "descricao": "Fechar a entrada com terra",
+      "prazo_s": 30,
+      "alternativas": [
+        { "id": "fechar_pedra", "habilidade": "colocar", "args": { "bloco": "pedra" }, "descricao": "Fechar a entrada com pedra" },
+        { "id": "fechar_aviso", "habilidade": "falar", "args": { "texto": "Não tenho bloco pra fechar a entrada, fica de olho." },
+          "descricao": "Avisar que a entrada ficou aberta" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "receita": "obter_ferro",
+  "descricao": "Junta ferro: garante a picareta de pedra (madeira → mesa → picareta de madeira → pedra → picareta de pedra), procura em anéis, cavernas e ravinas e, sem achar, desce em escada até a camada do ferro.",
+  "objetivo": "Conseguir {quantidade} de ferro",
+  "padroes": {
+    "quantidade": 6
+  },
+  "passos": [
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "madeira",
+        "quantidade": 3
+      },
+      "descricao": "Madeira para as ferramentas",
+      "pular_se": [
+        "madeira_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_madeira",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de madeira"
+      },
+      "descricao": "Fazer uma picareta de madeira",
+      "pular_se": [
+        "picareta:madeira"
+      ]
+    },
+    {
+      "id": "pedra",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "pedra",
+        "quantidade": 3
+      },
+      "descricao": "Pedra para a picareta de pedra",
+      "pular_se": [
+        "pedra_suficiente"
+      ],
+      "prazo_s": 1200
+    },
+    {
+      "id": "picareta_pedra",
+      "habilidade": "fabricar",
+      "args": {
+        "item": "picareta de pedra"
+      },
+      "descricao": "Fazer uma picareta de pedra",
+      "pular_se": [
+        "picareta:pedra"
+      ]
+    },
+    {
+      "id": "ferro",
+      "habilidade": "obter",
+      "args": {
+        "alvo": "ferro",
+        "quantidade": "{quantidade}"
+      },
+      "descricao": "Achar e minerar até ter {quantidade} de ferro",
+      "pular_se": [
+        "tem:ferro>={quantidade}"
+      ],
+      "pronto_quando": [
+        "tem:ferro>={quantidade}"
+      ],
+      "prazo_s": 900
+    },
+    {
+      "id": "recolher",
+      "habilidade": "coletar",
+      "args": {
+        "raio": 8
+      },
+      "descricao": "Recolher o que caiu"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Studio.Language</RootNamespace>
+    <AssemblyName>ModBridge.Studio.Language</AssemblyName>
+    <Description>Serviços de linguagem C# do ModBridge Studio (Roslyn): cores, validação, formatação, autocomplete.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+  </ItemGroup>
+
+</Project>

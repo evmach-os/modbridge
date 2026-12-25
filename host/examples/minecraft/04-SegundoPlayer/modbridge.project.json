@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 04 — Segundo player",
+  "description": "Um companheiro \"player 2\" com cérebro: segue, coleta e entrega itens, defende o dono dos hostis que percebe, recua com vida baixa e fica ocioso com animações e falas; tem nome próprio (um nome de IA, trocado com !nome; com mais jogadores no mundo, o nome mostra o dono); funciona em singleplayer e num servidor com o ModBridge.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

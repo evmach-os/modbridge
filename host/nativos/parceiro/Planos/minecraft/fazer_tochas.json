@@ -1,0 +1,46 @@
+// fazer_tochas — receita do Parceiro no Minecraft (Planos/minecraft/: só vale no Minecraft). Editável no Studio; no nativo vinculado, "tornar seu" para editar.
+// RECEITA-DE-FABRICA: com esta linha, um pedido comum usa o plano que ele PENSA na hora, a partir do que carrega; esta receita
+// só roda pelo nome ("!plano fazer_tochas"). Editou e quer que ela valha sempre? Apague estas duas linhas.
+// Uma tocha = 1 carvão + 1 graveto rende 4. Busca o carvão e a madeira que faltarem (pelo "obter" do mod) e fabrica;
+// os gravetos e as tábuas ele faz sozinho na hora de fabricar.
+// {quantidade} = quantas tochas (padrão 8); {carvao} = quantos carvões (o parceiro manda 1 a cada 4 tochas; padrão 2).
+{
+  "receita": "fazer_tochas",
+  "descricao": "Fazer tochas: busca o carvão e a madeira que faltarem e fabrica.",
+  "objetivo": "Fazer {quantidade} tochas",
+  "padroes": { "quantidade": 8, "carvao": 2 },
+  "passos": [
+    {
+      "id": "carvao",
+      "habilidade": "obter",
+      "args": { "alvo": "carvão", "quantidade": "{carvao}" },
+      "descricao": "Conseguir carvão",
+      "pular_se": [ "tem:carvao>={carvao}" ],
+      "prazo_s": 900
+    },
+    {
+      "id": "madeira",
+      "habilidade": "obter",
+      "args": { "alvo": "madeira", "quantidade": 2 },
+      "descricao": "Juntar um pouco de madeira para os gravetos",
+      "pular_se": [ "algum:tem:graveto>={carvao};tem:tabuas>=2;tem:madeira>=1" ],
+      "prazo_s": 600
+    },
+    {
+      "id": "tochas",
+      "habilidade": "fabricar",
+      "args": { "item": "tocha", "quantidade": "{quantidade}" },
+      "descricao": "Fabricar as tochas",
+      "pronto_quando": [ "tem:tocha>=1" ],
+      "prazo_s": 300
+    },
+    {
+      "id": "voltar",
+      "habilidade": "seguir",
+      "args": {},
+      "descricao": "Voltar para perto de você",
+      "pular_se": [ "perto_do_dono" ],
+      "prazo_s": 120
+    }
+  ]
+}

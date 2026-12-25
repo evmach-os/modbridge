@@ -1,0 +1,195 @@
+# CI do ModBridge: bridge (Rust), host (.NET 10), mod do Minecraft (Gradle/Java 25), Skyrim (ESP e Papyrus) e mb-avatar (Python).
+# Tudo roda em windows-latest porque o mb-media e o named pipe do Control API são do Windows.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  # -------------------------------------------------------------------------
+  # Confere que todo "TODO(" segue o formato TODO(fase-N, jogo): descrição
+  # (jogo: comum | minecraft | skyrim | bg3 | witcher3 | cyberpunk). Ver docs/CONTRACTS.md §11.
+  # -------------------------------------------------------------------------
+  todo-lint:
+    name: TODO lint
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Verificar formato dos TODOs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Aceito: TODO(fase-<n>, <jogo>):   (em Markdown também `TODO(fase-<n>, <jogo>)`:)
+          # O modelo literal "TODO(fase-N, jogo):" usado na documentação também é aceito, e menções à
+          # tag em texto (ex.: `TODO(fase-8, comum)` sem dois-pontos) valem se a tag estiver no formato.
+          ok='^TODO\((fase-[0-9]+, (comum|minecraft|skyrim|bg3|witcher3|cyberpunk)|fase-N, jogo)\)'
+          bad=0
+          count=0
+          while IFS= read -r hit; do
+            file="${hit%%:*}"
+            rest="${hit#*:}"
+            line="${rest%%:*}"
+            todo="${rest#*:}"
+            count=$((count + 1))
+            if ! [[ "$todo" =~ $ok ]]; then
+              echo "::error file=${file},line=${line}::TODO fora do formato 'TODO(fase-N, jogo): descrição': ${todo}"
+              bad=1
+            fi
+          done < <(git grep -n -o -I -E 'TODO\([^)]{0,80}\)?`?:?' -- . ':!.github/workflows/ci.yml' || true)
+          echo "TODOs verificados: ${count}"
+          exit "${bad}"
+
+  # -------------------------------------------------------------------------
+  # Bridge (workspace Rust em bridge/)
+  # -------------------------------------------------------------------------
+  rust:
+    name: Rust (bridge)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: cargo build
+        run: cargo build --workspace --locked
+
+      - name: cargo test
+        run: cargo test --workspace --locked --no-fail-fast
+
+      - name: Publicar o executável do bridge
+        uses: actions/upload-artifact@v5
+        with:
+          name: modbridge-bridge
+          path: bridge/target/debug/modbridge-bridge.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # -------------------------------------------------------------------------
+  # Host (.NET 10). Os testes de integração sobem o bridge com o adaptador mock,
+  # por isso este job usa o executável gerado no job "rust".
+  # -------------------------------------------------------------------------
+  dotnet:
+    name: .NET (host)
+    runs-on: windows-latest
+    needs: rust
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Baixar o executável do bridge
+        uses: actions/download-artifact@v5
+        with:
+          name: modbridge-bridge
+          path: artifacts/bridge
+
+      - name: Exportar MODBRIDGE_BRIDGE_EXE
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\modbridge-bridge.exe'
+          if (-not (Test-Path $exe)) { throw "Executável do bridge não encontrado: $exe" }
+          "MODBRIDGE_BRIDGE_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: dotnet build
+        run: dotnet build host/ModBridge.sln -c Release
+
+      # global.json (raiz) ativa o modo Microsoft Testing Platform do dotnet test (.NET 10).
+      - name: dotnet test
+        run: dotnet test --solution host/ModBridge.sln -c Release --no-build
+
+  # -------------------------------------------------------------------------
+  # Mod do Minecraft (Fabric, Java 25)
+  # -------------------------------------------------------------------------
+  minecraft:
+    name: Minecraft (mod Fabric)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: games/minecraft
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: microsoft
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: gradle build
+        run: ./gradlew build --stacktrace
+
+  # -------------------------------------------------------------------------
+  # Skyrim: conteúdo gerado e versionado, conferido sem o jogo e sem o Creation Kit.
+  # - ModBridge.esp bate com games/skyrim/esp/ModBridge.esp.toml (mb-esp verify, usa só a trava vanilla.lock.toml)
+  # - games/skyrim/papyrus/hashes.txt bate com as fontes .psc e os .pex versionados
+  # -------------------------------------------------------------------------
+  skyrim:
+    name: Skyrim (ESP e Papyrus)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: ModBridge.esp confere com a descrição (mb-esp verify)
+        run: dotnet run --project tools/mb-esp/src/MbEsp/MbEsp.csproj -c Release -- verify games/skyrim/esp/ModBridge.esp.toml
+
+      - name: Papyrus confere com hashes.txt
+        shell: pwsh
+        run: ./games/skyrim/scripts/build-papyrus.ps1 -Check
+
+  # -------------------------------------------------------------------------
+  # tools/mb-avatar (Python, só biblioteca padrão + Pillow). Sem o Skyrim no runner, os testes que leem os
+  # BSA/esqueletos vanilla e os que usam models/cache pulam sozinhos; os .nif de games/skyrim/dist/avatar não
+  # são versionados, então o `validate` deles fica para a máquina com o jogo (docs/verificacao-v0.4/SUITES.md).
+  # -------------------------------------------------------------------------
+  mb-avatar:
+    name: mb-avatar (Python)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tools/mb-avatar
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Instalar Pillow
+        run: python -m pip install pillow
+
+      - name: Testes (unittest)
+        run: python -m unittest discover -s tests -t . -v

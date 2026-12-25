@@ -1,0 +1,17 @@
+[package]
+name = "mb-adapter-minecraft"
+description = "ModBridge: adaptador do Minecraft (junta os lados cliente e servidor do mod Fabric)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }

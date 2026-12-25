@@ -1,0 +1,63 @@
+{
+  "receita": "explorar",
+  "descricao": "Anda pelo mundo em passos curtos procurando gente ou um lugar interessante: vira para onde parece interessante, olha antes de andar (visão), desvia de parede e para quando há gente por perto. Sem visão, anda às cegas (só sente que travou pela velocidade).",
+  "objetivo": "Explorar e procurar gente",
+  "passos": [
+    {
+      "id": "escolher_direcao",
+      "habilidade": "virar",
+      "args": { "para": "interessante" },
+      "descricao": "Virar para onde parece interessante",
+      "prazo_s": 40
+    },
+    {
+      "id": "andar",
+      "habilidade": "andar",
+      "args": { "passos": 3, "checar": true },
+      "descricao": "Andar uns passos, olhando antes",
+      "pular_se": ["gente_perto"],
+      "prazo_s": 90,
+      "alternativas": [
+        {
+          "id": "desviar",
+          "habilidade": "virar",
+          "args": { "graus": 120 },
+          "descricao": "Desviar do obstáculo (virar 120°)",
+          "prazo_s": 15
+        }
+      ]
+    },
+    {
+      "id": "procurar_gente",
+      "habilidade": "virar",
+      "args": { "para": "gente" },
+      "descricao": "Olhar em volta procurando gente",
+      "pular_se": ["gente_perto"],
+      "prazo_s": 40
+    },
+    {
+      "id": "andar_mais",
+      "habilidade": "andar",
+      "args": { "passos": 3, "checar": true },
+      "descricao": "Mais uns passos",
+      "pular_se": ["gente_perto"],
+      "prazo_s": 90,
+      "alternativas": [
+        {
+          "id": "desviar_para_o_outro_lado",
+          "habilidade": "virar",
+          "args": { "graus": -120 },
+          "descricao": "Desviar para o outro lado (virar -120°)",
+          "prazo_s": 15
+        }
+      ]
+    },
+    {
+      "id": "observar",
+      "habilidade": "esperar",
+      "args": { "segundos": 5 },
+      "descricao": "Parar e observar um pouco",
+      "prazo_s": 15
+    }
+  ]
+}

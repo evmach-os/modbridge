@@ -1,0 +1,120 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Só para o ícone da bandeja (NotifyIcon/ContextMenuStrip) e o desenho dos ícones de estado (System.Drawing). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>ModBridge.Studio</RootNamespace>
+    <AssemblyName>ModBridge.Studio</AssemblyName>
+    <ApplicationIcon>Assets\modbridge.ico</ApplicationIcon>
+    <Description>ModBridge Studio: IDE para escrever, validar e executar as interações em C#.</Description>
+    <!-- CS1573: parâmetros sem <param> nos records internos do JSON-RPC (documentados no README). -->
+    <NoWarn>$(NoWarn);CS1573</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    UseWindowsForms traz "global using System.Windows.Forms" e "System.Drawing" (ImplicitUsings), que colidem com o
+    WPF (Application, MessageBox, Color, Timer...). Os arquivos que usam WinForms/System.Drawing importam por alias.
+  -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\ModBridge.Studio.Language\ModBridge.Studio.Language.csproj" />
+    <!-- Regras do co-op entre computadores (tela "Jogar com amigos", coop/*). -->
+    <ProjectReference Include="..\ModBridge.Coop\ModBridge.Coop.csproj" />
+    <!-- Supervisor do bridge, agente do projeto ativo, status dos jogos, iniciar com o Windows, instância única. -->
+    <ProjectReference Include="..\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+    <!-- Instalação assistida do mod (GameInstallers); também vem pelo Runtime, explícito porque o Studio usa os tipos. -->
+    <ProjectReference Include="..\ModBridge.Installers\ModBridge.Installers.csproj" />
+    <!-- IA local (painel IA, diálogo "IA e modelos", ai/*): cliente do motor-llm e camada de IA. Também vêm pelo
+         Scripting/Runtime; explícito porque o Studio usa os tipos. -->
+    <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
+    <!-- Memória dos personagens (aba Memória do painel IA, memory/*): lê o store do projeto em execução ou abre um
+         temporário na pasta do projeto. Também vem pelo Scripting/Ai; explícito porque o Studio usa os tipos. -->
+    <ProjectReference Include="..\ModBridge.Memory\ModBridge.Memory.csproj" />
+    <!-- Arquivos de IA dos projetos (AGENTS.md, .modbridge/ai/, referência da API gerada por reflexão + XML docs embutidos). -->
+    <ProjectReference Include="..\ModBridge.AiFiles\ModBridge.AiFiles.csproj" />
+    <!-- Criação assistida: painel Programar (motor-llm nos scripts), painel Blender e "Enviar para o Skyrim". -->
+    <ProjectReference Include="..\ModBridge.Authoring\ModBridge.Authoring.csproj" />
+    <!-- Servidor MCP ("ModBridge.exe mcp (opção project) <pasta>", por stdio, sem janela): App.Mcp.cs. -->
+    <ProjectReference Include="..\ModBridge.Mcp\ModBridge.Mcp.csproj" />
+  </ItemGroup>
+
+  <!-- Ícone do app (também a base dos ícones de estado da bandeja, desenhados em tempo de execução). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\modbridge.ico" LogicalName="ModBridge.Studio.Assets.modbridge.ico" />
+  </ItemGroup>
+
+  <!-- Front-end (HTML/CSS/JS) servido pelo WebView2 a partir de <saída>/wwwroot. -->
+  <ItemGroup>
+    <None Update="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Exemplos (host/examples) copiados para <saída>/examples; o Studio abre sempre uma cópia. -->
+  <ItemGroup>
+    <None Include="..\..\examples\**\*"
+          Exclude="..\..\examples\**\bin\**;..\..\examples\**\obj\**;..\..\examples\**\.state\**;..\..\examples\**\.studio\**"
+          Link="examples\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <!--
+    Nativos (host/nativos/<id>, projetos prontos mantidos com o app) copiados para <saída>/nativos: um projeto vazio pode
+    USAR um nativo ("nativeRef"), que roda da pasta do app (só leitura) e atualiza junto com o ModBridge. No publish
+    (tools/publish.ps1, IncludeAllContentForSelfExtract) vão dentro do ModBridge.exe, como os exemplos.
+  -->
+  <ItemGroup>
+    <None Include="..\..\nativos\**\*"
+          Exclude="..\..\nativos\**\bin\**;..\..\nativos\**\obj\**;..\..\nativos\**\.state\**;..\..\nativos\**\.studio\**"
+          Link="nativos\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <!--
+    Ferramentas de autoria do painel Blender: o add-on (tools/mb-blender) e o conversor para o Skyrim (tools/mb-avatar), copiados
+    para <saída>/tools. Só código: modelos baixados, testes e caches ficam de fora.
+  -->
+  <ItemGroup>
+    <None Include="..\..\..\tools\mb-blender\**\*;..\..\..\tools\mb-avatar\**\*"
+          Exclude="..\..\..\tools\**\__pycache__\**;..\..\..\tools\**\tests\**;..\..\..\tools\mb-avatar\models\**;..\..\..\tools\**\.gitignore"
+          Link="tools\$([System.String]::Copy('%(FullPath)').Substring($([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\..\tools\').Length)))"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <!--
+    Pacote único (tools/publish.ps1, CONTRACTS §8.1): -p:ModBridgeBundleDir=<montagem> traz bridge/*.exe e
+    mods/<jogo>/* para a saída e para o publish, com os mesmos caminhos relativos (AppContext.BaseDirectory/bridge,
+    .../mods). Sem a propriedade: build de desenvolvimento normal (o BridgeLocator acha o bridge em bridge/target).
+  -->
+  <PropertyGroup Condition="'$(ModBridgeBundleDir)' != ''">
+    <_ModBridgeBundleRoot>$([MSBuild]::EnsureTrailingSlash('$(ModBridgeBundleDir)'))</_ModBridgeBundleRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ModBridgeBundleDir)' != ''">
+    <None Include="$(_ModBridgeBundleRoot)**\*"
+          Link="%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Visible="false" />
+  </ItemGroup>
+
+  <!-- Monaco (baixado do npm uma vez, conferido por SHA-512, copiado para <saída>/wwwroot/monaco/vs). -->
+  <Import Project="build\Monaco.targets" />
+
+</Project>

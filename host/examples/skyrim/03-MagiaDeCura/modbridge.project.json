@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 03 — Magia de cura",
+  "description": "A companheira usa as habilidades dela (use_ability do protocolo 1.9): cura você quando a sua vida cai, usa fogo em quem te atacou e conta a magia que sobra. Os nomes vêm da capacidade companion.abilities (no mock: heal e flames).",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

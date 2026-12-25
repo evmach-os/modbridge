@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+# estado dos scripts salvo pelo host (Ctrl+C)
+scripts/.state/
+# estado e memória de personagem (.state/memoria, .state/memoria.db) de qualquer projeto ou exemplo
+.state/

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "VRChat 04 — Guia virtual",
+  "description": "Um guia de passeio: sequências de movimento, emotes e narração no chatbox numa ação assíncrona cancelável, com pausa/retomada por um toggle do avatar (ou AFK) e pelo Studio.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

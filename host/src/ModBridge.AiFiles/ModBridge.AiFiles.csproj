@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.AiFiles</RootNamespace>
+    <AssemblyName>ModBridge.AiFiles</AssemblyName>
+    <Description>Arquivos de IA dos projetos do ModBridge (AGENTS.md, CLAUDE.md, ponteiros das ferramentas, configs MCP, guia, receitas, guia do jogo e a referência da API gerada por reflexão + XML docs embutidos).</Description>
+  </PropertyGroup>
+
+  <!--
+    A referência da API (.modbridge/ai/REFERENCIA-API.md) é gerada em TEMPO DE EXECUÇÃO, por reflexão sobre os assemblies
+    carregados (sempre a versão em uso) + o XML doc de cada um, EMBUTIDO neste assembly (alvo
+    _ModBridgeEmbedApiDocs abaixo). Assim funciona igual no build de desenvolvimento e no ModBridge.exe single-file, sem
+    depender de arquivos .xml ao lado do executável.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+    <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
+    <ProjectReference Include="..\ModBridge.Memory\ModBridge.Memory.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Studio.Tests" />
+  </ItemGroup>
+
+  <!-- Modelos de texto (AGENTS.md, CLAUDE.md, ponteiros, GUIA, receitas): nome lógico ModBridge.AiFiles.Modelos.<caminho>. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Modelos\**\*" LogicalName="ModBridge.AiFiles.Modelos.%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+  </ItemGroup>
+
+  <!-- Guias dos jogos (docs/jogos/<jogo>/README.md e o índice docs/jogos/README.md): base do .modbridge/ai/JOGO.md. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\docs\jogos\**\README.md" LogicalName="ModBridge.AiFiles.Jogos.%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Visible="false" />
+  </ItemGroup>
+
+  <!--
+    XML docs dos assemblies documentados (GenerateDocumentationFile=true no Directory.Build.props): depois de resolver as
+    referências, o <saída>/<Assembly>.xml de cada projeto referenciado entra como recurso ModBridge.AiFiles.ApiDocs.<Assembly>.xml.
+    Sem o arquivo (build de design do IDE): nada embutido; a referência sai só com as assinaturas.
+  -->
+  <!-- Logo depois do RAR (ResolveReferences), antes do PrepareResources (SplitResourcesByCulture/CreateManifestResourceNames). -->
+  <Target Name="_ModBridgeEmbedApiDocs" AfterTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_MbApiDocAssembly Include="@(ReferencePath)" Condition="'%(ReferencePath.Filename)' == 'ModBridge.Sdk' Or '%(ReferencePath.Filename)' == 'ModBridge.Scripting' Or '%(ReferencePath.Filename)' == 'ModBridge.Ai' Or '%(ReferencePath.Filename)' == 'ModBridge.Memory' Or '%(ReferencePath.Filename)' == 'ModBridge.Voxels'" />
+      <_MbApiDoc Include="@(_MbApiDocAssembly->'%(RootDir)%(Directory)%(Filename).xml')" />
+      <EmbeddedResource Include="@(_MbApiDoc)" Condition="Exists('%(_MbApiDoc.FullPath)')">
+        <LogicalName>ModBridge.AiFiles.ApiDocs.%(_MbApiDoc.Filename).xml</LogicalName>
+        <WithCulture>false</WithCulture>
+        <Type>Non-Resx</Type>
+      </EmbeddedResource>
+    </ItemGroup>
+  </Target>
+
+</Project>

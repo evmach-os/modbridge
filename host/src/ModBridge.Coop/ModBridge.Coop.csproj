@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.Coop</RootNamespace>
+    <AssemblyName>ModBridge.Coop</AssemblyName>
+    <Description>As regras do co-op entre computadores (protocolo 1.11, CONTRACTS §26): o host da sala decide dano, vida, queda, loot, hora e clima; os convidados pedem. Sem nome de jogo e sem depender do Studio.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ModBridge.Coop.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,5 @@
+# Estado salvo pelo host e arquivos do Studio (gerados ao rodar/abrir os exemplos).
+.state/
+.studio/
+bin/
+obj/

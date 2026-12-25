@@ -1,0 +1,4 @@
+<Project>
+  <!-- Mesmas versões centrais do host (xunit.v3 etc.). -->
+  <Import Project="..\..\host\Directory.Packages.props" />
+</Project>

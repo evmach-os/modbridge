@@ -1,0 +1,32 @@
+{
+  "receita": "descansar",
+  "descricao": "Para um pouco depois de muito tempo ativo (o AFK dele): avisa só se houver gente por perto, fica parado e quieto e volta descansado. Se alguém falar com ele, acorda.",
+  "objetivo": "Descansar um pouco",
+  "padroes": { "segundos": 90 },
+  "passos": [
+    {
+      "id": "avisar",
+      "habilidade": "falar",
+      "args": { "texto": "Vou descansar um pouquinho, já volto." },
+      "descricao": "Avisar quem está por perto",
+      "pular_se": ["sozinho"],
+      "prazo_s": 30,
+      "alternativas": [
+        {
+          "id": "sem_aviso",
+          "habilidade": "esperar",
+          "args": { "segundos": 1 },
+          "descricao": "Seguir sem avisar (o anti-spam segurou o aviso)",
+          "prazo_s": 10
+        }
+      ]
+    },
+    {
+      "id": "descansar",
+      "habilidade": "descansar",
+      "args": { "segundos": "{segundos}" },
+      "descricao": "Descansar parado e quieto",
+      "prazo_s": 960
+    }
+  ]
+}

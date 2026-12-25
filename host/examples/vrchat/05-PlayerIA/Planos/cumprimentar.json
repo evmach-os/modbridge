@@ -1,0 +1,39 @@
+{
+  "receita": "cumprimentar",
+  "descricao": "Cumprimenta quem chegou perto e ainda não conversou: vira para a pessoa (pela visão), acena, diz oi UMA vez e espera a resposta sem insistir. Sem resposta, o plano falha e o nível 4 decide (normalmente: desistir e dar espaço).",
+  "objetivo": "Cumprimentar {pessoa}",
+  "padroes": { "pessoa": "alguém" },
+  "passos": [
+    {
+      "id": "virar_para_a_pessoa",
+      "habilidade": "virar",
+      "args": { "para": "gente" },
+      "descricao": "Virar para quem chegou (pela visão)",
+      "pular_se": ["pessoa_na_frente"],
+      "prazo_s": 40
+    },
+    {
+      "id": "acenar",
+      "habilidade": "gesto",
+      "args": { "nome": "acenar", "segundos": 3 },
+      "descricao": "Acenar",
+      "prazo_s": 15
+    },
+    {
+      "id": "dizer_oi",
+      "habilidade": "falar",
+      "args": { "gerar": "cumprimento", "pessoa": "{pessoa}" },
+      "descricao": "Dizer oi (uma vez só)",
+      "pular_se": ["respondeu:{pessoa}"],
+      "prazo_s": 60
+    },
+    {
+      "id": "ouvir",
+      "habilidade": "esperar",
+      "args": { "segundos": 30, "ate": "resposta", "pessoa": "{pessoa}" },
+      "descricao": "Esperar a resposta, sem insistir",
+      "pular_se": ["respondeu:{pessoa}"],
+      "prazo_s": 45
+    }
+  ]
+}

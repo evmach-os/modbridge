@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Skyrim 01 — Esperar e acampar",
+  "description": "A companheira segue você, espera parada onde mandar (!espera) ou acampa passeando por perto e usando os móveis (!acampa 8) — o wait do protocolo 1.9, com e sem sandbox — e volta a seguir com !segue.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

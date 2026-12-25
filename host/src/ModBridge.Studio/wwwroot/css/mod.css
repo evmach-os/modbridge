@@ -1,0 +1,29 @@
+/* Painel "Criar mod" (js/mod-panel.js) e o aviso antes de rodar (js/mod-safety.js), prefixo md-. A conversa usa ag- (authoring.css). */
+
+.md-view { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; font-size: 13px; line-height: 1.5; }
+.md-view h3 { margin: 0 0 6px; font-size: 15px; color: var(--fg-strong); }
+.md-view h4 { margin: 10px 0 4px; font-size: 13px; color: var(--fg-strong); }
+.md-view p { margin: 4px 0; max-width: 75ch; }
+.md-view ul, .md-how { margin: 4px 0; padding-left: 20px; }
+.md-view summary { cursor: pointer; }
+.md-view details { margin: 6px 0; }
+.md-status { font-weight: 600; color: var(--fg-strong); }
+.md-title { display: flex; align-items: baseline; gap: 8px; }
+.md-question { font-size: 15px; color: var(--fg-strong); }
+.md-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.md-folder { display: flex; align-items: baseline; gap: 8px; margin: 8px 0; }
+.md-limits li { color: var(--warning); }
+.md-errors li { color: var(--error); overflow-wrap: anywhere; }
+.md-step { border-top: 1px solid var(--border); }
+.md-mark { display: inline-block; width: 16px; color: var(--fg-muted); }
+.md-step.done .md-mark { color: var(--success); }
+.md-ask { margin: 8px 0; padding: 2px 12px 6px; border-radius: 4px; background: var(--bg-elev2); }
+.md-versions { border-top: 1px solid var(--border); }
+.md-version { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; }
+.md-version .ellipsis { flex: 1; min-width: 0; }
+
+.md-safety { max-height: 60vh; overflow: auto; }
+.md-safety h4 { margin: 12px 0 0; }
+.md-safety p { margin: 2px 0; }
+.md-safety ul { margin: 4px 0; padding-left: 18px; }
+.md-safety code { display: block; padding: 2px 6px; background: var(--bg-elev); white-space: pre-wrap; overflow-wrap: anywhere; }

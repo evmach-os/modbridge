@@ -1,0 +1,50 @@
+# Avisos de terceiros
+
+O que o ModBridge usa de outros autores. Os textos das licenças das bibliotecas Rust estão em
+[LICENCAS-DEPENDENCIAS.txt](LICENCAS-DEPENDENCIAS.txt).
+
+## No repositório
+
+| Item | Origem | Licença |
+| --- | --- | --- |
+| Silero VAD (`bridge/crates/mb-media/assets/silero-vad`) | <https://github.com/snakers4/silero-vad> | MIT ([texto](bridge/crates/mb-media/assets/silero-vad/LICENSE)) |
+| Fala de teste (`bridge/crates/mb-media/assets/teste-fala`) | FLEURS pt_br, Google: <https://huggingface.co/datasets/google/fleurs>. Convertida para PCM de 16 bits. Só nos testes | CC BY 4.0 |
+| Gradle Wrapper (`games/minecraft/gradle/wrapper`) | <https://gradle.org> | Apache-2.0 |
+
+## No programa distribuído
+
+| Item | Para quê | Licença |
+| --- | --- | --- |
+| .NET 10, ASP.NET Core e WPF (Microsoft) | Studio e host | MIT |
+| Roslyn, `Microsoft.CodeAnalysis.*` (Microsoft) | compilar e completar os scripts | MIT |
+| Microsoft.Data.Sqlite (Microsoft) e SQLitePCLRaw | memória dos personagens | MIT e Apache-2.0 |
+| SQLite | memória dos personagens | domínio público |
+| Microsoft WebView2 SDK | a janela do Studio | BSD de 3 cláusulas |
+| Monaco Editor (Microsoft) | o editor do Studio | MIT |
+| gRPC para .NET e Protocol Buffers (Google e autores do gRPC) | comunicação | Apache-2.0 e BSD de 3 cláusulas |
+| protobuf-java (Google) | mod do Minecraft | BSD de 3 cláusulas |
+| ViGEmBus (Nefarius Software Solutions) | driver do controle virtual, instalado só com o seu aceite | BSD de 3 cláusulas |
+| Bibliotecas Rust | bridge | [LICENCAS-DEPENDENCIAS.txt](LICENCAS-DEPENDENCIAS.txt) |
+
+O pacote completo inclui também o [motor-llm](https://github.com/evmach-os/motor-llm), com os avisos dele.
+
+## Plugin do Skyrim (compilado por você)
+
+O plugin **não vai nos pacotes prontos**. Os scripts de `games/skyrim/scripts` baixam estes códigos para o seu computador:
+
+| Item | Para quê | Licença |
+| --- | --- | --- |
+| [SKSE64](https://github.com/ianpatt/skse64) (Ian Patterson, Stephen Abel, Brendan Borthwick e outros) | carregador do Skyrim e classes do jogo | a dos autores. O `skse64_license.txt` só proíbe o uso pela equipe do Skyrim Together e **não traz permissão expressa para redistribuir**: peça aos autores antes de distribuir o SKSE ou um plugin compilado com ele |
+| [ianpatt/common](https://github.com/ianpatt/common), (c) 2006-2020 Ian Patterson | apoio ao SKSE | zlib |
+| [Xbyak](https://github.com/herumi/xbyak), (c) 2007 MITSUNARI Shigeo | geração de código, vem com o SKSE | BSD de 3 cláusulas |
+| [JSON for Modern C++](https://github.com/nlohmann/json), (c) Niels Lohmann | leitura de JSON | MIT |
+
+## Avatares de exemplo
+
+São do Skyrim: não ficam no repositório nem vão nos pacotes prontos. **Seed-san model by VirtualCast, Inc.**; VRM1 Constraint Twist Sample, (c) 2022 pixiv Inc.;
+Lucy e Kael, gerados com o MPFB2 e recursos CC0 do MakeHuman (o rosto da Lucy, a partir de uma imagem gerada por IA). Fontes e termos:
+[tools/mb-avatar/models/LICENSES.md](tools/mb-avatar/models/LICENSES.md).
+
+## Ferramentas que não são distribuídas
+
+Fabric Loader e Loom, o Creation Kit, o Blender e os jogos ficam na máquina de quem usa, cada um com a sua licença.

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 02 — NPC guarda",
+  "description": "Cria um aldeão \"Guarda\" perto do jogador, que faz a ronda, olha para o jogador quando ele chega perto e cumprimenta (com tempo de espera); é dispensado ao parar o projeto.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}

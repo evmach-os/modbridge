@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Minecraft 03 — Pensar e reagir",
+  "description": "O protagonista \"pensa\": uma máquina de estados (calmo, alerta, fugindo, lutando) movida por mobs hostis por perto, dano recebido e sons; foge com vida baixa e luta quando encurralado.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": ""
+}
