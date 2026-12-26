@@ -252,6 +252,9 @@ export function themeFor(theme) {
 export function languageFor(path) {
   const lower = (path || '').toLowerCase();
   if (lower.endsWith('.cs')) return LANG_ID;
+  if (lower.endsWith('.ts')) return 'typescript';
+  if (lower.endsWith('.js')) return 'javascript';
+  if (lower.endsWith('.lua')) return 'lua';
   if (lower.endsWith('.json')) return 'json';
   if (lower.endsWith('.md')) return 'markdown';
   return 'plaintext';

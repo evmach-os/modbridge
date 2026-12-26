@@ -206,7 +206,7 @@ public static class ModRehearsal
     /// <summary>Um erro de script numa linha, com o arquivo quando a pilha tem.</summary>
     public static string Describe(ScriptErrorEventArgs e)
     {
-        var place = e.Details.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains(".cs:", StringComparison.OrdinalIgnoreCase));
+        var place = e.Details.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains(".cs:", StringComparison.OrdinalIgnoreCase) || l.Contains(".lua:", StringComparison.OrdinalIgnoreCase) || l.Contains(".ts:", StringComparison.OrdinalIgnoreCase));
         return $"{e.Script}, em {e.Phase}: {e.ExceptionType}: {e.Message}" + (place is null ? string.Empty : $" ({MotorConversation.Trim(place, 300)})");
     }
 

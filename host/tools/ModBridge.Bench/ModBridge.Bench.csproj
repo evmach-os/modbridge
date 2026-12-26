@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ModBridge.Sdk\ModBridge.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\ModBridge.ScriptEngine\ModBridge.ScriptEngine.csproj" />
+    <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
   </ItemGroup>
 
 </Project>

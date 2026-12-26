@@ -225,8 +225,8 @@ public sealed class ProjectModeUnitTests
         // 1.6: companion.task_progress, healed, shutdown, rebooted; 1.7: player.task_progress, task_finished;
         // 1.9: companion.control_released/restored, downed, recovered, lost, dialogue.line, quest.updated, location.changed
         // 0.5: player.voice e hearing.speech (a escuta, sem capacidade do jogo).
-        // 1.11: os oito coop.*.
-        Assert.Equal(46, constants.Count);
+        // 1.11: os oito coop.*; mais coop.message (mensagens do mod, criado pelo host).
+        Assert.Equal(47, constants.Count);
         foreach (var type in constants)
         {
             var info = EventCatalog.Find(type);
@@ -329,6 +329,12 @@ public sealed class ProjectModeUnitTests
         Assert.False(string.IsNullOrWhiteSpace(project.Manifest.Name));
         var sources = project.GetSourceFiles().Select(p => new ScriptSourceFile(p, File.ReadAllText(p))).ToList();
         Assert.NotEmpty(sources);
+
+        if (project.Language != ProjectLanguages.CSharp)
+        {
+            Assert.Empty(ScriptProjectCheck.Check(project, sources.ToDictionary(s => s.Path, s => s.Text)));
+            return;
+        }
 
         var result = new ScriptCompiler().CompileFiles(sources);
         var diagnostics = $"{example}:{Environment.NewLine}{string.Join(Environment.NewLine, result.Diagnostics)}";

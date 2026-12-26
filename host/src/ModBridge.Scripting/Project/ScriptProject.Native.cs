@@ -144,7 +144,7 @@ public sealed partial class ScriptProject
     public string OptionsFingerprint => Options.Fingerprint();
 
     /// <summary>Arquivos <c>.cs</c> da própria pasta do projeto (mesmo vinculado: os do nativo ficam em <see cref="GetSourceFiles"/>).</summary>
-    public IReadOnlyList<string> GetOwnSourceFiles() => EnumerateSourceFiles(Directory);
+    public IReadOnlyList<string> GetOwnSourceFiles() => EnumerateSourceFiles(Directory, ProjectLanguages.Extensions(Language));
 
     /// <summary>Uma propriedade de nível superior que o host não interpreta (<c>"options"</c>, <c>"requiresAi"</c>...), ou nula.</summary>
     public JsonElement? GetManifestProperty(string name)
@@ -327,7 +327,7 @@ public sealed partial class ScriptProject
             sections.Extra.FirstOrDefault(e => string.Equals(e.Key, OptionsProperty, StringComparison.OrdinalIgnoreCase)) is { Key: not null } o
                 ? o.Value
                 : null);
-        var project = new NativeProject(info, full, manifest.Name, EnumerateSourceFiles(full).Count, options);
+        var project = new NativeProject(info, full, manifest.Name, EnumerateSourceFiles(full, ProjectLanguages.Extensions(ProjectLanguages.CSharp)).Count, options);
         return new ResolvedNative(project, manifest, sections.HasAi, sections.HasMemory, sections.Extra);
     }
 

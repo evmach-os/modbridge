@@ -140,7 +140,7 @@ function renderAgent() {
 function renderRight() {
   const s = state.settings;
   const tab = editor.getActiveTab();
-  el.lang.textContent = tab ? (tab.isCs ? 'C#' : tab.lang === 'json' ? 'JSON' : tab.lang === 'markdown' ? 'Markdown' : 'Texto') : '';
+  el.lang.textContent = tab ? (tab.isCs ? 'C#' : tab.isCode ? { lua: 'Lua', typescript: 'TypeScript', javascript: 'JavaScript' }[tab.lang] : tab.lang === 'json' ? 'JSON' : tab.lang === 'markdown' ? 'Markdown' : 'Texto') : '';
   el.lang.hidden = !tab;
   el.completion.textContent = `Autocomplete: ${s.completionEnabled ? 'ligado' : 'desligado'}`;
   el.completion.classList.toggle('off', !s.completionEnabled);

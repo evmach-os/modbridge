@@ -111,6 +111,28 @@ internal static class TestUtil
         "geral/06-GuardaPatrulha",
         "geral/07-AssistenteDeColeta",
         "geral/08-ArenaDeOndas",
+        "linguagens/01-OlaMundo-Lua",
+        "linguagens/01-OlaMundo-TypeScript",
+        "linguagens/02-DiaENoite-Lua",
+        "linguagens/02-DiaENoite-TypeScript",
+        "linguagens/03-OuvirSons-Lua",
+        "linguagens/03-OuvirSons-TypeScript",
+        "linguagens/04-CompanheiroAmigo-Lua",
+        "linguagens/04-CompanheiroAmigo-TypeScript",
+        "linguagens/05-ContadorDeQuedas-Lua",
+        "linguagens/05-ContadorDeQuedas-TypeScript",
+        "linguagens/06-GuardaPatrulha-Lua",
+        "linguagens/06-GuardaPatrulha-TypeScript",
+        "linguagens/07-AssistenteDeColeta-Lua",
+        "linguagens/07-AssistenteDeColeta-TypeScript",
+        "linguagens/08-ArenaDeOndas-Lua",
+        "linguagens/08-ArenaDeOndas-TypeScript",
+        "linguagens/09-CompanheiraComCerebro-Lua",
+        "linguagens/09-CompanheiraComCerebro-TypeScript",
+        "linguagens/10-MemoriaDaNina-Lua",
+        "linguagens/10-MemoriaDaNina-TypeScript",
+        "linguagens/11-RecadosEntreAmigos-Lua",
+        "linguagens/11-RecadosEntreAmigos-TypeScript",
         "minecraft/01-Movimentacao",
         "minecraft/02-NpcGuarda",
         "minecraft/03-PensarEReagir",
@@ -135,7 +157,7 @@ internal static class TestUtil
     /// Grupos de <c>host/examples</c> cobertos pelos testes genéricos de exemplos (compilar + rodar contra o mock):
     /// <c>geral</c> e as pastas de jogo sem suíte própria.
     /// </summary>
-    public static IReadOnlyList<string> ExampleGroups { get; } = ["geral", "minecraft", "skyrim", "bg3", "witcher3", "cyberpunk"];
+    public static IReadOnlyList<string> ExampleGroups { get; } = ["geral", "linguagens", "minecraft", "skyrim", "bg3", "witcher3", "cyberpunk"];
 
     /// <summary>
     /// Grupos com suíte própria (não entram nas teorias genéricas): <c>midia</c> (MediaToolsTests), <c>vrchat</c>
@@ -144,7 +166,7 @@ internal static class TestUtil
     public static IReadOnlyList<string> SeparatelyTestedExampleGroups { get; } = ["midia", "vrchat", "ia"];
 
     /// <summary>Grupos que não são de um jogo (não levam o marcador "Compatível com outros jogos").</summary>
-    public static IReadOnlyList<string> NonGameExampleGroups { get; } = ["geral", "midia"];
+    public static IReadOnlyList<string> NonGameExampleGroups { get; } = ["geral", "linguagens", "midia"];
 
     /// <summary>Grupos de jogo que ainda só têm o <c>LEIAME.md</c> (shim por fazer).</summary>
     public static IReadOnlyList<string> PlaceholderExampleGroups { get; } = ["bg3", "witcher3", "cyberpunk"];

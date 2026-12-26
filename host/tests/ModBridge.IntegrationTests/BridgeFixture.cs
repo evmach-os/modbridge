@@ -70,7 +70,7 @@ public sealed class BridgeFixture : IAsyncLifetime
 
     /// <summary>Cria um cliente novo (ex.: para testar o transporte TCP).</summary>
     public Task<ModBridgeClient> ConnectAsync(string? address = null, CancellationToken ct = default) =>
-        ModBridgeClient.ConnectAsync(new ModBridgeClientOptions { Address = address ?? ControlAddressText }, ct);
+        ModBridgeClient.ConnectAsync(new ModBridgeClientOptions { Address = address ?? ControlAddressText, ConnectTimeout = ReadyTimeout }, ct);
 
     public async ValueTask InitializeAsync()
     {

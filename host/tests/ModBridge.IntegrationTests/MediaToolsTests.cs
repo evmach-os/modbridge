@@ -1158,6 +1158,7 @@ public sealed class MediaBridgeFixture : IAsyncLifetime
         _client = await ModBridgeClient.ConnectAsync(new ModBridgeClientOptions
         {
             Address = address,
+            ConnectTimeout = TimeSpan.FromSeconds(30),
             DefaultCallTimeout = TimeSpan.FromSeconds(20),
         });
         Capabilities = await _client.GetCapabilitiesAsync();

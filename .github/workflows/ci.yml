@@ -87,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: modbridge-bridge
-          path: bridge/target/debug/modbridge-bridge.exe
+          path: |
+            bridge/target/debug/modbridge-bridge.exe
+            bridge/target/debug/mb_script.dll
           if-no-files-found: error
           retention-days: 7
 
@@ -114,6 +116,9 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\modbridge-bridge.exe'
           if (-not (Test-Path $exe)) { throw "Executável do bridge não encontrado: $exe" }
           "MODBRIDGE_BRIDGE_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\mb_script.dll'
+          if (-not (Test-Path $dll)) { throw "Motor de scripts não encontrado: $dll" }
+          "MODBRIDGE_SCRIPT_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -124,7 +129,8 @@ jobs:
 
       # global.json (raiz) ativa o modo Microsoft Testing Platform do dotnet test (.NET 10).
       - name: dotnet test
-        run: dotnet test --solution host/ModBridge.sln -c Release --no-build
+        # Dois conjuntos por vez: os nove juntos deixam o bridge dos testes sem resposta nos 4 núcleos do CI.
+        run: dotnet test --solution host/ModBridge.sln -c Release --no-build --max-parallel-test-modules 2
 
   # -------------------------------------------------------------------------
   # Mod do Minecraft (Fabric, Java 25)

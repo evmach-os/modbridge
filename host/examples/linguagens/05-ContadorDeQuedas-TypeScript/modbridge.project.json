@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Contador de quedas (TypeScript)",
+  "description": "Em TypeScript: ação de evento com placar que sobrevive a recargas.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "typescript"
+}

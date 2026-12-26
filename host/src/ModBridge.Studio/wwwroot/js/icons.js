@@ -87,7 +87,7 @@ export function iconForGroup(group) {
 
 export function iconForFile(name) {
   const lower = (name || '').toLowerCase();
-  if (lower.endsWith('.cs')) return icons.csharp;
+  if (/\.(cs|lua|ts|js)$/.test(lower)) return icons.csharp;
   if (lower.endsWith('.json')) return icons.json;
   if (lower.endsWith('.md')) return icons.markdown;
   return icons.file;

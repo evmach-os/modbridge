@@ -132,6 +132,7 @@ internal sealed class ExamplesService
 
     /// <summary>Os exemplos de onde o painel "Criar mod" pode partir.</summary>
     public IReadOnlyList<ModExample> ModExamples() => ExampleCatalog.Scan(_root)
+        .Where(e => e.Group != "linguagens") // o mod em Lua ou TypeScript começa vazio, e o em C# não pode nascer noutra linguagem
         .Select(e => new ModExample(e.Id, e.Group, e.Name, string.IsNullOrWhiteSpace(e.Description) ? e.Summary : e.Description, e.Directory))
         .ToList();
 

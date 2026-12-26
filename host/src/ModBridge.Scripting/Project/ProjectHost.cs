@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.Json;
 using ModBridge.Ai;
 using ModBridge.Memory;
+using ModBridge.ScriptEngine;
+using ModBridge.Scripting.Lang;
 using ModBridge.Sdk;
 
 namespace ModBridge.Scripting;
@@ -178,6 +180,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         _run = new ProjectRunMarker(options.ProjectDirectory, options.RunOwner);
         _log = _run.Wrap(options.Log ?? new ConsoleLog("projeto"));
         Project = ScriptProject.Load(options.ProjectDirectory, options.NativesDirectory, options.NativesDataDirectory);
+        Coop = new ScriptCoop(client.Coop, Project.NativeRef ?? Project.Manifest.Name, options.Log?.ForCategory("co-op"), DispatchEvent, () => Session.Id);
         _compiler = new ScriptCompiler(options.AdditionalReferences);
         _ai = new ScriptAi(client, Project.Manifest.Ai, _log.ForCategory("ia"));
         _hostWork = ModBridge.Voxels.VoxelJobs.Subscribe(() => Session, DispatchEvent);
@@ -304,10 +307,15 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         }
 
         PreloadAi();
+        if (Volatile.Read(ref _components).Any(c => c.Handles(EventTypes.CoopMessage)))
+        {
+            Coop.Watch();
+        }
+
         _log.Info(
             $"projeto '{Project.Manifest.Name}' em {Project.Directory}"
             + (result.Success ? $": v{result.Version} ativa" : ": sem versão ativa (corrija os erros)")
-            + (_options.WatchForChanges ? " — salve um .cs para recarregar." : "."));
+            + (_options.WatchForChanges ? " — salve um arquivo para recarregar." : "."));
         return result;
     }
 
@@ -599,6 +607,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         }
         finally
         {
+            await Coop.DisposeAsync().ConfigureAwait(false);
             await _memory.DisposeAsync().ConfigureAwait(false);
             _hostWork.Dispose();
             _run.Dispose();
@@ -611,6 +620,9 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
 
     /// <inheritdoc />
     IVoiceOutput? IScriptEnvironment.Voice => _options.Voice;
+
+    /// <summary>Mensagens de co-op deste projeto (<c>ctx.Coop</c>); continua o mesmo nas recargas.</summary>
+    internal ScriptCoop Coop { get; }
 
     CharacterMemory IScriptEnvironment.GetCharacterMemory(string name, bool global) => _memory.Get(name, global, Session);
 
@@ -688,7 +700,11 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         Interlocked.Increment(ref _errorCount);
         if (write)
         {
-            if (exception is ModBridgeException mb)
+            if (exception is EngineException or LangReportedException)
+            {
+                log.Error($"erro em {phase}: {exception.Message}");
+            }
+            else if (exception is ModBridgeException mb)
             {
                 log.Error($"erro em {phase}: {mb.GetType().Name}: {mb.Message}");
             }
@@ -744,6 +760,17 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
                 "nativo do projeto não encontrado");
         }
 
+        if (ProjectLanguages.Problem(Project) is { } languageError)
+        {
+            total.Stop();
+            return Fail(
+                [new ScriptDiagnostic(ScriptDiagnosticSeverity.Error, "MB0021", languageError, Project.ManifestPath, 1, 1)],
+                total.Elapsed,
+                Volatile.Read(ref _current),
+                "linguagem do projeto");
+        }
+
+        var language = Project.Language;
         var files = Project.GetSourceFiles();
         var sources = new List<ScriptSourceFile>(files.Count);
         foreach (var file in files)
@@ -767,16 +794,31 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         _lastAttemptHash = hash;
         var current = Volatile.Read(ref _current);
         var number = _versionCounter + 1;
-        var assemblyName = $"ModBridge.Project.{SanitizeName(Project.Manifest.Name)}.v{number}.{Guid.NewGuid():N}";
-        var compile = await Task.Run(() => _compiler.CompileFiles(sources, assemblyName), ct).ConfigureAwait(false);
-        if (!compile.Success)
+        List<ScriptDiagnostic> diagnostics;
+        LoadedProject? loaded;
+        TimeSpan compileTime;
+        if (language == ProjectLanguages.CSharp)
         {
-            total.Stop();
-            return Fail(compile.Diagnostics, total.Elapsed, current, "compilação falhou");
+            var assemblyName = $"ModBridge.Project.{SanitizeName(Project.Manifest.Name)}.v{number}.{Guid.NewGuid():N}";
+            var compile = await Task.Run(() => _compiler.CompileFiles(sources, assemblyName), ct).ConfigureAwait(false);
+            if (!compile.Success)
+            {
+                total.Stop();
+                return Fail(compile.Diagnostics, total.Elapsed, current, "compilação falhou");
+            }
+
+            compileTime = compile.Duration;
+            diagnostics = [.. compile.Diagnostics];
+            loaded = LoadAndDiscover(number, compile, diagnostics);
+        }
+        else
+        {
+            var watch = Stopwatch.StartNew();
+            diagnostics = [];
+            loaded = await Task.Run(() => LoadScripts(language, number, sources, diagnostics), ct).ConfigureAwait(false);
+            compileTime = watch.Elapsed;
         }
 
-        var diagnostics = new List<ScriptDiagnostic>(compile.Diagnostics);
-        var loaded = LoadAndDiscover(number, compile, diagnostics);
         if (loaded is null)
         {
             total.Stop();
@@ -796,6 +838,11 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         // Sem o token: a versão anterior já parou, a nova precisa subir (a pergunta ao jogo tem tempo máximo próprio).
         await _memory.EnsureWorldAsync(Session, force: false, CancellationToken.None).ConfigureAwait(false);
         var version = StartVersion(number, hash, loaded);
+        if (current is not null && version.Components.Any(c => c.Handles(EventTypes.CoopMessage)))
+        {
+            Coop.Watch();
+        }
+
         total.Stop();
         var result = new ProjectBuildResult(true, number, diagnostics, total.Elapsed, version.Infos);
 
@@ -806,14 +853,14 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
             Interlocked.Increment(ref _reloadCount);
             _log.Info(
                 $"recarregado → v{number} em {total.Elapsed.TotalMilliseconds:0} ms "
-                + $"(compilação {compile.Duration.TotalMilliseconds:0} ms"
+                + $"(compilação {compileTime.TotalMilliseconds:0} ms"
                 + (sinceChange is { } s ? $"; salvar→ativo {s.TotalMilliseconds:0} ms" : string.Empty) + ").");
             PersistState();
         }
         else
         {
             _log.Info(
-                $"v{number} carregada em {total.Elapsed.TotalMilliseconds:0} ms (compilação {compile.Duration.TotalMilliseconds:0} ms; "
+                $"v{number} carregada em {total.Elapsed.TotalMilliseconds:0} ms (compilação {compileTime.TotalMilliseconds:0} ms; "
                 + $"{sources.Count} arquivo(s)): {DescribeComponents(version.Infos)}.");
         }
 
@@ -954,39 +1001,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
                 }
             }
 
-            foreach (var group in plans
-                         .Where(p => p.ActionName is not null)
-                         .GroupBy(p => p.ActionName!, StringComparer.Ordinal)
-                         .Where(g => g.Count() > 1))
-            {
-                foreach (var duplicate in group.Skip(1))
-                {
-                    diagnostics.Add(Diagnostic(
-                        ScriptDiagnosticSeverity.Error,
-                        "MB0005",
-                        $"duas ações com o nome '{group.Key}': {string.Join(", ", group.Select(p => p.Key))}",
-                        duplicate.Location));
-                    errors++;
-                }
-            }
-
-            foreach (var group in plans
-                         .Where(p => p.Brain is not null)
-                         .GroupBy(p => p.Brain!.Name, StringComparer.Ordinal)
-                         .Where(g => g.Count() > 1))
-            {
-                foreach (var duplicate in group.Skip(1))
-                {
-                    diagnostics.Add(Diagnostic(
-                        ScriptDiagnosticSeverity.Error,
-                        "MB0005",
-                        $"dois cérebros com o nome '{group.Key}': {string.Join(", ", group.Select(p => p.Key))}",
-                        duplicate.Location));
-                    errors++;
-                }
-            }
-
-            CheckDuplicateReflexes(plans, diagnostics, ref errors);
+            CheckDuplicates(plans, diagnostics, ref errors);
 
             if (errors > 0)
             {
@@ -1032,6 +1047,64 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
             Discard(alc);
             return null;
         }
+    }
+
+    internal static void CheckDuplicates(List<ComponentPlan> plans, List<ScriptDiagnostic> diagnostics, ref int errors)
+    {
+        foreach (var group in plans
+                     .Where(p => p.ActionName is not null)
+                     .GroupBy(p => p.ActionName!, StringComparer.Ordinal)
+                     .Where(g => g.Count() > 1))
+        {
+            foreach (var duplicate in group.Skip(1))
+            {
+                diagnostics.Add(Diagnostic(
+                    ScriptDiagnosticSeverity.Error,
+                    "MB0005",
+                    $"duas ações com o nome '{group.Key}': {string.Join(", ", group.Select(p => p.Key))}",
+                    duplicate.Location));
+                errors++;
+            }
+        }
+
+        foreach (var group in plans
+                     .Where(p => p.Brain is not null)
+                     .GroupBy(p => p.Brain!.Name, StringComparer.Ordinal)
+                     .Where(g => g.Count() > 1))
+        {
+            foreach (var duplicate in group.Skip(1))
+            {
+                diagnostics.Add(Diagnostic(
+                    ScriptDiagnosticSeverity.Error,
+                    "MB0005",
+                    $"dois cérebros com o nome '{group.Key}': {string.Join(", ", group.Select(p => p.Key))}",
+                    duplicate.Location));
+                errors++;
+            }
+        }
+
+        CheckDuplicateReflexes(plans, diagnostics, ref errors);
+    }
+
+    /// <summary>Carrega um projeto em Lua ou TypeScript. O contexto vazio mantém a mesma descarga dos projetos em C#.</summary>
+    private LoadedProject? LoadScripts(string language, int number, List<ScriptSourceFile> sources, List<ScriptDiagnostic> diagnostics)
+    {
+        var scripts = LangProject.Load(language, Project.SourceDirectory, sources, _log.ForCategory("script"), () => Session, diagnostics);
+        if (scripts is null)
+        {
+            return null;
+        }
+
+        var errors = 0;
+        CheckDuplicates(scripts.Plans, diagnostics, ref errors);
+        if (errors > 0)
+        {
+            scripts.Dispose();
+            return null;
+        }
+
+        var context = new AssemblyLoadContext($"ModBridge.Project/{SanitizeName(Project.Manifest.Name)}/v{number}", isCollectible: true);
+        return new LoadedProject(context, scripts.Plans, BuildInfos(scripts.Plans)) { Scripts = scripts };
     }
 
     private static ComponentPlan? Classify(
@@ -1387,6 +1460,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         {
             Reflexes = reflexes,
             Plans = planController,
+            Scripts = loaded.Scripts,
         };
         Volatile.Write(ref _current, version);
         Volatile.Write(ref _components, components.ToArray());
@@ -1460,6 +1534,8 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
     {
         var alc = version.Context;
         version.Components.Clear();
+        version.Scripts?.Dispose();
+        version.Scripts = null;
         version.Context = null;
         if (alc is not null)
         {
@@ -1769,7 +1845,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         var extension = Path.GetExtension(path);
 
         // Sem extensão: provavelmente uma pasta (renomeada ou apagada com arquivos dentro).
-        return extension.Length == 0 || extension.Equals(".cs", StringComparison.OrdinalIgnoreCase);
+        return extension.Length == 0 || ProjectLanguages.OfFile(path) is not null;
     }
 
     private void ScheduleChange(string fullPath)
@@ -1884,6 +1960,9 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         public List<ComponentPlan> Plans { get; } = plans;
 
         public IReadOnlyList<ProjectComponentInfo> Infos { get; } = infos;
+
+        /// <summary>O motor, nos projetos em Lua e TypeScript.</summary>
+        public LangProject? Scripts { get; init; }
     }
 
     private sealed class ProjectVersion(
@@ -1913,5 +1992,8 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         public PlanController? Plans { get; init; }
 
         public IReadOnlyList<ProjectComponentInfo> Infos { get; } = infos;
+
+        /// <summary>O motor, nos projetos em Lua e TypeScript.</summary>
+        public LangProject? Scripts { get; set; }
     }
 }

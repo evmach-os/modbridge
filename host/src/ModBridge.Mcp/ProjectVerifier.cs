@@ -116,7 +116,7 @@ internal sealed class ProjectVerifier : IDisposable
         }
 
         result["proximoPasso"] = fileCount == 0
-            ? "O projeto não tem arquivos .cs: crie um em Principal/ (classe : ModScript) — veja buscar_documentacao(\"ModScript\")."
+            ? "O projeto não tem código: crie um arquivo em Principal/ (em C#, classe : ModScript — veja buscar_documentacao(\"ModScript\"); em Lua ou TypeScript, veja .modbridge/types)."
             : errors > 0
                 ? "Corrija os erros (local = arquivo:linha:coluna) e rode verificar_projeto de novo."
                 : "Rode rodar_projeto com mock=true para testar sem o jogo; depois, com o jogo aberto, mock=false.";

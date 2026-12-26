@@ -328,10 +328,50 @@ public static partial class AiFilesGenerator
             ["jogoId"] = game,
             ["jogoOrigem"] = OriginText(origin),
             ["situacao"] = Situation(request),
+            ["linguagem"] = ProjectLanguages.DisplayName(LanguageOf(request)),
+            ["scripts"] = ScriptRules(LanguageOf(request)),
             ["pastas"] = FoldersList(),
             ["receitas"] = RecipesList(),
             ["skills"] = string.Join(", ", AiRecipes.All.Select(r => "`/" + r.Id + "`")),
         };
+    }
+
+    private static string LanguageOf(AiFilesRequest request)
+    {
+        try
+        {
+            return ScriptProject.Load(request.ProjectDirectory).Language;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return ProjectLanguages.CSharp;
+        }
+    }
+
+    /// <summary>O que muda em Lua e TypeScript (a documentação restante descreve a mesma API em C#).</summary>
+    private static string ScriptRules(string language)
+    {
+        if (language == ProjectLanguages.CSharp)
+        {
+            return string.Empty;
+        }
+
+        var lua = language == ProjectLanguages.Lua;
+        return $"""
+
+            ## Este projeto é em {ProjectLanguages.DisplayName(language)}
+
+            A documentação daqui para baixo mostra a API em C#. Em {ProjectLanguages.DisplayName(language)} ela é a mesma, com estas diferenças:
+
+            - A API exata está em `.modbridge/types/{(lua ? "modbridge.lua" : "modbridge.d.ts")}`: procure ali antes de usar um nome.
+            - Nomes em camelCase e sem `Async` no fim: `ctx.Session.Player.GetPlayersAsync()` vira `{(lua ? "ctx.session.player.getPlayers()" : "await ctx.session.player.getPlayers()")}`.
+            - Cada arquivo {(lua ? "devolve (`return`)" : "exporta (`export default`)")} um componente: `component(...)` com os campos `onStart`/`onTick`/`onStop`, `event`, `action`,
+              `brain`, `reflex` ou `onConnected`; ou os atalhos `event(tipo, função)` e `action(nome, função)`. Não há atributos nem classes.
+            - Toda função recebe `ctx` primeiro. Duração é em milissegundos; opções são um objeto; o cancelamento é automático.
+            - Código comum fica em `Compartilhado/` e entra com `{(lua ? "require(\"Compartilhado.nome\")" : "import { x } from \"../Compartilhado/nome\"")}`.
+            - Só existe a API do ModBridge: nada de arquivos, rede, processos{(lua ? ", `io`, `os` ou LuaRocks" : ", npm, Node, DOM ou `fetch`")}. Um projeto usa uma linguagem só.
+
+            """;
     }
 
     private static string Situation(AiFilesRequest request)
@@ -340,7 +380,7 @@ public static partial class AiFilesGenerator
         if (nativeRef is not null)
         {
             var title = string.IsNullOrWhiteSpace(request.NativeTitle) ? nativeRef : request.NativeTitle.Trim();
-            return $"**Este projeto USA o nativo \"{title}\"** (`\"nativeRef\": \"{nativeRef}\"` no manifesto): o código C# é do nativo e fica "
+            return $"**Este projeto USA o nativo \"{title}\"** (`\"nativeRef\": \"{nativeRef}\"` no manifesto): o código é do nativo e fica "
                    + "na pasta do ModBridge (só leitura; ele se atualiza junto com o ModBridge). Esta pasta guarda o manifesto, as opções "
                    + "(`optionValues`) e estes arquivos. Sem tornar o projeto do usuário, só dá para ajustar as opções (painel Opções do "
                    + "Studio ou `optionValues` no manifesto). Para mudar o código, peça ao usuário para usar **\"Tornar este projeto seu\"** "

@@ -188,5 +188,18 @@ public sealed class ModCreationTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(first, ".state")));
         Assert.EndsWith("(2)", second, StringComparison.Ordinal);
         Assert.Single(ScriptProject.Load(second).GetSourceFiles());
+
+        foreach (var (language, extension) in new[] { ("lua", ".lua"), ("typescript", ".ts") })
+        {
+            var project = ScriptProject.Load(ModProjectFactory.Create(card, target, "Meu mod", null, language));
+            Assert.Equal(language, project.Language);
+            Assert.EndsWith(extension, Assert.Single(project.GetSourceFiles()), StringComparison.Ordinal);
+            Assert.Contains("Main" + extension, ModProjectFactory.BuildPrompt(card with { ExampleId = null }, "x", language), StringComparison.Ordinal);
+
+            // A IA lê a descrição da API, mas não a muda.
+            var sandbox = new ProjectSandbox(project.Directory);
+            Assert.Contains(sandbox.ListDocs(), d => d.Contains("modbridge", StringComparison.Ordinal));
+            Assert.ThrowsAny<Exception>(() => sandbox.ResolveWrite(".modbridge/types/modbridge" + (language == "lua" ? ".lua" : ".d.ts")));
+        }
     }
 }

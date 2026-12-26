@@ -53,7 +53,7 @@ internal sealed record ModStartParams(string? Request, string? Game, string? Pro
 internal sealed record ModTextParams(string? Text, string? Profile, string? Model);
 
 /// <summary><c>mod/create</c>: a pasta onde o projeto nasce.</summary>
-internal sealed record ModCreateParams(string? Directory);
+internal sealed record ModCreateParams(string? Directory, string? Language = null);
 
 /// <summary><c>mod/write</c>, <c>mod/rehearse</c> e <c>mod/play</c>: o modelo que escreve ou corrige.</summary>
 internal sealed record ModPlayParams(string? Profile, string? Model);

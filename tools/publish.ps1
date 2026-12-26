@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Etapas (cada uma com o tempo gasto):
-      1. bridge em release: cargo build --release -p modbridge-bridge-app (modbridge-bridge.exe + modbridge.exe)
+      1. bridge em release: cargo build --release -p modbridge-bridge-app -p mb-script (modbridge-bridge.exe + modbridge.exe + mb_script.dll)
       2. mod do Minecraft: games/minecraft/gradlew.bat build (JDK 25 detectado sozinho)
       3. pasta de montagem: host/obj/publish/bundle/{bridge/*.exe, mods/minecraft/<jar>, mods/skyrim/**}
          Skyrim: fora por padrão, porque a licença do SKSE não autoriza expressamente redistribuir. Com -ComSkyrim (só
@@ -59,7 +59,7 @@ $BridgeDir = Join-Path $RepoRoot 'bridge'
 # aqui, e não no param: no PowerShell 5.1 o $PSScriptRoot vem vazio lá
 if (-not $MotorDir) { $MotorDir = Join-Path (Split-Path -Parent $RepoRoot) 'motor-llm\portable' }
 $BridgeRelease = Join-Path $BridgeDir 'target\release'
-$BridgeExes = @('modbridge-bridge.exe', 'modbridge.exe')
+$BridgeExes = @('modbridge-bridge.exe', 'modbridge.exe', 'mb_script.dll') # a DLL roda os projetos em Lua e TypeScript
 $McDir = Join-Path $RepoRoot 'games\minecraft'
 $StudioProject = Join-Path $RepoRoot 'host\src\ModBridge.Studio\ModBridge.Studio.csproj'
 $WorkDir = Join-Path $RepoRoot 'host\obj\publish'
@@ -264,7 +264,7 @@ Invoke-Step 'Bridge (cargo build --release)' {
         Assert-Command 'cargo' 'Instale o Rust (https://rustup.rs) ou use -SkipBridge com o bridge já compilado.'
         Push-Location -LiteralPath $BridgeDir
         try {
-            Invoke-Native 'cargo build --release -p modbridge-bridge-app' { & cargo build --release -p modbridge-bridge-app }
+            Invoke-Native 'cargo build --release -p modbridge-bridge-app -p mb-script' { & cargo build --release -p modbridge-bridge-app -p mb-script }
         }
         finally {
             Pop-Location
@@ -274,7 +274,7 @@ Invoke-Step 'Bridge (cargo build --release)' {
     foreach ($exe in $BridgeExes) {
         $path = Join-Path $BridgeRelease $exe
         if (-not (Test-Path -LiteralPath $path)) {
-            throw "$path não encontrado. Rode sem -SkipBridge (ou: cd bridge; cargo build --release -p modbridge-bridge-app)."
+            throw "$path não encontrado. Rode sem -SkipBridge (ou: cd bridge; cargo build --release -p modbridge-bridge-app -p mb-script)."
         }
         Write-Host ("    {0} ({1})" -f $path, (Format-Size (Get-Item -LiteralPath $path).Length))
     }

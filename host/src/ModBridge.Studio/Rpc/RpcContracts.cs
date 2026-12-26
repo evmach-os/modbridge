@@ -29,7 +29,7 @@ internal sealed record ResolveCompletionParams(string Path, CompletionItemInfo I
 
 internal sealed record PickFolderParams(string? Title, string? InitialDirectory);
 
-internal sealed record CreateProjectParams(string ParentDirectory, string Name, string? Description);
+internal sealed record CreateProjectParams(string ParentDirectory, string Name, string? Description, string? Language = null);
 
 internal sealed record OpenProjectParams(string Directory);
 
@@ -136,6 +136,7 @@ internal sealed record EventFolderDto(string Folder, string EventType);
 /// <param name="StateDirectory">Pasta de dados do personagem (estado, memória, aprendizado; caminho absoluto):
 /// <c>&lt;projeto&gt;/.state</c> ou, vinculado a um nativo, <c>&lt;ModBridgeHome&gt;/nativos/&lt;id&gt;/.state</c>
 /// (<c>ScriptProject.StateDirectory</c>). Pode ainda não existir (o projeto nunca rodou).</param>
+/// <param name="Language"><c>csharp</c>, <c>lua</c> ou <c>typescript</c>.</param>
 internal sealed record ProjectInfoDto(
     string Directory,
     string Name,
@@ -151,7 +152,11 @@ internal sealed record ProjectInfoDto(
     NativeOriginDto? NativeOrigin = null,
     int OptionCount = 0,
     bool IsEmpty = false,
-    string? StateDirectory = null);
+    string? StateDirectory = null,
+    string Language = "csharp");
+
+/// <summary>A API descrita para o editor: <c>modbridge.d.ts</c> e <c>modbridge.lua</c>.</summary>
+internal sealed record EditorTypesDto(string TypeScript, string Lua);
 
 internal sealed record ReadFileResult(string Text);
 

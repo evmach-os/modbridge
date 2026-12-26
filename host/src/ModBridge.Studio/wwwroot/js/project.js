@@ -22,6 +22,8 @@ function rememberRecent(directory) {
   emit('settings', state.settings);
 }
 
+const CODE_FILE = /\.(cs|lua|ts|js)$/i;
+
 /** Aplica um projeto recém-aberto pelo .NET (abas antigas já fechadas). */
 export async function applyProject(info, { openDefault = true } = {}) {
   setProject(info);
@@ -31,8 +33,8 @@ export async function applyProject(info, { openDefault = true } = {}) {
   editor.refreshProjectDiagnostics();
   if (openDefault && !editor.getTabs().length) {
     const files = info.files || [];
-    const first = files.find((f) => f.group === 'main' && f.name.toLowerCase().endsWith('.cs'))
-      || files.find((f) => f.name.toLowerCase().endsWith('.cs'))
+    const first = files.find((f) => f.group === 'main' && CODE_FILE.test(f.name))
+      || files.find((f) => CODE_FILE.test(f.name))
       || files.find((f) => /^(leiame|readme)\.md$/i.test(f.name));
     if (first) await editor.openFile(first.path, { preserveFocus: true });
   }

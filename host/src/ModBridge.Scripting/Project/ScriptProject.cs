@@ -34,6 +34,10 @@ public sealed record ProjectManifest(int FormatVersion, string Name, string Desc
     [JsonIgnore]
     public AiSettings Ai { get; init; } = AiSettings.Default;
 
+    /// <summary>Linguagem declarada (campo opcional <c>"language"</c>: <c>csharp</c>, <c>lua</c> ou <c>typescript</c>); vazio = a dos arquivos.</summary>
+    [JsonIgnore]
+    public string Language { get; init; } = string.Empty;
+
     /// <summary>
     /// Memória de personagem (seção opcional <c>"memory"</c>: formato JSON ou SQLite, gravação automática, limite de
     /// episódios). Sem a seção: <see cref="ProjectMemorySettings.Default"/>.
@@ -90,7 +94,7 @@ public sealed partial class ScriptProject
     // Propriedades do manifesto que o host conhece (as outras são preservadas como vieram em SaveManifest).
     private static readonly HashSet<string> s_knownProperties = new(StringComparer.OrdinalIgnoreCase)
     {
-        "formatVersion", "name", "description", "sdkVersion", "tickMs", "session", "ai", "memory",
+        "formatVersion", "name", "description", "sdkVersion", "tickMs", "session", "ai", "memory", "language",
     };
 
     // A seção "ai" existia no arquivo lido (SaveManifest a mantém mesmo que volte ao padrão).
@@ -206,7 +210,7 @@ public sealed partial class ScriptProject
     /// <c>.state/</c> (estado e memória de personagem são locais).
     /// </summary>
     /// <exception cref="InvalidOperationException">A pasta já é um projeto.</exception>
-    public static ScriptProject Create(string directory, string name, string? description = null)
+    public static ScriptProject Create(string directory, string name, string? description = null, string? language = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -222,9 +226,13 @@ public sealed partial class ScriptProject
             System.IO.Directory.CreateDirectory(ToFullPath(full, folder.RelativePath));
         }
 
-        var project = new ScriptProject(full, ProjectManifest.CreateDefault(name, description), ManifestSections.None);
+        var project = new ScriptProject(
+            full,
+            ProjectManifest.CreateDefault(name, description) with { Language = ProjectLanguages.Normalize(language) is { } l and not ProjectLanguages.CSharp ? l : string.Empty },
+            ManifestSections.None);
         project.SaveManifest();
         WriteGitIgnore(full);
+        EditorTypes.Write(project);
         return project;
     }
 
@@ -233,9 +241,14 @@ public sealed partial class ScriptProject
     /// <see cref="ExcludedDirectoryNames"/>. Projeto vinculado a um nativo (<c>"nativeRef"</c>): os do nativo
     /// (<see cref="SourceDirectory"/>).
     /// </summary>
-    public IReadOnlyList<string> GetSourceFiles() => EnumerateSourceFiles(SourceDirectory);
+    public IReadOnlyList<string> GetSourceFiles() => EnumerateSourceFiles(SourceDirectory, ProjectLanguages.Extensions(Language));
 
-    private static IReadOnlyList<string> EnumerateSourceFiles(string root)
+    /// <summary>
+    /// Linguagem do projeto (<see cref="ProjectLanguages"/>): a do manifesto (<c>"language"</c>) ou, sem ela, a dos arquivos.
+    /// </summary>
+    public string Language => ProjectLanguages.Normalize(Manifest.Language) ?? ProjectLanguages.Infer(SourceDirectory);
+
+    internal static IReadOnlyList<string> EnumerateSourceFiles(string root, IReadOnlyList<string> extensions)
     {
         if (!System.IO.Directory.Exists(root))
         {
@@ -250,9 +263,9 @@ public sealed partial class ScriptProject
             var dir = pending.Pop();
             try
             {
-                foreach (var file in System.IO.Directory.EnumerateFiles(dir, "*.cs", SearchOption.TopDirectoryOnly))
+                foreach (var file in System.IO.Directory.EnumerateFiles(dir))
                 {
-                    if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                    if (ProjectLanguages.IsSource(file, extensions))
                     {
                         result.Add(Path.GetFullPath(file));
                     }
@@ -260,7 +273,7 @@ public sealed partial class ScriptProject
 
                 foreach (var sub in System.IO.Directory.EnumerateDirectories(dir))
                 {
-                    if (!IsExcludedDirectoryName(Path.GetFileName(sub)))
+                    if (!IsExcludedDirectoryName(Path.GetFileName(sub)) && Path.GetFileName(sub) is not (".modbridge" or "node_modules"))
                     {
                         pending.Push(sub);
                     }
@@ -314,6 +327,11 @@ public sealed partial class ScriptProject
             writer.WriteString("sdkVersion", manifest.SdkVersion);
             writer.WriteNumber("tickMs", manifest.TickMs);
             writer.WriteString("session", manifest.Session);
+            if (!string.IsNullOrWhiteSpace(manifest.Language))
+            {
+                writer.WriteString("language", manifest.Language);
+            }
+
             if (ai is { } section)
             {
                 writer.WritePropertyName("ai");
@@ -494,6 +512,7 @@ public sealed partial class ScriptProject
         {
             Ai = sections.Ai,
             Memory = sections.Memory,
+            Language = dto.Language ?? string.Empty,
         };
     }
 
@@ -626,5 +645,7 @@ public sealed partial class ScriptProject
         public int? TickMs { get; set; }
 
         public string? Session { get; set; }
+
+        public string? Language { get; set; }
     }
 }

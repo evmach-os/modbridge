@@ -46,7 +46,7 @@ votação entre dois modelos em duas placas.
 | --- | --- | --- |
 | **Shim** (dentro do jogo) | Java no Minecraft; DLL Rust própria + script nativo do jogo nos outros | Lê estado, aplica comandos no tick, emite eventos. Sem lógica de mod |
 | **Bridge** (sidecar) | Rust | Protocolo, sessões, capacidades, input virtual, captura de tela e áudio |
-| **Host / Studio** | C# (.NET 10) | Roda os scripts e projetos com hot reload; o Studio é a IDE |
+| **Host / Studio** | C# (.NET 10) | Roda os scripts e projetos (C#, Lua ou TypeScript) com hot reload; o Studio é a IDE |
 
 ```
  scripts / projetos C# ──► ModBridge.Host ou Studio ──(Control API: gRPC, pipe / TCP 47900)──► bridge

@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "name": "Companheira com cérebro (Lua)",
+  "description": "Em Lua: a Lia conversa e age com a IA local.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "lua",
+  "requiresAi": true,
+  "ai": {
+    "defaultProfile": "rapido",
+    "profiles": {
+      "rapido": {
+        "model": "Qwen3.5-0.8B",
+        "maxTokens": 80
+      }
+    }
+  }
+}

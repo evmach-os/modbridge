@@ -10,10 +10,10 @@ namespace ModBridge.Mcp.Tests;
 /// <summary>Projeto temporário (criado com <see cref="ScriptProject.Create"/>), apagado no fim.</summary>
 internal sealed class TempProject : IDisposable
 {
-    public TempProject(string name = "teste-mcp")
+    public TempProject(string name = "teste-mcp", string? language = null)
     {
         Root = Path.Combine(Path.GetTempPath(), "modbridge-mcp-tests", Guid.NewGuid().ToString("N"));
-        ScriptProject.Create(Root, name);
+        ScriptProject.Create(Root, name, null, language);
     }
 
     public string Root { get; }

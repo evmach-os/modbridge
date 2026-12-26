@@ -143,7 +143,7 @@ internal sealed class LanguageHost : IDisposable
 
     public void RemoveDocument(string path)
     {
-        if (!HasProject || !PathUtil.IsCSharp(path))
+        if (!HasProject || !PathUtil.IsCode(path))
         {
             return;
         }
@@ -163,8 +163,8 @@ internal sealed class LanguageHost : IDisposable
             return;
         }
 
-        var oldCs = PathUtil.IsCSharp(oldPath);
-        var newCs = PathUtil.IsCSharp(newPath);
+        var oldCs = PathUtil.IsCode(oldPath);
+        var newCs = PathUtil.IsCode(newPath);
         lock (_gate)
         {
             if (_open.Remove(oldPath) && newCs)
@@ -244,7 +244,7 @@ internal sealed class LanguageHost : IDisposable
     private bool Accepts(string path)
     {
         var root = _root;
-        return root is not null && PathUtil.IsCSharp(path) && PathUtil.IsInside(root, path);
+        return root is not null && PathUtil.IsCode(path) && PathUtil.IsInside(root, path);
     }
 
     internal static string ReadShared(string path)

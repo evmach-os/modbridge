@@ -197,6 +197,7 @@ internal static class ExampleCatalog
     public static (string Name, int Order) GroupInfo(string group) => group.ToLowerInvariant() switch
     {
         "geral" => ("Geral (qualquer jogo)", 0),
+        "linguagens" => ("Lua e TypeScript", 5),
         "minecraft" => ("Minecraft", 10),
         "vrchat" => ("VRChat", 20),
         "bg3" => ("Baldur's Gate 3", 30),
@@ -208,7 +209,7 @@ internal static class ExampleCatalog
     };
 
     /// <summary>
-    /// Nível pelo número no início da pasta: em <c>geral</c>, 01–05 simples e 06+ complexos; nos grupos de jogo,
+    /// Nível pelo número no início da pasta: em <c>geral</c> e <c>linguagens</c>, 01–05 simples e 06+ complexos; nos grupos de jogo,
     /// 01–03 simples e 04+ complexos (também em <c>ia</c>); <c>midia</c> são ferramentas (simples). Sem número, procura
     /// "complexo" no resumo.
     /// </summary>
@@ -221,7 +222,7 @@ internal static class ExampleCatalog
 
         if (LeadingNumber(folder) is { } number)
         {
-            var firstComplex = string.Equals(group, "geral", StringComparison.OrdinalIgnoreCase) ? 6 : 4;
+            var firstComplex = group.ToLowerInvariant() is "geral" or "linguagens" ? 6 : 4;
             return number >= firstComplex ? "complexo" : "simples";
         }
 
@@ -247,8 +248,8 @@ internal static class ExampleCatalog
         var fileCount = 0;
         try
         {
-            fileCount = System.IO.Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
-                .Count(f => !ScriptProject.IsExcludedPath(dir, f));
+            fileCount = System.IO.Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                .Count(f => ProjectLanguages.OfFile(f) is not null && !ScriptProject.IsExcludedPath(dir, f));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

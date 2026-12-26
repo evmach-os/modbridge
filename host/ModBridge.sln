@@ -67,6 +67,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ModBridge.Coop", "src\ModBr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ModBridge.Coop.Tests", "tests\ModBridge.Coop.Tests\ModBridge.Coop.Tests.csproj", "{E7854674-099C-40BD-AC56-FFAF791873ED}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ModBridge.ScriptEngine", "src\ModBridge.ScriptEngine\ModBridge.ScriptEngine.csproj", "{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -425,6 +427,18 @@ Global
 		{E7854674-099C-40BD-AC56-FFAF791873ED}.Release|x64.Build.0 = Release|Any CPU
 		{E7854674-099C-40BD-AC56-FFAF791873ED}.Release|x86.ActiveCfg = Release|Any CPU
 		{E7854674-099C-40BD-AC56-FFAF791873ED}.Release|x86.Build.0 = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|x64.Build.0 = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Debug|x86.Build.0 = Debug|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|x64.ActiveCfg = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|x64.Build.0 = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|x86.ActiveCfg = Release|Any CPU
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -459,6 +473,7 @@ Global
 		{FFD796F5-D797-464D-A317-7413B2E68E68} = {5E1C3A2B-7D4F-4E8A-9B1C-2D3E4F5A6B03}
 		{BB1FBBBE-5BA6-40AA-A7AF-5C180EAE0448} = {5E1C3A2B-7D4F-4E8A-9B1C-2D3E4F5A6B01}
 		{E7854674-099C-40BD-AC56-FFAF791873ED} = {5E1C3A2B-7D4F-4E8A-9B1C-2D3E4F5A6B03}
+		{B90F8103-61DF-4DAB-9FBB-E9BD3D4AC00E} = {5E1C3A2B-7D4F-4E8A-9B1C-2D3E4F5A6B01}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {0D8F7E6A-5B4C-4D3E-9F2A-1B0C9D8E7F60}

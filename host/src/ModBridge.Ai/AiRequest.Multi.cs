@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModBridge.Llm;
 
@@ -13,7 +14,16 @@ public sealed partial class AiRequest
     /// dentro da votação). Todos falharam → lança.
     /// </summary>
     /// <exception cref="AiException">Nenhum perfil votou (ou lista vazia / perfil desconhecido no preparo).</exception>
-    public async Task<AiVote<T>> VoteAsync<T>(IReadOnlyList<string> profiles, CancellationToken ct = default)
+    public Task<AiVote<T>> VoteAsync<T>(IReadOnlyList<string> profiles, CancellationToken ct = default) => VoteCoreAsync<T>(profiles, null, ct);
+
+    /// <summary>Como <see cref="VoteAsync{T}"/>, com um JSON Schema pronto (scripts em Lua e TypeScript).</summary>
+    public Task<AiVote<JsonElement>> VoteJsonAsync(string jsonSchema, IReadOnlyList<string> profiles, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jsonSchema);
+        return VoteCoreAsync<JsonElement>(profiles, jsonSchema, ct);
+    }
+
+    private async Task<AiVote<T>> VoteCoreAsync<T>(IReadOnlyList<string> profiles, string? schema, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profiles);
         var started = Stopwatch.GetTimestamp();
@@ -30,7 +40,7 @@ public sealed partial class AiRequest
         var settings = Env.Settings;
         var basis = names.FirstOrDefault(n => n == AiSettings.DefaultProfileName || settings.Profiles.ContainsKey(n)) ?? names[0];
         var (_, prepared) = await StartAsync(basis, "vote", started, acquire: false, ct).ConfigureAwait(false);
-        var votes = await Task.WhenAll(names.Select(name => BallotAsync<T>(name, prepared, ct))).ConfigureAwait(false);
+        var votes = await Task.WhenAll(names.Select(name => BallotAsync<T>(name, prepared, schema, ct))).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
         var ballots = votes.Select(v => v.Ballot).ToArray();
 
@@ -148,7 +158,7 @@ public sealed partial class AiRequest
     }
 
     /// <summary>Um voto (o erro vira voto com erro; <c>Unavailable</c> = o motor estava fechado).</summary>
-    private async Task<(AiBallot<T> Ballot, bool Unavailable)> BallotAsync<T>(string name, Prepared prepared, CancellationToken ct)
+    private async Task<(AiBallot<T> Ballot, bool Unavailable)> BallotAsync<T>(string name, Prepared prepared, string? schema, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
         try
@@ -177,6 +187,7 @@ public sealed partial class AiRequest
                 Primary = profile,
                 Kind = "vote",
                 Started = started,
+                Schema = schema,
                 AllowFallback = false,
                 UseConversation = false,
                 UseTools = false,

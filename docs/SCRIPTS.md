@@ -11,6 +11,7 @@ jogo aberto.
 - Referência de todas as RPCs: [PROTOCOL.md](PROTOCOL.md).
 - IA local (motor-llm): guia em [IA.md](IA.md), contrato em [IA-CONTRACTS.md](IA-CONTRACTS.md); resumo no
   [§9](#9-ia-local-ctxai).
+- Projetos em Lua, TypeScript e JavaScript: [§13](#13-lua-typescript-e-javascript).
 - Memória persistente de personagem (`ctx.Memory`): guia em [MEMORIA.md](MEMORIA.md); resumo no
   [§10](#10-memória-de-personagem-ctxmemory).
 
@@ -1025,3 +1026,95 @@ o comportamento muda de verdade de um jogo para outro (blocos × portas e feiti�
 
 Exemplos: `host/examples/skyrim/` (todos rodam contra o mock, que simula o protocolo 1.9) e os `geral/` (sem nada
 específico de jogo).
+
+## 13. Lua, TypeScript e JavaScript
+
+Um projeto escolhe a linguagem ao ser criado (campo `"language"` do manifesto: `csharp`, `lua` ou `typescript`) e usa uma só;
+TypeScript e JavaScript podem se misturar. A API, as pastas, os eventos, a recarga ao salvar e o Studio são os mesmos.
+
+| | C# | Lua 5.4 | TypeScript / JavaScript |
+| --- | --- | --- | --- |
+| Acesso | todo o .NET, com as permissões do usuário | só a API do ModBridge | só a API do ModBridge |
+| Bibliotecas | NuGet não; o .NET inteiro sim | nenhuma (sem `io`, `os`, LuaRocks) | nenhuma (sem npm, Node, DOM, `fetch`) |
+| Esperar o jogo | `await` | a chamada espera sozinha | `await` |
+| Projetos nativos | sim | não | não |
+
+Exemplos lado a lado: [`host/examples/linguagens`](../host/examples/linguagens).
+
+### 13.1 Um arquivo, um componente
+
+O arquivo devolve (Lua) ou exporta (TypeScript) um objeto; os campos dizem o que ele é.
+
+```lua
+-- Eventos/companion.interact/oi.lua
+return event("companion.interact", function(ctx, e)
+  ctx.session.player.chat("oi, " .. e.sourceId)
+end)
+```
+
+```ts
+// Principal/main.ts
+export default component({
+  async onStart(ctx) {
+    const jogadores = await ctx.session.player.getPlayers();
+    ctx.log.info(`${jogadores.length} jogador(es)`);
+  },
+});
+```
+
+| Componente | Campos |
+| --- | --- |
+| Principal | `onStart`, `onTick`, `onEvent`, `onStop` |
+| Evento | `event` (um tipo ou lista), `handle`, `entityId`; atalho `event(tipo, função)` |
+| Ação | `action`, `run`, `sync`, `concurrency`, `description`; atalho `action(nome, função, opções)` |
+| Conexão | `onConnected`, `onDisconnected` |
+| Cérebro | `brain`, `perceive`, `act`, `system`, `decision`, `everyMs`, `wakeOn`, `profile`, `shouldThink`, `shouldWake`, `fallback`, `tools`, `reflection`... |
+| Reflexo | `reflex`, `configure`, `tickMs`, `task` |
+
+Código comum fica em `Compartilhado/` e entra com `require("Compartilhado.nome")` ou `import { x } from "../Compartilhado/nome"`.
+
+### 13.2 Como a API muda de cara
+
+- Nomes em camelCase, sem `Async`: `ctx.Session.Player.GetPlayersAsync()` → `ctx.session.player.getPlayers()`.
+- Toda função recebe `ctx` primeiro, inclusive as passadas para a API (`when`, `run`, ferramentas da IA...).
+- Argumentos na ordem do C#, ou um objeto com os nomes: `setMovement({ forward: 1, sprint: true })`.
+- Duração em milissegundos; data em milissegundos desde 1970; enum como texto (`"replace"`); inteiro acima de 2^53 como texto.
+- Cancelar é automático. `ctx.sleep(ms)` espera; `ctx.fire(função)` deixa algo rodando por conta própria.
+- Atalhos só dos scripts: `ctx.session.hasCapability("npc.query", "npc.say")`, `ctx.session.capabilityParam("world.query", "up_axis")`,
+  `distance(a, b)` entre entidades ou posições, e `id`, `isPlayer`, `isNpc`, `isCompanion`, `isHostile` nas entidades.
+- Nome reservado no Lua leva `_` no fim: `impact.while_(...)`.
+- O Studio completa os nomes. Para outros editores, o projeto traz `.modbridge/types/` (gerado do SDK a cada abertura).
+
+### 13.3 Decisão da IA
+
+`decision` descreve o formato; sem ele a IA responde em texto. O mesmo formato vale em `ai().request()....decide(formato)` e nas
+ferramentas (`tools`).
+
+```ts
+decision: {
+  acao: ["atacar", "fugir"],          // uma das opções
+  alvo: "string?: id do alvo",        // opcional, com explicação para a IA
+  passos: { list: "string" },         // lista
+  posicao: { x: "number", y: "number" },
+}
+```
+
+### 13.4 Limites
+
+- O motor confere tempo e memória: três execuções seguidas estouradas desligam o arquivo até você salvar.
+- Erro ao salvar mantém a versão anterior rodando, com arquivo e linha no painel Problemas.
+- Uma função que precisa responder na hora (`sync`, `perceive`, `shouldThink`, condições) não pode esperar o jogo; o erro diz isso.
+- `input` (teclado e mouse) só age com a janela do jogo na frente, sem a tecla Windows nem atalhos do sistema.
+- Caminhos de arquivo só os que o ModBridge entregou (um print, um clipe): o script não escolhe arquivos do disco.
+- O motor não confere os tipos do TypeScript: quem mostra esses erros é o editor.
+
+## 14. Mensagens do mod entre amigos (`ctx.Coop`)
+
+Nas três linguagens. Só entre quem já está na mesma sala de co-op e roda o mesmo projeto (o nome do manifesto separa os mods).
+
+```csharp
+if (ctx.Coop.IsConnected) await ctx.Coop.SendAsync("placar", new { pontos = 3 });
+```
+
+Do outro lado chega o evento `coop.message` (`name`, `value`, `peer`, `player`). O mod não abre sala, não aceita ninguém e não vê
+endereços. Limites: 16 KiB por mensagem e 20 por segundo. O conteúdo vem do computador de outra pessoa: trate como dado e confira.

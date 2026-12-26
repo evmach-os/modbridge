@@ -142,6 +142,20 @@ public sealed partial class GameToolset
     }
 
     /// <summary>
+    /// Como <see cref="Add{TArgs}"/>, com um JSON Schema pronto: <paramref name="run"/> recebe os argumentos como vieram
+    /// (scripts em Lua e TypeScript).
+    /// </summary>
+    public GameToolset AddJson(string name, string description, string jsonSchema, Func<JsonElement, CancellationToken, Task<string>> run)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(jsonSchema);
+        ArgumentNullException.ThrowIfNull(run);
+        Define(name.Trim(), null, description ?? "", run, schemaOverride: jsonSchema);
+        _memoryTools.Remove(name.Trim());
+        return this;
+    }
+
+    /// <summary>
     /// A caixa de ferramentas para o motor (montada a cada pedido). <paramref name="onCall"/> recebe cada uso (rastro).
     /// </summary>
     public LlmToolbox ToToolbox(Action<AiToolCallRecord>? onCall = null)

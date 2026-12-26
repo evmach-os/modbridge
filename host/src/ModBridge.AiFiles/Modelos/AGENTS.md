@@ -3,7 +3,7 @@
 > Bloco gerado pelo ModBridge Studio {{versao}} (entre os marcadores `modbridge:inicio`/`modbridge:fim`): é recriado quando o
 > ModBridge atualiza. Escreva as suas regras na seção **"Suas instruções"**, fora dos marcadores — ela nunca é alterada.
 
-**O que é:** um projeto do ModBridge — mods de jogos escritos em **C#** que falam com o jogo por uma
+**O que é:** um projeto do ModBridge — mods de jogos escritos em **{{linguagem}}** que falam com o jogo por uma
 API genérica (SDK) através do bridge do ModBridge. O ModBridge Studio compila todos os `.cs` do projeto juntos e recarrega
 o código a quente ao salvar. Não há `.csproj`: quem compila e roda é o ModBridge (pelo Studio ou pelo servidor MCP
 `modbridge`).
@@ -11,7 +11,7 @@ o código a quente ao salvar. Não há `.csproj`: quem compila e roda é o ModBr
 - **Projeto:** {{projeto}} — {{descricao}}
 - **Jogo:** {{jogo}} (`{{jogoId}}`, escolhido por {{jogoOrigem}})
 - **Situação do código:** {{situacao}}
-
+{{scripts}}
 ## Onde está cada coisa
 
 | Arquivo | Para quê |

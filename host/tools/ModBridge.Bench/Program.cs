@@ -9,6 +9,11 @@ using ModBridge.Sdk;
 //   2) host → bridge → jogo (Ping com sessão: o bridge faz LinkPing na thread de rede do jogo, sem esperar tick).
 // Imprime p50/p95/p99/max/média e grava um relatório Markdown em docs/benchmarks/<data>-<rótulo>.md.
 
+if (args is ["--scripts", ..])
+{
+    return await ModBridge.Bench.ScriptBench.RunAsync(args[1..]);
+}
+
 var inv = CultureInfo.InvariantCulture;
 BenchOptions opts;
 try

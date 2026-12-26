@@ -180,6 +180,7 @@ internal sealed partial class StudioRpc
         _rpc.On<DocumentParams>("doc/close", p => _language.CloseDocument(p.Path));
 
         // serviços de linguagem
+        _rpc.Handle<EditorTypesDto>("lang/types", _ => Task.Run(() => new EditorTypesDto(EditorTypes.TypeScript, EditorTypes.Lua)));
         _rpc.Handle<PathParams, SemanticTokensResult>("lang/semanticTokens", async (p, ct) =>
             new SemanticTokensResult(await _language.GetSemanticTokensAsync(p.Path, ct)));
         _rpc.Handle<PathParams, IReadOnlyList<DiagnosticInfo>>("lang/diagnostics", (p, ct) => _language.GetDiagnosticsAsync(p.Path, ct));
@@ -469,7 +470,7 @@ internal sealed partial class StudioRpc
     private async Task<ProjectInfoDto> CreateProjectAsync(CreateProjectParams p, CancellationToken ct)
     {
         await _run.StopAsync("outro projeto foi aberto");
-        return await _projects.CreateAsync(p.ParentDirectory, p.Name, p.Description, ct);
+        return await _projects.CreateAsync(p.ParentDirectory, p.Name, p.Description, p.Language, ct);
     }
 
     private async Task<ProjectInfoDto> CopyExampleAsync(CopyExampleParams p, CancellationToken ct)

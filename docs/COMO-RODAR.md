@@ -42,7 +42,7 @@ Três processos, sempre na mesma máquina (por padrão tudo escuta só em `127.0
 | `modbridge-bridge` | Sidecar em Rust. Junta os jogos (sessões) e atende o host. | Tudo. Abra-o primeiro. |
 | Jogo com o shim | O mod do jogo (hoje só o Minecraft tem). Abre a sessão `<jogo>-<n>`. | Comandos de jogador, mundo, NPCs, companheiro, percepção e eventos. |
 | `--mock` | Jogo simulado dentro do bridge (sessão `mock-1`). | Escrever e testar scripts sem abrir jogo nenhum. |
-| `ModBridge.Host` ou ModBridge Studio | Rodam os seus scripts C#. | Executar scripts/projetos. |
+| `ModBridge.Host` ou ModBridge Studio | Rodam os seus scripts (C#, Lua ou TypeScript; os dois últimos usam o `mb_script.dll`). | Executar scripts/projetos. |
 | `MotorLLM.exe` (opcional) | O **motor-llm**: roda modelos de linguagem/visão nesta máquina (pipe `motor-llm` / TCP 47950). | Só para a IA local (`ctx.Ai()`, cérebros). Sem ele tudo roda; a IA cai nas respostas reserva ([§17](#17-ia-local-motor-llm)). |
 
 O input virtual e a captura (`input.*`, `media.*`) são do bridge e funcionam em qualquer jogo,
@@ -53,7 +53,7 @@ O input virtual e a captura (`input.*`, `media.*`) são do bridge e funcionam em
 | Item | Versão | Para quê / observação |
 | --- | --- | --- |
 | Windows | 10 ou 11, x64 | O `mb-media` (SendInput, ViGEmBus, Windows Graphics Capture, WASAPI) e o named pipe são do Windows. Em outro sistema o bridge compila, mas Input/Media respondem `UNIMPLEMENTED`. |
-| Rust | 1.88 ou mais novo (o workspace declara `rust-version = "1.88"`); a v0.1 foi verificada com **1.99**. Toolchain **MSVC** (`x86_64-pc-windows-msvc`) | Compilar o bridge. Precisa do Visual Studio Build Tools com a carga "Desenvolvimento para desktop com C++". O `protoc` vem embutido (`protoc-bin-vendored`). |
+| Rust | 1.98 ou mais novo (o workspace declara `rust-version = "1.98"`, pedido pelo conversor de TypeScript); a v0.1 foi verificada com **1.99**. Toolchain **MSVC** (`x86_64-pc-windows-msvc`) | Compilar o bridge. Precisa do Visual Studio Build Tools com a carga "Desenvolvimento para desktop com C++". O `protoc` vem embutido (`protoc-bin-vendored`). |
 | .NET SDK | 10 (o `global.json` da raiz pede 10.0.100 ou mais novo da linha 10.0) | Host, SDK, Studio, ferramentas e testes. O `Grpc.Tools` traz o próprio `protoc`. |
 | JDK | 25 (Microsoft Build of OpenJDK recomendado) | **Só para o Minecraft** (compilar e rodar o mod em desenvolvimento). O Gradle vem pelo wrapper. |
 | WebView2 Runtime | Evergreen (já vem no Windows 11) | **Só para o ModBridge Studio**. Sem ele, a janela do Studio explica e dá o link oficial; o bridge, a bandeja e o projeto ativo seguem funcionando. |

@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Olá, mundo (Lua)",
+  "description": "Em Lua: cumprimenta, conta os inícios e mostra o chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "lua"
+}

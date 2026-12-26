@@ -8,6 +8,7 @@ import { LANG_ID, defineThemes, registerCSharp, themeFor, languageFor } from './
 import { normKey, samePath, basename, errorMessage, h, clear, relativeTo, isInside } from './util.js';
 import { icons, iconForFile } from './icons.js';
 import * as dialogs from './dialogs.js';
+import { initScriptLanguages, loadProjectSources } from './script-langs.js';
 import * as panels from './panels.js';
 
 const SYNC_DELAY_MS = 120;
@@ -64,7 +65,8 @@ let replaying = false;
  * @property {string} name
  * @property {any} model
  * @property {string} lang
- * @property {boolean} isCs
+ * @property {boolean} isCs C# (Roslyn)
+ * @property {boolean} isCode código de projeto, em qualquer linguagem
  * @property {boolean} isMetadata   aba de metadados (caminho virtual; sem doc/open, sync, diagnósticos, salvar)
  * @property {boolean} readOnly
  * @property {string|null} title    título da aba de metadados (ex.: "IScriptContext [metadados]")
@@ -87,6 +89,8 @@ export function initEditor(monacoApi, host, tabsContainer, welcome, legendInfo, 
 
   defineThemes(monaco, legend);
   registerCSharp(monaco);
+  initScriptLanguages(monaco, () => autocompleteEnabled).then(() => loadProjectSources(monaco, state.project));
+  on('project', (info) => loadProjectSources(monaco, info));
 
   // As cores do tema do Monaco são variáveis CSS (--vscode-*) definidas só em .monaco-editor/.monaco-component. O menu
   // de contexto é desenhado ao lado do editor (filho de `host`, fora de .monaco-editor) e ficava sem fundo: com a
@@ -695,7 +699,7 @@ function scheduleSync(tab) {
 
 /** Garante que o .NET tem o texto atual do editor (antes de qualquer consulta de linguagem). */
 function flushSync(tab) {
-  if (!tab || !tab.isCs || tab.isMetadata || tab.disposed) return;
+  if (!tab || !tab.isCode || tab.isMetadata || tab.disposed) return;
   clearTimeout(tab.syncTimer);
   tab.syncTimer = 0;
   const version = tab.model.getVersionId();
@@ -714,7 +718,7 @@ function scheduleDiagnostics(tab) {
 }
 
 async function refreshDiagnostics(tab) {
-  if (!tab.isCs || tab.isMetadata || tab.disposed) return;
+  if (!tab.isCode || tab.isMetadata || tab.disposed) return;
   flushSync(tab);
   const version = tab.model.getVersionId();
   let list;
@@ -770,7 +774,7 @@ export async function refreshProjectDiagnostics() {
   list = list || [];
   panels.setProjectDiagnostics(list);
   for (const tab of tabs) {
-    if (tab.isCs && !tab.isMetadata && !tab.disposed && tab.syncedVersion === tab.model.getVersionId()) {
+    if (tab.isCode && !tab.isMetadata && !tab.disposed && tab.syncedVersion === tab.model.getVersionId()) {
       applyMarkers(tab, list);
     }
   }
@@ -851,6 +855,7 @@ function createTab(path, text, { dirty = false, model: existing = null, savedAlt
     model,
     lang,
     isCs: lang === LANG_ID,
+    isCode: [LANG_ID, 'lua', 'typescript', 'javascript'].includes(lang),
     isMetadata: !!metadata,
     isNative: !metadata && !!native,
     readOnly: !!metadata || !!native,
@@ -867,7 +872,7 @@ function createTab(path, text, { dirty = false, model: existing = null, savedAlt
     tab.listener = protectMetadata(model, metadata.text);
   } else {
     tab.listener = model.onDidChangeContent(() => {
-      if (tab.isCs) {
+      if (tab.isCode) {
         scheduleSync(tab);
         scheduleDiagnostics(tab);
       }
@@ -878,7 +883,7 @@ function createTab(path, text, { dirty = false, model: existing = null, savedAlt
   }
 
   tabs.push(tab);
-  if (tab.isCs && !tab.isMetadata) {
+  if (tab.isCode && !tab.isMetadata) {
     rpc.notify('doc/open', { path, text: model.getValue() });
     scheduleDiagnostics(tab);
   }
@@ -1158,7 +1163,7 @@ function disposeTab(tab, { skipDocClose = false } = {}) {
   clearTimeout(tab.diagTimer);
   tab.disposed = true;
   if (tab.listener) tab.listener.dispose();
-  if (tab.isCs && !tab.isMetadata && !skipDocClose) {
+  if (tab.isCode && !tab.isMetadata && !skipDocClose) {
     rpc.notify('doc/close', { path: tab.path });
   }
 

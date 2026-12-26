@@ -1,6 +1,6 @@
 # ModBridge Studio — Guia do usuário
 
-O **ModBridge Studio** é a IDE do ModBridge para escrever, validar e executar as interações em C#:
+O **ModBridge Studio** é a IDE do ModBridge para escrever, validar e executar as interações em C#, Lua ou TypeScript:
 uma janela própria (.NET 10 + WebView2) com o editor **Monaco** embutido, projetos organizados em
 pastas por tipo de componente, cores e validação feitas pelo compilador C# (Roslyn) e execução
 integrada ao bridge (executar/parar, console, eventos ao vivo, sessão).
@@ -139,7 +139,11 @@ modelos são os mesmos usados pelos testes (`ProjectTemplates` em `ModBridge.Scr
 
 ### 4.1 Cores
 
-As cores vêm **só** da classificação do compilador C# (Roslyn), não de uma lista de palavras. Na
+Em **Lua e TypeScript**, as cores são as do Monaco. O TypeScript tem completar e erros de tipo; o Lua completa e explica os nomes da
+API, mas não confere tipos. Os erros do motor e as regras `MB` aparecem no painel Problemas nas três linguagens. A linguagem é
+escolhida em **Novo projeto** e em **Criar mod** ([SCRIPTS.md §13](SCRIPTS.md#13-lua-typescript-e-javascript)).
+
+Em C#, as cores vêm **só** da classificação do compilador (Roslyn), não de uma lista de palavras. Na
 prática:
 
 - Palavras-chave contextuais (`var`, `async`, `await`, `value`, `record`, `get`, `set`, `init`,

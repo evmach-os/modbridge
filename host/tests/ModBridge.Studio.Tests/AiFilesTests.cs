@@ -74,6 +74,20 @@ public sealed class AiFilesTests : IDisposable
     // ------------------------------------------------------------------ geração
 
     [Fact]
+    public void Generate_FollowsTheProjectLanguage()
+    {
+        foreach (var language in new[] { ProjectLanguages.CSharp, ProjectLanguages.Lua, ProjectLanguages.TypeScript })
+        {
+            var dir = Path.Combine(_root, language);
+            ScriptProject.Create(dir, language, null, language);
+            Generate(dir);
+            var agents = Read(dir, "AGENTS.md");
+            Assert.DoesNotContain("{{", agents, StringComparison.Ordinal);
+            Assert.Equal(language != ProjectLanguages.CSharp, agents.Contains("## Este projeto é em " + ProjectLanguages.DisplayName(language), StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void Generate_CreatesAllFiles()
     {
         var dir = NewProject();

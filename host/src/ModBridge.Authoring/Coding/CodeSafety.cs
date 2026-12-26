@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ModBridge.Scripting;
 
 namespace ModBridge.Authoring.Coding;
 
@@ -65,7 +66,8 @@ public static class CodeSafety
     {
         var findings = new List<SafetyFinding>();
         var flagged = new StringBuilder();
-        foreach (var (path, text) in files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        // Lua e TypeScript não alcançam o computador: o motor deles não tem arquivos, rede nem processos.
+        foreach (var (path, text) in files.Where(f => ProjectLanguages.OfFile(f.Path) is null or ProjectLanguages.CSharp).OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             var found = ScanFile(path, text);
             if (found.Count > 0)

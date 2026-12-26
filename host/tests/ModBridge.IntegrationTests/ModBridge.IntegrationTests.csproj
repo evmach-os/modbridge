@@ -26,7 +26,7 @@
     <!-- Scripts de exemplo copiados para a saída: os testes rodam exatamente esses arquivos contra o mock. -->
     <None Include="..\..\scripts\**\*.cs" Exclude="..\..\scripts\.state\**" Link="scripts\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- Projetos de exemplo (modo projeto): os testes compilam e rodam exatamente esses projetos contra o mock. -->
-    <None Include="..\..\examples\**\*.cs;..\..\examples\**\*.json;..\..\examples\**\*.md"
+    <None Include="..\..\examples\**\*.cs;..\..\examples\**\*.lua;..\..\examples\**\*.ts;..\..\examples\**\*.json;..\..\examples\**\*.md"
           Exclude="..\..\examples\**\.state\**;..\..\examples\**\.studio\**;..\..\examples\**\bin\**;..\..\examples\**\obj\**"
           Link="examples\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />

@@ -164,7 +164,7 @@ async function create() {
   render();
   let opened = false;
   try {
-    opened = await project.openCreatedMod(() => rpc.request('mod/create', { directory }));
+    opened = await project.openCreatedMod(() => rpc.request('mod/create', { directory, language: storageGet('mb.language', 'csharp') }));
   } finally {
     pending = false;
     await refresh();
@@ -260,18 +260,29 @@ function cardBody(card) {
   ];
 }
 
+function languageField(busy) {
+  const select = dialogs.languageSelect(storageGet('mb.language', 'csharp'));
+  select.disabled = busy;
+  select.addEventListener('change', () => {
+    storageSet('mb.language', select.value);
+    render();
+  });
+  return h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Linguagem' }), select);
+}
+
 function renderCard(card, busy) {
   const folder = parentFolder();
   ui.view.append(...[
     h('div', { class: 'md-title' }, h('h3', { text: card.name }), h('span', { class: 'badge', text: card.gameTitle })),
     ...cardBody(card),
-    h('p', { class: 'muted', text: card.exampleName ? `Parte do exemplo "${card.exampleName}".` : 'Parte de um projeto vazio: nenhum exemplo se parece.' }),
+    h('p', { class: 'muted', text: card.exampleName && storageGet('mb.language', 'csharp') === 'csharp' ? `Parte do exemplo "${card.exampleName}".` : card.exampleName ? 'Parte de um projeto vazio: o exemplo parecido é em C#.' : 'Parte de um projeto vazio: nenhum exemplo se parece.' }),
     h('p', { class: 'muted', text: card.live ? 'Conferido com o jogo conectado agora.' : `Conferido com o que o ModBridge sabe fazer no ${card.gameTitle}.` }),
     card.canBuild
       ? h('div', { class: 'md-folder' },
         h('span', { class: 'ellipsis', title: folder, text: folder ? `Pasta: ${folder}` : 'Nenhuma pasta escolhida' }),
         h('button', { type: 'button', class: 'link-btn', text: 'Trocar…', disabled: busy, onclick: () => pickFolder().catch((e) => reportError(ui.log, e)) }))
       : h('p', { class: 'cd-bad', text: `O ModBridge ainda não funciona no ${card.gameTitle}: este mod não pode ser montado.` }),
+    card.canBuild ? languageField(busy) : null,
     h('div', { class: 'md-actions' },
       button('Criar este mod', create, { primary: true, disabled: busy || !card.canBuild })),
     h('p', { class: 'muted', text: 'Para mudar algo, escreva ao lado.' }),
