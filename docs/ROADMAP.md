@@ -183,7 +183,7 @@ Baldur's Gate 3 (`games/bg3`, `bridge/adapters/bg3`):
 ## v0.3 — IA local (motor-llm) + cérebros
 
 Contrato: [IA-CONTRACTS.md](IA-CONTRACTS.md); guia: [IA.md](IA.md). Decisões: só IAs **locais** do motor-llm
-(`EvMachMotorLLM.exe`), em perfis com nome — nada sai da máquina (a v0.4 abre modelos online opcionais, só com aceite); a IA mora só no host C# (o bridge Rust não muda);
+(`MotorLLM.exe`), em perfis com nome — nada sai da máquina (a v0.4 abre modelos online opcionais, só com aceite); a IA mora só no host C# (o bridge Rust não muda);
 o motor é opcional.
 
 - `ModBridge.Llm`: cliente do motor (copiado do motor-llm e mantido aqui) + `proto/motorllm/v1`.

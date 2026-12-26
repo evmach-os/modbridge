@@ -237,7 +237,7 @@ O exemplo não abre na galeria sem a IA. Se o motor fechar com o projeto rodando
 
 ## Como rodar no VRChat
 
-1. Abra o **EvMachMotorLLM.exe** e confira em **IA e modelos** que a IA está ativa (com o `gemma-4-E4B-it`, ou o
+1. Abra o **MotorLLM.exe** e confira em **IA e modelos** que a IA está ativa (com o `gemma-4-E4B-it`, ou o
    `gemma-4-E2B-it` como reserva).
 2. **Ative o OSC** no VRChat: Menu de Ação (tecla **R** no desktop) → **Opções** → **OSC** → **Ativado**. Veja o
    [guia do VRChat](../../../../docs/jogos/vrchat/README.md).

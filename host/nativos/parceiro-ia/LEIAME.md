@@ -1,7 +1,7 @@
 # Parceiro com IA
 
 Um "player 2" para o Minecraft que **conversa**, **entende pedidos** em português, **faz as tarefas sozinho** e
-**lembra de tudo** entre sessões e mundos. Ele usa a IA local (motor-llm, Gemma 4 E4B): abra o EvMachMotorLLM antes.
+**lembra de tudo** entre sessões e mundos. Ele usa a IA local (motor-llm, Gemma 4 E4B): abra o MotorLLM antes.
 
 ## O que ele faz
 

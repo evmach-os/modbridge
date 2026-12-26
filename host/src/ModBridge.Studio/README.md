@@ -131,14 +131,14 @@ reinicia o bridge para detectar o driver.
 
 ## IA local (motor-llm)
 
-O ModBridge usa só IAs locais do **motor-llm** (`EvMachMotorLLM.exe`); o motor é opcional (sem ele nada quebra).
+O ModBridge usa só IAs locais do **motor-llm** (`MotorLLM.exe`); o motor é opcional (sem ele nada quebra).
 
 - **Status** (`AiStatusMonitor` do Runtime, no `AiService` do app): consulta `Saude` do motor a cada 3 s (1 s enquanto
   um modelo carrega; motor fechado responde rápido); avisa só quando muda. Resumos: "IA: pronta — X na VRAM (gpu:0)",
   "IA: carregando X (40%)", "IA: motor-llm aberto, nenhum modelo carregado", "IA: motor-llm fechado", "IA: desligada".
   Com `aiEnabled` desligado o monitor não consulta nada. O Studio usa o endereço padrão do motor (`MOTORLLM_ENDERECO` →
   pipe `motor-llm` → TCP 47950); o `ai.address` do projeto vale para os scripts e para "Testar perfil".
-- **Caminho do motor**: quando o processo `EvMachMotorLLM` é visto rodando, o caminho do executável (`MainModule`, ou
+- **Caminho do motor**: quando o processo `MotorLLM` é visto rodando, o caminho do executável (`MainModule`, ou
   `QueryFullProcessImageName` se o processo for elevado) vai para `motorLlmPath`. **Abrir motor-llm** (diálogo e
   bandeja) inicia esse executável; `startMotorWithStudio` o abre junto com o app (se o motor não estiver aberto).
 - **Barra de status**: item **IA** (ponto colorido + modelo pronto, "fechado" ou "desligada"); clique abre o painel IA.
@@ -515,7 +515,7 @@ Os atalhos do navegador do WebView2 ficam desligados (`AreBrowserAcceleratorKeys
   "startWithWindows": false,
   "trayHintShown": false,
   "aiEnabled": true,
-  "motorLlmPath": "D:\\Ferramentas\\motor-llm\\EvMachMotorLLM.exe",
+  "motorLlmPath": "D:\\Ferramentas\\motor-llm\\MotorLLM.exe",
   "startMotorWithStudio": false,
   "modCreationEnabled": true,
   "autoOpenAiTool": "",
@@ -528,7 +528,7 @@ Os atalhos do navegador do WebView2 ficam desligados (`AreBrowserAcceleratorKeys
 - `startWithWindows` espelha `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\ModBridge` (o registro é a fonte da
   verdade; é relido ao abrir o app).
 - `aiEnabled` (padrão ligado): status da IA local na barra e na bandeja; desligado = monitor parado, nenhuma consulta ao
-  motor (os scripts ainda podem usá-lo). `motorLlmPath`: caminho do `EvMachMotorLLM.exe` (preenchido sozinho quando o
+  motor (os scripts ainda podem usá-lo). `motorLlmPath`: caminho do `MotorLLM.exe` (preenchido sozinho quando o
   processo é visto; vazio = desconhecido). `startMotorWithStudio` (padrão desligado): abrir o motor junto com o app.
 - `modCreationEnabled` (padrão ligado): o painel "Criar mod". Desligado, a aba some e os pedidos `mod/*` são recusados.
 - `aiDefaultModel` (vazio = o padrão do motor-llm): o modelo de IA padrão do ModBridge, escolhido em "IA e modelos". O
@@ -643,7 +643,7 @@ Transporte: `window.chrome.webview.postMessage(obj)` → `CoreWebView2.WebMessag
 | `ai/refresh` | — | `AiStatusDto` (consulta o motor agora) |
 | `ai/loadModel` | `{model, device?, residency?}` | `AiStatusDto` depois de pronto (progresso por `ai/loadProgress`); `device`: `gpu:0`, `gpu:1`, `cpu` ou nulo (a do motor); `residency`: `default`, `disk`, `ram`, `vram`. IA desligada ou motor fechado = erro com a frase |
 | `ai/unloadModel` | `{model}` | `AiStatusDto` |
-| `ai/startMotor` | — | `{started, message}` — abre o `EvMachMotorLLM.exe` de `motorLlmPath` (não abre um segundo se o processo já existe) |
+| `ai/startMotor` | — | `{started, message}` — abre o `MotorLLM.exe` de `motorLlmPath` (não abre um segundo se o processo já existe) |
 | `ai/online` | — | `AiOnlineStatusDto` `{supported, accepted, acceptedAt?, acceptedBy?, revokedAt?, textVersion, title, text, providers:[{id, name, hasKey, recommended}], error?}` — o aceite dos modelos online como o **motor** guarda (fonte única); nunca lança (motor fechado/v2: `supported: false` + `error`) |
 | `ai/acceptOnline` | `{textVersion}` | `AiOnlineStatusDto` — registra o aceite no motor (origem `modbridge-studio`) com a versão do texto mostrado |
 | `ai/revokeOnline` | — | `AiOnlineStatusDto` — revoga no motor (os pedidos online param na hora) |

@@ -24,7 +24,7 @@ Capacidades: `events.location`, `events.quest`, `events.dialogue` (a memória); 
 
 ## Como rodar
 
-- Abra o `EvMachMotorLLM.exe` antes (ver [docs/IA.md](../../../../docs/IA.md)); sem ele, roda do mesmo jeito.
+- Abra o `MotorLLM.exe` antes (ver [docs/IA.md](../../../../docs/IA.md)); sem ele, roda do mesmo jeito.
 
 - **Skyrim:** com o shim da fase 8, carregue um save; troque de personagem e veja a memória do mundo começar vazia.
 - **Mock:** `/mb location mock:inn interior`, `/mb quest mock:q 0` (começou), `/mb quest mock:q 100` (terminou),

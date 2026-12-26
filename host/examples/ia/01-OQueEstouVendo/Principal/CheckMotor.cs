@@ -1,6 +1,6 @@
 // CheckMotor — ao iniciar, diz no log se a IA local está pronta e qual modelo o perfil padrão usa.
 //
-// A IA é opcional: sem o motor-llm (o app EvMachMotorLLM.exe) aberto, o projeto roda igual e a ação
+// A IA é opcional: sem o motor-llm (o app MotorLLM.exe) aberto, o projeto roda igual e a ação
 // "descrever-tela" só avisa. ctx.Ai() usa o perfil padrão do manifesto ("visao", seção "ai").
 
 public sealed class CheckMotor : ModScript
@@ -14,7 +14,7 @@ public sealed class CheckMotor : ModScript
         }
         else
         {
-            ctx.Log.Warn("motor-llm fechado: abra o EvMachMotorLLM.exe para a ação descrever-tela responder.");
+            ctx.Log.Warn("motor-llm fechado: abra o MotorLLM.exe para a ação descrever-tela responder.");
         }
 
         if (!ctx.Session.Capabilities.Has(CapabilityNames.MediaScreen))

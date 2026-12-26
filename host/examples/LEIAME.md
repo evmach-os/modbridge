@@ -78,7 +78,7 @@ Os de `ia/` levam: dizem se o pedido e as ações servem a outros jogos.
 | `04-CompanheiroComCerebro` | complexo (companheiro) | `Cerebros/Lia.cs`: `Brain` com `GameToolset.ForCompanion` + ferramentas de memória, a memória da Lia no `Perceive` (combinados, lugares), print a cada ciclo, `WakeOn` chat/interação, conversa, `Fallback` |
 | `05-ConselhoDeIAs` | complexo (ação-reação do jogador) | `Brain<Plano>` com `Vote("visao", "rapido")`, em `DryRun` até a ação `assumir-controle` |
 
-Para rodar com IA, abra o `EvMachMotorLLM.exe` antes (ver [docs/IA.md](../../docs/IA.md)); sem ele, rodam do mesmo jeito.
+Para rodar com IA, abra o `MotorLLM.exe` antes (ver [docs/IA.md](../../docs/IA.md)); sem ele, rodam do mesmo jeito.
 
 ## Testes
 

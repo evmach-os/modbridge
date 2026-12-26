@@ -445,7 +445,7 @@ public sealed partial class MotorLlmClient
     /// "sem suporte a mídia".
     /// </summary>
     private LlmException TraduzirAprendizado(RpcException e) => e.StatusCode == StatusCode.Unimplemented
-        ? new LlmException("Este motor-llm não tem o aprendizado do nível 2 (versão 2 do contrato): atualize o EvMachMotorLLM.", CodigoErro.PedidoInvalido, e)
+        ? new LlmException("Este motor-llm não tem o aprendizado do nível 2 (versão 2 do contrato): atualize o MotorLLM.", CodigoErro.PedidoInvalido, e)
         : Traduzir(e);
 
     private static void ValidarOpcoes(IReadOnlyList<LlmChoiceOption> options)

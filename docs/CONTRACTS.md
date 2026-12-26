@@ -99,7 +99,7 @@ passo e sem outras dependências, instalado pelo Studio só com o aceite do usu�
 | Áudio | `Local\ModBridge.Audio` | — |
 | Config/estado do bridge | `bridge.json` em `%ProgramData%\Evmach\ModBridge`, se o Studio a criou, ou em `%LOCALAPPDATA%\ModBridge` | `MODBRIDGE_HOME` |
 
-IA local (motor-llm, **opcional** — o app `EvMachMotorLLM.exe`; contrato completo em [IA-CONTRACTS.md](IA-CONTRACTS.md)):
+IA local (motor-llm, **opcional** — o app `MotorLLM.exe`; contrato completo em [IA-CONTRACTS.md](IA-CONTRACTS.md)):
 
 | Canal | Padrão | Override |
 | --- | --- | --- |

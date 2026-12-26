@@ -1,22 +1,44 @@
 namespace ModBridge.Runtime;
 
-/// <summary>Onde está o <c>EvMachMotorLLM.exe</c>: o caminho configurado ou, sem ele, ao lado do ModBridge (pacote completo).</summary>
+/// <summary>Onde está o <c>MotorLLM.exe</c>: o caminho configurado ou, sem ele, ao lado do ModBridge (pacote completo).</summary>
 public static class MotorLocator
 {
     /// <summary>O nome do executável do motor.</summary>
-    public const string FileName = "EvMachMotorLLM.exe";
+    public const string FileName = "MotorLLM.exe";
+
+    /// <summary>O nome até a primeira versão aberta do motor: continua aceito.</summary>
+    public const string OldFileName = "EvMachMotorLLM.exe";
+
+    /// <summary>Os nomes aceitos, o atual primeiro.</summary>
+    public static IReadOnlyList<string> FileNames { get; } = [FileName, OldFileName];
 
     /// <summary>O motor a abrir, ou nulo se não há nenhum.</summary>
-    /// <param name="configured">O caminho das configurações (vazio, ou de um arquivo que já não existe: ignorado).</param>
+    /// <param name="configured">
+    /// O caminho das configurações. Se o arquivo já não existe, vale o motor que estiver na mesma pasta (atualizado, com o nome novo).
+    /// </param>
     /// <param name="processPath">O executável do ModBridge (<see cref="Environment.ProcessPath"/>).</param>
-    public static string? Find(string? configured, string? processPath) => Existing(configured) ?? Beside(processPath);
+    public static string? Find(string? configured, string? processPath) => Existing(configured) ?? Beside(configured) ?? Beside(processPath);
 
-    /// <summary>O motor na mesma pasta do ModBridge, se existe.</summary>
-    /// <param name="processPath">O executável do ModBridge.</param>
-    public static string? Beside(string? processPath) =>
-        string.IsNullOrWhiteSpace(processPath) || Path.GetDirectoryName(Path.GetFullPath(processPath)) is not { } dir
-            ? null
-            : Existing(Path.Combine(dir, FileName));
+    /// <summary>O motor na mesma pasta de um executável (o do ModBridge), se existe.</summary>
+    /// <param name="processPath">O executável.</param>
+    public static string? Beside(string? processPath)
+    {
+        if (string.IsNullOrWhiteSpace(processPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetDirectoryName(Path.GetFullPath(processPath)) is { } dir
+                ? FileNames.Select(name => Existing(Path.Combine(dir, name))).FirstOrDefault(path => path is not null)
+                : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
 
     private static string? Existing(string? path)
     {

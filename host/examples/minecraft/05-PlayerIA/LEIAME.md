@@ -11,7 +11,7 @@ combate com regras fixas). Aqui aqueles reflexos viraram o **nível 1** de um jo
 ModBridge — o mesmo "cérebro" do nativo *Parceiro com IA*, só que quem age é você.
 
 > **Precisa de:** o **ModBridge novo nos dois lados** (protocolo 1.8; cliente **e** servidor/singleplayer — o piloto
-> automático tem uma parte em cada lado, e o caminho e a procura são do host, sobre a leitura de blocos `world.blocks`) e a **IA local** (motor-llm; abra o EvMachMotorLLM antes). Sem a IA ele joga do mesmo
+> automático tem uma parte em cada lado, e o caminho e a procura são do host, sobre a leitura de blocos `world.blocks`) e a **IA local** (motor-llm; abra o MotorLLM antes). Sem a IA ele joga do mesmo
 > jeito, só sem desempatar, sem entender o objetivo livre e sem refletir.
 
 ## Objetivo e pesos (painel "Opções" do Studio)
@@ -173,7 +173,7 @@ entram no pedido à IA.
 ## Como rodar
 
 - **Singleplayer:** bridge sem `--mock`, `gradlew runClient` com o **mod 0.3.7** (o singleplayer tem os dois lados), um
-  mundo em **sobrevivência**, o EvMachMotorLLM aberto. Rode o projeto e solte o mouse: ele começa sozinho. Para ver cada
+  mundo em **sobrevivência**, o MotorLLM aberto. Rode o projeto e solte o mouse: ele começa sozinho. Para ver cada
   parte: `/time set 12000` (entardecer → abrigo), `/effect give @p minecraft:hunger 30 50` (fome → comer/caçar),
   `/summon minecraft:zombie ~6 ~ ~` (reflexo), `/give @p minecraft:iron_pickaxe` (pula as etapas de ferramenta). Mude o
   objetivo e os pesos no painel **Opções** e veja a escolha mudar; acompanhe o plano na aba **Planos** e o reflexo no

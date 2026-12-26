@@ -2,7 +2,7 @@
 
 Os scripts do ModBridge podem pedir ajuda a uma **IA que roda nesta máquina**: descrever a tela do jogo, fazer um
 NPC conversar, decidir uma reação ou controlar um companheiro com um **cérebro**. Quem roda os modelos é o
-**motor-llm** (o app `EvMachMotorLLM.exe`). **Por padrão, nada sai do computador**: modelos locais, em **perfis**
+**motor-llm** (o app `MotorLLM.exe`). **Por padrão, nada sai do computador**: modelos locais, em **perfis**
 com nome. **Modelos online** (Claude, GPT, Grok, Gemini, DeepSeek… pelo próprio motor, com o nome `provedor:modelo`)
 são **opcionais** e só funcionam **depois do aceite explícito** de que os dados saem do computador — o aceite mora no
 motor ([§4.2](#42-modelos-online-opcional)). O motor é **opcional** — sem ele, tudo continua rodando. Contrato:
@@ -36,7 +36,7 @@ motor ([§4.2](#42-modelos-online-opcional)). O motor é **opcional** — sem el
 ## 1. O que é
 
 ```
-script ──ctx.Ai()──► ModBridge.Ai ──► ModBridge.Llm ──pipe "motor-llm"──► EvMachMotorLLM.exe ──► modelo na gpu:0 / gpu:1
+script ──ctx.Ai()──► ModBridge.Ai ──► ModBridge.Llm ──pipe "motor-llm"──► MotorLLM.exe ──► modelo na gpu:0 / gpu:1
          (o que mandar)  (perfis, contexto do jogo,     (cliente gRPC,          (app na bandeja)
                           print, ferramentas, rastro)    reconexão)
 ```
@@ -71,7 +71,7 @@ aviso no log, no máximo um por minuto); os cérebros usam o `Fallback`. Os exem
 
 | Item | Detalhe |
 | --- | --- |
-| **motor-llm** | O app `EvMachMotorLLM.exe` aberto (fica na bandeja). Sem ele, a IA fica desligada e o resto funciona. O Studio abre o motor pela bandeja ("Abrir motor-llm") quando conhece o caminho. |
+| **motor-llm** | O app `MotorLLM.exe` aberto (fica na bandeja). Sem ele, a IA fica desligada e o resto funciona. O Studio abre o motor pela bandeja ("Abrir motor-llm") quando conhece o caminho. |
 | **Modelos** | `gemma-4-E2B-it` — o padrão: visão (print), ferramentas, JSON. `Qwen3.5-0.8B` — só texto, pequeno e rápido. Os modelos ficam no motor; o ModBridge só diz qual usar. |
 | **Placas de vídeo** | `gpu:0` e `gpu:1` (ou `cpu`). Com duas placas, o padrão dos exemplos é Gemma na `gpu:0` e Qwen na `gpu:1`. Com uma só, ponha os dois perfis na `gpu:0` (ou o pequeno na `cpu`). |
 | **Endereço** | Pipe `\\.\pipe\motor-llm` (padrão) ou TCP `127.0.0.1:47950`. Outro endereço: variável `MOTORLLM_ENDERECO` (`pipe://nome` ou `tcp://host:porta`) ou `ai.address` no manifesto. |
@@ -905,7 +905,7 @@ existem, característica=valor já vista (sem combinações) e ação do reflexo
 - **Bandeja:** a linha da IA na dica ("IA: pronta — gemma-4-E2B-it na VRAM (gpu:0)", "IA: motor-llm fechado") e
   "Abrir motor-llm" quando o motor está fechado.
 - **Configurações** (`studio.json`): `aiEnabled` (desligado = o Studio não consulta o motor), `motorLlmPath`
-  (preenchido sozinho quando o `EvMachMotorLLM` é visto rodando), `startMotorWithStudio`, `aiDefaultModel` (o modelo de
+  (preenchido sozinho quando o `MotorLLM` é visto rodando), `startMotorWithStudio`, `aiDefaultModel` (o modelo de
   IA padrão do ModBridge; vazio = o padrão do motor-llm).
 
 O rastro guarda as últimas 200 chamadas na memória (a imagem só nas 20 últimas); `"trace": false` no manifesto
@@ -1026,7 +1026,7 @@ e rodam contra o mock sem motor (endereço inexistente) e com o `FakeMotor` (um 
 
 | Sintoma | Causa provável | O que fazer |
 | --- | --- | --- |
-| "IA: motor-llm fechado" / `AiUnavailableException` | o `EvMachMotorLLM.exe` não está aberto, ou escuta em outro endereço | abrir o motor (bandeja do Studio → "Abrir motor-llm"); conferir `MOTORLLM_ENDERECO` e `ai.address` |
+| "IA: motor-llm fechado" / `AiUnavailableException` | o `MotorLLM.exe` não está aberto, ou escuta em outro endereço | abrir o motor (bandeja do Studio → "Abrir motor-llm"); conferir `MOTORLLM_ENDERECO` e `ai.address` |
 | Só respostas reserva nos exemplos | o mesmo acima (os exemplos degradam de propósito) | o painel IA → Chamadas mostra `unavailable` |
 | `fallback` no rastro o tempo todo | o modelo do perfil não está no motor, ou não tem o que o pedido usa (visão, ferramentas, JSON) | carregar o modelo em **IA e modelos**; trocar o `model` do perfil |
 | A IA "não vê" a tela | sessão sem `media.screen`, ou a janela do jogo não foi achada | o texto traz `[Tela] indisponível: <motivo>`; ver [MIDIA.md](MIDIA.md#12-solução-de-problemas) |

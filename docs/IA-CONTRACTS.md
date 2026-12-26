@@ -1,6 +1,6 @@
 # ModBridge + IA local (motor-llm) — Contratos
 
-Contrato entre as partes da integração do ModBridge com o **motor-llm** (app `EvMachMotorLLM.exe`, motor de LLM
+Contrato entre as partes da integração do ModBridge com o **motor-llm** (app `MotorLLM.exe`, motor de LLM
 local: <https://github.com/evmach-os/motor-llm>). Complementa o [CONTRACTS.md](CONTRACTS.md) e o
 [STUDIO-CONTRACTS.md](STUDIO-CONTRACTS.md). Mudou algo aqui? Atualize todos os lados.
 
@@ -926,7 +926,7 @@ App (`ModBridge.Studio`) — RPC (camelCase, documentar no README do Studio):
 | `ai/revokeOnline` | — | `AiOnlineStatusDto` (revoga no motor) |
 | `ai/loadModel` | `{model, device?, residency?}` | `AiStatusDto` (progresso por `ai/loadProgress`) |
 | `ai/unloadModel` | `{model}` | `AiStatusDto` |
-| `ai/startMotor` | — | `{started, message}` (abre o `EvMachMotorLLM.exe` do caminho configurado/detectado) |
+| `ai/startMotor` | — | `{started, message}` (abre o `MotorLLM.exe` do caminho configurado/detectado) |
 | `ai/profiles` | — | `{defaultProfile, address, trace, profiles:[{name, model, device, preload, system, maxTokens, temperature, think, priority, imageTokens, contextTokens, fallback, timeoutMs, maxCallsPerMinute}], fromProject}` |
 | `ai/saveProfiles` | mesmo formato | idem (grava a seção `ai` do manifesto do projeto aberto, preservando o resto) |
 | `ai/test` | `{profile, prompt, withScreen, withContext}` | `{text, profile, model, elapsedMs, outcome, error, traceId, note, consentRequired}` (usa a sessão selecionada; sem sessão, sem print/contexto; `consentRequired` = modelo online sem o aceite) |
@@ -958,7 +958,7 @@ Interface:
 - bandeja: linha `Summary` da IA na dica e item de menu "IA: …" (abre o diálogo) + "Abrir motor-llm" quando fechado e o
   caminho é conhecido;
 - configurações (`studio.json`): `aiEnabled` (padrão ligado; desligado = monitor parado, nenhuma consulta),
-  `motorLlmPath` (preenchido sozinho quando o processo `EvMachMotorLLM` é visto), `startMotorWithStudio` (padrão desligado),
+  `motorLlmPath` (preenchido sozinho quando o processo `MotorLLM` é visto), `startMotorWithStudio` (padrão desligado),
   `aiDefaultModel` (vazio = o padrão do motor; o `AiService` aplica em `AiMotors.DefaultModel` ao abrir e a cada
   `settings/update`).
 

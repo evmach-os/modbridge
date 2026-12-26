@@ -48,7 +48,7 @@ no resto, não faz nada. `consultar-conselho` avisa "o conselho não respondeu".
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe** com os dois modelos baixados (na tela Modelos dele, ponha o `Qwen3.5-0.8B` na
+1. Abra o **MotorLLM.exe** com os dois modelos baixados (na tela Modelos dele, ponha o `Qwen3.5-0.8B` na
    `gpu:1`, se tiver duas placas). O `gemma-4-E2B-it` carrega sozinho ao iniciar o projeto, pelo `preload`; o Qwen, no
    primeiro voto.
 2. Rode o projeto (galeria → **IA local**, ou

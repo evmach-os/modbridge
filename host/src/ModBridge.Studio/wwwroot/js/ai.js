@@ -529,7 +529,7 @@ export async function openAiDialog(initialTab = 'motor') {
       details.length ? h('div', { class: 'muted small', text: details.join(' · ') }) : null,
       h('div', {
         class: 'muted small mono ellipsis',
-        text: s && s.motorPath ? `Executável: ${s.motorPath}` : 'Executável: desconhecido (abra o EvMachMotorLLM.exe uma vez; o ModBridge guarda o caminho).',
+        text: s && s.motorPath ? `Executável: ${s.motorPath}` : 'Executável: desconhecido (abra o MotorLLM.exe uma vez; o ModBridge guarda o caminho).',
         title: (s && s.motorPath) || '',
       }),
       h('div', { class: 'row gap wrap' },
@@ -568,7 +568,7 @@ export async function openAiDialog(initialTab = 'motor') {
     }
 
     if (!s || !s.available) {
-      wrap.appendChild(h('div', { class: 'empty', text: 'Motor-llm fechado. Abra o EvMachMotorLLM.exe (botão acima) para ver as placas e os modelos. Sem ele, os scripts usam a reserva (Fallback / ...OrDefault).' }));
+      wrap.appendChild(h('div', { class: 'empty', text: 'Motor-llm fechado. Abra o MotorLLM.exe (botão acima) para ver as placas e os modelos. Sem ele, os scripts usam a reserva (Fallback / ...OrDefault).' }));
       return wrap;
     }
 

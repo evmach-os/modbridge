@@ -44,7 +44,7 @@ param(
     [string]$Configuration = 'Release',
     # Pasta de saída (relativa à raiz do repositório, se não for absoluta).
     [string]$Output = 'dist',
-    # Pasta com o EvMachMotorLLM.exe do pacote completo (vazio: ../motor-llm/portable).
+    # Pasta com o MotorLLM.exe do pacote completo (vazio: ../motor-llm/portable).
     [string]$MotorDir = ''
 )
 
@@ -476,7 +476,10 @@ Invoke-Step 'Saída (ModBridge.exe + .sha256 + lançador portátil)' {
 # ---------------------------------------------------------------------------
 # 6. Pacote completo (ModBridge + motor-llm)
 # ---------------------------------------------------------------------------
-$MotorExe = Join-Path $MotorDir 'EvMachMotorLLM.exe'
+$MotorExe = Join-Path $MotorDir 'MotorLLM.exe'
+if (-not (Test-Path -LiteralPath $MotorExe) -and (Test-Path -LiteralPath (Join-Path $MotorDir 'EvMachMotorLLM.exe'))) {
+    $MotorExe = Join-Path $MotorDir 'EvMachMotorLLM.exe' # o nome antigo; no pacote, sai com o atual
+}
 if (-not (Test-Path -LiteralPath $MotorExe)) {
     Write-Warning "Sem o pacote completo: não achei $MotorExe."
 }
@@ -486,7 +489,7 @@ else {
         $zip = Join-Path $Output "ModBridge-$Version-completo.zip"
         $files = [ordered]@{
             'ModBridge.exe' = $FinalExe
-            'EvMachMotorLLM.exe' = $MotorExe
+            'MotorLLM.exe' = $MotorExe
             'AVISOS-DE-TERCEIROS-motor-llm.txt' = Join-Path $MotorDir 'AVISOS-DE-TERCEIROS.txt'
             'LICENCA-motor-llm.md' = Join-Path $MotorDir 'LICENCA.md'
             'LICENCAS-DEPENDENCIAS-motor-llm.txt' = Join-Path $MotorDir 'LICENCAS-DEPENDENCIAS.txt'
@@ -496,6 +499,8 @@ else {
             'LICENCAS-DEPENDENCIAS.txt' = Join-Path $RepoRoot 'LICENCAS-DEPENDENCIAS.txt'
             'LEIA-ME.txt' = Join-Path $PSScriptRoot 'LEIA-ME-completo.txt'
         }
+        $block = Join-Path $MotorDir 'BLOQUEIO-DE-CONTEUDO.txt'
+        if (Test-Path -LiteralPath $block) { $files['BLOQUEIO-DE-CONTEUDO-motor-llm.txt'] = $block }
         # O GEM-X, opcional: outro programa, com as licenças dele dentro do próprio .zip. O motor só o instala depois do aceite.
         $gemx = Join-Path $MotorDir 'movimento.zip'
         if (Test-Path -LiteralPath $gemx) { $files['movimento.zip'] = $gemx } else { Write-Warning "Sem o GEM-X no pacote: não achei $gemx." }

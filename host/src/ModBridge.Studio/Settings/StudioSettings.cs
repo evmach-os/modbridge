@@ -64,8 +64,8 @@ public sealed class StudioSettings
     public bool? SkyrimAllowRemoteDesktop { get; set; }
 
     /// <summary>
-    /// Caminho do <c>EvMachMotorLLM.exe</c> (vazio = desconhecido). Preenchido sozinho quando o processo
-    /// <c>EvMachMotorLLM</c> é visto rodando; usado por "Abrir motor-llm".
+    /// Caminho do <c>MotorLLM.exe</c> (vazio = desconhecido). Preenchido sozinho quando o processo
+    /// <c>MotorLLM</c> é visto rodando; usado por "Abrir motor-llm".
     /// </summary>
     public string MotorLlmPath { get; set; } = string.Empty;
 

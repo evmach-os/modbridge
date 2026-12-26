@@ -33,7 +33,7 @@ o motor está fechado.
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe** (bandeja do Windows). Ele carrega o `gemma-4-E2B-it` na primeira placa.
+1. Abra o **MotorLLM.exe** (bandeja do Windows). Ele carrega o `gemma-4-E2B-it` na primeira placa.
 2. Rode o projeto no Studio (galeria → **IA local**) ou
    `dotnet run --project host/src/ModBridge.Host -- --project host/examples/ia/01-OQueEstouVendo`.
 3. Execute a ação **descrever-tela** (Studio: painel Ações). O painel **IA → Chamadas** mostra o system, o

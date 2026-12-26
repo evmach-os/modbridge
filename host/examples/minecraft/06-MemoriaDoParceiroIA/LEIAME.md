@@ -216,7 +216,7 @@ lugares, conversas); sem IA, os episódios antigos são cortados em vez de resum
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe** (o `gemma-4-E2B-it` tem ferramentas; o `Qwen3.5-0.8B` faz os cumprimentos).
+1. Abra o **MotorLLM.exe** (o `gemma-4-E2B-it` tem ferramentas; o `Qwen3.5-0.8B` faz os cumprimentos).
 2. **Singleplayer:** bridge sem `--mock`, `gradlew runClient`, entre num mundo e rode o projeto (galeria →
    Minecraft → 06 → "com IA", ou
    `dotnet run --project host/src/ModBridge.Host -- --project host/examples/minecraft/06-MemoriaDoParceiroIA`).

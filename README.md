@@ -24,7 +24,7 @@ its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The int
 | The Witcher 3 | planejado – fase 10 (idem) | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) |
 | Cyberpunk 2077 | planejado – fase 11 (idem) | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) |
 | ModBridge Studio (IDE) + `ModBridge.exe` | **v0.2.0 verificado**: IDE com Monaco e Roslyn, bandeja, bridge supervisionado, "Jogos e mods", mídia (prints, clipes, replay) | [docs/STUDIO.md](docs/STUDIO.md) |
-| IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`EvMachMotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
+| IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
 
 Na verificação da v0.2: 235 testes Rust e 240 testes C# passando, Studio testado na interface real,
 multiplayer com servidor dedicado e 3 clientes, mídia no jogo real e ida e volta host → bridge → jogo com

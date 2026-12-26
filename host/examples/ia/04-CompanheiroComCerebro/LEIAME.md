@@ -70,7 +70,7 @@ combinados e lugares).
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe** (o `gemma-4-E2B-it` tem visão e ferramentas).
+1. Abra o **MotorLLM.exe** (o `gemma-4-E2B-it` tem visão e ferramentas).
 2. Rode o projeto (galeria → **IA local**, ou
    `dotnet run --project host/src/ModBridge.Host -- --project host/examples/ia/04-CompanheiroComCerebro`).
 3. Escreva no chat ("Lia, para aí!", "vem comigo", "aqui é a nossa casa", "amanhã a gente volta na mina") ou

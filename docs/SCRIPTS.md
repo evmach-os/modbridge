@@ -897,7 +897,7 @@ if (e.GetString("action") == "gather" && e.GetBool("success") == false && e.GetS
 
 ## 9. IA local (`ctx.Ai()`)
 
-O host fala com o **motor-llm** (`EvMachMotorLLM.exe`), que roda os modelos nesta máquina — por padrão nada sai do
+O host fala com o **motor-llm** (`MotorLLM.exe`), que roda os modelos nesta máquina — por padrão nada sai do
 computador (modelos online `provedor:modelo` são opcionais e só com o aceite: [IA.md §4.2](IA.md#42-modelos-online-opcional)).
 O motor é **opcional**: sem ele o projeto roda igual, e as variantes `...OrDefault...` devolvem a resposta reserva.
 Guia completo: [IA.md](IA.md).

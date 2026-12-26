@@ -28,7 +28,7 @@ Capacidades: `player.query` e `player.autopilot`; `player.attack` e `events.enti
 
 ## Como rodar
 
-- Abra o `EvMachMotorLLM.exe` (ver [docs/IA.md](../../../../docs/IA.md)); sem ele, roda do mesmo jeito.
+- Abra o `MotorLLM.exe` (ver [docs/IA.md](../../../../docs/IA.md)); sem ele, roda do mesmo jeito.
 - **Skyrim:** troque `Hero.Points` pelas posições e referências do seu save.
 - **Mock:** os pontos de fábrica são a porta (`mock:door`), o baú (`mock:chest`) e uma praça.
 

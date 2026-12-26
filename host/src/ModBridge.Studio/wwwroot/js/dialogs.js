@@ -672,7 +672,7 @@ export async function settingsDialog({ focus = null } = {}) {
   const startWithWindows = h('input', { type: 'checkbox', checked: !!s.startWithWindows });
   const aiEnabled = h('input', { type: 'checkbox', checked: s.aiEnabled !== false });
   const startMotor = h('input', { type: 'checkbox', checked: !!s.startMotorWithStudio });
-  const motorPath = h('input', { type: 'text', class: 'input', value: s.motorLlmPath || '', placeholder: 'detectado sozinho quando o EvMachMotorLLM.exe estiver aberto', spellcheck: false });
+  const motorPath = h('input', { type: 'text', class: 'input', value: s.motorLlmPath || '', placeholder: 'detectado sozinho quando o MotorLLM.exe estiver aberto', spellcheck: false });
   // "Abrir com IA" sozinho ao abrir um projeto: as ferramentas vêm do .NET (ai-tools/list); sem a lista, só a atual.
   let aiTools = [];
   try {
@@ -715,7 +715,7 @@ export async function settingsDialog({ focus = null } = {}) {
     check(aiEnabled, 'IA local ligada', 'Status do motor-llm na barra de status e na bandeja. Desligada, o ModBridge não consulta o motor (os scripts ainda podem usá-lo).'),
     check(startMotor, 'Abrir o motor-llm junto com o ModBridge', 'Só se o caminho do motor for conhecido e ele ainda não estiver aberto.'),
     h('label', { class: 'field' },
-      h('span', { class: 'field-label', text: 'Caminho do EvMachMotorLLM.exe' }),
+      h('span', { class: 'field-label', text: 'Caminho do MotorLLM.exe' }),
       motorPath,
       h('span', { class: 'field-hint', text: 'Usado por "Abrir motor-llm". Vazio = o ModBridge guarda sozinho quando vê o motor rodando.' })),
     check(modCreation, 'Criar mod conversando', 'O painel "Criar mod": a IA pergunta, monta, ensaia no jogo simulado e corrige. Desligado, o painel some.'),
@@ -746,7 +746,7 @@ export async function settingsDialog({ focus = null } = {}) {
           const addr = address.value.trim();
           if (addr && !/^(pipe:\/\/[^\s]+|tcp:\/\/[^\s:]+:\d+)$/i.test(addr)) return 'Endereço inválido: use pipe://nome ou tcp://host:porta.';
           const exe = motorPath.value.trim().replace(/^"|"$/g, '');
-          if (exe && !/\.exe$/i.test(exe)) return 'Caminho do motor-llm: informe o EvMachMotorLLM.exe (ou deixe vazio).';
+          if (exe && !/\.exe$/i.test(exe)) return 'Caminho do motor-llm: informe o MotorLLM.exe (ou deixe vazio).';
           return true;
         },
         value: () => ({

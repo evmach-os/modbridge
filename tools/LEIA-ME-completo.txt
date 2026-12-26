@@ -3,10 +3,10 @@ ModBridge + motor-llm
 
 1. Extraia a pasta inteira para um lugar em que você possa gravar (não em "Arquivos de Programas").
 2. Abra o ModBridge.exe.
-3. Para usar IA local, voz ou modelos 3D, abra também o EvMachMotorLLM.exe: por ele mesmo, pelo ícone do
+3. Para usar IA local, voz ou modelos 3D, abra também o MotorLLM.exe: por ele mesmo, pelo ícone do
    ModBridge na bandeja ("Abrir motor-llm") ou, em Configurações, junto com o ModBridge.
 
-- O motor-llm é opcional. Sem ele, só a IA fica desligada; se não quiser usar, pode apagar o EvMachMotorLLM.exe.
+- O motor-llm é opcional. Sem ele, só a IA fica desligada; se não quiser usar, pode apagar o MotorLLM.exe.
 - O movimento.zip é um programa opcional do motor-llm (GEM-X), com licenças próprias dentro dele. Deixe-o ao lado: o
   motor só o instala se você escolher esse modelo e aceitar as licenças.
 - Os modelos de IA não vêm no pacote: baixe pelas telas do motor-llm só os que for usar.

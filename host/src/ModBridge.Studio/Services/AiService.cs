@@ -13,15 +13,16 @@ namespace ModBridge.Studio.Services;
 
 /// <summary>
 /// IA local no app (IA-CONTRACTS §5 e §6): o <see cref="AiStatusMonitor"/> (status do motor-llm para a bandeja e o
-/// Studio), o caminho do <c>EvMachMotorLLM.exe</c> (detectado pelo processo e guardado em
+/// Studio), o caminho do <c>MotorLLM.exe</c> (detectado pelo processo e guardado em
 /// <see cref="StudioSettings.MotorLlmPath"/>), abrir o motor, carregar/descarregar modelos (com progresso) e o rastro
 /// das chamadas (<see cref="AiTrace.Recorded"/>). Vive enquanto o app vive (janela aberta ou só na bandeja), como o
 /// <see cref="RuntimeService"/>. Eventos saem de threads do pool: quem mexe em UI deve levar para o Dispatcher.
 /// </summary>
 internal sealed class AiService : IAsyncDisposable
 {
-    /// <summary>Nome do processo do motor-llm (<c>EvMachMotorLLM.exe</c>).</summary>
-    public const string MotorProcessName = "EvMachMotorLLM";
+    /// <summary>Os processos do motor-llm abertos (<c>MotorLLM.exe</c>, ou o nome antigo).</summary>
+    private static Process[] MotorProcesses() =>
+        [.. MotorLocator.FileNames.SelectMany(name => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name)))];
 
     /// <summary>De quanto em quanto tempo o caminho do motor é conferido pelo processo (com o motor no ar).</summary>
     private static readonly TimeSpan s_rescanInterval = TimeSpan.FromMinutes(5);
@@ -228,7 +229,7 @@ internal sealed class AiService : IAsyncDisposable
             var status = await Task.Run(() => AiMotors.Get(null).GetOnlineStatusAsync(ct), ct);
             return status.Supported
                 ? ToOnlineDto(status)
-                : OnlineUnavailable("Este motor-llm não tem modelos online (atualize o EvMachMotorLLM).");
+                : OnlineUnavailable("Este motor-llm não tem modelos online (atualize o MotorLLM).");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -400,7 +401,7 @@ internal sealed class AiService : IAsyncDisposable
 
     // ------------------------------------------------------------------ processo do motor
 
-    /// <summary>Abre o <c>EvMachMotorLLM.exe</c> do caminho configurado/detectado (botão, bandeja).</summary>
+    /// <summary>Abre o <c>MotorLLM.exe</c> do caminho configurado/detectado (botão, bandeja).</summary>
     public AiStartMotorResultDto StartMotor() => StartMotorCore(automatic: false);
 
     private AiStartMotorResultDto StartMotorCore(bool automatic)
@@ -418,7 +419,7 @@ internal sealed class AiService : IAsyncDisposable
         var path = KnownMotorPath(_settings.Current);
         if (path is null)
         {
-            var unknown = "Não sei onde está o motor-llm: abra o EvMachMotorLLM.exe uma vez (o ModBridge guarda o caminho) "
+            var unknown = "Não sei onde está o motor-llm: abra o MotorLLM.exe uma vez (o ModBridge guarda o caminho) "
                           + "ou informe o caminho em Configurações → IA local.";
             if (!automatic)
             {
@@ -484,7 +485,7 @@ internal sealed class AiService : IAsyncDisposable
         Process[] processes;
         try
         {
-            processes = Process.GetProcessesByName(MotorProcessName);
+            processes = MotorProcesses();
         }
         catch (InvalidOperationException)
         {
@@ -499,13 +500,13 @@ internal sealed class AiService : IAsyncDisposable
         return processes.Length > 0;
     }
 
-    /// <summary>Caminho do <c>EvMachMotorLLM.exe</c> rodando agora (nulo = não está rodando ou sem acesso).</summary>
+    /// <summary>Caminho do <c>MotorLLM.exe</c> rodando agora (nulo = não está rodando ou sem acesso).</summary>
     internal static string? FindRunningMotorPath()
     {
         Process[] processes;
         try
         {
-            processes = Process.GetProcessesByName(MotorProcessName);
+            processes = MotorProcesses();
         }
         catch (InvalidOperationException)
         {

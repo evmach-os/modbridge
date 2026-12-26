@@ -68,7 +68,7 @@ muda pela regra de palavras e a memória é escrita igual.
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe**. Com duas placas, o `Qwen3.5-0.8B` vai para a `gpu:1` na primeira fala (ou carregue
+1. Abra o **MotorLLM.exe**. Com duas placas, o `Qwen3.5-0.8B` vai para a `gpu:1` na primeira fala (ou carregue
    antes no Studio: **IA e modelos** → Carregar).
 2. Rode o projeto (galeria → **IA local**, ou
    `dotnet run --project host/src/ModBridge.Host -- --project host/examples/ia/02-NpcQueConversa`).

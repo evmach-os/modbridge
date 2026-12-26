@@ -4,7 +4,7 @@ using Xunit;
 namespace ModBridge.Ai.Tests.RealMotor;
 
 /// <summary>
-/// O cliente contra o motor-llm de verdade (o app <c>EvMachMotorLLM.exe</c> aberto, pipe <c>\\.\pipe\motor-llm</c>).
+/// O cliente contra o motor-llm de verdade (o app <c>MotorLLM.exe</c> aberto, pipe <c>\\.\pipe\motor-llm</c>).
 /// Pulados com o motivo quando o motor está fechado. Não carregam nem descarregam modelos (não mexem no estado do app).
 /// </summary>
 public sealed class RealMotorTests
@@ -35,7 +35,7 @@ public sealed class RealMotorTests
         {
             exists = false;
         }
-        Assert.SkipUnless(exists, "motor-llm fechado: abra o EvMachMotorLLM.exe (pipe motor-llm) para rodar estes testes.");
+        Assert.SkipUnless(exists, "motor-llm fechado: abra o MotorLLM.exe (pipe motor-llm) para rodar estes testes.");
         return MotorLlmClient.Create(LlmAddress.DefaultPipe, new LlmOptions { ClientName = "modbridge-ai-tests" });
     }
 

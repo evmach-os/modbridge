@@ -461,7 +461,7 @@ internal sealed record AiModelDto(
 internal sealed record AiGpuDto(int Index, string Name, ulong VramTotal, ulong VramFree);
 
 /// <summary>Status da IA local (<c>AiStatus</c> do Runtime) + o que o Studio sabe do executável do motor.</summary>
-/// <param name="MotorPath">Caminho conhecido do <c>EvMachMotorLLM.exe</c> (nulo = desconhecido).</param>
+/// <param name="MotorPath">Caminho conhecido do <c>MotorLLM.exe</c> (nulo = desconhecido).</param>
 /// <param name="CanStartMotor">Motor fechado e caminho conhecido: "Abrir motor-llm" funciona.</param>
 /// <param name="StartMotorWithStudio">Opção "abrir o motor-llm junto com o ModBridge".</param>
 internal sealed record AiStatusDto(

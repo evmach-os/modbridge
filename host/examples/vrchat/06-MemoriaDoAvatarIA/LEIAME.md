@@ -150,7 +150,7 @@ fato `dono`. A memória continua gravando tudo; o resumo das lembranças antigas
 
 ## Como rodar no VRChat
 
-1. Abra o **EvMachMotorLLM.exe** (o `gemma-4-E2B-it` chama ferramentas) e confira em **IA e modelos** que a IA está
+1. Abra o **MotorLLM.exe** (o `gemma-4-E2B-it` chama ferramentas) e confira em **IA e modelos** que a IA está
    ativa — sem isso, a galeria não deixa abrir este exemplo.
 2. **Ative o OSC** no VRChat: Menu de Ação (tecla **R** no desktop) → **Opções** → **OSC** → **Ativado**. Veja o
    [guia do VRChat](../../../../docs/jogos/vrchat/README.md).

@@ -349,7 +349,7 @@ internal sealed partial class StudioRpc
         {
             if (!motorPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !System.IO.File.Exists(motorPath))
             {
-                throw new StudioException($"Motor-llm não encontrado: {motorPath}. Informe o caminho do EvMachMotorLLM.exe (vazio = detectar sozinho).");
+                throw new StudioException($"Motor-llm não encontrado: {motorPath}. Informe o caminho do MotorLLM.exe (vazio = detectar sozinho).");
             }
         }
 

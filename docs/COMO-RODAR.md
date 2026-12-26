@@ -43,7 +43,7 @@ Três processos, sempre na mesma máquina (por padrão tudo escuta só em `127.0
 | Jogo com o shim | O mod do jogo (hoje só o Minecraft tem). Abre a sessão `<jogo>-<n>`. | Comandos de jogador, mundo, NPCs, companheiro, percepção e eventos. |
 | `--mock` | Jogo simulado dentro do bridge (sessão `mock-1`). | Escrever e testar scripts sem abrir jogo nenhum. |
 | `ModBridge.Host` ou ModBridge Studio | Rodam os seus scripts C#. | Executar scripts/projetos. |
-| `EvMachMotorLLM.exe` (opcional) | O **motor-llm**: roda modelos de linguagem/visão nesta máquina (pipe `motor-llm` / TCP 47950). | Só para a IA local (`ctx.Ai()`, cérebros). Sem ele tudo roda; a IA cai nas respostas reserva ([§17](#17-ia-local-motor-llm)). |
+| `MotorLLM.exe` (opcional) | O **motor-llm**: roda modelos de linguagem/visão nesta máquina (pipe `motor-llm` / TCP 47950). | Só para a IA local (`ctx.Ai()`, cérebros). Sem ele tudo roda; a IA cai nas respostas reserva ([§17](#17-ia-local-motor-llm)). |
 
 O input virtual e a captura (`input.*`, `media.*`) são do bridge e funcionam em qualquer jogo,
 **mesmo sem shim** (ver a página de cada jogo em [docs/jogos/](jogos/README.md)).
@@ -61,7 +61,7 @@ O input virtual e a captura (`input.*`, `media.*`) são do bridge e funcionam em
 | Internet no primeiro build do Studio | — | O build baixa o editor Monaco do registro npm (com hash conferido) e guarda em cache em `obj/`. |
 | Driver ViGEmBus | 1.17 ou mais novo (opcional) | Só para o controle virtual (`input.gamepad`). O bridge oferece instalar com o seu aceite ([§5](#5-primeira-execução-controle-virtual-vigembus)); o `ModBridge.exe` já leva o instalador oficial (sem internet). |
 | Python 3 | opcional | Só para regerar o modelo do companheiro do Minecraft (`blockbench/tools/`). |
-| motor-llm (`EvMachMotorLLM.exe`) + GPU | opcional | Só para a IA local ([§17](#17-ia-local-motor-llm), [IA.md](IA.md)). Os exemplos usam `gemma-4-E2B-it` (visão) e `Qwen3.5-0.8B` (rápido), um em cada placa (`gpu:0`, `gpu:1`). |
+| motor-llm (`MotorLLM.exe`) + GPU | opcional | Só para a IA local ([§17](#17-ia-local-motor-llm), [IA.md](IA.md)). Os exemplos usam `gemma-4-E2B-it` (visão) e `Qwen3.5-0.8B` (rápido), um em cada placa (`gpu:0`, `gpu:1`). |
 
 A captura de áudio só do processo do jogo (`process_only`) usa o *process loopback* do WASAPI
 (Windows 10 2004 ou mais novo); se falhar, o bridge cai para o áudio do sistema inteiro e registra
@@ -276,7 +276,7 @@ pasta lá, também usa `dados\` para as configurações e os arquivos do ModBrid
 `%TEMP%`.
 
 **Pacote completo** (`ModBridge-<versão>-completo.zip`): o ModBridge e o motor-llm (IA local, [§17](#17-ia-local-motor-llm))
-na mesma pasta. Cada um pergunta onde guardar os dados: junto do programa, os dois usam a mesma `dados\`. Os modelos de IA não vêm junto. O ModBridge acha o `EvMachMotorLLM.exe` ao lado dele;
+na mesma pasta. Cada um pergunta onde guardar os dados: junto do programa, os dois usam a mesma `dados\`. Os modelos de IA não vêm junto. O ModBridge acha o `MotorLLM.exe` ao lado dele;
 abrir o motor continua opcional, e quem não quer IA pode apagá-lo. Os nomes que cada um grava em `dados\` são diferentes.
 O `tools/publish.ps1` monta o `.zip` quando acha o motor em `../motor-llm/portable` (ou em `-MotorDir`).
 
@@ -593,7 +593,7 @@ captura. Confira `frames_written` em `GetMediaStatus` / `modbridge status`.
 
 ### IA: motor-llm fechado
 
-A barra de status do Studio (ou o log) diz "IA: motor-llm fechado": o `EvMachMotorLLM.exe` não está aberto, ou
+A barra de status do Studio (ou o log) diz "IA: motor-llm fechado": o `MotorLLM.exe` não está aberto, ou
 escuta em outro endereço. Abra o app (no Studio: bandeja → "Abrir motor-llm", quando o caminho é conhecido) ou
 aponte `MOTORLLM_ENDERECO`/`ai.address` para o endereço certo. Enquanto isso os projetos rodam normalmente: as
 chamadas `...OrDefault...` devolvem a resposta reserva e os cérebros usam o `Fallback`. Mais casos em
@@ -608,11 +608,11 @@ só em rede privada e, de preferência, só com a porta necessária.
 ## 17. IA local (motor-llm)
 
 A IA local é **opcional**: o host e o Studio pedem texto e decisões a modelos que rodam **nesta máquina**, no app
-**motor-llm** (`EvMachMotorLLM.exe`, na bandeja). Por padrão nada sai do computador; modelos online (`provedor:modelo`)
+**motor-llm** (`MotorLLM.exe`, na bandeja). Por padrão nada sai do computador; modelos online (`provedor:modelo`)
 são opcionais e só com o aceite explícito no motor ([IA.md §4.2](IA.md#42-modelos-online-opcional)). O bridge Rust
 não participa: quem fala com o motor é o host C# (`ModBridge.Llm` + `ModBridge.Ai`). Guia completo: [IA.md](IA.md).
 
-1. Abra o `EvMachMotorLLM.exe`. Ele escuta no pipe `\\.\pipe\motor-llm` e no TCP `127.0.0.1:47950`.
+1. Abra o `MotorLLM.exe`. Ele escuta no pipe `\\.\pipe\motor-llm` e no TCP `127.0.0.1:47950`.
 2. Tenha os modelos que o projeto usa. Os exemplos de `host/examples/ia/` declaram dois perfis na seção `ai` do
    `modbridge.project.json`: `visao` (`gemma-4-E2B-it`, placa `gpu:0`, carregado ao iniciar) e `rapido`
    (`Qwen3.5-0.8B`, placa `gpu:1`, com reserva em `visao`). Com uma placa só, troque `gpu:1` por `gpu:0` (ou

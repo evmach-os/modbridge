@@ -28,14 +28,29 @@ public sealed class PortablePackageTests : IDisposable
         Assert.Equal(other, MotorLocator.Find(other, exe));
 
         // a pasta foi para outro PC: o caminho gravado não existe mais
-        Assert.Equal(beside, MotorLocator.Find(@"Z:\sumiu\EvMachMotorLLM.exe", exe));
+        Assert.Equal(beside, MotorLocator.Find(@"Z:\sumiu\MotorLLM.exe", exe));
+    }
+
+    [Fact]
+    public void Motor_AcceptsTheOldName_AndPrefersTheNewOne()
+    {
+        var exe = Path.Combine(_root, "app", "ModBridge.exe");
+        var old = Write(Path.Combine(_root, "app", "EvMachMotorLLM.exe"), "x");
+        Assert.Equal(old, MotorLocator.Find(null, exe));
+        var current = Write(Path.Combine(_root, "app", "MotorLLM.exe"), "x");
+        Assert.Equal(current, MotorLocator.Find(null, exe));
+        Assert.Equal(old, MotorLocator.Find(old, exe));
+
+        // o motor foi atualizado na pasta dele: o caminho gravado tem o nome antigo, que já não existe
+        var updated = Write(Path.Combine(_root, "motor", "MotorLLM.exe"), "x");
+        Assert.Equal(updated, MotorLocator.Find(Path.Combine(_root, "motor", "EvMachMotorLLM.exe"), exe));
     }
 
     [Fact]
     public void Import_CopiesOnlyWhatIsMissing_AndKeepsTheOldFolder()
     {
         Assert.False(PortableImport.IsAvailable(New, Old));
-        Write(Path.Combine(Old, "studio.json"), """{"theme":"dark","motorLlmPath":"C:\\velho\\EvMachMotorLLM.exe"}""");
+        Write(Path.Combine(Old, "studio.json"), """{"theme":"dark","motorLlmPath":"C:\\velho\\MotorLLM.exe"}""");
         Write(Path.Combine(Old, "audio.json"), "antigo");
         Write(Path.Combine(Old, "avatares", "Lucy", "avatar.json"), "lucy");
         Write(Path.Combine(Old, "bridge.json"), "do bridge em execução");

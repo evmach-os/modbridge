@@ -224,7 +224,7 @@ O mesmo projeto também roda fora do Studio:
 
 ### IA local (motor-llm)
 
-O Studio mostra e controla a IA local ([IA.md](IA.md)); o motor (`EvMachMotorLLM.exe`) é opcional:
+O Studio mostra e controla a IA local ([IA.md](IA.md)); o motor (`MotorLLM.exe`) é opcional:
 
 - **Barra de status:** item **IA** com um ponto colorido e o modelo (ou "fechado"); o clique abre o painel **IA**.
 - **Painel IA:** as vistas **Chamadas** (o rastro de cada pedido: dá para ver exatamente o que foi ao modelo),
@@ -625,7 +625,7 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Projetos recentes | lista mantida pelo Studio |
 | Endereço do Control API | `pipe://nome` ou `tcp://host:porta` do bridge |
 | IA local (`aiEnabled`) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
-| Caminho do motor-llm (`motorLlmPath`) | caminho do `EvMachMotorLLM.exe`; preenchido sozinho quando o processo é visto |
+| Caminho do motor-llm (`motorLlmPath`) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
 | Abrir o motor com o Studio (`startMotorWithStudio`) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |
 | Abrir uma ferramenta de IA ao abrir um projeto (`autoOpenAiTool`) | nenhuma (padrão), `claude`, `codex`, `gemini`, `grok`, `code` ou `cursor` — vale quando o projeto não define `"aiTools": { "autoOpen": ... }` ([seção 11](#11-arquivos-de-ia-e-abrir-com-ia)) |
@@ -643,7 +643,7 @@ Para voltar ao padrão, feche o Studio e apague o `studio.json`.
 | Comando falha com `UNIMPLEMENTED` | O jogo da sessão não tem a capacidade | Confira as capacidades da sessão e use `Capabilities.Has(...)` |
 | Comando falha com `UNAVAILABLE` | O lado do jogo que atende aquilo está desconectado | Ex.: no Minecraft, entre num mundo |
 | Handler de evento nunca roda | Tipo de evento errado (`MB0002`), classe sem `[OnEvent]` (`MB0006`) ou a sessão não tem a capacidade do evento | Veja o painel Problemas e o catálogo em [SCRIPTS.md §7](SCRIPTS.md#7-catálogo-de-eventos) |
-| Barra de status "IA: motor-llm fechado" | O `EvMachMotorLLM.exe` não está aberto (ou escuta em outro endereço) | Abra o motor (bandeja → "Abrir motor-llm") ou confira `MOTORLLM_ENDERECO`/`ai.address`; sem ele o projeto roda com as respostas reserva ([IA.md §14](IA.md#14-solução-de-problemas)) |
+| Barra de status "IA: motor-llm fechado" | O `MotorLLM.exe` não está aberto (ou escuta em outro endereço) | Abra o motor (bandeja → "Abrir motor-llm") ou confira `MOTORLLM_ENDERECO`/`ai.address`; sem ele o projeto roda com as respostas reserva ([IA.md §14](IA.md#14-solução-de-problemas)) |
 | Na galeria, **Abrir cópia…** desligado com "Precisa da IA local ativa" | O exemplo usa a IA local (grupo IA local ou versão "com IA") e a IA está desligada ou o motor-llm fechado | Clique em **IA e modelos…** no cartão e abra o motor (ou ligue a IA); o cartão libera sozinho. Ou escolha a versão "sem IA" |
 | Cérebro não age | Está em "só registrar" (`DryRun`), parado, sem `[Brain]` (`MB0006`) ou caindo no `Fallback` | Veja a vista **Cérebros** do painel IA e as chamadas na vista **Chamadas** |
 | Erro `MB0020` ao executar ("O projeto usa o nativo …, que não foi encontrado") | O projeto usa um nativo que esta instalação do ModBridge não tem (versão antiga do app, id trocado) ou roda pelo `ModBridge.Host` sem a pasta `nativos` | Atualize o ModBridge (ou aponte `MODBRIDGE_NATIVES` para a pasta dos nativos); ou **Deixar de usar** e escolha outro |

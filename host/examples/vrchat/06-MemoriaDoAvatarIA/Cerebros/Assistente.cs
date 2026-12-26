@@ -82,7 +82,7 @@ public sealed class Assistente : Brain
         _mood = Memories.Owner(ctx).GetFact<string>(Fact.Mood);
         ctx.Log.Info(await ctx.Ai().IsAvailableAsync(ct)
             ? "IA local pronta: o assistente responde às boas-vindas, à ação conversar e ao avatar (AFK, humor, momento)."
-            : "motor-llm fechado: o assistente responde com frases prontas (abra o EvMachMotorLLM.exe para a IA).");
+            : "motor-llm fechado: o assistente responde com frases prontas (abra o MotorLLM.exe para a IA).");
     }
 
     // Só acorda com o que vale um comentário. O VRChat repete valores (ao trocar de avatar, por exemplo): só a MUDANÇA

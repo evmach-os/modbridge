@@ -36,7 +36,7 @@ no log (no máximo um por minuto).
 
 ## Como rodar
 
-1. Abra o **EvMachMotorLLM.exe**.
+1. Abra o **MotorLLM.exe**.
 2. Rode o projeto (galeria → **IA local**, ou
    `dotnet run --project host/src/ModBridge.Host -- --project host/examples/ia/03-ReacaoAoPerigo`).
 3. Leve dano: no jogo, de um mob hostil ou de uma queda; no mock, chegue perto do **Zumbi** (ele ataca). Cada

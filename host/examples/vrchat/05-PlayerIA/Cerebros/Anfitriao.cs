@@ -128,7 +128,7 @@ public sealed class Anfitriao : Brain
         Skills.Register(ctx);
         ctx.Log.Info(await ctx.Ai().IsAvailableAsync(ct)
             ? "IA local pronta: o anfitrião conversa, desempata, compõe planos e reflete (nível 4)."
-            : "motor-llm fechado: o anfitrião segue pela utilidade, com frases prontas e sem visão nem reflexão (abra o EvMachMotorLLM.exe).");
+            : "motor-llm fechado: o anfitrião segue pela utilidade, com frases prontas e sem visão nem reflexão (abra o MotorLLM.exe).");
     }
 
     protected override void Perceive(Perception p, BrainCycle cycle)
