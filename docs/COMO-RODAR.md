@@ -264,7 +264,7 @@ instalador do ViGEmBus. Na primeira execução ele se extrai (cerca de 250 MB) e
 | Modo | Como | Onde ficam os dados |
 | --- | --- | --- |
 | Normal | abra o `ModBridge.exe`: na primeira vez, ele pergunta onde guardar os dados | **`%ProgramData%\Evmach\ModBridge`** (recomendado) ou `dados\` ao lado do `.exe`; pacote extraído: `%TEMP%\.net\ModBridge` |
-| **Portátil** (pen drive, outra máquina) | deixe o **`ModBridge-portatil.cmd`** (também na release) ao lado do `.exe` e abra por ele | tudo em **`dados\`** ao lado do `.exe` (o pacote extraído em `dados\.net`) |
+| **Portátil** (pen drive, outra máquina) | deixe o **`ModBridge-portatil.cmd`** (vem no `.zip` da release) ao lado do `.exe` e abra por ele | tudo em **`dados\`** ao lado do `.exe` (o pacote extraído em `dados\.net`) |
 
 A pergunta só aparece quando não existe nem `dados\` ao lado do `.exe` nem a pasta no ProgramData. A pasta que existir é a que vale
 (primeiro a do lado); para escolher de novo, feche o app e mova ou renomeie a pasta. No ProgramData, só o seu usuário do Windows e os

@@ -1,7 +1,6 @@
 [package]
 name = "mb-shim"
 description = "ModBridge: cliente Game Link reaproveitável dos shims nativos (API C em include/mb_shim.h)"
-# A mesma do projeto (tools/versao.ps1); é a que o shim nativo informa em mb_shim_version.
 version.workspace = true
 edition.workspace = true
 license.workspace = true

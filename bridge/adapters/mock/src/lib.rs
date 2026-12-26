@@ -180,7 +180,7 @@ pub fn hello(instance_id: &str) -> Hello {
         side: Side::Both as i32,
         instance_id: instance_id.to_string(),
         capabilities: caps,
-        shim_version: env!("CARGO_PKG_VERSION").to_string(),
+        shim_version: mb_proto::BRIDGE_VERSION.to_string(),
         process_id: std::process::id(),
         extra: data([("simulated", true)]),
     }

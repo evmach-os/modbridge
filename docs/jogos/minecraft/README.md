@@ -82,8 +82,8 @@ normalmente e o mod só fica tentando reconectar (0,5 s → 5 s).
 
 O jeito normal, sem compilar nada. O `.exe` já traz o mod.
 
-1. **Baixe o ModBridge**: `ModBridge.exe` da [release mais recente](https://github.com/evmach-os/modbridge/releases/latest)
-   (para levar num pen drive, baixe também o `ModBridge-portatil.cmd` e abra por ele —
+1. **Baixe o ModBridge**: o `.zip` da [release mais recente](https://github.com/evmach-os/modbridge/releases/latest); extraia e abra o `ModBridge.exe`
+   (para levar num pen drive, abra pelo `ModBridge-portatil.cmd`, que vem junto —
    [modo portátil](../../COMO-RODAR.md#pacote-pronto-modbridgeexe-e-modo-portátil)).
 2. **Instale o Fabric Loader** no seu Minecraft: abra o instalador oficial ([fabricmc.net/use/installer](https://fabricmc.net/use/installer/)),
    escolha **Minecraft 26.4.1** e **Loader 0.20.1** (ou mais novo) e clique em **Instalar**. Ele cria o perfil

@@ -8,9 +8,10 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-verificar
   cancel-in-progress: true
 
 permissions:
@@ -55,10 +56,6 @@ jobs:
           done < <(git grep -n -o -I -E 'TODO\([^)]{0,80}\)?`?:?' -- . ':!.github/workflows/ci.yml' || true)
           echo "TODOs verificados: ${count}"
           exit "${bad}"
-
-      - name: Versão igual em todos os arquivos
-        shell: pwsh
-        run: ./tools/versao.ps1
 
   # -------------------------------------------------------------------------
   # Bridge (workspace Rust em bridge/)

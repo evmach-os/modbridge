@@ -1,6 +1,7 @@
 schema_version = "1.0.0"
 id = "mb_blender"
-version = "0.7.0"
+# O ModBridge troca pela versão dele ao instalar (docs/VERSOES.md): esta não muda.
+version = "0.0.0"
 name = "ModBridge ao vivo"
 tagline = "O ModBridge Studio modela neste Blender enquanto você acompanha"
 maintainer = "EvMach"

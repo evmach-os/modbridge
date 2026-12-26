@@ -25,10 +25,10 @@ cd games\minecraft
 gradlew runClient                 :: cliente de desenvolvimento (singleplayer = lado cliente + servidor integrado)
 gradlew runServer                 :: servidor dedicado de desenvolvimento (só o lado servidor)
 gradlew runClient -PwithFabricApi :: o mesmo, com o Fabric API no runtime de dev (testa /modbridge status)
-gradlew build                     :: gera build\libs\modbridge-0.3.6.jar
+gradlew build                     :: gera build\libs\modbridge-<versão>.jar
 ```
 
-Para instalar num Minecraft normal, copie `build\libs\modbridge-0.3.6.jar` para a pasta `mods`
+Para instalar num Minecraft normal, copie `build\libs\modbridge-<versão>.jar` para a pasta `mods`
 de uma instalação com Fabric Loader 0.20.1 (o Fabric API pode ou não estar presente).
 
 ## Configuração

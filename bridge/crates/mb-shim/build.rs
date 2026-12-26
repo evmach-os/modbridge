@@ -10,6 +10,11 @@ use std::path::PathBuf;
 const PROTO_FILES: [&str; 4] = ["common.proto", "control.proto", "coop.proto", "gamelink.proto"];
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // A versão vem da tag (docs/VERSOES.md).
+    println!("cargo:rerun-if-env-changed=MODBRIDGE_VERSAO");
+    let versao = std::env::var("MODBRIDGE_VERSAO").unwrap_or_else(|_| "0.0.0-dev".into());
+    println!("cargo:rustc-env=MB_SHIM_VERSAO={versao}");
+
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
     // bridge/crates/mb-shim -> raiz do repositório -> proto/

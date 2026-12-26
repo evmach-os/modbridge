@@ -192,32 +192,15 @@ function Find-JavaHome {
     return $null
 }
 
-function Get-GradleProperty {
-    param([string]$Name)
-    $file = Join-Path $McDir 'gradle.properties'
-    if (-not (Test-Path -LiteralPath $file)) {
-        return $null
-    }
-    $match = Select-String -LiteralPath $file -Pattern ("^\s*{0}\s*=\s*(.+?)\s*$" -f [regex]::Escape($Name)) |
-        Select-Object -First 1
-    if ($match) {
-        return $match.Matches[0].Groups[1].Value
-    }
-    return $null
-}
-
 function Find-ModJar {
     $libs = Join-Path $McDir 'build\libs'
     if (-not (Test-Path -LiteralPath $libs)) {
         throw "Pasta $libs não existe: compile o mod (sem -SkipMod) ou rode games/minecraft/gradlew.bat build."
     }
 
-    $version = Get-GradleProperty 'mod_version'
-    if ($version) {
-        $expected = Join-Path $libs "modbridge-$version.jar"
-        if (Test-Path -LiteralPath $expected) {
-            return (Get-Item -LiteralPath $expected)
-        }
+    $expected = Join-Path $libs "modbridge-$Version.jar"
+    if (Test-Path -LiteralPath $expected) {
+        return (Get-Item -LiteralPath $expected)
     }
 
     # O jar principal (sem -sources/-dev/-javadoc), o mais recente.
@@ -263,7 +246,10 @@ function Format-Size {
     return ('{0:0.0} MB' -f ($Bytes / 1MB))
 }
 
-Write-Host "ModBridge — publicação ($Configuration, compressão: $(if ($Compress) { 'ligada' } else { 'desligada' }))" -ForegroundColor White
+. (Join-Path $PSScriptRoot 'versao.ps1')
+$Version = if ($env:MODBRIDGE_VERSAO) { $env:MODBRIDGE_VERSAO } else { '0.0.0-dev' }
+
+Write-Host "ModBridge $Version — publicação ($Configuration, compressão: $(if ($Compress) { 'ligada' } else { 'desligada' }))" -ForegroundColor White
 Write-Host "    repositório: $RepoRoot"
 Write-Host "    saída:       $Output"
 
@@ -497,8 +483,7 @@ if (-not (Test-Path -LiteralPath $MotorExe)) {
 else {
     Invoke-Step 'Pacote completo (.zip com o motor-llm)' {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-        $version = ([xml](Get-Content -LiteralPath (Join-Path $RepoRoot 'host\Directory.Build.props') -Raw)).SelectSingleNode('//Version').InnerText
-        $zip = Join-Path $Output "ModBridge-$version-completo.zip"
+        $zip = Join-Path $Output "ModBridge-$Version-completo.zip"
         $files = [ordered]@{
             'ModBridge.exe' = $FinalExe
             'EvMachMotorLLM.exe' = $MotorExe

@@ -11,7 +11,7 @@ use modbridge_bridge_app::{ServeArgs, home, init_tracing, run_serve, status};
 
 /// CLI do ModBridge.
 #[derive(Debug, Parser)]
-#[command(name = "modbridge", version, about)]
+#[command(name = "modbridge", version = mb_proto::BRIDGE_VERSION, about)]
 struct Cli {
     #[command(subcommand)]
     command: CliCommand,

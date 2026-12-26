@@ -25,7 +25,8 @@ import net.minecraft.WorldVersion;
  */
 public final class ModBridgeCore {
     public static final String GAME = "minecraft";
-    public static final String SHIM_VERSION = "0.7.0";
+    /** A versão da tag, gravada pelo Gradle em {@code modbridge-versao.txt} (docs/VERSOES.md). */
+    public static final String SHIM_VERSION = readVersion();
     public static final int PROTOCOL_MAJOR = 1;
     /**
      * 1.1: CapabilitiesUpdate (ShimMessage.capabilities) e relé multiplayer (CONTRACTS.md §13);
@@ -172,6 +173,14 @@ public final class ModBridgeCore {
         }
         for (GameLinkConnection link : links) {
             link.awaitTermination(300L);
+        }
+    }
+
+    private static String readVersion() {
+        try (var in = ModBridgeCore.class.getResourceAsStream("/modbridge-versao.txt")) {
+            return in == null ? "0.0.0-dev" : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch (java.io.IOException e) {
+            return "0.0.0-dev";
         }
     }
 }

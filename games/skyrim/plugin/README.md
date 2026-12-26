@@ -22,8 +22,8 @@ games\skyrim\scripts\undeploy-dev.ps1           # apaga o que o deploy copiou e 
   `Visual Studio 18 2026`, x64, CRT estático (`/MT`, igual ao `mb-shim`). O CMake recusa configurar sem o
   `mb_shim.lib` (`-DMB_SHIM_LIB=...` para outro caminho).
 - `dist\` sai no layout da pasta do jogo (`Data\SKSE\Plugins\ModBridge.dll`, `ModBridge.toml`,
-  `ModBridge\offsets\1.7.104.toml`); o `.pdb` fica em `plugin\build\Release`. A versão (0.7.0) vai no recurso de
-  versão da DLL (`src/ModBridge.rc`).
+  `ModBridge\offsets\1.7.104.toml`); o `.pdb` fica em `plugin\build\Release`. A versão (a da tag,
+  [docs/VERSOES.md](../../../docs/VERSOES.md)) vai no recurso de versão da DLL (`src/ModBridge.rc.in`).
 - `deploy-dev.ps1` copia: `skse64_loader.exe` e `skse64_1_7_104.dll` e os `.pex` do SKSE (de `.deps\skse-dist`), tudo
   de `dist\Data` (DLL, toml, `MB_*.pex`, `ModBridge.esp`) e os avatares (`dist\avatar\meshes|textures` →
   `Data\Meshes|Textures`). Arquivo do jogo que seria sobrescrito vai antes para `<jogo>\ModBridge.deploy-backup\`;

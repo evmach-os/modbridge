@@ -31,8 +31,8 @@ pub mod v1 {
 pub use link::Link;
 
 /// Versão do mb-shim.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const VERSION_C: &CStr = match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
+pub const VERSION: &str = env!("MB_SHIM_VERSAO");
+const VERSION_C: &CStr = match CStr::from_bytes_with_nul(concat!(env!("MB_SHIM_VERSAO"), "\0").as_bytes()) {
     Ok(s) => s,
     Err(_) => panic!("versão inválida"),
 };

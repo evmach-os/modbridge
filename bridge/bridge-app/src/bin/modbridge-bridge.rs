@@ -11,7 +11,7 @@ use modbridge_bridge_app::{ServeArgs, run_serve};
 
 /// Bridge do ModBridge: Control API (gRPC) para o host e Game Link para os jogos.
 #[derive(Debug, Parser)]
-#[command(name = "modbridge-bridge", version, about)]
+#[command(name = "modbridge-bridge", version = mb_proto::BRIDGE_VERSION, about)]
 struct Cli {
     #[command(flatten)]
     serve: ServeArgs,

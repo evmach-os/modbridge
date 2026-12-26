@@ -239,8 +239,13 @@ public sealed class BlenderAgentTests
             Assert.Contains(archive.Entries, e => e.FullName == "blender_manifest.toml");
             Assert.Contains(archive.Entries, e => e.FullName == "__init__.py");
             Assert.All(archive.Entries, e => Assert.True(Path.GetExtension(e.Name) is ".py" or ".toml"));
-            // A versão é uma só (tools/versao.ps1); a do assembly não leva o sufixo de prévia.
-            Assert.Equal(typeof(BlenderLocator).Assembly.GetName().Version!.ToString(3), BlenderLocator.BundledAddonVersion()!.Split('-')[0]);
+            // A versão do add-on é a do ModBridge (docs/VERSOES.md).
+            var version = typeof(BlenderLocator).Assembly.GetName().Version!.ToString(3);
+            Assert.Equal(version, BlenderLocator.BundledAddonVersion());
+            using var manifest = new StreamReader(archive.GetEntry("blender_manifest.toml")!.Open());
+            var lines = manifest.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            Assert.Contains($"version = \"{version}\"", lines);
+            Assert.Contains("id = \"mb_blender\"", lines);
         }
         finally
         {

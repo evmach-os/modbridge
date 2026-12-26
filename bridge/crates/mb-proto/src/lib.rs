@@ -85,8 +85,11 @@ pub const PROTOCOL_MAJOR: u32 = 1;
 /// não usa as novidades).
 pub const PROTOCOL_MINOR: u32 = 11;
 
-/// Versão dos componentes Rust do ModBridge.
-pub const BRIDGE_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Versão dos componentes Rust do ModBridge: a da tag, que chega por `MODBRIDGE_VERSAO` (docs/VERSOES.md).
+pub const BRIDGE_VERSION: &str = match option_env!("MODBRIDGE_VERSAO") {
+    Some(versao) => versao,
+    None => "0.0.0-dev",
+};
 
 /// Monta a [`ProtocolVersion`](v1::ProtocolVersion) falada por este bridge.
 pub fn protocol_version() -> v1::ProtocolVersion {

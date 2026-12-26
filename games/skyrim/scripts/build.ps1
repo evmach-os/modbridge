@@ -35,6 +35,7 @@ if (Test-Path $vswhere) {
     }
 }
 if (-not (Test-Path $CMake)) { $CMake = 'cmake' }
+. (Join-Path $PSScriptRoot '..\..\..\tools\versao.ps1')
 
 if (-not $SkipShim) {
     Write-Host '== mb-shim (cargo, release)'

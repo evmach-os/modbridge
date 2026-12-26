@@ -1,0 +1,14 @@
+ModBridge
+=========
+
+1. Extraia a pasta inteira para um lugar em que você possa gravar (não em "Arquivos de Programas").
+2. Abra o ModBridge.exe. Na primeira vez, ele pergunta onde guardar os dados.
+   Para levar num pen drive, abra pelo ModBridge-portatil.cmd: tudo fica na pasta "dados", ao lado do programa.
+
+- A IA local é opcional e usa outro programa, o motor-llm: https://github.com/evmach-os/motor-llm
+- O Skyrim não vem neste pacote: é preciso compilar o plugin a partir do código-fonte.
+- Para atualizar, feche o programa e troque o .exe. Não apague a pasta dos dados.
+
+Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da Evmach Tecnologia Ltda). O que é de outros autores está em
+AVISOS-DE-TERCEIROS.md e LICENCAS-DEPENDENCIAS.txt.
+Código-fonte e ajuda: https://github.com/evmach-os/modbridge

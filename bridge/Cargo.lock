@@ -748,7 +748,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mb-adapter-bg3"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-cyberpunk"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-minecraft"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-mock"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-skyrim"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -800,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-vrchat"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "mb-adapter-witcher3"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-core",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "mb-core"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "async-trait",
  "mb-proto",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "mb-gamelink"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "bytes",
  "futures",
@@ -852,11 +852,11 @@ dependencies = [
 
 [[package]]
 name = "mb-loader"
-version = "0.7.0"
+version = "0.0.0"
 
 [[package]]
 name = "mb-media"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "mb-proto",
  "parking_lot",
@@ -872,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "mb-peer"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "if-addrs",
  "mb-proto",
@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "mb-proto"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "mb-server"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "mb-core",
  "mb-media",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "mb-shim"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "pbjson",
  "pbjson-build",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "modbridge-bridge-app"
-version = "0.7.0"
+version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",

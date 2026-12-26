@@ -61,8 +61,11 @@ public static partial class BlenderLocator
         return new BlenderInstall(path, version, hasMpfb, addon);
     }
 
-    /// <summary>A versão do add-on que vem com o ModBridge.</summary>
-    public static string? BundledAddonVersion() => ManifestVersion(Path.Combine(AuthoringTools.Blender, AddonId, "blender_manifest.toml"));
+    /// <summary>A versão do add-on que vem com o ModBridge: a do próprio ModBridge (docs/VERSOES.md). Nula = a ferramenta não veio.</summary>
+    public static string? BundledAddonVersion() =>
+        ManifestVersion(Path.Combine(AuthoringTools.Blender, AddonId, "blender_manifest.toml")) is null ? null : ProgramVersion;
+
+    private static string ProgramVersion => typeof(BlenderLocator).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     /// <summary>
     /// Instala (ou atualiza) e liga o add-on: monta o .zip da extensão e chama
@@ -96,13 +99,20 @@ public static partial class BlenderLocator
         }
     }
 
-    /// <summary>O .zip da extensão (só os .py e o manifesto).</summary>
+    /// <summary>O .zip da extensão (só os .py e o manifesto, com a versão do ModBridge).</summary>
     internal static void PackAddon(string zip)
     {
         using var archive = ZipFile.Open(zip, ZipArchiveMode.Create);
         foreach (var file in Directory.EnumerateFiles(Path.Combine(AuthoringTools.Blender, AddonId)).Where(f => Path.GetExtension(f) is ".py" or ".toml"))
         {
-            archive.CreateEntryFromFile(file, Path.GetFileName(file));
+            if (Path.GetFileName(file) != "blender_manifest.toml")
+            {
+                archive.CreateEntryFromFile(file, Path.GetFileName(file));
+                continue;
+            }
+
+            using var writer = new StreamWriter(archive.CreateEntry("blender_manifest.toml").Open());
+            writer.Write(ManifestVersionPattern().Replace(File.ReadAllText(file), $"version = \"{ProgramVersion}\"", 1));
         }
     }
 
@@ -158,6 +168,6 @@ public static partial class BlenderLocator
     [GeneratedRegex(@"\d+\.\d+(\.\d+)?")]
     private static partial Regex VersionPattern();
 
-    [GeneratedRegex("""(?m)^version\s*=\s*"([^"]+)""")]
+    [GeneratedRegex(@"(?m)^version\s*=\s*""([^""]+)""")]
     private static partial Regex ManifestVersionPattern();
 }

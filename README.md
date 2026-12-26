@@ -88,6 +88,7 @@ Edite e salve um arquivo de `host/scripts/`: o host recarrega em menos de 1 s. P
 | Documento | Conteúdo |
 | --- | --- |
 | [docs/COMO-RODAR.md](docs/COMO-RODAR.md) | Requisitos, compilação, bridge, ViGEmBus, `modbridge status`, host, Studio, benchmark, E2E, variáveis de ambiente, portas, logs, jogos sem shim, solução de problemas |
+| [docs/VERSOES.md](docs/VERSOES.md) | Como sai uma versão nova |
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Escrever scripts e projetos: `IModScript`, `ScriptContext`, eventos, ações síncronas e assíncronas, capacidades, catálogo de eventos, boas práticas |
 | [docs/STUDIO.md](docs/STUDIO.md) | Guia do ModBridge Studio: projetos, modelos, exemplos, editor, validação, autocomplete, execução, atalhos, configurações |
 | [docs/MIDIA.md](docs/MIDIA.md) | Ferramentas de mídia do bridge: prints, clipes de áudio e de vídeo, replay, privacidade |

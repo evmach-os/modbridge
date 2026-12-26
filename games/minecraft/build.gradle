@@ -4,7 +4,8 @@ plugins {
 	id 'com.google.protobuf' version '0.10.1'
 }
 
-version = project.mod_version
+// A versão vem da tag (docs/VERSOES.md).
+version = providers.environmentVariable('MODBRIDGE_VERSAO').getOrElse('0.0.0-dev')
 group = project.maven_group
 
 base {
@@ -82,7 +83,7 @@ processResources {
 	def version = project.version
 	inputs.property "version", version
 
-	filesMatching("fabric.mod.json") {
+	filesMatching(["fabric.mod.json", "modbridge-versao.txt"]) {
 		expand "version": version
 	}
 }

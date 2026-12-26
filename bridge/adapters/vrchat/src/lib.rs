@@ -260,7 +260,7 @@ pub fn hello(instance_id: &str, process_id: u32, config: &VrchatConfig, oscquery
         side: Side::Both as i32,
         instance_id: instance_id.to_string(),
         capabilities: capabilities(config, None),
-        shim_version: env!("CARGO_PKG_VERSION").to_string(),
+        shim_version: mb_proto::BRIDGE_VERSION.to_string(),
         process_id,
         extra: data([
             ("osc_active", Value::bool(false)),

@@ -13,7 +13,15 @@
 #   lados (o workspace Rust usa +crt-static).
 cmake_minimum_required(VERSION 3.24)
 
-project(ModBridgeSkse VERSION 0.7.0 LANGUAGES CXX RC)
+# A versão vem da tag (docs/VERSOES.md): "1.2.3-beta.1" inteira nos textos, 1.2.3 nos campos numéricos.
+set(MB_VERSAO "$ENV{MODBRIDGE_VERSAO}")
+if(MB_VERSAO STREQUAL "")
+	set(MB_VERSAO "0.0.0-dev")
+endif()
+if(NOT MB_VERSAO MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
+	message(FATAL_ERROR "MODBRIDGE_VERSAO: use 1.2.3 (veio '${MB_VERSAO}')")
+endif()
+project(ModBridgeSkse VERSION ${CMAKE_MATCH_0} LANGUAGES CXX RC)
 
 set(MB_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/.deps" CACHE PATH "Pasta das dependências (skse64, extern, json)")
 set(MB_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
@@ -69,12 +77,13 @@ target_link_libraries(mb_shim_api INTERFACE "${MB_SHIM_LIB}" kernel32 ntdll user
 # ---- ModBridge.dll -----------------------------------------------------------------------------------------------------
 file(GLOB MB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
 
-add_library(ModBridge SHARED ${MB_SOURCES} src/ModBridge.rc)
+configure_file(src/ModBridge.rc.in "${CMAKE_CURRENT_BINARY_DIR}/ModBridge.rc" @ONLY)
+add_library(ModBridge SHARED ${MB_SOURCES} "${CMAKE_CURRENT_BINARY_DIR}/ModBridge.rc")
 set_target_properties(ModBridge PROPERTIES OUTPUT_NAME "ModBridge")
 target_compile_features(ModBridge PRIVATE cxx_std_20)
 target_include_directories(ModBridge PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${MB_DEPS}/json")
 target_compile_definitions(ModBridge PRIVATE
-	MB_PLUGIN_VERSION_STR="${PROJECT_VERSION}"
+	MB_PLUGIN_VERSION_STR="${MB_VERSAO}"
 	MB_PLUGIN_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
 	MB_PLUGIN_VERSION_MINOR=${PROJECT_VERSION_MINOR}
 	MB_PLUGIN_VERSION_PATCH=${PROJECT_VERSION_PATCH}

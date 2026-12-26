@@ -559,12 +559,12 @@ Windows); **instalação assistida do mod** por jogo.
   `%LOCALAPPDATA%\ModBridge`, leia "a pasta de dados".
 - **Modo portátil** (`ModBridgeHome`, em `ModBridge.Runtime`): a pasta `dados` ao lado do `ModBridge.exe` vira a pasta
   de dados (define `MODBRIDGE_HOME` no processo; o bridge filho herda). `tools/ModBridge-portatil.cmd` (copiado para
-  `dist/` e anexado à release) cria a pasta e põe a extração do pacote em `dados\.net`
+  `dist/` e incluído no `.zip` da release) cria a pasta e põe a extração do pacote em `dados\.net`
   (`DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
 - O `ModBridge.Studio.csproj` inclui `$(ModBridgeBundleDir)\**` como conteúdo quando a propriedade
   é passada (sem ela, build de desenvolvimento normal).
-- `.github/workflows/release.yml`: ao publicar uma tag `v*`, roda o `publish.ps1 -Compress` e
-  anexa `ModBridge.exe` + `.sha256` à release do GitHub (no CI o tempo importa menos que o tamanho).
+- `.github/workflows/versao.yml`: uma tag `v*` testa, roda o `publish.ps1 -Compress` e publica
+  `ModBridge-<versão>-windows-x64.zip` + `SHA256SUMS.txt` ([VERSOES.md](VERSOES.md)).
 
 ### 8.2 `ModBridge.Runtime` (net10.0, Windows)
 
