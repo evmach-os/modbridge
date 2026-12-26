@@ -455,6 +455,6 @@ plugin que as frentes C, D e F.
   `PartnerSkills.Skyrim.cs` e o exemplo `05-PlayerIA`.
 - **Não medido:** consumo de rede, atraso total e qualidade dos modelos ao criar mods são estimativas até os testes.
 
-**Fora deste plano:** o modo execução e o mod compilado para mandar aos amigos ficam no 2º conjunto, a 0.8.0:
-[PLANO-EVOLUCAO-2-EXECUCAO.md](PLANO-EVOLUCAO-2-EXECUCAO.md). Para não refazer trabalho, o código novo de voz e autonomia daqui não deve
+**Fora deste plano:** o modo execução e o mod compilado para mandar aos amigos ficam para depois.
+Para não refazer trabalho, o código novo de voz e autonomia daqui não deve
 depender do Studio.
