@@ -35,6 +35,34 @@ public sealed class DiagnosticsTests
         Assert.Equal(path, error.File, ignoreCase: true);
     }
 
+    /// <summary>Num projeto em Lua ou TypeScript, o painel Problemas mostra o texto do editor, antes de salvar.</summary>
+    [Theory]
+    [InlineData("lua", ".lua", "return {")]
+    [InlineData("typescript", ".ts", "export default {")]
+    public async Task ScriptProject_ReportsUnsavedErrors(string language, string extension, string broken)
+    {
+        var dir = Directory.CreateTempSubdirectory("mb-lang-").FullName;
+        try
+        {
+            ModBridge.Scripting.ScriptProject.Create(dir, "x", null, language);
+            var path = Path.Combine(dir, "Principal", "a" + extension);
+            using var service = new LanguageService();
+            service.OpenProject(dir);
+
+            service.SetDocument(path, "\n" + broken);
+            var error = Assert.Single(await service.GetDiagnosticsAsync(path, TestUtil.Ct));
+            Assert.Equal(("MB0030", "error"), (error.Id, error.Severity));
+            Assert.Contains(await service.GetProjectDiagnosticsAsync(TestUtil.Ct), d => d.File == path);
+
+            service.SetDocument(path, ModBridge.Scripting.ProjectTemplates.Create("main", "a", null, language));
+            Assert.Empty(await service.GetProjectDiagnosticsAsync(TestUtil.Ct));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ValidCode_HasNoErrors_AndUsesGlobalUsings()
     {

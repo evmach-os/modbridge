@@ -16,6 +16,7 @@ host/examples/
 ├── geral/          API genérica: rodam em QUALQUER jogo com as capacidades usadas, e no mock
 │   ├── 01-OlaMundo ... 05-ContadorDeQuedas      simples (uma pasta/um conceito cada)
 │   └── 06-GuardaPatrulha ... 08-ArenaDeOndas    complexos (várias pastas juntas)
+├── linguagens/     os mesmos conceitos em Lua e em TypeScript (cada número tem as duas versões)
 ├── midia/          ferramentas de mídia do bridge (prints, clipes de áudio, replay) — ver docs/MIDIA.md
 ├── ia/             IA local (motor-llm): visão, conversa, decisões tipadas, cérebros — ver docs/IA.md
 │   ├── 01-OQueEstouVendo ... 03-ReacaoAoPerigo  simples

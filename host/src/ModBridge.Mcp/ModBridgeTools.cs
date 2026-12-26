@@ -33,7 +33,7 @@ public static class ModBridgeTools
             Name = "info_projeto",
             Title = "Informações do projeto",
             Description =
-                "Resumo do projeto do ModBridge: nome, versão do ModBridge, jogo, se usa um nativo (código só leitura), os .cs por " +
+                "Resumo do projeto do ModBridge: nome, versão do ModBridge, jogo, se usa um nativo (código só leitura), os arquivos de código por " +
                 "pasta-padrão (Principal, Eventos, Acoes/Sincronas, Acoes/Assincronas, Cerebros, Reflexos, Conexoes, Compartilhado), " +
                 "se está rodando agora (no Studio, em segundo plano ou por este MCP), memória, aprendizado e arquivos de IA. " +
                 "Comece por aqui.",
@@ -48,7 +48,7 @@ public static class ModBridgeTools
             Description =
                 "Compila o projeto sem rodar e devolve os diagnósticos do compilador C# (CSxxxx) e das regras do ModBridge (MBxxxx) " +
                 "— os mesmos do painel Problemas do Studio — com local arquivo:linha:coluna e como resolver. Use depois de cada " +
-                "mudança nos .cs; ok=true quando não há erros.",
+                "mudança no código; ok=true quando não há erros.",
             InputSchema = Schema(
                 ("incluir_avisos", Bool("Incluir avisos e informações, além dos erros.", true), false),
                 ("maximo", Int("Máximo de diagnósticos devolvidos (os erros primeiro).", 50, 1, 200), false)),
@@ -259,7 +259,7 @@ public static class ModBridgeTools
         }
 
         return $"Servidor do ModBridge para o projeto \"{name}\" ({context.ProjectDirectory}). Ciclo: info_projeto → " +
-               "buscar_documentacao (API e receitas desta versão) → editar os .cs → verificar_projeto até ok=true → " +
+               "buscar_documentacao (API e receitas desta versão) → editar o código → verificar_projeto até ok=true → " +
                "rodar_projeto(mock=true) → com o jogo aberto, rodar_projeto(mock=false) (ou manter_rodando=true + enviar_chat/" +
                "estado_do_jogo/ler_logs + parar_projeto). Se o projeto já estiver rodando no Studio ou em segundo plano, não rode " +
                "de novo: use ler_logs. As regras do projeto estão no AGENTS.md.";

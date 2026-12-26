@@ -197,6 +197,9 @@ public sealed class ScriptContext
     public ScriptOptions Options => _environment is ProjectHost host ? host.Project.Options : ScriptOptions.Empty;
 
     /// <summary>Ambiente de IA do host (perfis do projeto, memória de eventos). Use <c>ctx.Ai()</c> nos scripts.</summary>
+    /// <summary>Amigos na mesma sala de co-op, e as mensagens deste mod entre eles (evento <c>coop.message</c>).</summary>
+    public ScriptCoop Coop => _environment is ProjectHost host ? host.Coop : ScriptCoop.Empty;
+
     internal AiEnvironment AiEnvironment => _environment.Ai;
 
     /// <summary>

@@ -384,6 +384,9 @@ public static class EventTypes
     /// </summary>
     public const string CoopHit = "coop.hit";
 
+    /// <summary>Um amigo da sala mandou uma mensagem deste mod (<c>ctx.Coop.SendAsync</c>). Só dentro de projetos.</summary>
+    public const string CoopMessage = "coop.message";
+
     /// <summary>Ativaram algo com <c>loot_lock</c> (corpo, baú, item no chão, amigo caído). source = quem, target = o quê.</summary>
     public const string CoopLootRequested = "coop.loot_requested";
 

@@ -231,7 +231,8 @@ internal static class PathUtil
         return full.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool IsCSharp(string path) => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Código de projeto, em qualquer das linguagens.</summary>
+    public static bool IsCode(string path) => ModBridge.Scripting.ProjectLanguages.OfFile(path) is not null;
 
     public static bool SamePath(string? a, string? b) =>
         a is not null && b is not null

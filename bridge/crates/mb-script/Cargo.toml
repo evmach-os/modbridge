@@ -1,0 +1,25 @@
+[package]
+name = "mb-script"
+description = "Motor de scripts Lua, JavaScript e TypeScript: sem disco nem rede, com pausa, cancelamento e limites. Não depende do host."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib: mb_script.dll, carregada pelo host C# (include/mb_script.h); rlib: testes e uso direto em Rust.
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+mlua = { workspace = true }
+rquickjs = { workspace = true }
+oxc_allocator = { workspace = true }
+oxc_codegen = { workspace = true }
+oxc_parser = { workspace = true }
+oxc_semantic = { workspace = true }
+oxc_span = { workspace = true }
+oxc_transformer = { workspace = true }
+parking_lot = { workspace = true }
+serde_json = { workspace = true }

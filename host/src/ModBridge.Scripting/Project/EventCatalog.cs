@@ -173,6 +173,9 @@ public static class EventCatalog
         new(EventTypes.CoopGotoRequested,
             "Co-op: o jogador usou o atalho para ir até o host.",
             CapabilityNames.CoopPose, "o jogador", string.Empty, [], null),
+        new(EventTypes.CoopMessage,
+            "Co-op: um amigo da sala mandou uma mensagem deste mod. name é o assunto, value o conteúdo, peer o número e player o nome de quem mandou.",
+            null, string.Empty, string.Empty, ["name", "value", "peer", "player"], null),
     ];
 
     /// <summary>Informação de um tipo exato, ou nulo.</summary>

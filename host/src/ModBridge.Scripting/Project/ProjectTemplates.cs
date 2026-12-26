@@ -7,7 +7,7 @@ namespace ModBridge.Scripting;
 /// Modelos de arquivo para novos arquivos do projeto (STUDIO-CONTRACTS §5). O Studio e os testes usam os mesmos.
 /// O código gerado compila com os usings padrão (<see cref="ScriptCompiler.DefaultUsings"/>).
 /// </summary>
-public static class ProjectTemplates
+public static partial class ProjectTemplates
 {
     /// <summary>Ação principal (<c>Principal/</c>).</summary>
     public const string Main = "main";
@@ -33,7 +33,7 @@ public static class ProjectTemplates
     /// <summary>Compartilhado (<c>Compartilhado/</c>).</summary>
     public const string Shared = "shared";
 
-    /// <summary>Tipos de modelo aceitos por <see cref="Create"/>.</summary>
+    /// <summary>Tipos de modelo aceitos por <see cref="Create(string, string, string?)"/>.</summary>
     public static IReadOnlyList<string> Kinds { get; } = [Main, Event, SyncAction, AsyncAction, Brain, Reflex, Connection, Shared];
 
     /// <summary>
@@ -43,15 +43,19 @@ public static class ProjectTemplates
     /// <param name="className">Nome da classe (identificador C# válido; precisa ser único no projeto).</param>
     /// <param name="eventType">Para <c>event</c>: tipo ou curinga (padrão <c>"*"</c>).</param>
     /// <exception cref="ArgumentException">Tipo de modelo desconhecido ou nome de classe inválido.</exception>
-    public static string Create(string kind, string className, string? eventType = null)
+    public static string Create(string kind, string className, string? eventType = null) => Create(kind, className, eventType, ProjectLanguages.CSharp);
+
+    /// <summary>Como o outro, na linguagem do projeto (<see cref="ProjectLanguages"/>).</summary>
+    /// <exception cref="ArgumentException">Tipo de modelo desconhecido ou nome inválido.</exception>
+    public static string Create(string kind, string className, string? eventType, string language)
     {
         ArgumentNullException.ThrowIfNull(kind);
         if (!IsValidClassName(className))
         {
-            throw new ArgumentException($"'{className}' não é um nome de classe C# válido.", nameof(className));
+            throw new ArgumentException($"'{className}' não é um nome válido (letras, números e _, sem começar com número nem usar palavra reservada).", nameof(className));
         }
 
-        var text = kind switch
+        var text = language != ProjectLanguages.CSharp ? ScriptTemplate(kind, className, eventType, language == ProjectLanguages.Lua) : kind switch
         {
             Main => MainTemplate(className),
             Event => EventTemplate(className, string.IsNullOrWhiteSpace(eventType) ? "*" : eventType.Trim()),

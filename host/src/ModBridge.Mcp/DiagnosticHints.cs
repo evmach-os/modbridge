@@ -6,17 +6,20 @@ public static class DiagnosticHints
     private static readonly Dictionary<string, string> s_hints = new(StringComparer.OrdinalIgnoreCase)
     {
         // Regras do ModBridge (Studio e carga do projeto).
-        ["MB0001"] = "Classe em Eventos/<tipo>/ precisa de [OnEvent(\"<tipo>\")] com o mesmo tipo do nome da pasta (\"todos\" na pasta = \"*\" no atributo). Ajuste o atributo ou mova o arquivo para a pasta do tipo certo.",
+        ["MB0001"] = "Classe em Eventos/<tipo>/ precisa de [OnEvent(\"<tipo>\")] com o mesmo tipo do nome da pasta (\"todos\" na pasta = \"*\" no atributo). Em Lua e TypeScript, o mesmo vale para o campo event. Ajuste ou mova o arquivo para a pasta do tipo certo.",
         ["MB0002"] = "Tipo de evento fora do catálogo: use um tipo de listar_eventos (ex.: \"companion.interact\") ou um curinga (\"entity.*\", \"*\").",
-        ["MB0003"] = "ISyncAction fica em Acoes/Sincronas/ e IAsyncAction em Acoes/Assincronas/: mova o arquivo para a pasta do tipo.",
+        ["MB0003"] = "ISyncAction fica em Acoes/Sincronas/ e IAsyncAction em Acoes/Assincronas/: mova o arquivo para a pasta do tipo (em Lua e TypeScript, ou tire o campo sync).",
         ["MB0004"] = "Ação síncrona não pode esperar (await, .Result, .Wait()): troque por IAsyncAction em Acoes/Assincronas/, ou dispare sem esperar com ctx.Fire(...).",
         ["MB0005"] = "Dois [Action] ou dois [Brain] com o mesmo nome no projeto: dê nomes diferentes.",
         ["MB0006"] = "O runtime ignora esta classe: ponha o atributo exigido ([OnEvent], [Action], [Brain]) e deixe a classe public e não abstrata.",
-        ["MB0007"] = "Cérebro (derivada de Brain<T>) fica em Cerebros/: mova o arquivo.",
+        ["MB0007"] = "Cérebro fica em Cerebros/ e reflexo em Reflexos/: mova o arquivo.",
         ["MB0008"] = "Perfil de IA desconhecido: use um nome de \"ai.profiles\" do modbridge.project.json (ou \"padrao\"), ou declare o perfil lá.",
         ["MB0009"] = "WakeOn com tipo de evento desconhecido: use tipos de listar_eventos ou curinga (\"entity.*\").",
         ["MB0010"] = "Ferramentas (Tools) só valem com decisão em texto: use Brain<string>, ou tire o Tools da decisão tipada.",
         ["MB0020"] = "O projeto usa um nativo (\"nativeRef\") que esta instalação não tem: atualize o ModBridge, corrija o id ou remova o \"nativeRef\" do manifesto.",
+        ["MB0021"] = "Um projeto usa uma linguagem só (\"language\" no manifesto: csharp, lua ou typescript): tire os arquivos da outra.",
+        ["MB0030"] = "O arquivo em Lua ou TypeScript não carregou: a mensagem e a linha vêm do motor. O que não está em .modbridge/types não existe (sem io, os, npm, Node nem fetch).",
+        ["MB0031"] = "O motor de Lua e TypeScript (mb_script.dll) não abriu: reinstale o ModBridge.",
         ["MB0100"] = "A classe precisa de um construtor público sem parâmetros, e ele não pode lançar exceção (mova a inicialização para OnStart).",
         ["MB0101"] = "Não deu para carregar o código compilado: veja a mensagem (geralmente uma DLL extra ausente ou incompatível).",
         ["MB0102"] = "[Action]/[Brain] com nome vazio: informe um nome, ex.: [Action(\"seguir\")].",

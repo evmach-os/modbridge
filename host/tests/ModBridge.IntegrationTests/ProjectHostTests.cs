@@ -22,18 +22,23 @@ public sealed class ProjectHostTests
     /// (<c>minecraft/...</c>). Os de jogo também precisam rodar contra o mock sem erro de script: o que for do jogo
     /// (tipos, animações) só não tem efeito.
     /// </summary>
-    public static TheoryData<string> ExampleNames
-    {
-        get
-        {
-            var data = new TheoryData<string>();
-            foreach (var name in TestUtil.AllExampleProjects())
-            {
-                data.Add(name);
-            }
+    public static TheoryData<string> ExampleNames => Names(n => !n.StartsWith("linguagens/", StringComparison.Ordinal));
 
-            return data;
+    /// <summary>Os exemplos em Lua; os de TypeScript vêm em <see cref="TypeScriptExampleNames"/>. Separados para rodarem em paralelo.</summary>
+    public static TheoryData<string> LuaExampleNames => Names(n => n.EndsWith("-Lua", StringComparison.Ordinal));
+
+    /// <summary>Os exemplos em TypeScript.</summary>
+    public static TheoryData<string> TypeScriptExampleNames => Names(n => n.EndsWith("-TypeScript", StringComparison.Ordinal));
+
+    private static TheoryData<string> Names(Func<string, bool> filter)
+    {
+        var data = new TheoryData<string>();
+        foreach (var name in TestUtil.AllExampleProjects().Where(filter))
+        {
+            data.Add(name);
         }
+
+        return data;
     }
 
     private BridgeFixture Bridge
@@ -757,6 +762,14 @@ public sealed class ProjectHostTests
     }
 
     [Theory]
+    [MemberData(nameof(LuaExampleNames))]
+    public Task LuaExample_RunsAgainstMock(string name) => Example_BuildsAndRunsAgainstMock_WithoutErrors(name);
+
+    [Theory]
+    [MemberData(nameof(TypeScriptExampleNames))]
+    public Task TypeScriptExample_RunsAgainstMock(string name) => Example_BuildsAndRunsAgainstMock_WithoutErrors(name);
+
+    [Theory]
     [MemberData(nameof(ExampleNames))]
     public async Task Example_BuildsAndRunsAgainstMock_WithoutErrors(string name)
     {
@@ -964,6 +977,11 @@ public sealed class ProjectHostTests
         "geral/06-GuardaPatrulha" => ["connection", "async-action", "sync-action", "event"],
         "geral/07-AssistenteDeColeta" => ["main", "async-action", "event"],
         "geral/08-ArenaDeOndas" => ["main", "event", "sync-action", "async-action", "connection"],
+        // As mesmas peças do exemplo em C#.
+        _ when example.StartsWith("linguagens/0", StringComparison.Ordinal) && example[12] != '9' =>
+            ExpectedKinds("geral/" + example["linguagens/".Length..example.LastIndexOf('-')]),
+        _ when example.StartsWith("linguagens/09", StringComparison.Ordinal) => ["main", "brain"],
+        _ when example.StartsWith("linguagens/1", StringComparison.Ordinal) => ["event"],
         "minecraft/01-Movimentacao" => ["main", "async-action"],
         "minecraft/02-NpcGuarda" => ["main", "connection", "async-action", "sync-action"],
         "minecraft/03-PensarEReagir" => ["main", "event"],

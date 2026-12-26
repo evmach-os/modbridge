@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Olá, mundo (TypeScript)",
+  "description": "Em TypeScript: cumprimenta, conta os inícios e mostra o chat.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "typescript"
+}

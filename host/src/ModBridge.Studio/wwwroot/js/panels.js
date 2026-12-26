@@ -333,7 +333,7 @@ function buildConsole() {
 const LEVEL_TAG = { debug: 'DBG', info: 'INF', warning: 'AVS', error: 'ERR' };
 
 // arquivo.cs(linha,coluna)  |  arquivo.cs:line N  |  arquivo.cs:linha N
-const FILE_REF = /([A-Za-z]:\\[^\s:*?"<>|()]+?\.cs)(?:\((\d+),(\d+)\)|:(?:line|linha) (\d+))?/g;
+const FILE_REF = /([A-Za-z]:\\[^\s:*?"<>|()]+?\.(?:cs|lua|ts|js))(?:\((\d+),(\d+)\)|:(?:line|linha) (\d+))?/g;
 
 function linkify(message) {
   const parts = [];

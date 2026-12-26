@@ -150,7 +150,7 @@ public static class GameGuide
             string[] dirs;
             try
             {
-                files = Directory.GetFiles(dir, "*.cs");
+                files = [.. Directory.GetFiles(dir).Where(f => ProjectLanguages.OfFile(f) is not null)];
                 dirs = Directory.GetDirectories(dir);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

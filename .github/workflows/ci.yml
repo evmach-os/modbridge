@@ -87,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: modbridge-bridge
-          path: bridge/target/debug/modbridge-bridge.exe
+          path: |
+            bridge/target/debug/modbridge-bridge.exe
+            bridge/target/debug/mb_script.dll
           if-no-files-found: error
           retention-days: 7
 
@@ -114,6 +116,9 @@ jobs:
           $exe = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\modbridge-bridge.exe'
           if (-not (Test-Path $exe)) { throw "Executável do bridge não encontrado: $exe" }
           "MODBRIDGE_BRIDGE_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $dll = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\mb_script.dll'
+          if (-not (Test-Path $dll)) { throw "Motor de scripts não encontrado: $dll" }
+          "MODBRIDGE_SCRIPT_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - uses: actions/setup-dotnet@v5
         with:

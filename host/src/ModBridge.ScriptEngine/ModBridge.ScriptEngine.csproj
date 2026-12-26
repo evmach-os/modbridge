@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>ModBridge.ScriptEngine</RootNamespace>
+    <AssemblyName>ModBridge.ScriptEngine</AssemblyName>
+    <Description>Ponte do host com o motor de Lua, JavaScript e TypeScript (mb_script.dll).</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

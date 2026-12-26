@@ -160,7 +160,7 @@ function nativeCard(native, choose) {
   const hint = h('div', { class: 'example-ai-hint', attrs: { role: 'note' } },
     h('span', { text: 'Precisa da IA local ativa' }),
     h('button', { type: 'button', class: 'link-btn', text: 'IA e modelos…', onclick: () => openAiDialog() }));
-  const facts = [`${native.fileCount ?? 0} arquivo(s) .cs`];
+  const facts = [`${native.fileCount ?? 0} arquivo(s) de código`];
   if (native.optionCount) facts.push(`${native.optionCount} opção(ões)`);
   // Nome próprio em outros jogos (native.titles): o cartão mostra o do jogo conectado e lista os que mudam.
   const shown = nativeTitle(native, currentGame());

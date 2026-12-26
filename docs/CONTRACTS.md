@@ -72,7 +72,7 @@ passo e sem outras dependências, instalado pelo Studio só com o aceite do usu�
 | Gradle | 9.9.4 (wrapper) |
 | protobuf-java / protoc (Java) | 4.37.1 |
 | Plugin Gradle `com.google.protobuf` | 0.10.1 |
-| Rust | 1.88+ (`rust-version` do workspace; desenvolvido e verificado com 1.99), edition 2024, alvo x86_64-pc-windows-msvc |
+| Rust | 1.98+ (`rust-version` do workspace; desenvolvido e verificado com 1.99), edition 2024, alvo x86_64-pc-windows-msvc |
 | tonic / tonic-prost / tonic-prost-build | 0.14.11 |
 | prost / prost-build / prost-types | 0.14.6 |
 | protoc-bin-vendored (build do mb-proto) | 3.3.0 |
@@ -2153,6 +2153,7 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 
 | Evento | source | target | data |
 | --- | --- | --- | --- |
+| `coop.message` | — | — | só dentro de projetos, criado pelo host: `name`, `value`, `peer`, `player`. Mensagem de `ctx.Coop.SendAsync` do mesmo projeto no computador de um amigo (tópico `mod:<projeto>`, até 16 KiB e 20 por segundo) |
 | `coop.hit` | quem levou (com `guard`) | quem bateu | `amount` (antes da armadura de quem levou, se for boneco de jogador), `cause` (`attack`, `bash`, `projectile`, `magic`), `power_attack`, `sneak_attack`, `blocked` |
 | `coop.loot_requested` | quem ativou | o objeto travado | – (só se ele abriria: destrancado) |
 | `coop.item_dropped` | o jogador | o item no chão, que já nasce travado | `id`, `name`, `count`, `money`, `position` (Vec3) |

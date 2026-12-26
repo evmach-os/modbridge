@@ -214,6 +214,16 @@ export function promptDialog({ title, label, value = '', placeholder = '', okLab
 
 // ---------------------------------------------------------------- novo projeto
 
+/** Escolha da linguagem de um projeto novo (depois de criado, não muda). */
+export function languageSelect(value) {
+  const select = h('select', { class: 'input' },
+    h('option', { value: 'csharp', text: 'C#: acesso completo ao .NET' }),
+    h('option', { value: 'typescript', text: 'TypeScript ou JavaScript: só a API do jogo' }),
+    h('option', { value: 'lua', text: 'Lua: só a API do jogo' }));
+  select.value = value;
+  return select;
+}
+
 export async function newProjectDialog() {
   const recent = (state.settings.recentProjects || [])[0];
   let parent = storageGet('mb.newProjectParent', recent ? dirname(recent) : '');
@@ -221,6 +231,7 @@ export async function newProjectDialog() {
   const nameInput = h('input', { type: 'text', class: 'input', placeholder: 'Ex.: Meu companheiro', spellcheck: false });
   const descInput = h('textarea', { class: 'input', rows: 2, placeholder: 'Opcional: o que o projeto faz', spellcheck: false });
   const parentInput = h('input', { type: 'text', class: 'input', readOnly: true, value: parent, placeholder: 'Escolha uma pasta…' });
+  const languageInput = languageSelect(storageGet('mb.language', 'csharp'));
   const preview = h('div', { class: 'field-hint' });
 
   const updatePreview = () => {
@@ -243,6 +254,7 @@ export async function newProjectDialog() {
   const body = h('div', { class: 'form' },
     h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Nome do projeto' }), nameInput),
     h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Descrição' }), descInput),
+    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Linguagem' }), languageInput),
     h('div', { class: 'field' },
       h('span', { class: 'field-label', text: 'Pasta' }),
       h('div', { class: 'row' }, parentInput, h('button', { class: 'btn', type: 'button', text: 'Escolher…', onclick: pick }))),
@@ -261,7 +273,7 @@ export async function newProjectDialog() {
           if (!parent) return 'Escolha a pasta onde o projeto será criado.';
           return true;
         },
-        value: () => ({ parentDirectory: parent, name: nameInput.value.trim(), description: descInput.value.trim() }),
+        value: () => ({ parentDirectory: parent, name: nameInput.value.trim(), description: descInput.value.trim(), language: languageInput.value }),
       },
       { label: 'Cancelar', value: null },
     ],
@@ -269,6 +281,7 @@ export async function newProjectDialog() {
 
   if (result) {
     storageSet('mb.newProjectParent', result.parentDirectory);
+    storageSet('mb.language', result.language);
   }
 
   return result;
@@ -330,6 +343,7 @@ export async function newFileDialog(preset = {}) {
   let kind = kinds.some((k) => k.kind === preset.kind) ? preset.kind : 'event';
   let eventType = preset.eventType || '';
   let classNameEdited = false;
+  const language = (state.project && state.project.language) || 'csharp';
 
   const classInput = h('input', { type: 'text', class: 'input', spellcheck: false });
   const preview = h('div', { class: 'field-hint mono' });
@@ -349,7 +363,7 @@ export async function newFileDialog(preset = {}) {
 
   const updatePreview = () => {
     const name = classInput.value.trim() || '<Classe>';
-    preview.textContent = `Arquivo: ${folderFor()}/${name}.cs`;
+    preview.textContent = `Arquivo: ${folderFor()}/${name}${{ lua: '.lua', typescript: '.ts' }[language] || '.cs'}`;
   };
 
   const suggest = () => {
@@ -470,7 +484,7 @@ export async function newFileDialog(preset = {}) {
     h('div', { class: 'field-label', text: 'O que você quer criar?' }),
     kindList,
     eventSection,
-    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Nome da classe' }), classInput),
+    h('label', { class: 'field' }, h('span', { class: 'field-label', text: language === 'csharp' ? 'Nome da classe' : 'Nome do arquivo' }), classInput),
     preview);
 
   return modal({
@@ -489,7 +503,7 @@ export async function newFileDialog(preset = {}) {
         primary: true,
         validate: () => {
           const name = classInput.value.trim();
-          if (!isIdentifier(name)) return 'Nome de classe inválido: use letras, números e _ (sem começar com número).';
+          if (!isIdentifier(name)) return 'Nome inválido: use letras, números e _ (sem começar com número).';
           if (kind === 'event' && !eventType) return 'Escolha o tipo de evento.';
           return true;
         },
@@ -631,7 +645,7 @@ function exampleCard(ex, choose, openAi) {
     nameEl.textContent = selected.name || ex.name;
     idEl.textContent = selected.id;
     summaryEl.textContent = selected.summary || selected.description || '';
-    filesEl.textContent = `${selected.fileCount ?? 0} arquivo(s) .cs`;
+    filesEl.textContent = `${selected.fileCount ?? 0} arquivo(s) de código`;
     aiBadge.hidden = !selected.requiresAi;
     segButtons.forEach((button, i) => {
       const active = versions[i] === selected;

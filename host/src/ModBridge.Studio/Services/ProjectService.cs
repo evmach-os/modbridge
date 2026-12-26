@@ -14,10 +14,10 @@ namespace ModBridge.Studio.Services;
 /// </summary>
 internal sealed class ProjectService : IDisposable
 {
-    /// <summary>Extensões listadas no explorador (os .cs entram na compilação; os outros são só editáveis).</summary>
+    /// <summary>Extensões listadas no explorador (o código entra no projeto; os outros são só editáveis).</summary>
     private static readonly HashSet<string> s_listedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".cs", ".json", ".md", ".txt",
+        ".cs", ".lua", ".ts", ".js", ".json", ".md", ".txt",
     };
 
     private static readonly HashSet<string> s_hiddenDirectories = new(StringComparer.OrdinalIgnoreCase)
@@ -120,13 +120,27 @@ internal sealed class ProjectService : IDisposable
 
         // Arquivos de IA: cria se faltar, regera se a versão/jogo/exe/pasta/nativo mudou (antes do watcher: não é mudança externa).
         await Task.Run(() => AiFiles.EnsureOnOpen(project), CancellationToken.None);
+        await Task.Run(() => WriteEditorTypes(project), CancellationToken.None);
         StartWatcher(full);
         _settings.AddRecent(full);
         _console.Info("studio", $"Projeto aberto: {project.Manifest.Name} ({full})");
         return BuildInfo(project, full);
     }
 
-    public Task<ProjectInfoDto> CreateAsync(string parentDirectory, string name, string? description, CancellationToken ct)
+    // Só ajuda outros editores: sem conseguir gravar, o projeto abre igual.
+    private void WriteEditorTypes(ScriptProject project)
+    {
+        try
+        {
+            EditorTypes.Write(project);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _console.Info("studio", $"Os tipos para outros editores não foram gravados: {ex.Message}");
+        }
+    }
+
+    public Task<ProjectInfoDto> CreateAsync(string parentDirectory, string name, string? description, string? language, CancellationToken ct)
     {
         name = (name ?? string.Empty).Trim();
         if (name.Length == 0)
@@ -152,7 +166,7 @@ internal sealed class ProjectService : IDisposable
 
         try
         {
-            ScriptProject.Create(directory, name, string.IsNullOrWhiteSpace(description) ? null : description.Trim());
+            ScriptProject.Create(directory, name, string.IsNullOrWhiteSpace(description) ? null : description.Trim(), language);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
@@ -280,7 +294,7 @@ internal sealed class ProjectService : IDisposable
         if (!ProjectTemplates.IsValidClassName(className))
         {
             throw new StudioException(
-                $"'{className}' não é um nome de classe válido: use letras, números e _ (sem começar com número nem usar palavra reservada).");
+                $"'{className}' não é um nome válido: use letras, números e _ (sem começar com número nem usar palavra reservada).");
         }
 
         string? type = null;
@@ -293,24 +307,27 @@ internal sealed class ProjectService : IDisposable
             }
         }
 
+        var language = Current?.Language ?? ProjectLanguages.CSharp;
+        var fileName = className + ProjectLanguages.DefaultExtension(language);
         var folder = Path.Combine(root, EventSafeFolder(kind, type).Replace('/', Path.DirectorySeparatorChar));
-        var path = Path.Combine(folder, className + ".cs");
+        var path = Path.Combine(folder, fileName);
         if (File.Exists(path))
         {
             throw new StudioException($"Já existe {Path.GetRelativePath(root, path)}.");
         }
 
-        var duplicate = FindFileByName(root, className + ".cs");
+        // Em Lua e TypeScript cada arquivo é um módulo: o nome pode se repetir em outra pasta.
+        var duplicate = language == ProjectLanguages.CSharp ? FindFileByName(root, fileName) : null;
         if (duplicate is not null)
         {
             throw new StudioException(
-                $"Já existe um arquivo {className}.cs no projeto ({Path.GetRelativePath(root, duplicate)}). As classes de um projeto compilam juntas: escolha outro nome.");
+                $"Já existe um arquivo {fileName} no projeto ({Path.GetRelativePath(root, duplicate)}). As classes de um projeto compilam juntas: escolha outro nome.");
         }
 
         string text;
         try
         {
-            text = ProjectTemplates.Create(kind, className, type);
+            text = ProjectTemplates.Create(kind, className, type, language);
         }
         catch (ArgumentException ex)
         {
@@ -524,8 +541,9 @@ internal sealed class ProjectService : IDisposable
             NativesService.Describe(project),
             origin is null ? null : new NativeOriginDto(origin.Id, origin.Version),
             project.OptionDefinitions.Count,
-            !project.IsLinked && !files.Any(f => !f.Native && PathUtil.IsCSharp(f.Path)),
-            StateDirectoryOf(project));
+            !project.IsLinked && !files.Any(f => !f.Native && PathUtil.IsCode(f.Path)),
+            StateDirectoryOf(project),
+            project.Language);
     }
 
     /// <summary>

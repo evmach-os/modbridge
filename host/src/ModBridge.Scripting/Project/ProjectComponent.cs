@@ -124,7 +124,7 @@ internal sealed class ProjectComponent
         });
         _cts = new CancellationTokenSource();
         _context = new ScriptContext(host, DisplayName, FilePath, version, state, log, _cts.Token, ReportError, actions, brains, reflexes: reflexes, plans: plans);
-        if (plan.Brain is { } spec && instance is IBrainDriver driver)
+        if (plan.Brain is { } spec && ((instance as Lang.LangComponent)?.Brain ?? instance as IBrainDriver) is { } driver)
         {
             _brain = new BrainRunner(host, this, spec, driver, log);
         }
@@ -385,6 +385,9 @@ internal sealed class ProjectComponent
 
         return Volatile.Read(ref _context)?.Commands.HasRunning ?? false;
     }
+
+    /// <summary>Tem um tratador para este tipo exato de evento?</summary>
+    internal bool Handles(string eventType) => IsHandler && _patterns.Any(p => p.Pattern == eventType);
 
     private bool MatchesPatterns(GameEvent e)
     {

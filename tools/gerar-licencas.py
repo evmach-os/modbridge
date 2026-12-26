@@ -46,6 +46,13 @@ def fixa(*nomes):
     return [limpar((FIXAS / f"{n}.txt").read_bytes()) for n in nomes]
 
 
+# o mesmo para o cargo: começo do nome -> os textos
+CARGO_FIXAS = {
+    "mlua": ["mlua"], "rquickjs": ["rquickjs"], "vsimd": ["simd"], "base64-simd": ["simd"],
+    "oxc-browserslist": ["oxc-browserslist"], "oxc_": ["oxc", "oxc-terceiros"],
+}
+
+
 def do_cargo():
     d = rodar(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"], CARGO)
     pacotes = {p["id"]: p for p in d["packages"]}
@@ -61,7 +68,8 @@ def do_cargo():
     for i in vistos - set(d["workspace_members"]):
         p = pacotes[i]
         yield p["name"], p["version"], p["license"] or "ver o texto", p["repository"] or "", textos(pathlib.Path(p["manifest_path"]).parent) or (
-            fixa(p["name"]) if (FIXAS / f"{p['name']}.txt").exists() else [])
+            fixa(p["name"]) if (FIXAS / f"{p['name']}.txt").exists() else
+            next((fixa(*t) for c, t in CARGO_FIXAS.items() if p["name"].startswith(c)), []))
 
 
 # começo do nome no NuGet -> o texto em tools/licencas, para os pacotes que não o trazem
@@ -115,6 +123,9 @@ def outros():
     yield ("ViGEmBus (driver do controle virtual)", re.search(r"ViGEmBus_([\d.]+)_", driver)[1], "BSD-3-Clause",
            "https://github.com/nefarius/ViGEmBus", fixa("vigembus"))
     yield "Silero VAD", "", "MIT", "https://github.com/snakers4/silero-vad", textos(CARGO / "crates/mb-media/assets/silero-vad")
+    # os dois motores de script vão compilados dentro do mb_script.dll
+    yield "Lua", "5.4", "MIT", "https://www.lua.org", fixa("lua")
+    yield "QuickJS-ng", "", "MIT", "https://github.com/quickjs-ng/quickjs", fixa("quickjs")
     yield "Biblioteca padrão do Rust", "", "MIT OR Apache-2.0", "https://github.com/rust-lang/rust", fixa("rust", "rust-direitos")
 
 

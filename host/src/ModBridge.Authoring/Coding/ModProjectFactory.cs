@@ -14,8 +14,9 @@ public static class ModProjectFactory
     /// <param name="parent">Pasta onde o projeto nasce.</param>
     /// <param name="folderName">Nome da pasta (repetido vira "... (2)").</param>
     /// <param name="exampleDirectory">O exemplo a copiar (nulo = projeto vazio).</param>
+    /// <param name="language">Linguagem do projeto vazio (nulo = C#).</param>
     /// <exception cref="AuthoringException">Pasta inexistente, dentro do exemplo, ou falha ao gravar.</exception>
-    public static string Create(ModCard card, string parent, string folderName, string? exampleDirectory)
+    public static string Create(ModCard card, string parent, string folderName, string? exampleDirectory, string? language = null)
     {
         if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent))
         {
@@ -39,10 +40,10 @@ public static class ModProjectFactory
         {
             if (exampleDirectory is null)
             {
-                ScriptProject.Create(target, card.Name, card.Summary);
-                var main = Path.Combine(target, ProjectTemplates.FolderFor(ProjectTemplates.Main), "Main.cs");
+                var code = ScriptProject.Create(target, card.Name, card.Summary, language).Language;
+                var main = Path.Combine(target, ProjectTemplates.FolderFor(ProjectTemplates.Main), "Main" + ProjectLanguages.DefaultExtension(code));
                 Directory.CreateDirectory(Path.GetDirectoryName(main)!);
-                File.WriteAllText(main, ProjectTemplates.Create(ProjectTemplates.Main, "Main"), new UTF8Encoding(false));
+                File.WriteAllText(main, ProjectTemplates.Create(ProjectTemplates.Main, "Main", null, code), new UTF8Encoding(false));
             }
             else
             {
@@ -73,7 +74,7 @@ public static class ModProjectFactory
     }
 
     /// <summary>O primeiro pedido para a IA de programação, com o cartão aprovado.</summary>
-    public static string BuildPrompt(ModCard card, string request)
+    public static string BuildPrompt(ModCard card, string request, string? language = null)
     {
         var text = new StringBuilder();
         text.Append("Transforme este projeto no mod \"").Append(card.Name).Append("\" para o jogo ").Append(card.GameTitle).AppendLine(".");
@@ -100,7 +101,7 @@ public static class ModProjectFactory
         }
 
         text.AppendLine(card.ExampleId is null
-            ? "O projeto está vazio, só com Principal/Main.cs."
+            ? $"O projeto está vazio, só com Principal/Main{ProjectLanguages.DefaultExtension(ProjectLanguages.Normalize(language) ?? ProjectLanguages.CSharp)}."
             : $"O projeto é uma cópia do exemplo {card.ExampleId}: aproveite o que serve e mude o resto. O que sobrar do exemplo não pode continuar agindo no jogo: deixe o arquivo só com um comentário.");
         text.AppendLine("Reescreva o LEIAME.md em poucas linhas: o que o mod faz e como testar.");
         text.Append("Registre com ctx.Log o que o mod decide: é por aí que os erros são achados depois. ");

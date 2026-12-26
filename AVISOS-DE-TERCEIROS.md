@@ -20,6 +20,7 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | Microsoft.Data.Sqlite (Microsoft) e SQLitePCLRaw | memória dos personagens | MIT e Apache-2.0 |
 | SQLite | memória dos personagens | domínio público |
 | Microsoft WebView2 SDK | a janela do Studio | BSD de 3 cláusulas |
+| Lua (PUC-Rio), QuickJS-ng e oxc | projetos em Lua e TypeScript | MIT |
 | Monaco Editor (Microsoft) | o editor do Studio | MIT |
 | gRPC para .NET e Protocol Buffers (Google e autores do gRPC) | comunicação | Apache-2.0 e BSD de 3 cláusulas |
 | protobuf-java (Google) | mod do Minecraft | BSD de 3 cláusulas |

@@ -17,9 +17,10 @@ public sealed class ProjectSandbox
 
     internal const int MaxListed = 600;
     private const string DocsFolder = ".modbridge";
+    private static readonly string[] s_docs = ["ai", "types"];
     private const string Manifest = "modbridge.project.json";
 
-    private static readonly HashSet<string> s_extensions = new(StringComparer.OrdinalIgnoreCase) { ".cs", ".md", ".txt", ".json" };
+    private static readonly HashSet<string> s_extensions = new(StringComparer.OrdinalIgnoreCase) { ".cs", ".lua", ".ts", ".js", ".md", ".txt", ".json" };
     private static readonly HashSet<string> s_blockedFolders = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules" };
 
     private static readonly HashSet<string> s_devices = new(StringComparer.OrdinalIgnoreCase)
@@ -56,12 +57,13 @@ public sealed class ProjectSandbox
     /// <summary>Os arquivos do projeto que a IA pode ler (sem a documentação gerada), com <c>/</c>.</summary>
     public IReadOnlyList<string> List() => Enumerate(Root, docs: false);
 
-    /// <summary>A documentação gerada para as IAs (<c>.modbridge/ai</c>), com <c>/</c>.</summary>
+    /// <summary>A documentação gerada para as IAs e os tipos dos scripts (<c>.modbridge/ai</c> e <c>types</c>), com <c>/</c>.</summary>
     public IReadOnlyList<string> ListDocs()
     {
         var parent = Path.Combine(Root, DocsFolder);
-        var docs = Path.Combine(parent, "ai");
-        return Directory.Exists(docs) && !IsLink(parent) && !IsLink(docs) ? Enumerate(docs, docs: true) : [];
+        return IsLink(parent)
+            ? []
+            : s_docs.Select(d => Path.Combine(parent, d)).Where(d => Directory.Exists(d) && !IsLink(d)).SelectMany(d => Enumerate(d, docs: true)).ToList();
     }
 
     private List<string> Enumerate(string start, bool docs)
@@ -161,7 +163,7 @@ public sealed class ProjectSandbox
         var path = string.Join('/', segments);
         var isDocs = segments.Length > 2
                      && segments[0].Equals(DocsFolder, StringComparison.OrdinalIgnoreCase)
-                     && segments[1].Equals("ai", StringComparison.OrdinalIgnoreCase);
+                     && s_docs.Contains(segments[1], StringComparer.OrdinalIgnoreCase);
         if (isDocs ? write : segments.Any(s => s.StartsWith('.')))
         {
             throw new AuthoringException($"\"{path}\" é uma pasta ou arquivo interno: a IA não {(write ? "grava" : "lê")} ali.");
@@ -174,7 +176,7 @@ public sealed class ProjectSandbox
 
         if (!s_extensions.Contains(Path.GetExtension(segments[^1])))
         {
-            throw new AuthoringException($"A IA só {(write ? "grava" : "lê")} arquivos .cs, .md, .txt e .json (pedido: {path}).");
+            throw new AuthoringException($"A IA só {(write ? "grava" : "lê")} arquivos .cs, .lua, .ts, .js, .md, .txt e .json (pedido: {path}).");
         }
 
         if (write && segments[^1].Equals(Manifest, StringComparison.OrdinalIgnoreCase))

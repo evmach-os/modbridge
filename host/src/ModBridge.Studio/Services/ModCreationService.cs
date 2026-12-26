@@ -194,7 +194,7 @@ internal sealed class ModCreationService : IAsyncDisposable
         _work = "criacao";
         try
         {
-            return await CreateAsync(card, p.Directory, ct);
+            return await CreateAsync(card, p.Directory, p.Language, ct);
         }
         finally
         {
@@ -202,11 +202,17 @@ internal sealed class ModCreationService : IAsyncDisposable
         }
     }
 
-    private async Task<ProjectInfoDto> CreateAsync(ModCard card, string? parent, CancellationToken ct)
+    private async Task<ProjectInfoDto> CreateAsync(ModCard card, string? parent, string? language, CancellationToken ct)
     {
+        // Os exemplos são em C#: em outra linguagem o mod começa vazio.
+        if (ProjectLanguages.Normalize(language) is ProjectLanguages.Lua or ProjectLanguages.TypeScript)
+        {
+            card = card with { ExampleId = null, ExampleName = null };
+        }
+
         var source = card.ExampleId is null ? null : _examples.SourceFor(card.ExampleId, aiActive: true);
         var target = await Task.Run(
-            () => ModProjectFactory.Create(card, _examples.EnsureOutside(parent), ProjectService.ToFolderName(card.Name), source), ct);
+            () => ModProjectFactory.Create(card, _examples.EnsureOutside(parent), ProjectService.ToFolderName(card.Name), source, language), ct);
         var mod = new ModFile { Request = _request, Card = card };
         Save(target, mod);
         await Task.Run(
@@ -221,7 +227,7 @@ internal sealed class ModCreationService : IAsyncDisposable
     private Task<ModStateDto> WriteAsync(ModPlayParams p) => WorkAsync("codigo", ct =>
     {
         var mod = RequireMod();
-        return CodeAsync(ModProjectFactory.BuildPrompt(mod.Card, mod.Request), "Primeira versão", p.Profile, p.Model, ct);
+        return CodeAsync(ModProjectFactory.BuildPrompt(mod.Card, mod.Request, _projects.Current?.Language), "Primeira versão", p.Profile, p.Model, ct);
     });
 
     private Task<ModStateDto> FixAsync(ModTextParams p) => WorkAsync("codigo", ct =>

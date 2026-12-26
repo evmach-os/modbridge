@@ -223,7 +223,7 @@ internal sealed class McpRun
     private const int MaxErrors = 20;
 
     private static readonly Regex s_stackLocation = new(
-        @"(?:\bin|\bem) (?<file>[^\r\n]+?\.cs):(?:line|linha) (?<line>\d+)",
+        @"(?:\bin|\bem) (?<file>[^\r\n]+?\.cs):(?:line|linha) (?<line>\d+)|(?<file>[^\s:""<>|?*]+\.(?:lua|ts|js)):(?<line>\d+)",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private readonly McpProjectContext _context;

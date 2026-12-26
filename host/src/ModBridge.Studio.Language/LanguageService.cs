@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
+using ModBridge.Scripting;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Classification;
 using Microsoft.CodeAnalysis.Completion;
@@ -49,6 +50,7 @@ public sealed class LanguageService : IDisposable
     private readonly ProjectAiProfiles _aiProfiles = new();
     private ProjectId _projectId;
     private ProjectId? _metadataProjectId;
+    private readonly Dictionary<string, string> _scripts = new(StringComparer.OrdinalIgnoreCase); // Lua, TypeScript e JavaScript
     private string? _projectRoot;
     private bool _completionEnabled;
     private CompletionService? _completionService;
@@ -180,11 +182,18 @@ public sealed class LanguageService : IDisposable
             files.Add((path, ReadFile(path)));
         }
 
+        var scripts = ScriptProject.EnumerateSourceFiles(root, [".lua", ".ts", ".js"]).Select(p => (Path: ProjectLayout.NormalizePath(p), Text: ReadFile(p))).ToList();
+
         lock (_gate)
         {
             ThrowIfDisposed();
             _completionCache = null;
             _projectId = CreateProject(root, files);
+            _scripts.Clear();
+            foreach (var (path, text) in scripts)
+            {
+                _scripts[path] = text;
+            }
         }
 
         _aiProfiles.Reset(root);
@@ -198,6 +207,7 @@ public sealed class LanguageService : IDisposable
             ThrowIfDisposed();
             _completionCache = null;
             _projectId = CreateProject(null, []);
+            _scripts.Clear();
         }
 
         _aiProfiles.Reset(null);
@@ -230,6 +240,16 @@ public sealed class LanguageService : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
+            if (IsScript(fullPath))
+            {
+                if (_projectRoot is { } root && !ScriptProject.IsExcludedPath(root, fullPath))
+                {
+                    _scripts[fullPath] = text ?? string.Empty;
+                }
+
+                return;
+            }
+
             if (_documents.TryGetValue(fullPath, out var id))
             {
                 var solution = _workspace.CurrentSolution.WithDocumentText(id, sourceText, PreservationMode.PreserveIdentity);
@@ -258,6 +278,7 @@ public sealed class LanguageService : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
+            _scripts.Remove(fullPath);
             if (_documents.Remove(fullPath, out var id))
             {
                 Apply(_workspace.CurrentSolution.RemoveDocument(id));
@@ -282,6 +303,11 @@ public sealed class LanguageService : IDisposable
         lock (_gate)
         {
             ThrowIfDisposed();
+            if (_scripts.Remove(oldFull, out var script) && IsScript(newFull))
+            {
+                _scripts[newFull] = script;
+            }
+
             if (!_documents.TryGetValue(oldFull, out var id))
             {
                 return;
@@ -349,6 +375,12 @@ public sealed class LanguageService : IDisposable
     /// <summary>Diagnósticos do documento: erros/avisos do compilador (os mesmos do runtime) + regras MB (§6).</summary>
     public async Task<IReadOnlyList<DiagnosticInfo>> GetDiagnosticsAsync(string path, CancellationToken ct = default)
     {
+        if (IsScript(path))
+        {
+            var full = ProjectLayout.NormalizePath(path);
+            return (await CheckScriptsAsync(ct).ConfigureAwait(false) ?? []).Where(d => string.Equals(d.File, full, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
         var (document, root) = GetDocumentSnapshotWithRoot(path);
         if (document is null)
         {
@@ -377,6 +409,11 @@ public sealed class LanguageService : IDisposable
     /// <summary>Diagnósticos do projeto inteiro (todos os documentos).</summary>
     public async Task<IReadOnlyList<DiagnosticInfo>> GetProjectDiagnosticsAsync(CancellationToken ct = default)
     {
+        if (await CheckScriptsAsync(ct).ConfigureAwait(false) is { } scripts)
+        {
+            return scripts;
+        }
+
         Project? project;
         string? root;
         DocumentId? globalUsingsId;
@@ -426,6 +463,51 @@ public sealed class LanguageService : IDisposable
         }
 
         return Sort(result);
+    }
+
+    private static bool IsScript(string path) => ProjectLanguages.OfFile(path) is ProjectLanguages.Lua or ProjectLanguages.TypeScript;
+
+    /// <summary>Confere um projeto em Lua ou TypeScript; nulo = é um projeto em C#, sem arquivos das outras linguagens.</summary>
+    private async Task<IReadOnlyList<DiagnosticInfo>?> CheckScriptsAsync(CancellationToken ct)
+    {
+        string? root;
+        Dictionary<string, string> files;
+        lock (_gate)
+        {
+            ThrowIfDisposed();
+            if (_scripts.Count == 0 || _projectRoot is null)
+            {
+                return null;
+            }
+
+            root = _projectRoot;
+            files = new Dictionary<string, string>(_scripts, StringComparer.OrdinalIgnoreCase);
+        }
+
+        return await Task.Run(
+            () =>
+            {
+                ScriptProject project;
+                try
+                {
+                    project = ScriptProject.Load(root);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+
+                return Sort(ScriptProjectCheck.Check(project, files).Select(d => new DiagnosticInfo(
+                    d.FilePath ?? string.Empty,
+                    d.Id,
+                    d.Severity switch { ScriptDiagnosticSeverity.Error => "error", ScriptDiagnosticSeverity.Warning => "warning", _ => "info" },
+                    d.Message,
+                    Math.Max(1, d.Line),
+                    Math.Max(1, d.Column),
+                    Math.Max(1, d.Line),
+                    Math.Max(1, d.Column) + 1)).ToList());
+            },
+            ct).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------ formatação

@@ -15,11 +15,14 @@
   <ItemGroup>
     <!-- Testes do aprendizado (pacote do Minecraft): leem a declaração montada (ReflexBuilder.Build). -->
     <InternalsVisibleTo Include="ModBridge.IntegrationTests" />
+    <InternalsVisibleTo Include="ModBridge.Studio.Language" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ModBridge.Sdk\ModBridge.Sdk.csproj" />
     <ProjectReference Include="..\ModBridge.Llm\ModBridge.Llm.csproj" />
+    <!-- Projetos em Lua, JavaScript e TypeScript (mb_script.dll). -->
+    <ProjectReference Include="..\ModBridge.ScriptEngine\ModBridge.ScriptEngine.csproj" />
     <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
     <ProjectReference Include="..\ModBridge.Voxels\ModBridge.Voxels.csproj" />
     <!-- Memória persistente de personagem (ctx.Memory): JSON ou SQLite. -->

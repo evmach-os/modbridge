@@ -147,7 +147,7 @@ internal static class ProjectInspector
 
         result["aprendizado"] = reflexes;
         result["proximosPassos"] =
-            "buscar_documentacao para a API e as receitas; edite os .cs; verificar_projeto; rodar_projeto(mock=true); " +
+            "buscar_documentacao para a API e as receitas; edite o código; verificar_projeto; rodar_projeto(mock=true); " +
             "com o jogo aberto, rodar_projeto(mock=false) — ou, se ele já roda no Studio, ler_logs.";
         return result;
     }

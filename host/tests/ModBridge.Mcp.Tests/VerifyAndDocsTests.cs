@@ -1,3 +1,4 @@
+using ModBridge.Scripting;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -36,6 +37,27 @@ public sealed class VerifyAndDocsTests
         Assert.Contains("naoExiste", error["mensagem"]?.GetValue<string>(), StringComparison.Ordinal);
         Assert.False(string.IsNullOrWhiteSpace(error["comoResolver"]?.GetValue<string>()));
         Assert.Contains("Corrija", result["proximoPasso"]?.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("lua", "return component({\n  onStart = function(ctx)\n    ctx.log.info('oi'\n  end,\n})")]
+    [InlineData("typescript", "export default component({\n  onStart(ctx) {\n    ctx.log.info('oi';\n  },\n});")]
+    public async Task VerificarProjeto_ReportsScriptErrors(string language, string broken)
+    {
+        using var project = new TempProject(language: language);
+        var file = "Principal/main" + ProjectLanguages.DefaultExtension(language);
+        project.Write(file, broken);
+        await using var server = project.Server();
+
+        var (_, result) = await McpTest.CallAsync(server.Protocol, "verificar_projeto");
+        Assert.False(result["ok"]!.GetValue<bool>());
+        var error = Assert.Single(result["diagnosticos"]!.AsArray(), d => d!["codigo"]?.GetValue<string>() == "MB0030")!;
+        Assert.StartsWith(file + ":", error["local"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.False(string.IsNullOrWhiteSpace(error["comoResolver"]?.GetValue<string>()));
+
+        project.Write(file, ProjectTemplates.Create(ProjectTemplates.Main, "main", null, language));
+        (_, result) = await McpTest.CallAsync(server.Protocol, "verificar_projeto");
+        Assert.True(result["ok"]!.GetValue<bool>(), result.ToJsonString());
     }
 
     [Fact]

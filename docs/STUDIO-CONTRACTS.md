@@ -1,6 +1,6 @@
 # ModBridge Studio — Contratos
 
-Contrato entre as partes do **ModBridge Studio** (IDE para escrever as interações em C#): o modo
+Contrato entre as partes do **ModBridge Studio** (IDE para escrever as interações em C#, Lua ou TypeScript): o modo
 projeto do `ModBridge.Scripting`, os serviços de linguagem (`ModBridge.Studio.Language`) e o app
 (`ModBridge.Studio`). Complementa o [CONTRACTS.md](CONTRACTS.md); a IA local (motor-llm, cérebros, painel IA)
 tem contrato próprio em [IA-CONTRACTS.md](IA-CONTRACTS.md). Mudou algo aqui? Atualize todos os lados.
@@ -309,7 +309,8 @@ public sealed record MetadataDocumentInfo(string Path, string Title, string Text
 Cores: **só** pela classificação do Roslyn (`Classifier`). Palavra-chave contextual (`var`, `async`,
 `await`, `value`, `record`, `get`, `set`, `init`, `yield`, `nameof`, `where`...) só é colorida quando
 o compilador a classifica como palavra-chave naquele ponto. No editor, o tokenizador léxico do
-Monaco para C# fica **desligado**: comentários e strings também vêm do Roslyn.
+Monaco para C# fica **desligado**: comentários e strings também vêm do Roslyn. Lua e TypeScript usam as cores do próprio Monaco;
+os tipos vêm de `lang/types` e os diagnósticos do motor pelos mesmos `lang/diagnostics` e `lang/projectDiagnostics`.
 
 Legenda mínima dos tokens (`TokenTypes`): `keyword`, `controlKeyword`, `namespace`, `class`,
 `record`, `struct`, `interface`, `enum`, `enumMember`, `delegate`, `typeParameter`, `method`,

@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Dia e noite (Lua)",
+  "description": "Em Lua: avança a hora e troca o clima de tempos em tempos.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "lua"
+}

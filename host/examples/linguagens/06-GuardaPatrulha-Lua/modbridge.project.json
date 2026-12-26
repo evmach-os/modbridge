@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Guarda em patrulha (Lua)",
+  "description": "Em Lua: um NPC faz ronda e dá o alarme quando vê o jogador.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "lua"
+}
