@@ -357,8 +357,10 @@ public sealed class AiMotorTests
         await WaitUntilAsync(() => !motor.OpenSessions.Contains(expected), "a conversa passar do teto e fechar");
         Assert.Contains(log.Lines, l => l.Message.Contains("teto 10", StringComparison.Ordinal));
 
-        await conversation.AskAsync("e agora?", Ct);   // reabre do zero, só com o system
-        Assert.Contains(expected, motor.OpenSessions);
+        // Reabre do zero e responde. Não dá para olhar OpenSessions aqui: com teto 10, esta resposta também passa dele e a
+        // sessão fecha de novo em seguida.
+        await conversation.AskAsync("e agora?", Ct);
+        Assert.Contains(motor.Requests, r => r.SessionId == expected && r.Texts.Contains("e agora?"));
     }
 
     [Fact]

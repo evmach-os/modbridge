@@ -194,8 +194,10 @@ public sealed class AudioListeningTests : IAsyncLifetime
         _consumer = new AudioConsumer("mock-1", Voice: true, GameSpeech: true);
         audio.Update(On(AudioSource.Game, On(AudioSource.Microphone)));
         await TestUtil.WaitUntilAsync(
-            () => audio.History.Select(h => h.Source).Distinct().Count() == 2, Wait, "as duas fontes", () => string.Join('\n', audio.History));
-        Assert.All(audio.History, h => Assert.Equal((false, "own_voice"), (h.Heard, h.Reason)));
+            () => audio.History.Where(h => h.Reason == "own_voice").Select(h => h.Source).Distinct().Count() == 2,
+            Wait, "a voz dela descartada nas duas fontes", () => string.Join('\n', audio.History));
+        // Num computador lento, o detector pode separar pedaços de ruído antes da fala: também não chegam ao projeto.
+        Assert.All(audio.History, h => Assert.True(!h.Heard && h.Reason is ("own_voice" or "noise" or "too_short"), h.ToString()));
         Assert.Equal(0, voice.OwnerTurns);
 
         audio.Update(new AudioSettings()); // o WAV toca uma vez por abertura

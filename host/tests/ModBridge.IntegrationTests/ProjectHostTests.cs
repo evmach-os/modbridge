@@ -776,6 +776,7 @@ public sealed class ProjectHostTests
             ModBridge.Ai.AiMotors.DefaultAddress = "pipe://mb-sem-motor-" + Guid.NewGuid().ToString("N");
         }
 
+        var before = (await bridge.Session.Companions.ListAsync(Ct)).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         try
         {
             await using var host = NewHost(bridge, dir, log);
@@ -822,6 +823,19 @@ public sealed class ProjectHostTests
         {
             ModBridge.Ai.AiMotors.DefaultAddress = previousMotor;
             TestUtil.TryDelete(dir);
+
+            // No perfil do Skyrim a companheira fica no mundo ao parar: sem isto, o próximo teste a reencontraria.
+            foreach (var companion in (await bridge.Session.Companions.ListAsync(Ct)).Where(c => !before.Contains(c.Id)))
+            {
+                try
+                {
+                    await bridge.Session.Companions.DespawnAsync(companion.Id, Ct);
+                }
+                catch (ModBridgeException)
+                {
+                    // já saiu sozinha
+                }
+            }
         }
     }
 
