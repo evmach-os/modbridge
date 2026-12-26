@@ -1,6 +1,6 @@
 # Avisos de terceiros
 
-O que o ModBridge usa de outros autores. Os textos das licenças das bibliotecas Rust estão em
+O que o ModBridge usa de outros autores. Os textos completos das licenças do que vai no programa estão em
 [LICENCAS-DEPENDENCIAS.txt](LICENCAS-DEPENDENCIAS.txt).
 
 ## No repositório
