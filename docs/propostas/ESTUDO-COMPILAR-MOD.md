@@ -94,7 +94,7 @@ esse passo deixa de existir, mas o tamanho final só será conhecido quando ele 
 - **Confiança.** O arquivo roda no PC do amigo com as permissões dele. A tela precisa dizer isso, com autor e versão.
 - **"Não ver o código" não é segredo.** DLL de C# pode ser aberta por quem souber. Nunca colocar senha ou chave no projeto.
 - **Licença.** Os seus projetos e os exemplos já podem ser distribuídos à vontade. O executor, o bridge e os nativos são AGPL: o pacote
-  leva a licença e o link do código. Falta uma permissão explícita para **nativo dentro de mod compilado**, que a EvMach pode
+  leva a licença e o link do código. Falta uma permissão explícita para **nativo dentro de mod compilado**, que a Evmach Tecnologia Ltda pode
   acrescentar. Avatares levam os créditos.
 - **Atualização do jogo.** O mod compilado para junto com o plugin antigo e precisa ser gerado de novo.
 - **Multiplayer do plano (frente F).** Compatível, mas quem abre sala precisa de uma tela; na primeira versão, só com o Studio.

@@ -13,7 +13,7 @@ BEGIN
     BEGIN
         BLOCK "041604b0"
         BEGIN
-            VALUE "CompanyName", "EvMach"
+            VALUE "CompanyName", "Evmach Tecnologia Ltda"
             VALUE "FileDescription", "ModBridge - plugin SKSE64 para Skyrim SE 1.7.104"
             VALUE "FileVersion", "0.7.0"
             VALUE "InternalName", "ModBridge"

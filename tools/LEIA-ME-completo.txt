@@ -17,6 +17,6 @@ ModBridge + motor-llm
 - Para atualizar, feche os dois programas e troque só os .exe. Não apague a pasta dos dados.
 - Se você já usava o ModBridge, ele oferece trazer as configurações na primeira vez.
 
-Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da EvMach). O que é de outros autores está em
+Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da Evmach Tecnologia Ltda). O que é de outros autores está em
 AVISOS-DE-TERCEIROS e LICENCAS-DEPENDENCIAS; os arquivos com "-motor-llm" são os do motor.
 Código-fonte: https://github.com/evmach-os/modbridge e https://github.com/evmach-os/motor-llm

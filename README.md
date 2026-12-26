@@ -171,13 +171,13 @@ Veja [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md
 
 ## Licença
 
-Licença dupla: **[AGPL-3.0](LICENSE)** ou licença comercial da EvMach (valores e condições sob consulta). Os seus scripts, projetos e personagens são seus. Os detalhes
+Licença dupla: **[AGPL-3.0](LICENSE)** ou licença comercial da Evmach Tecnologia Ltda (valores e condições sob consulta). Os seus scripts, projetos e personagens são seus. Os detalhes
 estão em [LICENCA.md](LICENCA.md), e o que é de outros autores, em [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md).
 
 O ModBridge é um projeto independente. Não é afiliado, aprovado nem patrocinado por Mojang, Microsoft, Bethesda, VRChat, Larian
 Studios, CD PROJEKT RED nem pela equipe do SKSE. As marcas são dos respectivos donos. Nenhum arquivo dos jogos é distribuído aqui, e
 você precisa ter o jogo original. Respeite os termos de uso de cada jogo e de cada servidor.
 
-**Sem garantia:** o programa é entregue "como está", e você usa por sua conta e risco. Faça cópia dos seus saves antes. A EvMach e quem
-contribui não respondem por saves perdidos, contas suspensas ou mods de outras pessoas, nos termos de
+**Sem garantia:** o programa é entregue "como está", e você usa por sua conta e risco. Faça cópia dos seus saves antes. A Evmach Tecnologia Ltda
+e quem contribui não respondem por saves perdidos, contas suspensas ou mods de outras pessoas, nos termos de
 [LICENCA.md](LICENCA.md#sem-garantia-e-limite-de-responsabilidade).
