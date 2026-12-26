@@ -211,6 +211,49 @@ public sealed class LangApiTests
         }
     }
 
+    [Theory]
+    [InlineData("lua", "a.lua", "return { run = function(ctx) ctx.call('esperar') end }")]
+    [InlineData("javascript", "a.ts", "export default { async run(ctx: any) { await ctx.call('esperar'); } };")]
+    public async Task CancellingDuringACall_IsNotAScriptError(string language, string file, string text)
+    {
+        var host = new Waiting();
+        using var engine = new Engine(language, new Dictionary<string, string> { [file] = text }, host);
+        using var stop = new CancellationTokenSource();
+        var running = engine.RunAsync(0, "run", "[null]"u8.ToArray(), stop.Token);
+        host.Go.Release(); // só agora: o aviso do host fica depois do aviso do motor e roda primeiro
+        await host.Called.WaitAsync(TestContext.Current.CancellationToken);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+    }
+
+    /// <summary>O jogo que nunca responde: a chamada é cancelada um instante antes de o motor encerrar a tarefa.</summary>
+    private sealed class Waiting : IEngineHost
+    {
+        public SemaphoreSlim Go { get; } = new(0);
+
+        public SemaphoreSlim Called { get; } = new(0);
+
+        public async Task<ReadOnlyMemory<byte>> CallAsync(ulong task, string name, JsonElement args, CancellationToken ct)
+        {
+            await Go.WaitAsync(CancellationToken.None);
+            var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = ct.Register(() =>
+            {
+                never.SetCanceled(ct);
+                Thread.Sleep(200);
+            });
+            Called.Release();
+            await never.Task;
+            return default;
+        }
+
+        public ReadOnlyMemory<byte> CallSync(string name, JsonElement args) => default;
+
+        public void Unhandled(ulong task, EngineError error)
+        {
+        }
+    }
+
     private sealed class Nobody : IEngineHost
     {
         public Task<ReadOnlyMemory<byte>> CallAsync(ulong task, string name, JsonElement args, CancellationToken ct) => throw new NotSupportedException();

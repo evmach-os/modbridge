@@ -129,7 +129,8 @@ jobs:
 
       # global.json (raiz) ativa o modo Microsoft Testing Platform do dotnet test (.NET 10).
       - name: dotnet test
-        run: dotnet test --solution host/ModBridge.sln -c Release --no-build
+        # Dois conjuntos por vez: os nove juntos deixam o bridge dos testes sem resposta nos 4 núcleos do CI.
+        run: dotnet test --solution host/ModBridge.sln -c Release --no-build --max-parallel-test-modules 2
 
   # -------------------------------------------------------------------------
   # Mod do Minecraft (Fabric, Java 25)

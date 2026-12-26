@@ -287,6 +287,12 @@ public sealed class Engine : IDisposable
             value = await _host.CallAsync(e.Task, e.Name!, e.Args, ct).ConfigureAwait(false);
             value = value.IsEmpty ? "null"u8.ToArray() : value;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Quem chamou foi cancelado: a tarefa acaba aqui, sem o script receber isso como erro dele.
+            Cancel(e.Task);
+            return;
+        }
         catch (Exception ex)
         {
             ok = 0;
