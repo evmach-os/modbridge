@@ -1,6 +1,10 @@
 # Release do ModBridge: gera o ModBridge.exe único (Studio + bridge + mod do Minecraft) com
 # tools/publish.ps1 -Compress e anexa o .exe, o .sha256 e o lançador portátil (ModBridge-portatil.cmd) à release.
 # No CI o tamanho importa mais que o tempo de build, por isso a compressão do single-file vai ligada.
+#
+# A versão vem da TAG: criar v0.8.0 (só o administrador cria tags v*) grava 0.8.0 em tudo com tools/versao.ps1, gera o
+# pacote, publica a release e abre um PR que deixa a main na mesma versão. v0.8.0-beta.1 sai como prévia.
+# Pela aba Actions ("Run workflow"), gera só o pacote de teste, sem criar tag nem release.
 name: Release
 
 on:
@@ -8,8 +12,8 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Tag da release onde anexar os arquivos (vazio = só gera o artefato do workflow)"
+      versao:
+        description: "Versão do pacote de teste, ex.: 0.8.0-teste.1 (vazio = a que está no código)"
         required: false
         default: ""
 
@@ -18,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,8 +33,22 @@ jobs:
   publish:
     name: ModBridge.exe
     runs-on: windows-latest
+    permissions:
+      contents: write
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Versão
+        id: versao
+        shell: pwsh
+        env:
+          PEDIDA: ${{ github.ref_type == 'tag' && github.ref_name || inputs.versao }}
+        run: |
+          $versao = ./tools/versao.ps1 $env:PEDIDA
+          "versao=$versao" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "Versão: **$versao**" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -55,25 +73,70 @@ jobs:
         shell: pwsh
         run: ./tools/publish.ps1 -Compress
 
+      # As licenças de terceiros precisam acompanhar o programa.
+      - name: Juntar as licenças
+        shell: pwsh
+        run: Compress-Archive -Path LICENSE, LICENCA.md, AVISOS-DE-TERCEIROS.md, LICENCAS-DEPENDENCIAS.txt -DestinationPath dist/licencas.zip
+
       - name: Publicar como artefato do workflow
         uses: actions/upload-artifact@v5
         with:
-          name: ModBridge
+          name: ModBridge-${{ steps.versao.outputs.versao }}
           path: |
             dist/ModBridge.exe
             dist/ModBridge.exe.sha256
             dist/ModBridge-portatil.cmd
+            dist/licencas.zip
           if-no-files-found: error
           retention-days: 30
 
       - name: Anexar à release do GitHub
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+          tag_name: ${{ github.ref_name }}
+          name: ModBridge ${{ steps.versao.outputs.versao }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
           files: |
             dist/ModBridge.exe
             dist/ModBridge.exe.sha256
             dist/ModBridge-portatil.cmd
+            dist/licencas.zip
           fail_on_unmatched_files: true
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  # A main fica com a versão da tag. A regra da main não deixa o robô comitar direto, então ele abre um PR.
+  main:
+    name: Versão na main (PR)
+    needs: publish
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Abrir o PR
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ needs.publish.outputs.versao }}
+        run: |
+          ./tools/versao.ps1 $env:VERSAO
+          if (-not (git status --porcelain)) { 'A main já está nesta versão.' | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append; exit 0 }
+          $branch = "versao/$env:VERSAO"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c $branch
+          git commit -am "Versão $env:VERSAO"
+          git push --force origin $branch
+          if ($LASTEXITCODE -ne 0) { throw 'Não consegui enviar o branch.' }
+          gh pr create --base main --head $branch --title "Versão $env:VERSAO" --body "Deixa a main na versão da tag v$env:VERSAO. Gerado pelo workflow Release."
+          if ($LASTEXITCODE -ne 0) {
+            "Abra o PR à mão: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/compare/main...$branch" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            exit 0
+          }

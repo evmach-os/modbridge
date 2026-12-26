@@ -239,7 +239,8 @@ public sealed class BlenderAgentTests
             Assert.Contains(archive.Entries, e => e.FullName == "blender_manifest.toml");
             Assert.Contains(archive.Entries, e => e.FullName == "__init__.py");
             Assert.All(archive.Entries, e => Assert.True(Path.GetExtension(e.Name) is ".py" or ".toml"));
-            Assert.Equal("0.7.0", BlenderLocator.BundledAddonVersion());
+            // A versão é uma só (tools/versao.ps1); a do assembly não leva o sufixo de prévia.
+            Assert.Equal(typeof(BlenderLocator).Assembly.GetName().Version!.ToString(3), BlenderLocator.BundledAddonVersion()!.Split('-')[0]);
         }
         finally
         {

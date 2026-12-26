@@ -56,6 +56,10 @@ jobs:
           echo "TODOs verificados: ${count}"
           exit "${bad}"
 
+      - name: Versão igual em todos os arquivos
+        shell: pwsh
+        run: ./tools/versao.ps1
+
   # -------------------------------------------------------------------------
   # Bridge (workspace Rust em bridge/)
   # -------------------------------------------------------------------------
