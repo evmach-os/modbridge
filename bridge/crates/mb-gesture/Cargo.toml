@@ -1,0 +1,11 @@
+[package]
+name = "mb-gesture"
+description = "ModBridge: reconhece gestos (apontar, acenar, chamar, parar, oferecer, pegar) nas poses do VR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Sem dependências de propósito: entra na DLL dos jogos.
+[dependencies]

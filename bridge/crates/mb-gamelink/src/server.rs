@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(ack.link_timeout_ms, 5000);
         assert_eq!(
             ack.protocol_version,
-            Some(ProtocolVersion { major: 1, minor: 11 })
+            Some(ProtocolVersion { major: 1, minor: 14 })
         );
 
         // O shim responde comandos enquanto o core executa.
@@ -601,7 +601,7 @@ mod tests {
                 assert!(a.accepted, "{}", a.reason);
                 assert_eq!(
                     a.protocol_version,
-                    Some(ProtocolVersion { major: 1, minor: 11 })
+                    Some(ProtocolVersion { major: 1, minor: 14 })
                 );
             }
             other => panic!("esperava HelloAck, veio {other:?}"),

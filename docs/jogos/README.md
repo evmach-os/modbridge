@@ -19,7 +19,7 @@ gerais, e cada página de jogo aponta para eles:
 | Skyrim Special Edition 1.7.104 (Steam) + SKSE64 2.3.1 | [skyrim/](skyrim/README.md) | **em implementação – fase 8** (instalador no Studio pronto; plugin, Papyrus e `.esp` em andamento) | `skyrim-1` (quando o plugin estiver pronto) | Instalar SKSE e ModBridge, `bAlwaysActive`, abrir com SKSE e remover pelo Studio; input virtual e captura (sem shim) |
 | Baldur's Gate 3 | [bg3/](bg3/README.md) | planejado – fase 9 | nenhuma ainda | Só input virtual e captura (sem shim) |
 | The Witcher 3 | [witcher3/](witcher3/README.md) | planejado – fase 10 | nenhuma ainda | Só input virtual e captura (sem shim) |
-| Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | planejado – fase 11 | nenhuma ainda | Só input virtual e captura (sem shim) |
+| Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | **em desenvolvimento – fase 11**, só na versão 2.51 | `cyberpunk-1`, com a DLL instalada | Jogador, NPCs, inventário, teleporte, [VR](cyberpunk/VR.md), input virtual e captura |
 
 Para quem vai implementar um shim: o código e o plano técnico de cada jogo ficam em
 [`games/<jogo>/`](../../games/README.md) e o lado do bridge em `bridge/adapters/<jogo>/`. A ordem e

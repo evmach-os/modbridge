@@ -215,6 +215,7 @@ mod tests {
             world: None,
             events: Vec::new(),
             side: 0,
+            ..Default::default()
         }
     }
 

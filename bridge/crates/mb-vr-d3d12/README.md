@@ -1,0 +1,294 @@
+# mb-vr-d3d12 — o jogo no headset
+
+Mostra a imagem de um jogo em Direct3D 12 no headset (OpenXR), de dentro do processo do jogo: numa tela parada, ou nos dois
+olhos quando a câmera do jogo segue a cabeça.
+**Não conhece nenhum jogo:** a DLL de cada jogo chama `start` com o caminho
+do `vr.toml` e um lugar para o log.
+
+- **Desligado por padrão.** Desligado, não há gancho no jogo nem runtime OpenXR carregado: é o modo monitor.
+- **Falhou, o jogo segue na tela normal,** com o motivo no log.
+- **Liga e desliga com o jogo aberto,** pelo teclado. Desligar tira os ganchos e solta tudo.
+- **Fechar o jogo com o VR ligado:** a sessão encerra quando a janela some, antes de o processo acabar. Se o jogo só trocou de
+  janela, o VR volta sozinho.
+
+## Atalhos
+
+Com o jogo em foco:
+
+| Teclas | O que faz |
+| --- | --- |
+| **F8 + T** | liga ou desliga a **tela** virtual |
+| **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
+| **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
+| **F8 + G** | com a geração de quadros ligada no menu do jogo, passa para a próxima proporção: 1:1, 2:3, 1:2, 1:3 e automática |
+| **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
+| **F8 + P** | fica com a opção que está aparecendo |
+| **F8** (um toque) | recentraliza |
+
+Enquanto F8 está apertado, o jogo não recebe essas letras. No resto do tempo o teclado não passa por nós. O Windows toca um
+som ao aceitar o atalho e outro se o VR falhar. O jogo mostra o que mudou, se souber (`Options::notice`).
+
+## O `vr.toml`
+
+Opcional: os atalhos funcionam sem ele. Vale o último que mudou, o arquivo ou o atalho.
+
+Este é o único lugar onde as chaves ficam documentadas. O Studio grava o mesmo arquivo. No Cyberpunk:
+`%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`. Sem arquivo, vale tudo o que está abaixo.
+
+```toml
+# Já começa ligado. Mudar com o jogo aberto funciona.
+enabled = false
+# O que `enabled` liga: "vr" ou "screen" (tela).
+mode = "vr"
+
+[keys]
+# Segurar esta e apertar uma das outras. "" = sem o atalho.
+hold = "F8"
+screen = "T"
+vr = "V"
+stereo = "D"
+eye = "O"
+pick = "P"
+frames = "G"
+
+[screen]
+# Largura e distância, em metros. A altura sai da proporção da imagem do jogo.
+width = 3.2
+distance = 2.4
+# Centro da tela acima (+) ou abaixo (-) da altura dos olhos, em metros.
+height = 0.0
+# 0 = plana, 1 = em volta de quem olha. Só se o runtime aceitar; senão fica plana.
+curvature = 0.0
+# Mudar este número (para qualquer outro) põe a tela na frente de quem olha.
+recenter = 0
+
+[stereo]
+# 3D no modo VR: "mono" (a mesma imagem nos dois olhos), "full" (o jogo desenha os dois) ou "depth" (o jogo desenha
+# um, e o outro é reconstruído). Se o jogo não tiver o modo pedido, vale "mono", com aviso no log.
+# Sem esta chave vale o padrão do jogo (no Cyberpunk, "full").
+# mode = "full"
+# No modo "depth", o olho que recebe a imagem original: "left" ou "right".
+main_eye = "right"
+# Maior imagem por olho em "full" e "depth", em relação ao tamanho que o headset sugere. Menor = mais leve, menos nítido.
+scale = 1.0
+
+[frames]
+# Quadros gerados para cada tantos do jogo, com a geração de quadros ligada no menu dele: "1:1", "2:3", "1:2", "1:3" ou "auto".
+# Num headset de 120 Hz o jogo faz 60, 72, 80 ou 90 por segundo; "auto" usa a maior taxa que ele aguenta.
+ratio = "1:1"
+
+[comfort]
+# Graus que cada toque para o lado gira: 30 ou 45, por exemplo. 0 = giro suave.
+turn_step = 0
+# A mão da arma: "right" ou "left". Em "left", os botões e analógicos trocam de lado também.
+weapon_hand = "right"
+# "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
+posture = "standing"
+# Medidas do corpo em relação às comuns. Mude se a mão não achar os coldres.
+body_height = 1.0
+body_width = 1.0
+# Ajuste fino do toque nas telas, em metros: maior = aperta antes de o dedo chegar, menor = depois.
+finger_ahead = 0.0
+# Escurece as bordas quando o jogo gira ou anda, contra enjoo. 0 = desligada, 1 = forte.
+vignette = 0.0
+# Largar a arma no chão: mão abaixo do quadril e à frente, lateral apertado e o botão de cima (B ou Y) segurado por 1 s.
+drop_weapon = false
+
+[image]
+# Largura máxima da imagem enviada ao headset, em pixels. Acima disso ela é reduzida.
+max_width = 3840
+# Cor do jogo: "auto", "sdr", "hdr10" ou "scrgb". Só mude se a imagem ficar lavada ou escura.
+hdr = "auto"
+# Jogo em HDR: brilho, em nits, que vira o branco do headset. Menor = imagem mais clara.
+white_nits = 200.0
+```
+
+| Chave | Aceita |
+| --- | --- |
+| `enabled` | `true` ou `false`. Qualquer outra coisa = desligado |
+| `screen.width`, `screen.distance` | 0,5 a 20 |
+| `screen.height` | -5 a 5 |
+| `screen.curvature` | 0 a 1 |
+| `screen.recenter` | número inteiro |
+| `mode` | `vr` ou `screen` |
+| as de `[keys]` | `A` a `Z`, `F1` a `F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp`, `PageDown` ou `""` |
+| `stereo.mode` | `mono`, `full` ou `depth` |
+| `stereo.main_eye` | `left` ou `right` |
+| `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
+| `frames.ratio` | `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
+| `comfort.turn_step` | 0 a 90 |
+| `comfort.weapon_hand` | `left` ou `right` |
+| `comfort.posture` | `standing` ou `seated` |
+| `comfort.body_height`, `comfort.body_width` | 0,5 a 1,5 |
+| `comfort.finger_ahead` | -0,1 a 0,1 |
+| `comfort.vignette` | 0 a 1 |
+| `comfort.drop_weapon` | `true` ou `false` |
+| `image.max_width` | 640 a 7680 (o runtime também tem um limite) |
+| `image.hdr` | `auto`, `sdr`, `hdr10`, `scrgb` |
+| `image.white_nits` | 80 a 1000 |
+
+- O arquivo é lido de novo quando muda (até meio segundo). Todas as chaves valem na hora.
+- Fora do limite vira o limite; valor inválido vira o padrão; chave desconhecida é ignorada. Tudo com aviso no log.
+- **Quem grava:** escreva num arquivo ao lado e troque o nome por cima. Um arquivo pela metade é ignorado, mas pode faltar
+  um `enabled`. Para recentralizar, some 1 a `recenter`.
+- Depois de uma falha definitiva (sem runtime, placa errada, saída pelo headset), o VR não volta sozinho: use o atalho de
+  novo, ou grave `enabled = false` e depois `true`.
+
+## Como funciona
+
+```
+ jogo ─► Streamline / FSR / XeSS ─► dxgi.dll do Windows
+                                       │ gancho no Present: copia a imagem na fila do jogo e segue
+                                       ▼
+                               5 a 8 texturas nossas ──última pronta──► thread de VR ─► converte a cor ─► headset
+```
+
+**Os dois olhos.** Enquanto a câmera do jogo gira com a cabeça (`mb_vr::head::FOLLOWING`), a imagem vai numa camada de projeção:
+cada olho com a pose e o campo de visão com que a imagem dele foi feita, e preto em volta. Sem isso (cena, modo foto,
+F8 + T), é a tela parada. As duas usam a mesma superfície, então trocar não pisca.
+
+O que o jogo liga:
+
+| Peça | Para quê |
+| --- | --- |
+| `mb_vr::head::EYES` | ler as poses e campos de visão dos dois olhos do mesmo instante, e o olho principal |
+| `Options::image_shot` | dizer de que olho é a imagem do `Present`, com que câmera foi feita e de que par |
+| `Options::image_depth` | entregar a profundidade do mesmo quadro (opcional) |
+| `Options::image_overlay` | entregar o HUD do mesmo quadro numa textura à parte, com alfa (opcional) |
+| `Options::image_whole` | dizer se tudo isso é do quadro que está no `Present`. Se não, a imagem é recusada por até meio segundo e a anterior continua, só virando com a cabeça. O HUD é uma camada à parte e não conta: sem o dele, a imagem entra do mesmo jeito (opcional) |
+| `Options::more_frames` | ligar os quadros entre os do jogo. Pedem `image_depth`, com os vetores de movimento se o jogo os tiver |
+| `Options::ground` | dizer onde a pessoa está parada no jogo, sem a cabeça: a vinheta segue o que isso anda e gira |
+| `Options::on_comfort` | receber `[comfort]`: giro, mão da arma e medidas do corpo |
+| `Options::notice` | mostrar na tela do jogo o que um atalho mudou, sem esperar (opcional) |
+| `Options::on_stereo` | receber o modo de 3D pedido, e recusar o que não tem |
+| `Options::image_head` | sem `image_shot`: o olhar com que a imagem única foi feita |
+| `Options::image_read` | dizer quando o jogo leu esse olhar; sem isto, vale a hora do `Present` (opcional) |
+| `Options::image_scope` | dizer por que luneta a pessoa mira, e com que zoom (opcional) |
+
+- Junte as partes por um número que não se repete. Um endereço que o jogo reaproveita dá imagem dupla depois de uma travada. O log conta
+  os recusados a cada minuto.
+- As duas imagens de um par vêm seguidas. Faltou uma, o par anterior continua.
+- `EYES` traz os olhos como o headset informa. A correção do olhar de `SLOT` não entra.
+- Quem transforma a captura no que cada olho recebe é uma `Stage` (`src/stereo.rs`), escolhida pelo modo.
+- `Options::default_stereo` é o modo de quem não escreveu `stereo.mode`.
+
+**O modo `depth`** (`src/rebuild.rs`, `shaders/olho.hlsl`). O jogo desenha uma imagem, da posição do olho principal e com
+uma lente que cobre os dois. O outro olho sai dela:
+
+1. cada ponto da profundidade vai para o lugar dele no outro olho; onde caem dois, vale o mais perto;
+2. entre pontos da mesma superfície não ficam vãos;
+3. onde o olho principal não vê (ao lado do que está perto), aparece o fundo. Nunca a cor do que está na frente.
+
+**A lente** (`lens_for`) cobre os dois olhos e se abre mais uns 6° para o lado do outro: um braço ou o teto de um carro no canto
+da vista dele só está na imagem do principal com uma lente mais aberta. Cobre o que está a 10 cm à frente ou mais; o que está
+mais perto some aos poucos na borda. Trocou o olho principal, a lente troca de lado.
+
+**O fundo sem a mão.** Braços e arma perto do rosto escondem muito. Por isso guardamos, à parte, o que está além de 90 cm:
+
+- entra o que se vê agora; no resto fica o que já se viu ali, levado para a posição de agora;
+- sai o que o olho principal vê que mudou: se ele enxerga além do que está guardado, aquilo não está mais lá;
+- rente à mão, o que se vê é duvidoso (uma parte translúcida da arma parece fundo) e nunca substitui o que já se viu limpo;
+- o guardado aparece com o brilho de agora, medido rente à mão, e é esquecido depois de 30 s sem ser visto;
+- no meio segundo depois de trocar de modo nada é guardado: a imagem do jogo ainda está mudando;
+- onde nunca se viu nada, vale a cor em volta, borrada;
+- ao lado de uma superfície grande e perto, como o teto de um carro, continua a superfície. Ao lado de um braço, o fundo.
+
+O jogo também anda sem a cabeça: diga onde a câmera está no mundo (`Depth::camera`), ou o guardado se perde a cada passo.
+
+- **Mudou um shader?** Rode antes `MB_VR_WARP=1 cargo test -p mb-vr-d3d12`: usa a placa por software do Windows, e um erro não
+  trava a de verdade. Todo laço tem um limite escrito no próprio shader.
+- As mãos e a arma, que alguns jogos desenham com outra projeção, têm a conta delas (`stereo::Hands`).
+- Vidro, fumaça e reflexos vão com a distância do que está gravado na profundidade: é o defeito que sobra. No
+  Cyberpunk aparece no cabo translúcido de uma pistola.
+- Um HUD já desenhado na imagem não tem profundidade própria: no olho reconstruído ele se deforma com a cena que está
+  atrás, e letras pequenas podem sair picadas. Se o jogo puder, entregue-o em `Options::image_overlay`.
+- Sem a profundidade do quadro, a mesma imagem vai aos dois olhos. O log diz quantas vezes, e quanto a GPU gastou.
+
+**A camada** (`Options::image_overlay`, em qualquer modo) é posta sobre os dois olhos no último desenho, sem passar pela
+reconstrução nem pelos quadros intermediários. Dois lugares (`stereo::Place`):
+
+- `Panel`: num painel parado diante da cabeça, com a distância e a largura que o jogo disser. A imagem de cada olho vai ao
+  headset no tamanho que ele pede, para a letra não perder pontos. Na tela parada, cobre a imagem toda;
+- `Image`: ponto a ponto sobre a imagem, quando o jogo já desenhou a camada no lugar certo para cada olho.
+
+**Quadros entre os do jogo** (`Options::more_frames`; `src/ahead.rs`, `shaders/adiante.hlsl`). O jogo faz 70 imagens por
+segundo e o headset mostra 120. Nos quadros sem imagem nova, a última é refeita para onde a cabeça está agora:
+
+1. a profundidade diz quanto cada ponto anda quando o olho anda. A posição da cabeça é a verdadeira, medida pelo headset: nada
+   é adivinhado, nem quando ela para ou volta;
+2. do vetor de movimento do jogo sai o que é da cabeça. O que sobra (gente, carros, andar pelo controle) segue no mesmo ritmo
+   por até três imagens. O que está ao alcance do braço segue menos, e abaixo de 22 imagens por segundo nada segue: um
+   braço que dobra rápido se rasgaria;
+3. onde aparece o que estava escondido, continua o fundo.
+
+**O ritmo** (`src/pace.rs`). O jogo é segurado para fazer sempre a mesma parte das imagens do headset (`[frames] ratio`), e cada
+imagem, do jogo ou gerada, é levada ao horário em que vai aparecer. Nunca há de propósito mais de uma gerada por imagem do
+jogo; se ele não alcança a taxa, os quadros que faltam são preenchidos, e uns segundos depois da escolha a tela diz quantos
+faltam. O automático só troca de proporção quando ela dura: cair em menos de um minuto dobra a espera até tentar de novo. Quem segura é
+`pace::PACE.wait()`, chamado pelo jogo logo antes de ler a cabeça.
+
+Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar.
+
+O giro da cabeça já é corrigido pelo headset. O monitor não muda. Sem profundidade, a imagem fica parada como antes. O log diz
+quantas imagens diferentes por segundo chegaram ao headset.
+
+**A vinheta** (`src/comfort.rs`) só reage ao que o jogo anda e gira. Mexer a cabeça, girar por toque e viagens não contam.
+
+**O olho principal** recebe a imagem original; o outro, a reconstruída. O teste (F8 + O) tem duas partes:
+
+1. **mira**, se há um controle à vista: aparecem um anel distante e um ponto na ponta do controle. De olhos abertos, cubra o anel
+   com o ponto e aperte F8 + O. A linha entre os dois passa pelo olho principal (`src/aim.rs`). É só uma sugestão: vale
+   se nenhum olho foi escolhido antes. F8 + P pula;
+2. **comparação**, que vale mais.
+
+A comparação mostra a mesma cena das duas formas, em ordem
+sorteada e sem dizer qual é qual: um som para a primeira, outro para a segunda. Quem usa fica com a que viu menos defeitos, e
+a resposta é gravada em `stereo.main_eye`. Um minuto e meio sem tecla, ou sair do modo, termina sem mudar nada.
+
+| Decisão | Por quê |
+| --- | --- |
+| Gancho na **tabela virtual** da `dxgi.dll` | Fica embaixo do Streamline e da geração de quadros, não para nenhuma thread e convive com o salto que a Steam põe no começo das funções |
+| Tabela achada por uma swapchain D3D11 por software, sem janela | É a mesma classe da swapchain do jogo. Nada toca no D3D12 nem na placa antes do jogo |
+| **Thread própria** para o headset | `xrWaitFrame` bloqueia. Com o headset dormindo ou o runtime travado, o `Present` do jogo não espera nada |
+| **Travada** não derruba o 3D | A última imagem fica no lugar dela no mundo, e a cabeça continua livre. Só depois de 2 s sem o jogo dizer nada vai para a tela parada. Menu, cena e câmera desligada avisam, e valem na hora ou em 60 ms. O log diz o motivo, a duração e quantos quadros |
+| Só a última imagem **já pronta** na GPU | O quadro do headset nunca espera o do jogo. Jogo parado: a última imagem continua no lugar |
+| Fila D3D12 própria, no device do jogo | O runtime de VR não disputa a fila do jogo |
+| Sem referência à swapchain nem aos buffers | Uma só faria a troca de resolução do jogo falhar |
+| Ganchos só depois de achar o headset | Sem headset, o jogo não é tocado |
+
+**Entrar antes ou depois da swapchain:** antes, a fila de apresentação chega na criação. Depois, um gancho temporário anota
+as filas em uso, e a certa é a que aparece dentro do objeto da swapchain.
+
+**Cor:** 8 bits (sRGB), 10 bits (SDR ou HDR10) e ponto flutuante (scRGB) viram sRGB. Em HDR, tudo até 80% do branco é
+exato, e o resto se acomoda sem estourar. Entrando depois de o jogo escolher a cor, 10 bits conta como HDR10 se o monitor
+estiver em HDR; se errar, use `image.hdr`.
+
+**Placa errada:** o OpenXR exige a mesma placa do jogo. Se não for, o VR não liga e o log diz as duas.
+
+## Limites
+
+- **Overlay da Steam** e contadores desenhados no `Present` não aparecem no headset: a cópia é anterior a eles.
+- **Geração de quadros do jogo:** funciona, mas aumenta o atraso, e a cabeça já andou quando ela aparece. Quem usa este crate
+  pode desligá-la no `on_change` e usar `more_frames`.
+- **Outro programa enganchou depois de nós:** ao desligar, aquele desvio fica no lugar, só repassando.
+- **Runtime travado ao desligar:** os ganchos saem, mas a sessão antiga precisa terminar antes de ligar de novo.
+- **Jogo parado dentro do `Present`:** a thread de VR não espera por ele; repete a última imagem até ele sair.
+- **Placa parada por segundos:** o que ela ainda usa não é solto, porque isso derruba o driver. Essa memória fica reservada
+  até o jogo fechar, e o VR desliga com aviso. Ele não volta sozinho; o atalho liga de novo.
+- **Modo de 3D travado pelo jogo** (`Options::stereo_locked`): nem o arquivo nem o atalho o ligam. Vale o padrão, com aviso.
+- Só a imagem: som, controles e foco da janela continuam os do PC.
+
+## Testes
+
+`cargo test -p mb-vr-d3d12` abre um jogo D3D12 de mentira (janela escondida, várias filas e threads) contra o runtime
+OpenXR falso do `mb-vr` e confere todos os pixels. Não usa headset nem runtime de verdade.
+
+- `MB_VR_PNG=<pasta>` grava o que o headset recebeu.
+- `MB_VR_WARP=1` usa a placa por software do Windows. Shader novo roda primeiro assim.
+- `MB_VR_DEPURAR=1` liga a camada de depuração do Direct3D 12 (recurso opcional "Ferramentas de Gráficos" do Windows), e um
+  aviso dela reprova o teste. Com `=2` ela confere também o que os shaders leem, bem mais devagar.
+  `a_camada_de_depuracao_ve_os_erros` prova que ela está ligada (rode sozinho: ele derruba o device). Num recurso solto com a placa usando, ela encerra o processo
+  com o código `0x87D`.
+- `tests/tela/parada.rs` trava o jogo dentro do `Present`: o headset segue no ritmo dele, com a última imagem.
+- `tests/tela/queda.rs` repete, com o headset simulado (`mb-vr-sim`), a sequência que derrubou o driver em 26/12/2026.
+- `-- --ignored --nocapture` mede o custo em 4K.

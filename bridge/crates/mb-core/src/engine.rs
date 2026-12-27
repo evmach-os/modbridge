@@ -33,6 +33,11 @@ use crate::normalize;
 use crate::pending::PendingMap;
 use crate::state::StateStore;
 
+mod vr;
+pub use vr::{VrReceiver, VrSeen};
+mod vr_rules;
+pub use vr_rules::VrRulesHold;
+
 /// Bit alto reservado aos `nonce` dos pings de heartbeat do Game Link, para não
 /// colidir com os pings do [`Core::ping`] (que começam em 1).
 pub const HEARTBEAT_NONCE_BIT: u64 = 1 << 63;
@@ -111,6 +116,8 @@ struct SessionData {
     links: Vec<LinkEntry>,
     capabilities: Vec<Capability>,
     state: StateStore,
+    vr: vr::VrFeed,
+    vr_rules: vr_rules::VrRules,
 }
 
 impl SessionData {
@@ -131,6 +138,10 @@ impl SessionData {
 
     fn recompute_capabilities(&mut self) {
         self.capabilities = capability::merge(self.links.iter().map(|l| l.capabilities.as_slice()));
+        if !capability::has(&self.capabilities, capability::names::VR_RULES) {
+            // Quem as guardava saiu: os projetos mandam de novo quando ele voltar.
+            self.vr_rules = vr_rules::VrRules::default();
+        }
     }
 
     /// Escolhe o link para a rota. `SIDE_BOTH` atende qualquer lado.
@@ -405,6 +416,8 @@ impl Core {
                             links: Vec::new(),
                             capabilities: Vec::new(),
                             state: StateStore::new(),
+                            vr: vr::VrFeed::new(),
+                            vr_rules: vr_rules::VrRules::default(),
                         },
                     );
                     reg.by_instance.insert(key, id.clone());
@@ -497,6 +510,7 @@ impl Core {
                     let before = session.capabilities.clone();
                     session.links.retain(|l| l.id != link_id);
                     session.state.remove_link(link_id);
+                    session.vr.remove_link(link_id);
                     session.recompute_capabilities();
                     let adapter = session.adapter.clone();
                     let game = session.game.clone();
@@ -694,6 +708,10 @@ impl Core {
                         sink(&session, frame);
                     }
                 }
+                Dispatch::Nothing
+            }
+            Some(ShimMsg::VrFrame(frame)) => {
+                self.on_vr_frame(link_id, frame);
                 Dispatch::Nothing
             }
         }
@@ -1174,6 +1192,9 @@ pub const GET_BLOCKS_EXTRA: Duration = Duration::from_millis(2000);
 /// Protocolo 1.9 (complemento): folga do prazo do `get_objects` (raio de até 64 m).
 pub const GET_OBJECTS_EXTRA: Duration = Duration::from_millis(1000);
 
+/// Folga do prazo do `spawn_entity`: há jogos que só respondem quando a entidade termina de carregar.
+pub const SPAWN_EXTRA: Duration = Duration::from_millis(6000);
+
 /// Prazo de um comando a partir do prazo padrão `base`.
 ///
 /// Protocolo 1.3: a resposta do `look` só chega quando a mira suave termina, então o prazo
@@ -1195,6 +1216,7 @@ pub const GET_OBJECTS_EXTRA: Duration = Duration::from_millis(1000);
 /// ações longas do cliente (`walk`, `mine_block`, `collect`, `eat`) respondem na hora ("aceito") e o
 /// fim vem pelo evento `player.task_finished`, então também usam `base` (o `place` é rápido).
 pub fn command_timeout_for(op: &Op, base: Duration) -> Duration {
+    use mb_proto::v1::coop_request::Action as CoopAction;
     use mb_proto::v1::player_task_request::Action as TaskAction;
     match op {
         Op::PlayerTask(task) => match &task.action {
@@ -1220,6 +1242,9 @@ pub fn command_timeout_for(op: &Op, base: Duration) -> Duration {
         Op::GetBlocks(_) => base + GET_BLOCKS_EXTRA,
         // Protocolo 1.9 (complemento): a busca de objetos varre um raio de até 64 m.
         Op::GetObjects(_) => base + GET_OBJECTS_EXTRA,
+        Op::SpawnEntity(_) => base + SPAWN_EXTRA,
+        // O boneco do co-op também é uma entidade nova.
+        Op::Coop(c) if matches!(c.action, Some(CoopAction::PuppetSpawn(_))) => base + SPAWN_EXTRA,
         _ => base,
     }
 }
@@ -1439,6 +1464,13 @@ mod tests {
         // Protocolo 1.9 (complemento): get_objects ganha a folga da busca.
         let objects = Op::GetObjects(mb_proto::v1::GetObjectsRequest::default());
         assert_eq!(command_timeout_for(&objects, base), base + GET_OBJECTS_EXTRA);
+        let spawn = Op::SpawnEntity(mb_proto::v1::SpawnEntityRequest::default());
+        assert_eq!(command_timeout_for(&spawn, base), base + SPAWN_EXTRA);
+        let puppet = Op::Coop(mb_proto::v1::CoopRequest {
+            action: Some(mb_proto::v1::coop_request::Action::PuppetSpawn(Default::default())),
+            ..Default::default()
+        });
+        assert_eq!(command_timeout_for(&puppet, base), base + SPAWN_EXTRA);
     }
 
     fn hello(game: &str, instance: &str, side: Side, caps: &[&str]) -> Hello {
@@ -1915,6 +1947,7 @@ mod tests {
                 ..Default::default()
             }],
             side: Side::Both as i32,
+            ..Default::default()
         };
         assert!(link.send_snapshot(snapshot));
         let spawned = all.recv().await.expect("evento do tick");
@@ -1967,9 +2000,57 @@ mod tests {
         assert_eq!(core.session_count(), 0);
     }
 
+    #[tokio::test]
+    async fn vr_frames_status_and_errors() {
+        use mb_proto::v1::{VrFrame, VrStatus};
+        let core = core_with(100, AdapterRegistry::new());
+        let (t, _r) = ChannelTransport::new("sem-vr");
+        let flat = core.open_link(&hello("g", "a", Side::Both, &["player.query"]), t).expect("link");
+        for err in [
+            core.vr_status("g-1").err(),
+            core.vr_frame("g-1").err(),
+            core.watch_vr("g-1").err(),
+            core.check_vr_haptics("g-1").err(),
+        ] {
+            assert!(matches!(&err, Some(CoreError::Unsupported(m)) if m.contains("vr.")), "{err:?}");
+        }
+        core.close_link(flat.link_id, "fim");
+
+        let (t, _r) = ChannelTransport::new("vr");
+        let caps = ["vr.status", "vr.pose", "vr.haptics"];
+        let link = core.open_link(&hello("g", "b", Side::Both, &caps), t).expect("link");
+        assert!(!core.vr_status("").expect("status").failure.is_empty(), "ainda sem quadro");
+        let mut watch = core.watch_vr("").expect("acompanha");
+        let send = |active: bool, failure: &str| {
+            let status = VrStatus { active, failure: failure.into(), ..Default::default() };
+            let frame = VrFrame { captured_us: 5, status: Some(status), ..Default::default() };
+            core.dispatch(link.link_id, mb_proto::shim_message(ShimMsg::VrFrame(frame)));
+        };
+        send(false, "headset desligado");
+        assert_eq!(core.vr_status("").expect("status").failure, "headset desligado");
+        let err = core.vr_frame("").expect_err("desligado");
+        assert!(matches!(&err, CoreError::Unavailable(m) if m.contains("headset desligado")), "{err:?}");
+        assert!(matches!(core.check_vr_haptics(""), Err(CoreError::Unavailable(_))));
+
+        send(true, "");
+        assert_eq!(core.vr_frame("").expect("quadro").captured_us, 5);
+        assert_eq!(core.check_vr_haptics(""), Ok(()));
+        watch.changed().await.expect("mudou");
+        assert!(watch.borrow_and_update().is_some());
+
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert!(!core.vr_status("").expect("status").active, "o jogo parou");
+        assert!(core.vr_frame("").is_err());
+
+        core.close_link(link.link_id, "fim");
+        tokio::time::timeout(Duration::from_secs(1), async { while watch.changed().await.is_ok() {} })
+            .await
+            .expect("a sessão fechou: quem acompanha fica sabendo");
+    }
+
     #[test]
     fn accepts_older_minor_and_acks_current_version() {
-        assert_eq!((PROTOCOL_MAJOR, PROTOCOL_MINOR), (1, 11));
+        assert_eq!((PROTOCOL_MAJOR, PROTOCOL_MINOR), (1, 14));
         let core = core_with(100, AdapterRegistry::new());
         let mut h = hello("g", "i", Side::Both, &[]);
         h.protocol_version = Some(ProtocolVersion { major: 1, minor: 0 });
@@ -1980,7 +2061,7 @@ mod tests {
         assert!(opened.ack.accepted);
         assert_eq!(
             opened.ack.protocol_version,
-            Some(ProtocolVersion { major: 1, minor: 11 })
+            Some(ProtocolVersion { major: 1, minor: 14 })
         );
         // A sessão guarda a versão que o shim falou.
         assert_eq!(

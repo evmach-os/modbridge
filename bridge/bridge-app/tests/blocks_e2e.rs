@@ -155,7 +155,8 @@ async fn get_blocks_break_block_walk_and_retired_actions() {
     let reply = companion
         .control_companion(control(Action::BreakBlock(CompanionBreakBlock {
             position: Some(under),
-            collect: true, ..Default::default()
+            collect: true,
+            ..Default::default()
         })))
         .await
         .expect("break_block")
@@ -196,7 +197,8 @@ async fn get_blocks_break_block_walk_and_retired_actions() {
     let err = companion
         .control_companion(control(Action::BreakBlock(CompanionBreakBlock {
             position: Some(under),
-            collect: true, ..Default::default()
+            collect: true,
+            ..Default::default()
         })))
         .await
         .expect_err("ar");

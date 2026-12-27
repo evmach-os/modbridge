@@ -125,6 +125,7 @@ public sealed class ScriptHost : IAsyncDisposable, IScriptEnvironment
     private FileSystemWatcher? _watcher;
     private ScriptRunner[] _runners = [];
     private LoadedScriptInfo[] _infos = [];
+    private readonly SpawnedEntities _spawned = new() { Owner = "scripts" };
     private GameSession _session;
     private int _errorCount;
     private int _reloadCount;
@@ -138,7 +139,7 @@ public sealed class ScriptHost : IAsyncDisposable, IScriptEnvironment
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(session);
         Client = client;
-        _session = session;
+        _session = _spawned.Watch(session);
         _options = options ?? new ScriptHostOptions();
         _log = _options.Log ?? new ConsoleLog("scripts");
         _compiler = new ScriptCompiler(_options.AdditionalReferences);
@@ -159,7 +160,7 @@ public sealed class ScriptHost : IAsyncDisposable, IScriptEnvironment
     public GameSession Session
     {
         get => Volatile.Read(ref _session);
-        set => Volatile.Write(ref _session, value ?? throw new ArgumentNullException(nameof(value)));
+        set => Volatile.Write(ref _session, _spawned.Watch(value));
     }
 
     /// <summary>
@@ -278,7 +279,7 @@ public sealed class ScriptHost : IAsyncDisposable, IScriptEnvironment
     {
         ArgumentNullException.ThrowIfNull(e);
         var current = Session.Id;
-        if (!string.IsNullOrEmpty(e.Session) && e.Session != current && !e.Is("session.*"))
+        if (!string.IsNullOrEmpty(e.Session) && e.Session != current && !e.Is("session.*") || !_spawned.Accepts(e))
         {
             return;
         }
@@ -445,6 +446,9 @@ public sealed class ScriptHost : IAsyncDisposable, IScriptEnvironment
                 PersistState(unit.Name, states);
             }
 
+            // Só ao parar tudo: aqui não se sabe qual script criou o quê.
+            await _spawned.ClearVrRulesAsync(TimeSpan.FromSeconds(3), close: true).ConfigureAwait(false);
+            await _spawned.DespawnAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
             if (units.Count > 0)
             {
                 _log.Info($"{units.Count} script(s) parado(s).");

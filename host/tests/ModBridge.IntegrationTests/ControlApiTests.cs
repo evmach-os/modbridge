@@ -159,8 +159,11 @@ public sealed class ControlApiTests
         var npcs = await Bridge.Session.Npcs.ListAsync(ct: Ct);
         var npc = npcs.FirstOrDefault(n => n.Alive) ?? npcs.FirstOrDefault();
         Assert.NotNull(npc);
-        var target = npc.Position + new Vec3(4, 0, 0);
-        var initial = npc.DistanceTo(target);
+        // Parte de um lugar aberto: passeando sozinho, ele pode estar de frente para a parede do mock (x = 10).
+        var start = new Vec3(6, 64, 4);
+        await Bridge.Session.Player.TeleportAsync(start, entityId: npc.Id, ct: Ct);
+        var target = start + new Vec3(0, 0, 4);
+        var initial = start.DistanceTo(target);
 
         await Bridge.Session.Npcs.MoveToAsync(npc.Id, target, speed: 1.0, ct: Ct);
 

@@ -1,0 +1,199 @@
+//! Só na compilação de desenvolvimento: executa no jogo as linhas de `chamar.txt` e escreve as respostas em
+//! `respostas.txt`, na pasta do `vr.toml`. A linguagem está em `mb_cyberpunk_call::script`.
+
+use std::fmt::Write;
+use std::path::Path;
+use std::sync::atomic::Ordering::SeqCst;
+use std::time::Duration;
+
+use mb_cyberpunk_call::{Arg, Inside, run, script, turn_on};
+use mb_cyberpunk_rtti::names::cname;
+use mb_loader::filelog::FileLog;
+
+const LOOK: Duration = Duration::from_millis(200);
+/// O console é olhado mais vezes: os testes esperam por ele.
+const LISTEN: Duration = Duration::from_millis(50);
+/// `atalho v` = apertar F8 + V, sem teclado: o jogo dos testes pode estar numa área de trabalho sem entrada.
+fn shortcut(letter: &str) -> Result<String, String> {
+    use mb_vr_d3d12::Command::*;
+    let command = match letter {
+        "t" => Screen,
+        "v" => Vr,
+        "d" => Stereo,
+        "g" => Frames,
+        "o" => Eye,
+        "p" => PickEye,
+        "f8" => Recenter,
+        _ => return Err("atalho t, v, d, g, o, p ou f8".into()),
+    };
+    let vr = crate::vr_api::VR.get().ok_or("o VR não começou")?;
+    vr.command(command);
+    Ok(format!("pedido; antes: {:?}", vr.status()))
+}
+
+/// Listar todas as funções do jogo leva alguns segundos.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Nas sessões com o headset simulado o jogo não salva: um teste não pode deixar save na pasta do usuário. É o bloqueio que
+/// o próprio jogo usa em cenas. Com o headset de verdade isto não existe.
+pub fn keep_saves_safe(log: &FileLog) {
+    if std::env::var_os("MODBRIDGE_SIM_DIR").is_none() {
+        return;
+    }
+    let log = log.clone();
+    std::thread::spawn(move || {
+        let mut told = String::new();
+        loop {
+            // Cada save carregado começa sem o bloqueio: confere sempre.
+            std::thread::sleep(LOOK);
+            let now = match turn_on().and_then(|()| run(LIMIT, block_saving).and_then(|r| r)) {
+                Ok(true) => "teste: o jogo não vai salvar".to_string(),
+                Ok(false) => continue,
+                Err(e) => format!("teste: SEM o bloqueio de saves: {e}"),
+            };
+            if now != told {
+                log.line(&now);
+                told = now;
+            }
+        }
+    });
+}
+
+/// Escreve `corpo.bin` e devolve o nome de cada osso, na ordem do arquivo.
+fn recorded(inside: &Inside) -> Result<String, String> {
+    let dir = std::env::var_os("MODBRIDGE_SIM_DIR").ok_or("só com o headset simulado")?;
+    let (bytes, names) = mb_cyberpunk_hands::record::take().ok_or("nada gravado")?;
+    let path = Path::new(&dir).join("corpo.bin");
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    let mut out = format!("{} bytes", bytes.len());
+    for (i, name) in names.iter().enumerate() {
+        let text = inside.call_global("NameToString", &[Arg::Id(*name)]);
+        let text = text.and_then(|r| r.value()).ok().and_then(|t| t.text());
+        let _ = write!(out, "\nosso {i} {}", text.unwrap_or_default());
+    }
+    Ok(out)
+}
+
+/// `false` = ainda sem jogador.
+fn block_saving(inside: &Inside) -> Result<bool, String> {
+    if inside.player().is_none() {
+        return Ok(false);
+    }
+    let blocked = || crate::enter::reasons(inside).map(|r| r.iter().any(|r| r == "Script"));
+    let mut before = crate::enter::reasons(inside)?;
+    if before.iter().any(|r| r == "Script") {
+        return Ok(true);
+    }
+    // Já na tela de carregamento, para não haver um instante livre quando ela sair.
+    before.retain(|r| r == "LoadingScreen" || r == "MainMenu");
+    let add = || {
+        let systems =
+            inside.call_static("ScriptGameInstance", "GetScriptableSystemsContainer", &[])?;
+        let systems = systems.value()?.object().ok_or("sem os sistemas do jogo")?;
+        let name = [Arg::Id(cname("SaveLocksManager"))];
+        let locks = inside.call(systems, "Get", &name)?.value()?;
+        let locks = locks.object().ok_or("sem o SaveLocksManager")?;
+        inside.call(locks, "AddSaveLock", &[Arg::Id(cname("ModBridgeTeste"))])
+    };
+    match (add().and_then(|_| blocked()), before.is_empty()) {
+        (Ok(true), _) => Ok(true),
+        // O próprio carregamento ainda impede o save.
+        (_, false) => Ok(false),
+        (Ok(false), true) => Err("o jogo não aceitou".into()),
+        (Err(e), true) => Err(e),
+    }
+}
+
+/// Olha o arquivo até o jogo fechar. O gancho só entra na primeira vez que ele aparece.
+pub fn start(log: &FileLog, dir: &Path) {
+    let (log, dir) = (log.clone(), dir.to_path_buf());
+    std::thread::spawn(move || {
+        let ask = dir.join("chamar.txt");
+        loop {
+            std::thread::sleep(LISTEN);
+            let Ok(text) = std::fs::read_to_string(&ask) else {
+                continue;
+            };
+            // Antes de executar: uma linha que derrube o jogo não pode rodar de novo na próxima vez.
+            if std::fs::remove_file(&ask).is_err() {
+                continue;
+            }
+            let mut answers = String::new();
+            // Vale até no menu, antes de o jogo aceitar o resto.
+            if let Some(letter) = text.trim().strip_prefix("atalho ") {
+                let answer = shortcut(letter).unwrap_or_else(|e| format!("ERRO {e}"));
+                log.line(format!("console: {}: {answer}", text.trim()));
+                let _ = std::fs::write(dir.join("respostas.txt"), answer + "\n");
+                continue;
+            }
+            if let Some(rest) = text.trim().strip_prefix("vr9 ") {
+                let answer = crate::eye_history::console(rest, &log);
+                log.line(format!("console: {}: {answer}", text.trim()));
+                let _ = std::fs::write(dir.join("respostas.txt"), answer + "\n");
+                continue;
+            }
+            // Mãos e arma na câmera e na lista do mundo ou no plano do jogo, para comparar. Fora da thread do jogo: troca código.
+            if let Some(which @ ("junta" | "separada" | "lente" | "lista" | "fundo")) =
+                text.trim().strip_prefix("camada ")
+            {
+                let both = which == "junta";
+                mb_cyberpunk_stereo::layer::list_to_background(which == "fundo");
+                mb_cyberpunk_stereo::layer::join(
+                    both || which == "lente",
+                    both || matches!(which, "lista" | "fundo"),
+                );
+                let answer = mb_cyberpunk_stereo::layer::summary();
+                log.line(format!("console: {}: {answer}", text.trim()));
+                let _ = std::fs::write(dir.join("respostas.txt"), answer + "\n");
+                continue;
+            }
+            if let Err(e) = turn_on() {
+                log.line(format!("console: {e}"));
+                let _ = writeln!(answers, "ERRO {e}");
+            }
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                log.line(format!("console: {line}"));
+                let owned = line.to_string();
+                if answers.contains("não respondeu") {
+                    break;
+                }
+                let answer = run(LIMIT, move |inside| match owned.trim() {
+                    // O último save do usuário, sem passar pelo menu; e em que ponto o jogo está.
+                    "entrar" => crate::enter::load(inside),
+                    "sair" => crate::enter::leave(inside),
+                    "estado" => Ok(crate::enter::state(inside)),
+                    // As telas em volta e onde os dedos estão nelas.
+                    "telas" => Ok(mb_cyberpunk_touch::world::describe(inside)),
+                    // O que as mãos poderiam pegar.
+                    "maos" => mb_cyberpunk_reach::world::describe(inside),
+                    // O pulso pedido pelo controle, o desenhado e a ponta do indicador.
+                    "braços" => Ok(format!("{:?}", mb_cyberpunk_hands::reaches())),
+                    // A pose de V quadro a quadro: começa, e depois escreve ao lado das saídas do simulador.
+                    "gravar" | "gravar 4" => {
+                        let every = if owned.ends_with('4') { 4 } else { 1 };
+                        mb_cyberpunk_hands::record::start(2000, every);
+                        Ok(format!("gravando 2000 quadros, um a cada {every}"))
+                    }
+                    "gravado" => recorded(inside),
+                    // O tronco recuado e virado com a pessoa, ou o da animação do jogo.
+                    "tronco nosso" | "tronco do jogo" => {
+                        let ours = owned.ends_with("nosso");
+                        mb_cyberpunk_hands::arm_hook::TORSO.store(ours, SeqCst);
+                        Ok(format!("tronco nosso: {ours}"))
+                    }
+                    line => match (line.strip_prefix("aparelhos"), line.strip_prefix("luneta")) {
+                        (Some(part), _) => mb_cyberpunk_touch::world::devices(inside, part.trim()),
+                        // Onde a arma está para o headset, e um vidro de teste.
+                        (_, Some(numbers)) => crate::scope::console(inside, numbers),
+                        _ => script::line(inside, line),
+                    },
+                });
+                let answer = answer
+                    .and_then(|a| a)
+                    .unwrap_or_else(|e| format!("ERRO {e}"));
+                let _ = writeln!(answers, "> {line}\n{answer}");
+            }
+            let _ = std::fs::write(dir.join("respostas.txt"), answers);
+        }
+    });
+}

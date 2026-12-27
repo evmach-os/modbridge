@@ -48,7 +48,11 @@ mod imp {
                     } else {
                         String::new()
                     };
-                    (rec.ExceptionCode.0 as u32, rec.ExceptionAddress as usize, detail)
+                    (
+                        rec.ExceptionCode.0 as u32,
+                        rec.ExceptionAddress as usize,
+                        detail,
+                    )
                 }
                 None => (0, 0, String::new()),
             }

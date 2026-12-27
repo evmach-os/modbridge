@@ -1,0 +1,76 @@
+using System.IO;
+using ModBridge.Installers;
+using ModBridge.Scripting;
+using ModBridge.Studio.Rpc;
+
+namespace ModBridge.Studio.Services;
+
+/// <summary>
+/// Cyberpunk 2077 no painel "Jogos e mods": VR ou monitor, pasta do jogo e abrir. Instalar,
+/// atualizar, reparar e remover usam o fluxo comum (<c>games/install</c> / <c>games/uninstall</c>).
+/// </summary>
+internal sealed partial class RuntimeService
+{
+    private static CyberpunkInstaller Cyberpunk =>
+        GameInstallers.Find(CyberpunkInstaller.Id) as CyberpunkInstaller
+        ?? throw new StudioException("Instalador do Cyberpunk não encontrado.");
+
+    /// <summary>Escolhe VR ou monitor (<c>vr.toml</c>).</summary>
+    public async Task<InstallResultDto> SetCyberpunkVrAsync(bool vr, CancellationToken ct) =>
+        await LoggedAsync(await Cyberpunk.SetVrAsync(vr, ct));
+
+    /// <summary>Abre o jogo.</summary>
+    public async Task<InstallResultDto> LaunchCyberpunkAsync(CancellationToken ct) =>
+        await LoggedAsync(await Task.Run(Cyberpunk.Launch, ct));
+
+    /// <summary>Guarda a pasta escolhida (nula = voltar a procurar na Steam).</summary>
+    public async Task<InstallResultDto> SetCyberpunkDirectoryAsync(string? directory, CancellationToken ct)
+    {
+        string? game = null;
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            game = await Task.Run(() => Cyberpunk.ResolveGameDirectory(directory), ct)
+                   ?? throw new StudioException($"O {CyberpunkInstaller.GameExecutable} não está nessa pasta. Escolha a pasta do jogo, a que tem \"bin\" dentro.");
+        }
+
+        _settings.Update(s => s.CyberpunkDirectory = game ?? string.Empty);
+        Cyberpunk.ChosenDirectory = game;
+        return await LoggedAsync(new InstallResult(true, game is null ? "Procurando o Cyberpunk na Steam de novo." : $"Pasta do Cyberpunk: {game}", game));
+    }
+
+    private async Task<InstallResultDto> LoggedAsync(InstallResult result)
+    {
+        WriteLog(result.Success ? ScriptLogLevel.Info : ScriptLogLevel.Error, "jogos", result.Message);
+        await RefreshMonitorQuietlyAsync();
+        return new InstallResultDto(result.Success, result.Message, result.InstalledPath);
+    }
+
+    private static CyberpunkCardDto? SafeCyberpunkCard(CyberpunkInstaller installer)
+    {
+        try
+        {
+            var d = installer.Inspect();
+            return new CyberpunkCardDto(
+                d.GameDirectory,
+                d.Chosen,
+                d.GameVersion ?? d.GameFileVersion,
+                d.GameSupported,
+                Camel(d.Files.ToString()),
+                d.Foreign,
+                d.VrEnabled,
+                d.OpenXr?.Name,
+                d.OpenXr?.Exists ?? false,
+                d.Conflicts.Select(c => new CyberpunkConflictDto(c.Name, c.Text, c.Files)).ToList(),
+                d.Running,
+                d.NotLoaded,
+                d.LastStart is { } s
+                    ? new CyberpunkStartDto(new DateTimeOffset(s.At).ToUnixTimeMilliseconds(), s.On, s.Reason, s.VrOn, s.VrReason, s.LogFile)
+                    : null);
+        }
+        catch (Exception ex)
+        {
+            StudioDiagnostics.Write("detectar o Cyberpunk", ex);
+            return null;
+        }
+    }
+}

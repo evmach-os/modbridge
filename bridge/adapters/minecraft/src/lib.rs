@@ -241,7 +241,9 @@ pub fn side_for(op: &Op) -> Side {
         | Op::GetCompanionInventory(_)
         | Op::GetPerception(_)
         | Op::SetPerceptionParams(_)
-        | Op::Coop(_) => Side::Server,
+        | Op::Coop(_)
+        | Op::VrHaptics(_)
+        | Op::VrRules(_) => Side::Server,
     }
 }
 
@@ -465,6 +467,13 @@ mod tests {
             names::COOP_POSE,
             names::COOP_PUPPET,
             names::COOP_COMBAT,
+            // Protocolo 1.13: o mod do Minecraft não tem VR.
+            names::VR_STATUS,
+            names::VR_POSE,
+            names::VR_INPUT,
+            names::VR_HAPTICS,
+            names::VR_GESTURE,
+            names::VR_RULES,
         ];
         let mut expected: Vec<&str> = GAME_CAPABILITIES
             .iter()

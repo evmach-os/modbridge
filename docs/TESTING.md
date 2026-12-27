@@ -36,7 +36,7 @@ O que precisa estar coberto:
 
 | Área | Casos mínimos |
 | --- | --- |
-| Roteamento | O adaptador `minecraft` manda `set_movement`, `look`, `jump`, `use_item`, `attack`, `chat` para o link cliente e o resto para o servidor; lado ausente → `UNAVAILABLE`; stubs (`bg3`, `witcher3`, `cyberpunk`) com zero capacidades |
+| Roteamento | O adaptador `minecraft` manda `set_movement`, `look`, `jump`, `use_item`, `attack`, `chat` para o link cliente e o resto para o servidor; lado ausente → `UNAVAILABLE`; stubs (`bg3`, `witcher3`) com zero capacidades |
 | Capacidades | União das capacidades dos links + `input.*`/`media.*` do bridge; comando sem capacidade → `UNIMPLEMENTED` sem chegar ao link; `GetPerception` aceita `perception.vision` **ou** `perception.hearing`; capacidades somem quando o link cai |
 | Sessões | (`game`, `instance_id`) iguais → mesma sessão, novo link; IDs `"<game>-<n>"`; `session` vazio com 0 ou 2+ sessões → `FAILED_PRECONDITION`; sessão inexistente → `NOT_FOUND`; sessão fecha com o último link |
 | Correlação de `request_id` | Resultados fora de ordem chegam à requisição certa; timeout → `DEADLINE_EXCEEDED`; resultado atrasado é descartado; link caído com pendências → `UNAVAILABLE` |
@@ -44,7 +44,11 @@ O que precisa estar coberto:
 | Handshake | Sem `Hello` em 5 s → fecha; `major != 1` → `accepted = false` com `reason`; `HelloAck` com 1000/5000 ms |
 | Erros | Cada `ResultCode` vira o status gRPC da tabela do [PROTOCOL.md §9](PROTOCOL.md#9-erros) |
 | Eventos | Filtro por tipo exato e por prefixo (`entity.*`), por entidade (source ou target), por sessão; `entity.updated` só com `include_entity_updates` |
-| Memória compartilhada | Offsets dos cabeçalhos de frames e áudio iguais ao [CONTRACTS.md §8](CONTRACTS.md#8-memória-compartilhada-mb-media-escreve-modbridgesdk-lê); protocolo de `seq` (escrita parcial nunca é lida como válida); overrun do áudio |
+| Memória compartilhada | Offsets dos cabeçalhos de frames e áudio iguais ao [CONTRACTS.md §8](CONTRACTS.md#8-memória-compartilhada-mb-media-e-os-jogos-escrevem-modbridgesdk-lê); protocolo de `seq` (escrita parcial nunca é lida como válida); overrun do áudio |
+| Gestos do VR (`mb-gesture`) | Cada gesto, nas duas mãos, de 45 a 120 quadros por segundo e virado para qualquer lado; o que não pode disparar: andar, correr, olhar em volta, atirar, socar, mexer no headset, passar pela pose de relance |
+| Regras de gestos do VR (`mb-vr-rules`) | Lugares, gatilhos, modo canhoto, mão que some nas costas, conflitos, limites e mensagens de erro; com a tabela cheia, o quadro não aloca e mostra o tempo que levou |
+| Co-op (`mb-peer`, `mb-coop-pose`, só em `127.0.0.1`) | Sala de 8 cheia, com e sem mãos juntos; o nono fica de fora; outra versão sabe o motivo; convite olhado sem entrar; pacote impossível (longe, grande, estragado) descartado sem derrubar a sala; limite de velocidade do jogo; deslizar de corpo e mãos |
+| Co-op do Cyberpunk (`mb-cyberpunk-coop`, `cyberpunk_coop_e2e`, só em `127.0.0.1`) | O código da DLL sobre um jogo de mentira, em dois bridges: corpo que anda, teleporta e volta se o jogo o apagar; golpe, morte e saque, também pela mão do VR; baús, avisos e nomes; personagem de missão que não morre nem se liga; tudo solto no fim da sala e na queda. Com as regras do C#: `CyberpunkCoopTests`, que pede `cargo build -p mb-cyberpunk-coop --example jogo_falso` e `MODBRIDGE_BRIDGE_EXE` |
 
 Regra: testes unitários não abrem o jogo, não pedem nada ao usuário e não dependem do driver
 ViGEmBus. Testes do `mb-media` que exigem Windows ficam marcados para rodar só no Windows.
@@ -69,6 +73,7 @@ O que precisa estar coberto:
 - Erros: entidade inexistente → `NOT_FOUND`; `session` vazio com duas sessões →
   `FAILED_PRECONDITION`; capacidade ausente → `UNIMPLEMENTED`.
 - `Events.Subscribe` com filtro de tipo e de entidade.
+- As contas das telas do Studio, sem abrir o Studio: `node --test host/tests/ModBridge.Studio.Ui/*.mjs`.
 - **Os scripts de exemplo de `host/scripts/` rodam contra o mock**: os mesmos que depois rodam
   contra o Minecraft, sem alteração.
 

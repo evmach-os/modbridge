@@ -1,0 +1,1042 @@
+//! A thread de VR: conecta ao runtime, mostra a última imagem pronta do jogo e segue no ritmo do headset.
+//!
+//! `xrWaitFrame` só bloqueia esta thread. Se o headset dorme, sai da cabeça ou o runtime trava, o jogo não sente: o
+//! `Present` dele nunca espera nada daqui. Se é o jogo que para (carregamento, alt-tab), a última imagem continua no
+//! lugar, na taxa do headset.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use mb_vr::hands::{HANDS, RUMBLE, RumbleOut};
+use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
+use mb_vr::math::{Fov, Pose, Vec3};
+use mb_vr::openxr::{LEAKED, OpenXrRuntime};
+use mb_vr::{EndReason, Layer, Phase, QuadId, SessionConfig, View, VrError, VrSession};
+use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Device, ID3D12Resource};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+use windows::core::Interface;
+
+use crate::ahead::{Ahead, Maker};
+use crate::aim;
+use crate::capture::{Capture, Counters, Picture};
+use crate::color::{InputColor, input_color};
+use crate::comfort::Motion;
+use crate::config::{ScreenConfig, StereoMode, VrConfig};
+use crate::pace::{self, PACE};
+use crate::painter::{self, Over, Painter};
+use crate::scope::{ImageScope, Scope};
+use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
+use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
+
+/// Falhas seguidas, sem nenhum quadro no headset entre elas, até desistir.
+const MAX_FAILURES: u32 = 5;
+/// Quadros seguidos com erro até reabrir a sessão.
+const MAX_BAD_FRAMES: u32 = 90;
+const POLL: Duration = Duration::from_millis(10);
+const REPORT: Duration = Duration::from_secs(60);
+
+/// O que o controle e a thread de VR dividem.
+pub struct Shared {
+    pub stop: AtomicBool,
+    /// Pedido do atalho; a thread de VR atende e zera.
+    pub recenter: AtomicBool,
+    pub config: Mutex<VrConfig>,
+    /// O modo de 3D que vale: o do arquivo, se o jogo o tiver.
+    pub stereo: Mutex<StereoMode>,
+    /// O jogo está trocando o modo de 3D agora.
+    pub switching: AtomicBool,
+    /// A direção do alvo da mira, no teste do olho principal, a partir da posição neutra.
+    pub aim: Mutex<Option<Vec3>>,
+    pub ground: Ground,
+    pub scope: ImageScope,
+    pub more_frames: MoreFrames,
+    pub capture: Arc<Capture>,
+    pub log: Log,
+    pub connect: Connect,
+    pub retry: Duration,
+    pub status: Arc<Mutex<Status>>,
+}
+
+impl Shared {
+    pub fn set_aim(&self, target: Option<Vec3>) {
+        *self.aim.lock().unwrap_or_else(PoisonError::into_inner) = target;
+    }
+
+    /// O alvo e a ponta do controle, no espaço da sessão, enquanto a pessoa mira.
+    fn marks(&self, in_session: impl Fn(Pose) -> Pose) -> [Option<Vec3>; 2] {
+        let target = *self.aim.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((target, eyes)) = target.zip(EYES.read()) else {
+            return [None; 2];
+        };
+        let place = |p: Vec3| in_session(Pose::new(p, Default::default())).position;
+        let tip = HANDS.read().and_then(|i| aim::tip(&eyes, &i, target));
+        [Some(place(target * aim::FAR)), tip.map(place)]
+    }
+
+    fn stopping(&self) -> bool {
+        self.stop.load(Acquire)
+    }
+
+    fn config(&self) -> VrConfig {
+        self.config
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn set_stereo(&self, mode: StereoMode) {
+        *self.stereo.lock().unwrap_or_else(PoisonError::into_inner) = mode;
+    }
+
+    fn stereo(&self) -> StereoMode {
+        *self.stereo.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_status(&self, status: Status) {
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
+    }
+}
+
+/// Por que uma sessão terminou.
+enum Next {
+    Stop,
+    /// O usuário saiu pelo headset.
+    Exit,
+    /// Abrir outra já: o jogo trocou de device.
+    Again,
+}
+
+/// Um vazamento só: continuar seria um por quadro.
+const STUCK: &str = "a placa de vídeo demorou demais para terminar, e parte da memória dela ficou reservada até o jogo fechar";
+
+enum Problem {
+    Vr(VrError),
+    /// Não adianta tentar de novo.
+    Fatal(String),
+}
+
+impl From<VrError> for Problem {
+    fn from(e: VrError) -> Self {
+        Self::Vr(e)
+    }
+}
+
+fn graphics(e: windows::core::Error) -> Problem {
+    Problem::Vr(VrError::Graphics {
+        call: "tela virtual",
+        detail: e.to_string(),
+    })
+}
+
+/// Roda até o VR ser desligado ou não ter mais jeito. `Some` = motivo para não voltar sozinho.
+pub fn run(shared: &Shared) -> Option<String> {
+    // Ligar de novo é escolha de quem joga.
+    LEAKED.store(false, Release);
+    let mut failures = 0;
+    let mut said = String::new();
+    while !shared.stopping() {
+        shared.set_status(Status::Starting);
+        let mut shown = 0;
+        let end = attempt(shared, &mut shown);
+        shared.capture.set_want(false);
+        // Nada nosso pode segurar o device do jogo enquanto não há sessão.
+        shared.capture.clear();
+        if shown > 0 {
+            failures = 0;
+            said.clear();
+        }
+        if !matches!(end, Ok(Next::Stop)) && LEAKED.load(Acquire) {
+            return Some(STUCK.into());
+        }
+        let error = match end {
+            Ok(Next::Stop) => return None,
+            Ok(Next::Exit) => return Some("a sessão foi encerrada pelo headset".into()),
+            Ok(Next::Again) => {
+                shared.capture.rearm();
+                continue;
+            }
+            Err(Problem::Fatal(reason)) => return Some(reason),
+            Err(Problem::Vr(e)) => e,
+        };
+        let text = error.to_string();
+        match error {
+            VrError::RuntimeMissing(_)
+            | VrError::Unsupported { .. }
+            | VrError::WrongAdapter { .. }
+            | VrError::Misuse(_) => return Some(text),
+            // O headset pode ser ligado a qualquer momento: espera sem limite.
+            VrError::HeadsetMissing(_) => {}
+            _ => {
+                failures += 1;
+                if failures >= MAX_FAILURES {
+                    return Some(format!("{text} ({failures} tentativas)"));
+                }
+            }
+        }
+        if said != text {
+            shared.log.line(format!("{text}. Tentando de novo sozinho"));
+            said.clone_from(&text);
+        }
+        shared.set_status(Status::Waiting(text));
+        let until = Instant::now() + shared.retry;
+        while Instant::now() < until && !shared.stopping() {
+            std::thread::sleep(POLL);
+        }
+        shared.capture.rearm();
+    }
+    None
+}
+
+fn attempt(shared: &Shared, shown: &mut u64) -> Result<Next, Problem> {
+    let mut runtime = (shared.connect)()?;
+    if shared.stopping() {
+        return Ok(Next::Stop);
+    }
+    // Só agora, com um headset de verdade do outro lado, o jogo é tocado.
+    hooks::install(&shared.capture)
+        .map_err(|e| Problem::Fatal(format!("não consegui acompanhar a imagem do jogo: {e}")))?;
+    let Some(device) = wait_for_game(shared)? else {
+        return Ok(Next::Stop);
+    };
+    let end = show(shared, &mut runtime, &device, shown);
+    if shared.capture.is_lost() {
+        return Ok(Next::Again);
+    }
+    end
+}
+
+/// O gancho que mostra as filas em uso, só enquanto a captura procura a da swapchain.
+#[derive(Default)]
+struct QueueWatch(bool);
+
+impl QueueWatch {
+    fn update(&mut self, shared: &Shared) -> Result<(), Problem> {
+        match shared.capture.searching() {
+            Some(Some(device)) if !self.0 => {
+                hooks::watch_queues(&shared.capture, &device).map_err(|e| {
+                    Problem::Fatal(format!("não achei a fila de imagem do jogo: {e}"))
+                })?;
+                self.0 = true;
+            }
+            Some(None) if self.0 => {
+                hooks::unwatch_queues();
+                self.0 = false;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl Drop for QueueWatch {
+    fn drop(&mut self) {
+        if self.0 {
+            hooks::unwatch_queues();
+        }
+    }
+}
+
+/// Espera o primeiro `Present` do jogo. `None` = desligado no meio.
+fn wait_for_game(shared: &Shared) -> Result<Option<ID3D12Device>, Problem> {
+    let mut watch = QueueWatch::default();
+    while !shared.stopping() {
+        if let Some(reason) = shared.capture.failure() {
+            return Err(Problem::Fatal(reason));
+        }
+        if shared.capture.is_lost() {
+            shared.capture.rearm();
+        }
+        if let Some((device, _)) = shared.capture.source() {
+            return Ok(Some(device));
+        }
+        watch.update(shared)?;
+        std::thread::sleep(POLL);
+    }
+    Ok(None)
+}
+
+/// Uma superfície no headset, sempre com alguma imagem.
+struct Surface {
+    quad: QuadId,
+    size: (u32, u32),
+}
+
+/// O que está no headset. A mesma superfície serve de tela e de imagem dos olhos: trocar de um para o outro não
+/// redesenha nada, e por isso não pisca.
+#[derive(Default)]
+struct Canvas {
+    /// A do olho esquerdo, ou a única.
+    left: Option<Surface>,
+    right: Option<Surface>,
+    /// Com que câmera a imagem de cada olho foi feita.
+    seen: Option<[Seen; 2]>,
+    /// Tamanho da imagem do jogo.
+    game: (u32, u32),
+    /// Trocadas neste quadro. Saem só depois que ele for entregue.
+    old: Vec<QuadId>,
+}
+
+/// Como desenhar uma imagem do jogo.
+struct Look {
+    color: InputColor,
+    white_nits: f32,
+    size: (u32, u32),
+    /// Vinheta, e o alvo e a ponta da mira, no espaço da sessão.
+    vignette: f32,
+    marks: [Option<Vec3>; 2],
+    scope: Option<Scope>,
+    /// Sem painel = [`Place::Image`].
+    overlay: Option<(ID3D12Resource, Option<Panel>)>,
+}
+
+/// Onde a camada fica, no espaço da sessão.
+#[derive(Clone, Copy)]
+struct Panel {
+    head: Pose,
+    distance: f32,
+    size: [f32; 2],
+    /// Uma metade da textura por olho.
+    halves: bool,
+}
+
+impl Panel {
+    /// Diante da cabeça com que a imagem foi feita.
+    fn new(overlay: &Overlay, picture: &Picture, seen: Option<[Seen; 2]>) -> Option<Self> {
+        let (distance, width, halves) = match overlay.place {
+            Place::Panel { distance, width } => (distance, width, false),
+            Place::EachPanel { distance, width } => (distance, width, true),
+            Place::Image => return None,
+        };
+        // SAFETY: textura viva.
+        let desc = unsafe { overlay.texture.GetDesc() };
+        let eyes = match picture.left.shot {
+            Some(Shot::One { views, .. } | Shot::Same { views } | Shot::Both { views }) => {
+                views.map(|v| v.pose)
+            }
+            _ => seen.map_or([Pose::default(); 2], |s| s.map(|s| s.pose)),
+        };
+        Some(Self {
+            head: Pose::new(
+                eyes[0].position.lerp(eyes[1].position, 0.5),
+                eyes[0].rotation,
+            ),
+            distance,
+            size: [
+                width,
+                width * (desc.Height >> u32::from(halves)) as f32 / desc.Width.max(1) as f32,
+            ],
+            halves,
+        })
+    }
+
+    /// Ver [`Over::panel`]. O olho está virado para onde a cabeça está.
+    fn seen_by(&self, eye: Pose) -> [f32; 4] {
+        let at = self.head.inverse().transform_point(eye.position);
+        let away = self.distance + at.z;
+        let [w, h] = self.size;
+        [0.5 + at.x / w, 0.5 - at.y / h, away / w, -away / h]
+    }
+}
+
+/// Idem, para o que já está no lugar certo da imagem. `part` é o pedaço que o olho vê, com a lente `fov`.
+fn on_image(part: Part, fov: Fov) -> [f32; 4] {
+    let [l, t, r, b] = part.window();
+    let [left, right, up, down] = [fov.left, fov.right, fov.up, fov.down].map(f32::tan);
+    let (x, y) = ((r - l) / (right - left), (b - t) / (down - up));
+    [l - left * x, t - up * y, x, y]
+}
+
+impl Look {
+    /// O que vai por cima da imagem do olho `eye`, que mostra `part` da imagem do jogo.
+    fn over(&self, eye: usize, seen: Option<Seen>, part: Part, game: (u32, u32)) -> Over {
+        let mut over = self.over_whole(seen, part, game);
+        if matches!(&self.overlay, Some((_, Some(p))) if p.halves) {
+            over.half = (eye + 1) as f32;
+            over.panel[1] = (over.panel[1] + eye as f32) / 2.0;
+            over.panel[3] /= 2.0;
+        }
+        over
+    }
+
+    /// Com a camada inteira.
+    fn over_whole(&self, seen: Option<Seen>, part: Part, game: (u32, u32)) -> Over {
+        let Some((seen, fov)) = seen.zip(FOLLOWING.read()) else {
+            // Na tela parada, a camada cobre a imagem inteira.
+            let [l, t, r, b] = match &self.overlay {
+                Some((_, None)) => part.window(),
+                _ => Part::Whole.window(),
+            };
+            let whole = Over {
+                lens: [0.0, 0.0, 1.0 / self.size.0 as f32, 1.0 / self.size.1 as f32],
+                panel: [l, t, r - l, b - t],
+                ..Default::default()
+            };
+            return self.overlay.as_ref().map_or_else(Over::default, |_| whole);
+        };
+        let fov = seen.fov.unwrap_or_else(|| screen::camera_fov(fov, game));
+        let [target, tip] = self.marks.map(|m| {
+            m.and_then(|m| aim::seen_from(seen.pose, m))
+                .map_or([0.0; 3], |[x, y]| [x, y, 1.0])
+        });
+        let scope = self.scope.and_then(|s| s.seen_by(seen.pose));
+        Over {
+            lens: aim::tangents(fov, self.size),
+            target,
+            vignette: self.vignette,
+            tip,
+            half: 0.0,
+            panel: match &self.overlay {
+                None => [0.0; 4],
+                Some((_, Some(panel))) => panel.seen_by(seen.pose),
+                Some((_, None)) => on_image(part, fov),
+            },
+            ..scope.unwrap_or_default()
+        }
+    }
+}
+
+impl Canvas {
+    /// Desenha as imagens. `both`: o olho direito vai aparecer. `used` diz se a GPU vai ler alguma coisa, mesmo com erro.
+    fn paint(
+        &mut self,
+        vr: &mut VrSession,
+        painter: &mut Painter,
+        eyes: &Eyes,
+        both: bool,
+        look: &Look,
+        used: &mut bool,
+    ) -> Result<(), Problem> {
+        let overs = [0, 1].map(|i| look.over(i, eyes.seen.map(|s| s[i]), eyes.part[i], self.game));
+        let mut draw = |surface: &mut Option<Surface>, texture: &ID3D12Resource, eye: usize| {
+            let (part, over) = (eyes.part[eye], &overs[eye]);
+            paint(vr, surface, &mut self.old, look.size, |target, size| {
+                painter.draw(
+                    (texture, part, look.overlay.as_ref().map(|(t, _)| t)),
+                    over,
+                    look.color,
+                    look.white_nits,
+                    target,
+                    size,
+                )?;
+                *used = true;
+                Ok(())
+            })
+        };
+        draw(&mut self.left, &eyes.left, 0)?;
+        // Cada pose só muda junto com a imagem dela: um erro no meio não deixa nenhum olho fora do lugar.
+        let new = eyes.seen;
+        let before = self.seen;
+        let right = eyes.right.as_ref().filter(|_| both);
+        self.seen = new.map(|n| match (&eyes.right, right) {
+            // O direito ainda não foi desenhado: fica o que ele mostrava, ou a imagem do esquerdo.
+            (Some(_), Some(_)) if self.right.is_some() => [n[0], before.map_or(n[0], |b| b[1])],
+            (Some(_), _) => [n[0]; 2],
+            (None, _) => n,
+        });
+        match right {
+            Some(texture) => {
+                draw(&mut self.right, texture, 1)?;
+                self.seen = new;
+            }
+            None => self.old.extend(self.right.take().map(|s| s.quad)),
+        }
+        Ok(())
+    }
+
+    /// Com `fov` (a câmera do jogo gira com a cabeça), cada olho no lugar exato da imagem dele. Sem, a tela parada.
+    fn layer(&self, fov: Option<f32>, screen: &ScreenConfig, curved: bool) -> Option<Layer> {
+        let left = self.left.as_ref()?.quad;
+        Some(match fov.zip(self.seen) {
+            Some((fov, seen)) => Layer::Eyes {
+                views: seen.map(|s| View {
+                    pose: s.pose,
+                    fov: s.fov.unwrap_or_else(|| screen::camera_fov(fov, self.game)),
+                }),
+                images: [left, self.right.as_ref().map_or(left, |r| r.quad)],
+            },
+            None => screen::layer(left, screen, self.game, curved),
+        })
+    }
+}
+
+/// A última imagem do jogo, emprestada enquanto outra não chega.
+struct Held {
+    picture: Picture,
+    gaze: Option<[Pose; 2]>,
+    /// A GPU leu, ou vai ler, alguma coisa dela.
+    used: bool,
+}
+
+impl Held {
+    fn give_back(self, shared: &Shared, painter: &Painter) -> Result<(), Problem> {
+        if self.used {
+            for taken in self.picture.images() {
+                painter.finished(taken).map_err(graphics)?;
+            }
+        }
+        shared.capture.give_back(self.picture, self.used);
+        Ok(())
+    }
+}
+
+/// Sem sessão, o jogo volta ao ritmo dele.
+struct Paced;
+
+impl Drop for Paced {
+    fn drop(&mut self) {
+        PACE.set(None, Duration::ZERO);
+    }
+}
+
+/// Os quadros entre os do jogo.
+#[derive(Default)]
+struct Between {
+    /// `None` = esta placa não consegue.
+    maker: Option<Option<Box<dyn Maker>>>,
+    /// Quadros do headset com uma imagem diferente da anterior.
+    distinct: u64,
+}
+
+impl Between {
+    /// A imagem no instante `now`, com os olhos em `eyes`.
+    fn step(
+        &mut self,
+        (device, queue, log): (&ID3D12Device, &ID3D12CommandQueue, &Log),
+        picture: &Picture,
+        eyes: [Vec3; 2],
+        now: Instant,
+    ) -> Option<Picture> {
+        // As texturas são uma por vez: um par de imagens separadas não cabe.
+        if picture.right.is_some() {
+            return None;
+        }
+        let failed = |e: windows::core::Error| {
+            log.line(format!("sem quadros intermediários nesta placa: {e}"));
+        };
+        let maker = self.maker.get_or_insert_with(|| {
+            let ours = Ahead::new(device, queue).map_err(failed).ok()?;
+            Some(Box::new(ours))
+        });
+        match maker.as_mut()?.step(&picture.left, eyes, now) {
+            Ok(left) => left.map(|left| Picture { left, right: None }),
+            Err(e) => {
+                failed(e);
+                *maker = None;
+                None
+            }
+        }
+    }
+}
+
+/// Quanto o jogo sabe da câmera de uma imagem. Uma isolada que saiba menos que as outras daria um salto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Known {
+    Nothing,
+    Gaze,
+    Exact,
+}
+
+impl Known {
+    fn of(picture: &Picture) -> Self {
+        match (picture.left.shot, picture.left.head) {
+            (Some(_), _) => Self::Exact,
+            (None, Some(_)) => Self::Gaze,
+            (None, None) => Self::Nothing,
+        }
+    }
+}
+
+fn show(
+    shared: &Shared,
+    runtime: &mut OpenXrRuntime,
+    device: &ID3D12Device,
+    shown: &mut u64,
+) -> Result<Next, Problem> {
+    let queue = painter::create_queue(device).map_err(graphics)?;
+    runtime.set_graphics(device, &queue);
+    // As imagens dos olhos que a sessão cria não são usadas: as nossas só existem quando há o que mostrar, e do
+    // tamanho certo. Estas ficam do menor tamanho.
+    let config = SessionConfig {
+        resolution_scale: 0.1,
+        ..Default::default()
+    };
+    let mut vr = VrSession::open(runtime, config)?;
+    let info = vr.info().clone();
+    shared.log.line(format!(
+        "sessão aberta: {}, {}; tela curva: {}",
+        info.runtime,
+        info.headset,
+        if info.curved_layers { "aceita" } else { "não" }
+    ));
+    let mut painter =
+        Painter::new(device, &queue, DXGI_FORMAT(info.format as i32)).map_err(graphics)?;
+    let mut canvas = Canvas::default();
+    let mut mode = StereoMode::Mono;
+    let mut stage: Option<Box<dyn Stage>> = None;
+    let mut said_pairs = false;
+    // Com uma camada mais nítida que a imagem do jogo, vale desenhar o olho no tamanho que o headset pede.
+    let mut fine = false;
+    let mut held: Option<Held> = None;
+    let mut between = Between::default();
+    let mut recenter = shared.config().screen.recenter;
+    let mut bad_frames = 0;
+    let mut warned_curve = false;
+    let mut watch = QueueWatch::default();
+    let mut report = Report::new(shared.capture.counters());
+
+    // A pose da cabeça para quem move a câmera do jogo. Sair daqui avisa que ela acabou.
+    let mut head = HeadTracker::new(&SLOT).with_eyes(&EYES).with_hands(&HANDS);
+    let mut rumble = RumbleOut::new(&RUMBLE);
+    let mut poses = Poses::default();
+    let mut motion = Motion::default();
+    let mut clock = pace::Clock::default();
+    let _pace = Paced;
+    // O que o jogo sabia da última imagem mostrada, e quando.
+    let mut last_known: Option<Known> = None;
+    // Desde quando só chegam imagens de que se sabe menos.
+    let mut less_since: Option<Instant> = None;
+    // A última imagem ficou em volta da cabeça? E desde quando ela está na tela parada, depois de ter estado.
+    let mut around = false;
+    let mut flat_since: Option<Instant> = None;
+    let mut flat_frames = 0u32;
+    let mut last_switch: Option<Instant> = None;
+    let next = loop {
+        if shared.stopping() {
+            break Next::Stop;
+        }
+        if let Some(reason) = shared.capture.failure() {
+            return Err(Problem::Fatal(reason));
+        }
+        if LEAKED.load(Acquire) {
+            return Err(Problem::Fatal(STUCK.into()));
+        }
+        if shared.capture.is_lost() {
+            break Next::Again;
+        }
+        // Sem fonte por um instante (swapchain recriada), a última imagem continua na tela.
+        if let Some((current, _)) = shared.capture.source()
+            && current.as_raw() != device.as_raw()
+        {
+            shared
+                .log
+                .line("o jogo trocou de device; reabrindo a sessão");
+            break Next::Again;
+        }
+        watch.update(shared)?;
+        shared.capture.prepare().map_err(graphics)?;
+
+        let config = shared.config();
+        if recenter != config.screen.recenter || shared.recenter.swap(false, AcqRel) {
+            recenter = config.screen.recenter;
+            vr.recenter();
+        }
+        if config.screen.curvature > 0.0 && !info.curved_layers && !warned_curve {
+            warned_curve = true;
+            shared
+                .log
+                .line("este runtime não aceita tela curva; usando a plana");
+        }
+
+        let Some(frame) = vr.begin_frame()? else {
+            head.lost();
+            shared.capture.set_want(false);
+            if let Some(old) = held.take() {
+                old.give_back(shared, &painter)?;
+            }
+            match vr.phase() {
+                Phase::Ended(EndReason::Exit) => break Next::Exit,
+                Phase::Ended(EndReason::SessionLost) => return Err(VrError::SessionLost.into()),
+                Phase::Ended(EndReason::InstanceLost) => return Err(VrError::InstanceLost.into()),
+                _ => {}
+            }
+            shared.set_status(Status::Asleep);
+            std::thread::sleep(POLL);
+            continue;
+        };
+        head.main_eye = config.stereo.main_eye;
+        // Com uma imagem por olho ela cobre a visão toda: o horizonte tem de ficar onde está de verdade.
+        head.real_axis = shared.stereo() != StereoMode::Mono;
+        let gaze = head.update(&vr, &frame);
+        rumble.update(&mut vr);
+        poses.push(Instant::now(), gaze);
+        let regular = clock.tick(Instant::now(), frame.display_time_ns);
+        shared.capture.set_want(frame.should_render);
+        let moving = motion.step(Instant::now(), (shared.ground)());
+        let mut layers: Vec<Layer> = Vec::new();
+        if frame.should_render {
+            let now = Instant::now();
+            let following = FOLLOWING.read().is_some();
+            let picture = shared.capture.take().and_then(|picture| {
+                let known = Known::of(&picture);
+                if shared.switching.load(Acquire) {
+                    last_switch = Some(now);
+                }
+                let switching = last_switch.is_some_and(|at| now - at < SWITCH_LASTS);
+                let less = last_known.is_some_and(|k| known < k);
+                let since = less.then(|| *less_since.get_or_insert(now));
+                let jump = since.is_some_and(|at| switching || now - at < KNOWN_LASTS);
+                if following && jump {
+                    // Melhor segurar a anterior.
+                    shared.capture.give_back(picture, false);
+                    return None;
+                }
+                (last_known, less_since) = (Some(known), None);
+                Some(picture)
+            });
+            let fresh = picture.is_some();
+            if let Some(mut picture) = picture {
+                picture.move_views(|p| head.in_session(p));
+                // O jogo sabe com que cabeça fez a imagem; sem isso, é uma estimativa.
+                let gaze = match picture.left.head {
+                    Some(known) => Some(head.in_session(known)),
+                    None => poses.before(now, IMAGE_AGE),
+                };
+                let gaze = gaze.map(|g| head.eyes_at(g, &frame));
+                let new = Held {
+                    picture,
+                    gaze,
+                    used: false,
+                };
+                if let Some(old) = held.replace(new) {
+                    old.give_back(shared, &painter)?;
+                }
+            }
+            let more = following && (shared.more_frames)();
+            let period = Duration::from_nanos(frame.period_ns.max(0) as u64);
+            PACE.set(more.then_some(config.frames), period);
+            if fresh && let Some(h) = &held {
+                PACE.shown(regular.saturating_duration_since(h.picture.left.at));
+            }
+            let made = match (&held, frame.views) {
+                (Some(h), Some(views)) if more && !shared.capture.refusing() => {
+                    let eyes = views.map(|v| v.pose.position);
+                    let tools = (device, &queue, &shared.log);
+                    let at = clock.target(regular, h.picture.left.at);
+                    between.step(tools, &h.picture, eyes, at)
+                }
+                _ => None,
+            };
+            if let Some(h) = &mut held
+                && (fresh || made.is_some())
+            {
+                between.distinct += 1;
+                crate::pace::IMAGES.fetch_add(1, Relaxed);
+                let (picture, gaze) = (made.as_ref().unwrap_or(&h.picture), h.gaze);
+                // Durante a troca ainda chegam imagens do modo antigo: cada uma é tratada pelo que é.
+                let wanted = match (shared.stereo(), picture.left.shot) {
+                    (StereoMode::Mono, _) => StereoMode::Mono,
+                    (_, Some(Shot::One { .. })) => StereoMode::Depth,
+                    (_, Some(Shot::Both { .. } | Shot::Half { .. })) => StereoMode::Full,
+                    (mode, _) => mode,
+                };
+                if wanted != mode {
+                    (mode, stage, fine) = (wanted, None, false);
+                }
+                let game = (picture.left.image.width, picture.left.image.height);
+                let mut used = false;
+                let drawn = match input_color(picture.left.color, config.image.hdr) {
+                    None => Err(Problem::Fatal(format!(
+                        "o jogo usa um formato de imagem que não conheço ({})",
+                        picture.left.image.format.0
+                    ))),
+                    Some(color) => stage
+                        .get_or_insert_with(|| {
+                            stereo::stage(mode, device, &queue).unwrap_or_else(|e| {
+                                shared.log.line(format!(
+                                    "o modo \"{}\" não funciona nesta placa: {e}",
+                                    mode.name()
+                                ));
+                                Box::new(stereo::SameImage)
+                            })
+                        })
+                        .eyes(picture, gaze)
+                        .map_err(graphics)
+                        .and_then(|eyes| {
+                            let game = eyes.part[0].size(game);
+                            let overlay = picture.images().find_map(|i| i.overlay.as_ref());
+                            fine |= overlay.is_some_and(|o| o.place != Place::Image);
+                            let size = if eyes.right.is_some() {
+                                screen::eye_size(
+                                    if fine { info.recommended_size } else { game },
+                                    info.recommended_size,
+                                    config.stereo.scale,
+                                    info.max_size,
+                                )
+                            } else {
+                                let width = config.image.max_width.min(info.max_size.0);
+                                screen::image_size(game, (width, info.max_size.1))
+                            };
+                            if eyes.right.is_some() && !std::mem::replace(&mut said_pairs, true) {
+                                shared.log.line(format!(
+                                    "uma imagem por olho: {}x{} do jogo, {}x{} no headset",
+                                    game.0, game.1, size.0, size.1
+                                ));
+                            }
+                            let look = Look {
+                                color,
+                                white_nits: config.image.white_nits,
+                                size,
+                                vignette: moving * config.comfort.vignette,
+                                marks: shared.marks(|p| head.in_session(p)),
+                                scope: (shared.scope)(picture.left.at)
+                                    .map(|s| s.moved(|p| head.in_session(p))),
+                                overlay: overlay.map(|o| {
+                                    (o.texture.clone(), Panel::new(o, picture, eyes.seen))
+                                }),
+                            };
+                            canvas.game = game;
+                            canvas.paint(&mut vr, &mut painter, &eyes, following, &look, &mut used)
+                        }),
+                };
+                // Mesmo com erro no meio, algum passo pode já ter mandado a placa ler: a captura só reusa o lugar depois da fila de VR.
+                h.used = true;
+                match drawn {
+                    Ok(()) => bad_frames = 0,
+                    Err(Problem::Vr(e)) if !e.is_lost() && bad_frames < MAX_BAD_FRAMES => {
+                        // Um quadro perdido não é o fim: a imagem anterior continua valendo.
+                        tracing::warn!("quadro de VR perdido: {e}");
+                        bad_frames += 1;
+                    }
+                    Err(e) => {
+                        let _ = vr.end_frame(&[]);
+                        return Err(e);
+                    }
+                }
+            }
+            if !more && let Some(old) = held.take() {
+                old.give_back(shared, &painter)?;
+            }
+            let fov = FOLLOWING.read();
+            let layer = canvas.layer(fov, &config.screen, info.curved_layers);
+            if let Some(l) = &layer {
+                let is_flat = !matches!(l, Layer::Eyes { .. });
+                flat_frames += u32::from(is_flat);
+                match (is_flat, flat_since) {
+                    (true, None) if around => {
+                        flat_since = Some(Instant::now());
+                        flat_frames = 1;
+                        let why = if fov.is_some() {
+                            "imagem sem a pose da cabeça".into()
+                        } else {
+                            FOLLOWING.why()
+                        };
+                        shared
+                            .log
+                            .line(format!("a imagem foi para a tela parada: {why}"));
+                    }
+                    (false, Some(at)) => {
+                        flat_since = None;
+                        let ms = at.elapsed().as_millis();
+                        shared.log.line(format!(
+                            "em volta da cabeça de novo, depois de {ms} ms ({flat_frames} quadros)"
+                        ));
+                    }
+                    _ => {}
+                }
+                around = !is_flat;
+            }
+            layers.extend(layer);
+        }
+        vr.end_frame(&layers)?;
+        for old in canvas.old.drain(..) {
+            vr.destroy_quad(old);
+        }
+        if !layers.is_empty() {
+            if *shown == 0 {
+                shared.log.line("a imagem do jogo está no headset");
+            }
+            *shown += 1;
+            shared.set_status(Status::Showing);
+        } else if !frame.should_render {
+            shared.set_status(Status::Asleep);
+        }
+        if let Some(mut line) = report.tick(shared.capture.counters(), *shown) {
+            let made = between.maker.as_mut().and_then(|m| m.as_mut()?.spent());
+            if let Some(ms) = made {
+                let rate = between.distinct as f64 / REPORT.as_secs_f64();
+                line += &format!(
+                    ", {rate:.0} imagens diferentes por segundo, quadros intermediários em {ms:.2} ms de GPU"
+                );
+                line += &pace_line();
+            }
+            between.distinct = 0;
+            if let Some(more) = stage.as_mut().and_then(|s| s.report()) {
+                line = format!("{line}, {more}");
+            }
+            shared.log.line(line);
+        }
+    };
+    shared.capture.set_want(false);
+    if matches!(next, Next::Stop) {
+        drop(painter);
+        if let Err(e) = vr.close() {
+            shared.log.line(format!("ao fechar a sessão: {e}"));
+        }
+    }
+    Ok(next)
+}
+
+/// Desenha um quadro na superfície, criando outra se o tamanho mudou. A antiga vai para `old`, para sair só depois
+/// que este quadro for entregue: assim a imagem não pisca.
+fn paint(
+    vr: &mut VrSession,
+    surface: &mut Option<Surface>,
+    old: &mut Vec<QuadId>,
+    size: (u32, u32),
+    draw: impl FnOnce(&mb_vr::Texture, (u32, u32)) -> windows::core::Result<()>,
+) -> Result<(), Problem> {
+    let mut new = None;
+    let quad = match surface {
+        Some(s) if s.size == size => s.quad,
+        _ => {
+            let quad = vr.create_quad(size.0, size.1)?;
+            new = Some(quad);
+            quad
+        }
+    };
+    let result = (|| {
+        let target = vr.acquire_quad(quad)?;
+        let drawn = match &target.texture {
+            Some(texture) => draw(texture, size).map_err(graphics),
+            None => Ok(()),
+        };
+        // Sempre devolver, mesmo com erro.
+        vr.release_quad(quad)?;
+        drawn
+    })();
+    match (new, &result) {
+        (Some(quad), Ok(())) => {
+            old.extend(surface.replace(Surface { quad, size }).map(|s| s.quad));
+        }
+        (Some(quad), Err(_)) => vr.destroy_quad(quad),
+        (None, _) => {}
+    }
+    result
+}
+
+/// Do instante em que o jogo lê a cabeça até a imagem ficar pronta: perto de dois quadros dele.
+/// Só para quando o jogo não diz a pose exata.
+const IMAGE_AGE: Duration = Duration::from_millis(25);
+
+/// Depois deste tempo recebendo só imagens sem a pose, a estimativa volta a valer. Conta da primeira delas: depois de uma
+/// travada as primeiras costumam vir sem.
+const KNOWN_LASTS: Duration = Duration::from_millis(400);
+
+/// Trocado o modo de 3D, o tempo para a primeira imagem do modo novo chegar. Até lá fica a última do antigo.
+const SWITCH_LASTS: Duration = Duration::from_millis(400);
+
+/// As últimas poses da cabeça, da mais velha para a mais nova.
+#[derive(Default)]
+struct Poses(VecDeque<(Instant, Pose)>);
+
+impl Poses {
+    /// Sem rastreamento, as antigas não valem mais.
+    fn push(&mut self, at: Instant, pose: Option<Pose>) {
+        let Some(pose) = pose else {
+            return self.0.clear();
+        };
+        if self.0.len() == 32 {
+            self.0.pop_front();
+        }
+        self.0.push_back((at, pose));
+    }
+
+    /// A que valia `age` antes de `now`, ou a mais velha que houver.
+    fn before(&self, now: Instant, age: Duration) -> Option<Pose> {
+        let old = |p: &&(Instant, Pose)| now.saturating_duration_since(p.0) >= age;
+        self.0
+            .iter()
+            .rev()
+            .find(old)
+            .or(self.0.front())
+            .map(|p| p.1)
+    }
+}
+
+/// Como o jogo seguiu a proporção escolhida.
+fn pace_line() -> String {
+    let (ratio, s) = (PACE.ratio(), PACE.take_seen());
+    let Some(ratio) = ratio.filter(|_| s.frames > 0) else {
+        return ", jogo sem ritmo fixo".into();
+    };
+    let late = 100 * s.late / s.frames;
+    format!(
+        ", {} gerados por reais: um do jogo a cada {:.1} ms (±{:.1}), {late}% atrasados{}, imagem com {:.0} ms ao aparecer",
+        ratio.name(),
+        s.interval,
+        s.spread,
+        if late > 20 { " (abaixo do alvo)" } else { "" },
+        s.age,
+    )
+}
+
+/// Uma linha por minuto no log, para medir sem ferramenta nenhuma.
+struct Report {
+    since: Instant,
+    counters: Counters,
+    shown: u64,
+}
+
+impl Report {
+    fn new(counters: Counters) -> Self {
+        Self {
+            since: Instant::now(),
+            counters,
+            shown: 0,
+        }
+    }
+
+    fn tick(&mut self, now: Counters, shown: u64) -> Option<String> {
+        let elapsed = self.since.elapsed();
+        if elapsed < REPORT {
+            return None;
+        }
+        let rate = |a: u64, b: u64| (a - b) as f64 / elapsed.as_secs_f64();
+        let mut line = format!(
+            "último minuto: jogo {:.0} fps, headset {:.0} fps, {} quadros do jogo pulados",
+            rate(now.presents, self.counters.presents),
+            rate(shown, self.shown),
+            now.skipped - self.counters.skipped,
+        );
+        let pairs = now.pairs - self.counters.pairs;
+        let broken = now.broken - self.counters.broken;
+        if pairs + broken > 0 {
+            line += &format!(", {pairs} pares de olhos, {broken} incompletos");
+        }
+        let refused = now.refused - self.counters.refused;
+        if refused > 0 {
+            line += &format!(", {refused} recusados com partes de outro quadro");
+        }
+        *self = Self {
+            since: Instant::now(),
+            counters: now,
+            shown,
+        };
+        Some(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_vr::math::{Quat, Vec3};
+
+    #[test]
+    fn escolhe_a_pose_de_quando_a_imagem_foi_feita() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let pose = |x| Pose::new(Vec3::new(x, 0.0, 0.0), Quat::IDENTITY);
+        let mut p = Poses::default();
+        assert!(p.before(at(0), IMAGE_AGE).is_none());
+        for i in 0..100 {
+            p.push(at(i * 8), Some(pose(i as f32)));
+        }
+        let x = |now| p.before(at(now), IMAGE_AGE).unwrap().position.x;
+        assert_eq!(x(99 * 8), 95.0, "a primeira com 25 ms ou mais");
+        assert_eq!(x(0), 68.0, "na falta, a mais velha");
+        p.push(at(800), None);
+        assert!(p.before(at(900), IMAGE_AGE).is_none());
+    }
+}

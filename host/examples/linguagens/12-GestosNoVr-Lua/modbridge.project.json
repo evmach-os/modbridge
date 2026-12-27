@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "name": "Gestos no VR (Lua)",
+  "description": "Em Lua: chamar traz o companheiro, a mão espalmada faz ele parar, e o controle vibra a cada gesto.",
+  "sdkVersion": "0.1",
+  "tickMs": 50,
+  "session": "",
+  "language": "lua"
+}

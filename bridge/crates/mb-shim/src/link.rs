@@ -25,14 +25,18 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use prost::Message;
 use tracing::{debug, info, warn};
 
+use crate::state_shm::StatePublisher;
+use crate::vr::VrOut;
+use crate::vr_rules;
 use crate::v1::{
-    BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandResult, CoopPoseFrame, Event, Goodbye, Hello,
-    LinkPing, LinkPong, ProtocolVersion, ResultCode, ShimMessage, Side, TickSnapshot, Value, bridge_message, shim_message,
+    BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandReply, CommandResult, CoopPoseFrame, Event, Goodbye, Hello,
+    LinkPing, LinkPong, ProtocolVersion, ResultCode, ShimMessage, Side, TickSnapshot, Value, VrFrame, VrRulesTable,
+    bridge_message, command, command_result, shim_message,
 };
 
 /// Versão do protocolo falada pelo mb-shim (igual a `MB_PROTOCOL_MAJOR/MINOR` do header).
 pub const PROTOCOL_MAJOR: u32 = 1;
-pub const PROTOCOL_MINOR: u32 = 11;
+pub const PROTOCOL_MINOR: u32 = 14;
 
 /// Estados (`MB_STATE_*`).
 pub const STATE_DISCONNECTED: i32 = 0;
@@ -63,6 +67,8 @@ const MAX_PENDING: usize = 8192;
 const MAX_WRITE_BATCH: usize = 256;
 /// Quadros de pose guardados à espera do jogo (~1 s com 3 amigos): os velhos não servem mais.
 const MAX_COOP: usize = 128;
+/// Com mais que isso na fila de saída, o quadro de VR fica de fora: o próximo já vem.
+const MAX_QUEUE_FOR_VR: usize = 256;
 /// Limite de frame (igual ao `DEFAULT_MAX_FRAME` do mb-gamelink).
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
@@ -114,6 +120,8 @@ struct Inner {
     last_write: Instant,
     finished: bool,
     drop_warn: DropWarn,
+    /// Protocolo 1.12: o estado juntado, para quem lê neste PC (CONTRACTS §8.3).
+    local_state: StatePublisher,
 }
 
 struct Shared {
@@ -124,11 +132,19 @@ struct Shared {
     resync: AtomicBool,
     inner: Mutex<Inner>,
     cv: Condvar,
+    /// Protocolo 1.13. Trava própria, sempre pega antes de `inner`: o quadro de VR não espera a gravação do estado.
+    vr: Mutex<VrOut>,
+    /// Protocolo 1.14: a tabela de regras de gestos, para a thread do quadro.
+    vr_rules: Arc<mb_vr_rules::Slot>,
 }
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn vr(&self) -> MutexGuard<'_, VrOut> {
+        self.vr.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn stopping(&self) -> bool {
@@ -171,7 +187,7 @@ fn unix_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-fn unix_us() -> i64 {
+pub(crate) fn unix_us() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as i64).unwrap_or(0)
 }
 
@@ -212,6 +228,8 @@ impl Link {
         hello_extra: HashMap<String, Value>,
     ) -> Link {
         let now = Instant::now();
+        let local_state = StatePublisher::new(&id.instance_id);
+        let vr = Mutex::new(VrOut::new(local_state.vr()));
         let shared = Arc::new(Shared {
             id,
             address,
@@ -241,8 +259,11 @@ impl Link {
                 last_write: now,
                 finished: !enabled,
                 drop_warn: DropWarn::default(),
+                local_state,
             }),
             cv: Condvar::new(),
+            vr,
+            vr_rules: Arc::default(),
         });
         let thread = if enabled {
             shared.set_state(STATE_CONNECTING);
@@ -331,6 +352,43 @@ impl Link {
         }
     }
 
+    /// Protocolo 1.13: cabeça, mãos e botões. Chame a cada quadro com o VR ligado, e uma vez quando ele desligar ou
+    /// falhar (`status.active = false`). Desconectado, só guarda o último para mandar ao conectar.
+    pub fn send_vr_frame(&self, mut frame: VrFrame) {
+        if frame.captured_us == 0 {
+            frame.captured_us = unix_us();
+        }
+        let mut vr = self.shared.vr();
+        if self.state() != STATE_CONNECTED {
+            vr.last = Some(frame);
+            return;
+        }
+        vr.publisher.publish(&frame);
+        for event in vr.gestures(&frame) {
+            self.emit_event(event);
+        }
+        if vr.due(&frame) {
+            let mut g = self.shared.lock();
+            if g.connected && g.outbound.len() < MAX_QUEUE_FOR_VR {
+                self.shared.push_outbound(&mut g, msg(shim_message::Msg::VrFrame(frame.clone())), false);
+            }
+        }
+        vr.last = Some(frame);
+    }
+
+    /// Protocolo 1.13: liga o reconhecedor de gestos nos quadros de [`Self::send_vr_frame`]; cada gesto vira um evento
+    /// `vr.gesture` deste jogador. `None` desliga (padrão): o jogo que quer dizer o alvo usa o `mb-gesture` direto.
+    pub fn recognize_vr_gestures(&self, player_id: Option<&str>) {
+        self.shared.vr().set_gestures(player_id);
+    }
+
+    /// Protocolo 1.14: as regras de gestos dos projetos. O link confere e guarda a tabela sozinho, contra o que a capacidade
+    /// `vr.rules` declarou, e volta aos gestos padrão quando a conexão cai. O jogo só a lê, a cada quadro, com o
+    /// `mb_vr_rules::Follow` e o `mb_vr_rules::Reader`; os eventos saem com [`crate::vr_rules::event`].
+    pub fn vr_rules(&self) -> Arc<mb_vr_rules::Slot> {
+        self.shared.vr_rules.clone()
+    }
+
     /// Envia um resultado. Ignorado se desconectado ou se o `request_id` não é de um comando pendente desta
     /// conexão (resposta atrasada de antes de uma reconexão, ou duplicada).
     pub fn send_result(&self, result: CommandResult) {
@@ -349,7 +407,11 @@ impl Link {
     /// pendentes. Desconectado: descarta e marca resync (o próximo, depois de conectar, deve ser completo).
     pub fn send_snapshot(&self, mut snapshot: TickSnapshot) {
         let mut g = self.shared.lock();
+        if snapshot.captured_us == 0 {
+            snapshot.captured_us = unix_us();
+        }
         if !g.connected {
+            g.local_state.close();
             self.shared.resync.store(true, Ordering::SeqCst);
             return;
         }
@@ -358,10 +420,20 @@ impl Link {
         if snapshot.side == Side::Unspecified as i32 {
             snapshot.side = self.shared.id.side as i32;
         }
+        g.local_state.apply(&snapshot);
         snapshot.events.extend(g.events.drain(..));
         g.events_since = None;
         g.last_game_time_ms = snapshot.game_time_ms;
         self.shared.push_outbound(&mut g, msg(shim_message::Msg::Snapshot(snapshot)), false);
+    }
+
+    /// Protocolo 1.12: o jogo conferiu o estado em `captured_us` e nada mudou (não há snapshot a mandar). Quem lê a
+    /// memória compartilhada passa a saber que o último estado ainda vale.
+    pub fn state_unchanged(&self, captured_us: i64) {
+        let g = self.shared.lock();
+        if g.connected {
+            g.local_state.confirm(if captured_us == 0 { unix_us() } else { captured_us });
+        }
     }
 
     /// Enfileira um evento (sai no próximo snapshot ou, em 50 ms, num snapshot só com eventos).
@@ -467,6 +539,7 @@ fn supervisor(shared: Arc<Shared>) {
     }
     let mut g = shared.lock();
     g.connected = false;
+    g.local_state.close();
     g.stream = None;
     g.finished = true;
     shared.set_state(STATE_DISCONNECTED);
@@ -601,6 +674,7 @@ fn connect_once(shared: &Arc<Shared>) -> Outcome {
         let mut g = shared.lock();
         was_connected = g.connected;
         g.connected = false;
+        g.local_state.close();
         g.session_id.clear();
         g.stream = None;
         g.inbound.clear();
@@ -609,6 +683,8 @@ fn connect_once(shared: &Arc<Shared>) -> Outcome {
         g.coop.clear();
         shared.cv.notify_all();
     }
+    shared.vr().publisher.close();
+    shared.vr_rules.clear();
     let _ = stream.shutdown(Shutdown::Both);
     if let (true, Ok(reason)) = (was_connected, &outcome) {
         info!("desconectado do bridge: {reason}");
@@ -686,6 +762,14 @@ fn handshake_and_run(
         shared.set_state(STATE_CONNECTED);
         g.generation
     };
+    {
+        // O bridge novo ainda não sabe do VR (ligado, ou por que não ligou).
+        let vr = shared.vr();
+        if let Some(frame) = vr.last.clone() {
+            let mut g = shared.lock();
+            shared.push_outbound(&mut g, msg(shim_message::Msg::VrFrame(frame)), false);
+        }
+    }
     let pv = ack.protocol_version.unwrap_or_default();
     info!(
         "conectado a {} (sessão {}, bridge {}, protocolo {}.{}, heartbeat {} ms, timeout {} ms)",
@@ -712,6 +796,7 @@ fn handshake_and_run(
     {
         let mut g = shared.lock();
         g.connected = false;
+        g.local_state.close();
         shared.cv.notify_all();
     }
     let _ = stream.shutdown(Shutdown::Both);
@@ -732,6 +817,23 @@ fn msg_name(m: &bridge_message::Msg) -> &'static str {
         bridge_message::Msg::Resync(_) => "ResyncRequest",
         bridge_message::Msg::Goodbye(_) => "Goodbye",
         bridge_message::Msg::CoopPoses(_) => "CoopPoses",
+    }
+}
+
+/// Responde aqui mesmo: não depende da thread do jogo.
+fn set_vr_rules(shared: &Shared, g: &Inner, request_id: u64, table: &VrRulesTable) -> CommandResult {
+    let Some(capability) = g.capabilities.iter().find(|c| c.name == vr_rules::CAPABILITY) else {
+        return plain_result(request_id, ResultCode::Unsupported, "este jogo não aceita regras de gestos");
+    };
+    match vr_rules::build(capability, table) {
+        Ok(rules) => {
+            shared.vr_rules.set(rules);
+            CommandResult {
+                payload: Some(command_result::Payload::Reply(CommandReply::default())),
+                ..plain_result(request_id, ResultCode::Ok, "")
+            }
+        }
+        Err(why) => plain_result(request_id, ResultCode::InvalidArgument, &why),
     }
 }
 
@@ -758,6 +860,11 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
                 let mut g = shared.lock();
                 let pong = msg(shim_message::Msg::Pong(LinkPong { nonce, sent_us }));
                 shared.push_outbound(&mut g, pong, true);
+            }
+            Some(bridge_message::Msg::Command(Command { request_id, op: Some(command::Op::VrRules(table)), .. })) => {
+                let mut g = shared.lock();
+                let r = set_vr_rules(shared, &g, request_id, &table);
+                shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
             }
             Some(bridge_message::Msg::Command(command)) => {
                 let mut g = shared.lock();

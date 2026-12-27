@@ -1554,8 +1554,12 @@ impl MockWorld {
                 self.change_location(id, kind);
                 reply("lugar", data([("location", id)]))
             }
+            "vr" => {
+                let (what, d) = self.vr_command(rest)?;
+                reply(&what, d)
+            }
             _ => Err(invalid(
-                "comandos do mock: /mb dialogue <texto>, /mb quest <id> <stage>, /mb location <id> <kind>, /mb downed, /mb scene <ms>",
+                "comandos do mock: /mb dialogue <texto>, /mb quest <id> <stage>, /mb location <id> <kind>, /mb downed, /mb scene <ms>, /mb vr <gesto> [mão]",
             )),
         }
     }

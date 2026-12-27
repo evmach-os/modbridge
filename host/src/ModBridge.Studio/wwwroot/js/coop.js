@@ -1,6 +1,7 @@
 // "Jogar com amigos": abrir uma sala, entrar com um convite, jogadores, regras, conversa, loot e "Ir até o host".
 
 import * as rpc from './rpc.js';
+import { SIZES, sizeHint, choicesFor, chosen, describeRules, describeRoom } from './coop-rules.js';
 import { modal, confirmDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 
@@ -9,6 +10,8 @@ let state = null;
 let body = null;
 let parts = null;   // as partes que se atualizam sozinhas, sem apagar o que está sendo digitado
 let addresses = [];
+let moreOpen = false;   // "Mais opções" fica como a pessoa deixou enquanto a tela estiver aberta
+let pasted = { text: '', busy: false, room: null, error: '' };   // o convite colado e o que `coop/peek` disse dele
 
 rpc.on('coop/changed', (next) => {
   const asked = (s) => (s && s.room ? s.room.joinAsks.length + s.room.visitAsks.length : 0);
@@ -54,17 +57,20 @@ export async function openCoopDialog() {
     open = false;
     body = null;
     parts = null;
+    moreOpen = false;
+    pasted = { text: '', busy: false, room: null, error: '' };
   }
 }
 
 function render(before) {
-  const kind = (s) => (s ? `${s.room ? (s.room.isHost ? 'host' : 'guest') : 'none'}|${s.busy || ''}|${s.unavailable || ''}|${s.ended || ''}` : '');
+  const kind = (s) => (s ? `${s.room ? (s.room.isHost ? 'host' : 'guest') : 'none'}|${s.busy || ''}|${s.unavailable || ''}|${s.ended || ''}|${JSON.stringify(s.support)}` : '');
   if (!parts || kind(before) !== kind(state)) rebuild();
   else if (parts.update) parts.update();
 }
 
 function rebuild() {
   clear(body);
+  if (state.room) pasted = { text: '', busy: false, room: null, error: '' };
   parts = state.room ? roomView() : startView();
   if (parts.update) parts.update();
 }
@@ -106,8 +112,21 @@ function startView() {
   }, 'primary');
   hostBtn.disabled = joinBtn.disabled = blocked;
 
+  const card = h('div', { attrs: { 'aria-live': 'polite' } });
+  invite.value = pasted.text;
+  invite.addEventListener('input', () => look(invite.value));
+  const hint = h('span', { class: 'field-hint', text: sizeHint(s.maxPlayers) });
+  const size = h('select', {
+    class: 'input',
+    onchange: () => {
+      hint.textContent = sizeHint(Number(size.value));
+      saveSettings({ maxPlayers: Number(size.value) });
+    },
+  }, ...SIZES.map((o) => h('option', { value: o.value, text: o.text })));
+  size.value = String(s.maxPlayers);
+
   body.append(
-    h('p', { class: 'muted', text: 'De 2 a 4 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi. Quem abre a sala é o host: o jogo dele decide combate, loot, hora e clima.' }),
+    h('p', { class: 'muted', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi. Quem abre a sala é o host: o jogo dele decide combate, loot, hora e clima.' }),
     state.unavailable ? h('p', { class: 'coop-lag', text: state.unavailable }) : '',
     state.ended ? h('p', { class: 'muted', text: `A última sala acabou: ${state.ended}` }) : '',
     h('div', { class: 'coop-options' },
@@ -116,17 +135,55 @@ function startView() {
         h('span', { class: 'field-hint', text: 'O nome de um avatar do ModBridge instalado em todos os computadores.' }))),
     h('div', { class: 'coop-start' },
       h('div', {}, h('h3', { text: 'Abrir uma sala' }),
-        h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Rede dos amigos' }), address),
+        h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Tamanho da sala' }), size, hint),
+        more('Regras e rede', [...ruleFields(),
+          h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Rede dos amigos' }), address)]),
         h('p', { class: 'muted', text: 'O ModBridge abre uma porta só enquanto a sala existir. O Windows pode pedir para liberar.' }),
         h('div', { class: 'coop-row' }, hostBtn)),
-      h('div', {}, h('h3', { text: 'Entrar com um convite' }), invite,
+      h('div', {}, h('h3', { text: 'Entrar com um convite' }), invite, card,
         h('p', { class: 'muted', text: 'Os dois precisam da mesma versão do jogo, do ModBridge e dos mesmos mods. Se algo for diferente, a tela diz o quê.' }),
         h('div', { class: 'coop-row' }, joinBtn))),
     h('label', { class: 'check' }, pick, h('span', { text: 'Escolher item por item ao abrir um corpo ou baú (a lista aparece aqui, no Studio)' })),
     h('h3', { text: 'Seu save' }),
     h('p', { text: 'Recomendado: use um save só para o co-op (no jogo, "Salvar" num novo antes de entrar). O que você ganha e perde na sala fica no seu save.' }),
     h('label', { class: 'check' }, copy, h('span', { text: 'Copiar os 3 saves mais novos antes de entrar (nada é apagado)' })));
-  return {};
+  return { update: () => showInvite(card) };
+}
+
+let lookTimer = 0;
+
+// Espera a pessoa terminar de colar ou digitar e pergunta ao host como é a sala, sem entrar nela.
+function look(text) {
+  clearTimeout(lookTimer);
+  const mine = pasted = { text, busy: Boolean(text.trim()), room: null, error: '' };
+  if (parts && parts.update) parts.update();
+  if (!mine.busy) return;
+  lookTimer = setTimeout(async () => {
+    try {
+      mine.room = await rpc.request('coop/peek', { invite: text });
+    } catch (error) {
+      mine.error = errorMessage(error);
+    }
+
+    mine.busy = false;
+    if (open && pasted === mine && parts && parts.update) parts.update();
+  }, 400);
+}
+
+function showInvite(card) {
+  clear(card);
+  if (pasted.busy) {
+    card.append(h('p', { class: 'muted', text: 'Olhando a sala…' }));
+  } else if (pasted.error) {
+    card.append(h('p', { class: 'coop-lag' }, `${pasted.error} `, h('button', { type: 'button', class: 'link-btn inline', text: 'Tentar de novo', onclick: () => look(pasted.text) })));
+  } else if (pasted.room) {
+    const room = describeRoom(pasted.room);
+    card.append(h('div', { class: 'coop-card' },
+      h('strong', { text: room.title }),
+      h('p', { text: room.facts.join(' · ') }),
+      ...room.warnings.map((text) => h('p', { class: 'coop-lag', text })),
+      h('ul', { class: 'muted' }, ...room.rules.map((text) => h('li', { text })))));
+  }
 }
 
 // ---------------------------------------------------------------- na sala
@@ -136,6 +193,7 @@ function roomView() {
   const people = h('ul', { class: 'coop-list', attrs: { 'aria-live': 'polite' } });
   const asks = h('ul', { class: 'coop-list', attrs: { 'aria-live': 'assertive' } });
   const loot = h('div', {});
+  const rules = more('Regras da sala', []);
   const chat = h('div', { class: 'coop-chat', attrs: { role: 'log' } });
   const status = h('p', { class: 'muted' });
   const visit = button('Ir até o host', () => call('coop/visit'));
@@ -165,7 +223,7 @@ function roomView() {
   body.append(asks, h('h3', { text: 'Jogadores' }), people, status, loot,
     h('h3', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
-  if (isHost) body.append(optionsView());
+  body.append(isHost ? more('Regras da sala', ruleFields()) : rules);
   body.append(h('div', { class: 'coop-row' }, isHost ? '' : visit, button(isHost ? 'Encerrar a sala' : 'Sair da sala', async () => {
     const sure = !isHost || state.room.players.length < 2
       || await confirmDialog({ title: 'Encerrar a sala', message: 'A sala acaba para todos.', okLabel: 'Encerrar', danger: true });
@@ -197,6 +255,10 @@ function roomView() {
       if (changed('loot', room.offers)) {
         clear(loot);
         loot.append(...room.offers.map(offer));
+      }
+
+      if (!isHost && changed('rules', [room.options, state.support])) {
+        rules.lastChild.replaceChildren(h('ul', { class: 'muted' }, ...describeRules(room.options, state.support).map((line) => h('li', { text: line }))));
       }
 
       if (changed('lines', room.lines)) {
@@ -245,7 +307,14 @@ function offer(o) {
     }, 'primary')));
 }
 
-function optionsView() {
+function more(title, fields) {
+  const el = h('details', { class: 'coop-more', ontoggle: () => { moreOpen = el.open; } }, h('summary', { text: title }), h('div', { class: 'coop-options' }, ...fields));
+  el.open = moreOpen;
+  return el;
+}
+
+// As regras que têm efeito no jogo aberto. Valem ao abrir a sala e podem mudar com ela aberta.
+function ruleFields() {
   const save = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
   const o = state.settings.options;
   const check = (key, label) => {
@@ -257,9 +326,13 @@ function optionsView() {
     const input = h('input', { type: 'number', min, max, step, value: o[key], onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
     return h('label', { class: 'field' }, h('span', { class: 'field-label', text: label }), input);
   };
-  return h('details', {}, h('summary', { text: 'Regras da sala' }), h('div', { class: 'coop-options' },
-    check('friendlyFire', 'Fogo amigo'), check('splitMoney', 'Dividir o ouro, em vez de cada um receber tudo'),
-    check('askBeforeVisit', 'Perguntar antes de alguém vir até mim'), h('span', {}),
+  const choice = (c) => {
+    const input = h('select', { class: 'input', onchange: () => save({ [c.key]: input.value }) }, ...c.options.map((x) => h('option', { value: x.value, text: x.text })));
+    input.value = chosen(c, o);
+    return h('label', { class: 'field' }, h('span', { class: 'field-label', text: c.label }), input);
+  };
+  return [...choicesFor(state.support).map(choice),
+    check('friendlyFire', 'Fogo amigo'), check('askBeforeVisit', 'Perguntar antes de alguém vir até mim'),
     number('playerDamage', 'Dano dos convidados (1 = normal)', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados (1 = normal)', 0, 5, 0.1),
-    number('downedSeconds', 'Segundos caído até desistir', 10, 600, 5)));
+    number('downedSeconds', 'Segundos caído até desistir', 10, 600, 5)];
 }

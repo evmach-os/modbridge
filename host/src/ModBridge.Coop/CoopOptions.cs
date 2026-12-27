@@ -1,4 +1,58 @@
+using System.Text.Json.Serialization;
+
 namespace ModBridge.Coop;
+
+/// <summary>De quem é o que sai de um corpo ou baú. Item de missão do host fica sempre com ele.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LootShare>))]
+public enum LootShare
+{
+    /// <summary>Uma cópia para cada um.</summary>
+    Each,
+
+    /// <summary>Quem pegar primeiro leva.</summary>
+    First,
+
+    /// <summary>Sorteio entre quem participou.</summary>
+    Raffle,
+}
+
+/// <summary>De quem é o dinheiro que sai de um corpo ou baú.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<MoneyShare>))]
+public enum MoneyShare
+{
+    /// <summary>O valor inteiro para cada um.</summary>
+    Each,
+
+    /// <summary>Dividido entre os jogadores.</summary>
+    Split,
+
+    /// <summary>Quem pegar primeiro leva.</summary>
+    First,
+}
+
+/// <summary>Quem ganha a experiência de um inimigo.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<XpShare>))]
+public enum XpShare
+{
+    /// <summary>Todos que participaram do combate.</summary>
+    Fighters,
+
+    /// <summary>Só quem derrotou.</summary>
+    Killer,
+}
+
+/// <summary>Quantos cabem numa sala, contando o host. Quem escolhe é ele, ao abrir.</summary>
+public static class CoopRoomSizes
+{
+    /// <summary>Quando o host não escolhe.</summary>
+    public const uint Default = 4;
+
+    /// <summary>Os tamanhos que a tela oferece; cada um foi medido.</summary>
+    public static IReadOnlyList<uint> Steps { get; } = [2, 4, 8];
+
+    /// <summary>O menor tamanho oferecido em que cabem <paramref name="players"/> pessoas (0 = o padrão).</summary>
+    public static uint Clean(uint players) => players == 0 ? Default : Steps.FirstOrDefault(s => s >= players, Steps[^1]);
+}
 
 /// <summary>As regras da sala. Só o host muda; os convidados recebem uma cópia para mostrar.</summary>
 public sealed record CoopOptions
@@ -12,8 +66,24 @@ public sealed record CoopOptions
     /// <summary>Quanto vale o dano dos inimigos nos convidados.</summary>
     public double EnemyDamage { get; init; } = 1;
 
-    /// <summary>Divide o dinheiro entre os jogadores, em vez de cada um receber o total.</summary>
-    public bool SplitMoney { get; init; }
+    /// <summary>De quem é o loot. Vale para o próximo corpo ou baú, não para os que já foram abertos.</summary>
+    public LootShare Loot { get; init; }
+
+    /// <summary>De quem é o dinheiro do loot. Também só para os próximos.</summary>
+    public MoneyShare Money { get; init; }
+
+    /// <summary>Quem ganha experiência. Vale para o próximo inimigo derrotado.</summary>
+    public XpShare Xp { get; init; }
+
+    /// <summary>
+    /// O nome antigo de <see cref="Money"/>, só para ler um <c>coop.json</c> antigo. Nunca é escrito.
+    /// </summary>
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal bool? SplitMoney
+    {
+        get => null;
+        init => Money = value == true ? MoneyShare.Split : Money;
+    }
 
     /// <summary>Quanto tempo um caído espera ajuda, em segundos.</summary>
     public int DownedSeconds { get; init; } = 60;
@@ -27,6 +97,9 @@ public sealed record CoopOptions
         PlayerDamage = Range(PlayerDamage, 0.1, 5),
         EnemyDamage = Range(EnemyDamage, 0, 5),
         DownedSeconds = Math.Clamp(DownedSeconds, 10, 600),
+        Loot = Enum.IsDefined(Loot) ? Loot : LootShare.Each,
+        Money = Enum.IsDefined(Money) ? Money : MoneyShare.Each,
+        Xp = Enum.IsDefined(Xp) ? Xp : XpShare.Fighters,
     };
 
     private static double Range(double v, double min, double max) => double.IsFinite(v) ? Math.Clamp(v, min, max) : 1;

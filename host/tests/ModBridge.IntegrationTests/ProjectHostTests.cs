@@ -977,10 +977,14 @@ public sealed class ProjectHostTests
         "geral/06-GuardaPatrulha" => ["connection", "async-action", "sync-action", "event"],
         "geral/07-AssistenteDeColeta" => ["main", "async-action", "event"],
         "geral/08-ArenaDeOndas" => ["main", "event", "sync-action", "async-action", "connection"],
+        "geral/09-GestosNoVr" => ["event"],
+        "geral/10-RegrasNoVr" => ["main", "event"],
+        "cyberpunk/02-MeusGestosNoVr" => ["main", "event"],
         // As mesmas peças do exemplo em C#.
         _ when example.StartsWith("linguagens/0", StringComparison.Ordinal) && example[12] != '9' =>
             ExpectedKinds("geral/" + example["linguagens/".Length..example.LastIndexOf('-')]),
         _ when example.StartsWith("linguagens/09", StringComparison.Ordinal) => ["main", "brain"],
+        _ when example.StartsWith("linguagens/13", StringComparison.Ordinal) => ["main", "event"],
         _ when example.StartsWith("linguagens/1", StringComparison.Ordinal) => ["event"],
         "minecraft/01-Movimentacao" => ["main", "async-action"],
         "minecraft/02-NpcGuarda" => ["main", "connection", "async-action", "sync-action"],

@@ -37,7 +37,9 @@ pub mod pending;
 pub mod state;
 
 pub use crate::adapter::{AdapterFactory, AdapterRegistry, GameAdapter, GenericAdapter, RouteTarget};
-pub use crate::engine::{Core, CoreConfig, Dispatch, HEARTBEAT_NONCE_BIT, LinkOpened};
+pub use crate::engine::{
+    Core, CoreConfig, Dispatch, HEARTBEAT_NONCE_BIT, LinkOpened, VrReceiver, VrRulesHold, VrSeen,
+};
 pub use crate::error::{CoreError, ErrorKind};
 pub use crate::events::{BusEvent, EventBus, EventFilter, Subscription};
 pub use crate::link::{ChannelTransport, InProcessLink, LinkClosed, LinkId, LinkTransport};

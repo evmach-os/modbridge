@@ -256,6 +256,8 @@ impl MockWorld {
                 ResultCode::Unsupported,
                 "o jogo simulado não tem co-op",
             )),
+            Op::VrHaptics(r) => self.cmd_vr_haptics(r),
+            Op::VrRules(r) => self.cmd_vr_rules(r),
         }
     }
 
@@ -429,7 +431,7 @@ impl MockWorld {
         ))
     }
 
-    fn cmd_jump(&mut self, r: JumpRequest) -> Outcome {
+    pub(crate) fn cmd_jump(&mut self, r: JumpRequest) -> Outcome {
         let id = self.player_id(&r.player_id)?;
         let jumped = self
             .with_entity(&id, |_, e| {

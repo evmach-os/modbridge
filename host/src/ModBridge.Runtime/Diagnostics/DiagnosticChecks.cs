@@ -88,7 +88,7 @@ public sealed record DiagnosticFacts
 public static class DiagnosticChecks
 {
     /// <summary>Protocolo deste ModBridge.</summary>
-    public const uint ProtocolMinor = 11;
+    public const uint ProtocolMinor = 14;
 
     private const long GiB = 1024L * 1024 * 1024;
 
@@ -145,6 +145,8 @@ public static class DiagnosticChecks
                 InstallState.GameFound => new($"game:{id}", group, DiagnosticLevel.Warning, name, status.Message, "open:games", "Abrir Jogos e mods"),
                 _ => new($"game:{id}", group, DiagnosticLevel.Error, name, status.Message, "open:games", "Abrir Jogos e mods"),
             });
+            items.AddRange(status.Notes.Select(n => new DiagnosticItem(
+                $"game:{id}:{n.Id}", group, n.Warning ? DiagnosticLevel.Warning : DiagnosticLevel.Info, n.Title, n.Text)));
         }
 
         if (f.Sessions.Count == 0)

@@ -31,6 +31,9 @@ public sealed partial class CoopPlay
             ? Flag(o.Extra, "owned") != true
             : o.Kind == ObjectKinds.Container && Flag(o.Extra, "storage") == false && Flag(o.Extra, "owned") == false;
 
+    // Um baú de missão é só do host: nele não se mexe, e nos convidados fica travado.
+    private static bool OfQuest(WorldObject o) => Flag(o.Extra, "quest") == true;
+
     private async Task LockLootAsync(CancellationToken ct)
     {
         if (!_near)
@@ -40,7 +43,7 @@ public sealed partial class CoopPlay
 
         var all = await _game.LootablesAsync(ct).ConfigureAwait(false);
         _objects = all.Where(o => o.Id.Length > 0).DistinctBy(o => o.Id).ToDictionary(o => o.Id, StringComparer.Ordinal);
-        foreach (var o in _objects.Values.Where(o => Shared(o) && !_own.Contains(o.Id) && !_locked.Contains(o.Id)).ToList())
+        foreach (var o in _objects.Values.Where(o => Shared(o) && !(IsHost && OfQuest(o)) && !_own.Contains(o.Id) && !_locked.Contains(o.Id)).ToList())
         {
             await LockAsync(o.Id, true, ct).ConfigureAwait(false);
             _locked.Add(o.Id);
@@ -77,7 +80,7 @@ public sealed partial class CoopPlay
         }
 
         IReadOnlyList<LootItem> quest = [];
-        if (!IsHost && !(_enemyInfo.TryGetValue(key, out var enemy) && enemy.Id != entity))
+        if (!IsHost && _game.About.Support.GuestQuestItems && !(_enemyInfo.TryGetValue(key, out var enemy) && enemy.Id != entity))
         {
             // Só este save sabe quais itens de missão são dele.
             await TryAsync("itens de missão", async () => quest = [.. (await ReadAsync(entity, ct).ConfigureAwait(false)).Where(i => i.Quest)]).ConfigureAwait(false);
@@ -104,6 +107,9 @@ public sealed partial class CoopPlay
                 break;
             case GrantNote n:
                 await GrantedAsync(n, ct).ConfigureAwait(false);
+                break;
+            case LootGoneNote n when n.By != Self && n.Items is not null:
+                await GoneAsync(n, ct).ConfigureAwait(false);
                 break;
             case DroppedNote n:
                 _dropped[n.Key] = n;
@@ -141,6 +147,39 @@ public sealed partial class CoopPlay
         }
     }
 
+    // Outro levou o que era um só: some do corpo daqui, para não sobrar uma segunda via quando a sala fechar.
+    private async Task GoneAsync(LootGoneNote n, CancellationToken ct)
+    {
+        Shrink(n.Object, n.Items);
+        if (_near && EntityOf(n.Object) is { Length: > 0 } body)
+        {
+            var remove = new CoopLootRemove { EntityId = body };
+            remove.Items.AddRange(n.Items.Select(ItemOf));
+            await TryAsync("tirar o que outro pegou", () => DoAsync(new CoopRequest { LootRemove = remove }, ct)).ConfigureAwait(false);
+        }
+    }
+
+    private static CoopItem ItemOf(LootItem i) => new() { Id = i.Id, Name = i.Name, Count = i.Count, Quest = i.Quest, Money = i.Money };
+
+    // Tira da oferta na tela o que já foi.
+    private void Shrink(LootRef from, IReadOnlyList<LootItem> gone)
+    {
+        if (!_offers.TryGetValue(from, out var offer))
+        {
+            return;
+        }
+
+        var left = offer.Items.Select(i => i with { Count = i.Count - (gone.FirstOrDefault(g => g.Id == i.Id && g.Quest == i.Quest)?.Count ?? 0) }).Where(i => i.Count > 0).ToList();
+        if (left.Count == 0)
+        {
+            _offers.Remove(from);
+        }
+        else
+        {
+            _offers[from] = offer with { Items = left };
+        }
+    }
+
     private async Task GrantedAsync(GrantNote n, CancellationToken ct)
     {
         if (n.Grant is not { Length: > 0 })
@@ -153,7 +192,7 @@ public sealed partial class CoopPlay
             // Um item largado não tem corpo nem baú: só entra na mochila.
             var body = _dropped.ContainsKey(n.Object.Key) || (n.Object.Key & 0x800000) != 0 ? null : EntityOf(n.Object);
             var take = new CoopLootTake { EntityId = body ?? "" };
-            take.Items.AddRange(n.Items.Select(i => new CoopItem { Id = i.Id, Name = i.Name, Count = i.Count, Quest = i.Quest, Money = i.Money }));
+            take.Items.AddRange(n.Items.Select(ItemOf));
             if (body is not null)
             {
                 // No host, o corpo é o verdadeiro: sai o que ele levou. No convidado, o sorteio local dá lugar à cópia.
@@ -179,19 +218,7 @@ public sealed partial class CoopPlay
             Line("", $"Você pegou {string.Join(", ", n.Items.Select(i => i.Count > 1 ? $"{i.Count} {i.Name}" : i.Name))}.");
         }
 
-        if (_offers.TryGetValue(n.Object, out var offer))
-        {
-            var left = offer.Items.Select(i => i with { Count = i.Count - (n.Items.FirstOrDefault(g => g.Id == i.Id && g.Quest == i.Quest)?.Count ?? 0) }).Where(i => i.Count > 0).ToList();
-            if (left.Count == 0)
-            {
-                _offers.Remove(n.Object);
-            }
-            else
-            {
-                _offers[n.Object] = offer with { Items = left };
-            }
-        }
-
+        Shrink(n.Object, n.Items);
         await ToHostAsync(new GotNote(n.Grant), ct).ConfigureAwait(false);
     }
 
@@ -235,7 +262,7 @@ public sealed partial class CoopPlay
         }
 
         var items = await ReadAsync(id, ct).ConfigureAwait(false);
-        _ledger.Record(id, name, items, _me.Token, Players.Count(), _options.SplitMoney, dynamic, _day);
+        _ledger.Record(id, name, items, _me.Token, Players.Count(), _options, dynamic, _day);
         _ledgerDirty = true;
         await LockAsync(id, true, ct).ConfigureAwait(false);
         _locked.Add(id);
@@ -256,13 +283,19 @@ public sealed partial class CoopPlay
                 : null;
         }
 
-        return r.Id is { Length: > 0 } && _objects.TryGetValue(r.Id, out var o) && Shared(o) ? (o.Id, o.Name, o.Position, Flag(o.Extra, "dynamic") != false) : null;
+        return r.Id is { Length: > 0 } && _objects.TryGetValue(r.Id, out var o) && Shared(o) && !OfQuest(o) ? (o.Id, o.Name, o.Position, Flag(o.Extra, "dynamic") != false) : null;
     }
 
     private bool Reaches(uint peer, Vec3? at) => at is not null && PlaceOf(CoopKeys.Player(peer)) is { } from && from.DistanceTo(at) <= ReachM && !_downs.IsDown(peer);
 
     private async Task OpenAsync(OpenNote n, CancellationToken ct)
     {
+        if (n.From != Self && n.Object is { Key: 0, Id: { } id } && _objects.TryGetValue(id, out var quest) && OfQuest(quest))
+        {
+            await ToPeerAsync(n.From, new NoticeNote("Isto é de uma missão: fica com o host."), ct).ConfigureAwait(false);
+            return;
+        }
+
         if (Find(n.Object) is not { } o)
         {
             await ToPeerAsync(n.From, new OwnNote(n.Object), ct).ConfigureAwait(false);
@@ -276,8 +309,9 @@ public sealed partial class CoopPlay
         }
 
         await RecordAsync(o.Id, o.Name, o.Dynamic, ct).ConfigureAwait(false);
+        await DrawAsync(o.Id, o.Name, n.Object, ct).ConfigureAwait(false);
         var player = TokenOf(n.From);
-        var left = _ledger.Left(o.Id, player, n.From == Self ? null : n.Quest);
+        var left = _ledger.Left(o.Id, player, n.From == Self || !_game.About.Support.GuestQuestItems ? null : n.Quest);
         if (left.Count == 0)
         {
             await ToPeerAsync(n.From, new NoticeNote("Nada para você aqui."), ct).ConfigureAwait(false);
@@ -309,7 +343,12 @@ public sealed partial class CoopPlay
 
         if (Find(n.Object) is { } o && Reaches(n.From, o.At))
         {
-            await GiveAsync(n.From, _ledger.Take(o.Id, TokenOf(n.From), n.Object, n.Items), ct).ConfigureAwait(false);
+            var grant = _ledger.Take(o.Id, TokenOf(n.From), n.Object, n.Items);
+            await GiveAsync(n.From, grant, ct).ConfigureAwait(false);
+            if (grant is null)
+            {
+                await ToPeerAsync(n.From, new NoticeNote("Isto já foi pego."), ct).ConfigureAwait(false);
+            }
         }
         else
         {
@@ -323,6 +362,26 @@ public sealed partial class CoopPlay
         {
             _ledgerDirty = true;
             await ToPeerAsync(peer, new GrantNote(grant.Id, grant.Object, grant.Items), ct).ConfigureAwait(false);
+            if (grant.Single is { Count: > 0 } single)
+            {
+                await ToAllAsync(new LootGoneNote(grant.Object, peer, single), ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // O sorteio acontece quando alguém abre. O de quem não está mais na sala vai para outro.
+    private async Task DrawAsync(string id, string name, LootRef from, CancellationToken ct)
+    {
+        var here = _room.Peers.Select(p => p.Id).ToDictionary(TokenOf);
+        var took = _enemies.TryGetValue(id, out var enemy) && enemy.Fighters.Count > 0
+            ? enemy.Fighters
+            : here.Values.Where(WithHost).ToHashSet(); // um baú: quem está ali
+        var drawn = _ledger.Draw(id, [.. here.Where(p => took.Contains(p.Value)).Select(p => p.Key)], here.Keys);
+        if (drawn.Count > 0)
+        {
+            _ledgerDirty = true;
+            var who = drawn.GroupBy(d => d.Player).Select(g => $"{NameOf(here[g.Key])}: {string.Join(", ", g.Select(d => d.Item.Count > 1 ? $"{d.Item.Count} {d.Item.Name}" : d.Item.Name))}");
+            await ToAllAsync(new NoticeNote($"Sorteio{(name.Length > 0 ? $" em {name}" : "")}. {string.Join("; ", who)}."), ct).ConfigureAwait(false);
         }
     }
 

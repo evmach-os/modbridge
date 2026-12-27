@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 mb-proto.workspace = true
 mb-core.workspace = true
+mb-gesture.workspace = true
+mb-vr-rules.workspace = true
+mb-shim.workspace = true # só os publicadores da memória compartilhada
+prost.workspace = true
 async-trait.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }

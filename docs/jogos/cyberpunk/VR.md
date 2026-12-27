@@ -1,0 +1,95 @@
+# Cyberpunk 2077 em VR
+
+**Situação: em desenvolvimento, só na versão 2.51.** Vem desligado: a imagem e os controles só mudam quando você liga.
+A maior parte foi testada com um headset simulado; distâncias e forças ainda vão ser ajustadas com pessoas no headset.
+
+## Começar
+
+1. Instale o ModBridge no jogo pelo [Studio](../../STUDIO.md#cyberpunk-2077-botão-jogos-e-mods).
+2. Ligue o headset ao PC. No Virtual Desktop Streamer, escolha **VDXR** como runtime OpenXR.
+3. Abra o jogo, carregue um save e aperte **F8 + V**.
+4. Olhe para a frente e dê um toque em **F8** para centralizar. Centralizar pelo headset também vale.
+
+| Teclas | O que faz |
+| --- | --- |
+| **F8 + V** | liga ou desliga o VR |
+| **F8 + T** | liga ou desliga só uma tela grande à sua frente |
+| **F8 + D** | troca o 3D: qualidade ou desempenho |
+| **F8 + G** | com a geração de quadros ligada, troca a proporção: 1:1, 2:3, 1:2, 1:3 ou automática |
+| **F8** | centraliza |
+
+Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
+
+## Qualidade ou desempenho
+
+- **Qualidade:** o jogo desenha os dois olhos. É o mais fiel e o mais pesado.
+- **Desempenho:** o jogo desenha um olho e o ModBridge monta o outro pela distância de cada ponto. É mais leve. Pode aparecer
+  um contorno em volta de vidro, fumaça e objetos muito perto.
+
+No modo desempenho, escolha o olho que recebe a imagem original: **F8 + O** alterna entre as duas opções, sem dizer qual é
+qual, e **F8 + P** fica com a que você viu melhor.
+
+**Mais imagens por segundo:** ligue a geração de quadros no menu de vídeo do jogo. Com o VR ligado, quem faz os quadros é o
+ModBridge, com a posição atual da cabeça, nos dois modos. Vale na hora, mesmo que o jogo peça para reiniciar.
+Começa em 1:1: uma imagem gerada para cada uma do jogo. **F8 + G** troca; se o jogo não alcançar o ritmo da proporção, volte à
+1:1 ou use a automática.
+
+## As mãos
+
+"Lateral" é o botão do dedo médio. A tabela vale para destros; no modo canhoto tudo troca de lado.
+
+| Para | Faça |
+| --- | --- |
+| Sacar ou guardar a arma | lateral no quadril ou atrás do ombro, com a mão da arma |
+| Recarregar | a outra mão no quadril dela, lateral, e leve à arma |
+| Firmar a arma | lateral da outra mão à frente da arma |
+| Bater | um golpe rápido; com a katana, de verdade |
+| Bloquear | arma branca atravessada à frente, parada |
+| Granada | lateral no peito, do lado oposto ao da arma, e abra a mão num arremesso. Abrir parado guarda |
+| Curar | lateral no peito, do lado da arma, e leve ao pescoço |
+| Scanner | mão ao lado da cabeça |
+| Atender o telefone | mão no ouvido enquanto toca |
+| Abrir porta, pegar item | mão perto e lateral. O item precisa estar à vista |
+| Usar telas, máquinas e elevadores | toque com o indicador esticado: lateral fechado e dedo fora do gatilho |
+| Responder diálogos | aponte para a resposta e confirme com o **gatilho** |
+| Dirigir | lateral no volante ou guidão; gatilhos aceleram e freiam |
+| Implante de braço | mãos vazias: segure lateral, gatilho e botão de baixo por 0,5 s |
+
+De mãos vazias, os dedos seguem o controle: gatilho fecha o indicador, lateral fecha os outros três, e o polegar em cima de um
+botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
+
+## Conforto
+
+As opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
+[README do mb-vr-d3d12](../../../bridge/crates/mb-vr-d3d12/README.md#o-vrtoml).
+
+```toml
+[comfort]
+turn_step = 30         # gira em passos de 30 graus; 0 = suave
+vignette = 0.4         # escurece as bordas ao andar e girar; 0 = desligada
+weapon_hand = "left"   # canhoto
+posture = "seated"     # jogar sentado
+body_height = 0.95     # se a mão não achar os coldres
+```
+
+Se enjoar, pare: **F8 + V** desliga na hora. Comece por sessões curtas, parado e num lugar aberto.
+
+## Problemas comuns
+
+| Sintoma | O que fazer |
+| --- | --- |
+| Som de erro ao ligar | O motivo está em `<jogo>\bin\x64\modbridge.log`, nas linhas com `VR:` (se a pasta do jogo não aceitar escrita, em `%LOCALAPPDATA%\ModBridge\modbridge.log`) |
+| "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
+| Imagem torta ou fora do centro | Olhe para a frente e dê um toque em **F8** |
+| Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
+| Pouco fps | Ligue a geração de quadros do jogo, use o modo desempenho e abaixe `scale` em `[stereo]` |
+| A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |
+| O jogo atualizou | O VR não liga numa versão desconhecida. Espere uma versão nova do ModBridge |
+
+## O que ainda não faz
+
+- A pé, só primeira pessoa. Em cenas, o jogo controla a câmera e só a posição segue a cabeça.
+- Armas que lançam projétil não seguem a mão.
+- A luneta só amplia no modo qualidade, e por enquanto só a do rifle Grad.
+- Abaixar o corpo desce a vista, mas V não agacha: use o botão.
+- Guardar a arma presa ao veículo é pelo botão (B duas vezes).

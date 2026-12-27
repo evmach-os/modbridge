@@ -85,7 +85,9 @@ pub async fn connect_default(explicit: Option<&str>) -> anyhow::Result<(ControlT
     }
     let tcp = ControlTarget::Tcp(DEFAULT_TCP_ADDR.to_string());
     let channel = connect(&tcp).await.map_err(|e| {
-        anyhow!("bridge não encontrado (pipe://{DEFAULT_PIPE_NAME} nem tcp://{DEFAULT_TCP_ADDR}): {e:#}")
+        anyhow!(
+            "bridge não encontrado (pipe://{DEFAULT_PIPE_NAME} nem tcp://{DEFAULT_TCP_ADDR}): {e:#}"
+        )
     })?;
     Ok((tcp, channel))
 }
@@ -172,9 +174,6 @@ mod tests {
         );
         assert!(ControlTarget::parse("http://x").is_err());
         assert!(ControlTarget::parse("pipe://").is_err());
-        assert_eq!(
-            ControlTarget::Tcp("h:1".into()).to_string(),
-            "tcp://h:1"
-        );
+        assert_eq!(ControlTarget::Tcp("h:1".into()).to_string(), "tcp://h:1");
     }
 }

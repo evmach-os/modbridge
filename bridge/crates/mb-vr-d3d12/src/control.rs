@@ -1,0 +1,900 @@
+//! Liga e desliga o VR com o jogo aberto, pelos atalhos ou pelo `vr.toml`. Vale o último que mudou.
+//!
+//! Desligado, só existem esta thread, que olha a data do arquivo duas vezes por segundo, e a dos atalhos.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime};
+
+use mb_vr::Eye;
+use mb_vr::hands::HANDS;
+use mb_vr::head::EYES;
+use mb_vr::math::Vec3;
+use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    MB_ICONASTERISK, MB_ICONEXCLAMATION, MB_ICONHAND, MB_OK, MESSAGEBOX_STYLE,
+};
+
+use crate::aim;
+use crate::capture::Capture;
+use crate::config::{
+    ComfortConfig, KeysConfig, Mode, StereoMode, VrConfig, has_main_eye, with_main_eye,
+};
+use crate::hotkeys::{Command, Hotkeys};
+use crate::pace::{Choice, PACE};
+use crate::scope::ImageScope;
+use crate::session::{self, Shared};
+use crate::stereo::{ImageDepth, ImageOverlay, ImageShot, OnStereo, StereoLocked};
+use crate::whole::ImageWhole;
+use crate::window::Window;
+use crate::{
+    Active, Connect, Ground, ImageHead, ImageRead, Log, MoreFrames, OnChange, Status, hooks,
+};
+
+/// Quanto esperar a sessão fechar. O runtime pode estar travado, e o jogo não tem culpa.
+const CLOSE: Duration = Duration::from_secs(6);
+/// De quanto em quanto tempo ver se a janela do jogo ainda existe.
+const WINDOW_POLL: Duration = Duration::from_millis(50);
+/// Sem nenhuma tecla por este tempo, o teste do olho principal termina sem escolha.
+const TRIAL: Duration = Duration::from_secs(90);
+
+/// Avisa o jogo das preferências de conforto.
+/// Mostra uma frase curta na tela do jogo.
+pub type Notice = Arc<dyn Fn(&str) + Send + Sync>;
+pub type OnComfort = Arc<dyn Fn(ComfortConfig) + Send + Sync>;
+
+pub struct Options {
+    /// O `vr.toml`. Pode não existir: VR desligado.
+    pub config_path: PathBuf,
+    pub log: Log,
+    /// Como conectar ao runtime. Em uso normal, `OpenXrRuntime::connect`.
+    pub connect: Connect,
+    /// De quanto em quanto tempo olhar o arquivo.
+    pub poll: Duration,
+    /// Intervalo entre tentativas sem headset ou depois de uma queda.
+    pub retry: Duration,
+    /// Avisado quando a imagem chega ao headset, ao trocar entre tela e VR, e ao desligar. Roda na thread de controle.
+    pub on_change: OnChange,
+    /// Com que olhar o jogo fez a imagem que está mostrando. Roda dentro do `Present`: rápido e sem espera.
+    pub image_head: ImageHead,
+    /// Quando ele leu essa cabeça. Sem isto, vale a hora do `Present`.
+    pub image_read: ImageRead,
+    /// De que olho é a imagem que o jogo está mostrando, e com que câmera foi feita. Vale mais que `image_head`.
+    pub image_shot: ImageShot,
+    /// A profundidade dessa imagem, para o modo `depth`.
+    pub image_depth: ImageDepth,
+    /// O HUD dessa imagem, se o jogo o entrega à parte.
+    pub image_overlay: ImageOverlay,
+    /// As respostas acima são todas da imagem que o jogo está mostrando? `false` a segura por até meio segundo, e a anterior continua,
+    /// só virando com a cabeça. Roda depois de `image_shot`, dentro do `Present`.
+    pub image_whole: ImageWhole,
+    /// Pede ao jogo um modo de 3D: ao entrar no VR, quando o `vr.toml` muda, e `Mono` ao sair. Vem depois de
+    /// `on_change`. `Mono` não pode ser recusado.
+    pub on_stereo: OnStereo,
+    /// Um modo de 3D desligado por segurança: quem o pedir recebe `default_stereo` e um aviso.
+    pub stereo_locked: StereoLocked,
+    /// Recebe `[comfort]` quando ele muda. Roda na thread de controle.
+    pub on_comfort: OnComfort,
+    /// Mostra na tela o que um atalho mudou. Roda na thread de controle: não pode esperar. Falhar não muda o atalho.
+    pub notice: Notice,
+    /// Onde o jogo põe a pessoa parada, para a vinheta de conforto. Roda na thread de VR: rápido e sem espera.
+    pub ground: Ground,
+    /// A luneta por onde a pessoa mira, com o zoom dela.
+    pub image_scope: ImageScope,
+    /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
+    pub more_frames: MoreFrames,
+    /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
+    pub default_stereo: StereoMode,
+    /// Escutar o teclado.
+    pub hotkeys: bool,
+    /// Tocar os sons do Windows ao ligar, desligar e falhar.
+    pub sounds: bool,
+}
+
+impl Options {
+    pub fn new(app_name: &str, config_path: PathBuf, log: Log) -> Self {
+        let name = app_name.to_string();
+        Self {
+            config_path,
+            log,
+            connect: Arc::new(move || mb_vr::openxr::OpenXrRuntime::connect(&name)),
+            poll: Duration::from_millis(500),
+            retry: Duration::from_secs(10),
+            on_change: Arc::new(|_| {}),
+            image_head: Arc::new(|| None),
+            image_read: Arc::new(|| None),
+            image_shot: Arc::new(|| None),
+            image_depth: Arc::new(|| None),
+            image_overlay: Arc::new(|| None),
+            image_whole: Arc::new(|| true),
+            on_stereo: Arc::new(|mode| mode == StereoMode::Mono),
+            stereo_locked: Arc::new(|_| false),
+            on_comfort: Arc::new(|_| {}),
+            notice: Arc::new(|_| {}),
+            ground: Arc::new(|| None),
+            image_scope: Arc::new(|_| None),
+            more_frames: Arc::new(|| false),
+            default_stereo: StereoMode::Mono,
+            hotkeys: true,
+            sounds: true,
+        }
+    }
+}
+
+/// O VR do processo. Soltar desliga e restaura tudo.
+pub struct Vr {
+    stop: Arc<AtomicBool>,
+    status: Arc<Mutex<Status>>,
+    thread: Option<JoinHandle<()>>,
+    commands: Sender<Command>,
+    hotkeys: Option<Hotkeys>,
+}
+
+/// Começa a seguir o arquivo de configuração. Uma vez por processo; nunca no `DllMain`.
+pub fn start(options: Options) -> std::io::Result<Vr> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let status = Arc::new(Mutex::new(Status::Off));
+    let (commands, inbox) = channel();
+    let keys = Arc::new(Mutex::new(KeysConfig::default()));
+    let hotkeys = options.hotkeys;
+    let thread = {
+        let (stop, status, keys) = (stop.clone(), status.clone(), keys.clone());
+        std::thread::Builder::new()
+            .name("modbridge-vr-controle".into())
+            .spawn(move || Control::new(options, status, inbox, keys).run(&stop))?
+    };
+    let hotkeys = if hotkeys {
+        let (commands, control) = (commands.clone(), thread.thread().clone());
+        let send = move |c| {
+            let _ = commands.send(c);
+            control.unpark();
+        };
+        // Sem os atalhos, o arquivo ainda funciona.
+        Hotkeys::start(keys, send).ok()
+    } else {
+        None
+    };
+    Ok(Vr {
+        stop,
+        status,
+        thread: Some(thread),
+        commands,
+        hotkeys,
+    })
+}
+
+impl Vr {
+    /// O mesmo que apertar o atalho.
+    pub fn command(&self, command: Command) {
+        let _ = self.commands.send(command);
+        if let Some(t) = &self.thread {
+            t.thread().unpark();
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Drop for Vr {
+    fn drop(&mut self) {
+        self.hotkeys = None;
+        self.stop.store(true, Release);
+        if let Some(t) = self.thread.take() {
+            t.thread().unpark();
+            let _ = t.join();
+        }
+    }
+}
+
+struct Session {
+    shared: Arc<Shared>,
+    thread: JoinHandle<Option<String>>,
+}
+
+/// O teste do olho principal: a mesma cena com a imagem do jogo em um olho e depois no outro, sem dizer qual.
+///
+/// Antes, com um controle à vista, a mira (ver [`aim`]): ela só sugere, e a escolha daqui vale mais.
+#[derive(Debug, Clone, Copy)]
+struct Trial {
+    /// Ainda na mira: a direção do alvo.
+    aim: Option<Vec3>,
+    /// O olho da primeira opção, sorteado.
+    first: Eye,
+    now: Eye,
+    touched: Instant,
+}
+
+struct Control {
+    options: Options,
+    status: Arc<Mutex<Status>>,
+    config: VrConfig,
+    inbox: Receiver<Command>,
+    keys: Arc<Mutex<KeysConfig>>,
+    /// O que deve estar ligado.
+    wanted: Active,
+    /// O último aviso dado.
+    told: Active,
+    /// Um atalho pediu a mudança: dizer na tela quando ela acontecer.
+    announce: bool,
+    /// Uma proporção acabou de ser escolhida: dizer se o jogo não a alcança.
+    unproven: Option<Choice>,
+    /// O último modo de 3D pedido, e o que vale.
+    asked: StereoMode,
+    stereo: StereoMode,
+    /// Data e tamanho do arquivo na última leitura.
+    seen: Option<(SystemTime, u64)>,
+    session: Option<Session>,
+    /// Terminou por um motivo que não se resolve sozinho: espera o usuário desligar e ligar.
+    blocked: bool,
+    /// A janela do jogo sumiu com o VR ligado: ele só volta com uma nova.
+    gone: Option<Window>,
+    /// Sessão que não fechou a tempo. Enquanto existir, outra não abre.
+    stuck: Option<JoinHandle<Option<String>>>,
+    warned_stuck: bool,
+    trial: Option<Trial>,
+    /// O último olho principal que foi para o log.
+    told_eye: Eye,
+    /// O modo de 3D escolhido pelo atalho. Vale até o arquivo pedir outro.
+    chosen: Option<StereoMode>,
+    /// Já avisou que o modo pedido está desligado por segurança.
+    warned_lock: bool,
+    /// Idem, a proporção de quadros gerados.
+    frames: Option<Choice>,
+}
+
+/// O nome que quem joga vê.
+fn in_menu(mode: StereoMode) -> &'static str {
+    match mode {
+        StereoMode::Mono => "sem 3D",
+        StereoMode::Full => "Qualidade",
+        StereoMode::Depth => "Desempenho",
+    }
+}
+
+impl Control {
+    fn new(
+        options: Options,
+        status: Arc<Mutex<Status>>,
+        inbox: Receiver<Command>,
+        keys: Arc<Mutex<KeysConfig>>,
+    ) -> Self {
+        Self {
+            options,
+            status,
+            told_eye: VrConfig::default().stereo.main_eye,
+            config: VrConfig::default(),
+            inbox,
+            keys,
+            wanted: Active::Off,
+            told: Active::Off,
+            announce: false,
+            unproven: None,
+            asked: StereoMode::Mono,
+            stereo: StereoMode::Mono,
+            seen: None,
+            session: None,
+            blocked: false,
+            gone: None,
+            stuck: None,
+            warned_stuck: false,
+            trial: None,
+            chosen: None,
+            warned_lock: false,
+            frames: None,
+        }
+    }
+
+    fn set_status(&self, status: Status) {
+        *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
+    }
+
+    fn run(mut self, stop: &AtomicBool) {
+        self.options.log.line(format!(
+            "desligado; F8 + T liga a tela, F8 + V liga o VR e F8 + D troca o modo de 3D (configuração: {})",
+            self.options.config_path.display()
+        ));
+        while !stop.load(Acquire) {
+            self.step();
+            // Com a sessão aberta olha mais vezes: entre a janela sumir e o processo acabar há pouco tempo.
+            let wait = match self.session {
+                Some(_) => self.options.poll.min(WINDOW_POLL),
+                None => self.options.poll,
+            };
+            std::thread::park_timeout(wait);
+        }
+        self.turn_off();
+        self.tell();
+    }
+
+    fn step(&mut self) {
+        self.read_config();
+        while let Ok(command) = self.inbox.try_recv() {
+            self.obey(command);
+        }
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.thread.is_finished())
+        {
+            self.ended();
+        }
+        // Um runtime ainda aberto quando o processo acaba pode derrubar o jogo na saída (visto no Virtual Desktop).
+        let closed = |s: &Session| s.shared.capture.closed_window();
+        if let Some(window) = self.session.as_ref().and_then(closed) {
+            self.options
+                .log
+                .line("a janela do jogo fechou: encerrando o VR");
+            self.gone = Some(window);
+            self.turn_off();
+        }
+        if self.gone.as_ref().is_some_and(Window::is_back) {
+            self.gone = None;
+        }
+        if self.wanted == Active::Off {
+            self.blocked = false;
+            self.turn_off();
+        } else if self.session.is_none() && !self.blocked && self.gone.is_none() {
+            self.turn_on();
+        }
+        self.tell();
+        self.tell_missing();
+    }
+
+    /// Um atalho. O mesmo de novo desliga; depois de uma falha, tenta outra vez.
+    fn obey(&mut self, command: Command) {
+        let target = match command {
+            Command::Recenter => {
+                if let Some(s) = &self.session {
+                    s.shared.recenter.store(true, Release);
+                }
+                return;
+            }
+            Command::Stereo => return self.other_stereo(),
+            Command::Frames => return self.other_frames(),
+            Command::Eye => return self.compare(),
+            Command::PickEye => return self.pick(),
+            Command::Screen => Active::Screen,
+            Command::Vr => Active::Vr,
+        };
+        self.announce = true;
+        let retry = std::mem::take(&mut self.blocked);
+        self.wanted = if self.wanted == target && !retry {
+            Active::Off
+        } else {
+            target
+        };
+        // Ao entrar no VR, a frente é para onde a pessoa olha agora.
+        if self.wanted == Active::Vr
+            && let Some(s) = &self.session
+        {
+            s.shared.recenter.store(true, Release);
+        }
+        self.options.log.line(match self.wanted {
+            Active::Off => "atalho: desligar",
+            Active::Screen => "atalho: ligar a tela",
+            Active::Vr => "atalho: ligar o VR",
+        });
+        // Sem o headset na cabeça, o som é a única resposta ao atalho.
+        self.sound(MB_OK);
+    }
+
+    /// O modo pedido e, se ele está desligado por segurança, o que vale no lugar.
+    fn wished_stereo(&self) -> (StereoMode, bool) {
+        let default = self.options.default_stereo;
+        let wish = self.chosen.or(self.config.stereo.mode).unwrap_or(default);
+        let locked = |mode| (self.options.stereo_locked)(mode);
+        match (locked(wish), locked(default)) {
+            (false, _) => (wish, false),
+            (true, false) => (default, true),
+            (true, true) => (StereoMode::Mono, true),
+        }
+    }
+
+    fn tell_locked(&mut self, mode: StereoMode) {
+        self.warned_lock = true;
+        let text = format!("Modo {} desligado por segurança", in_menu(mode));
+        self.options.log.line(format!(
+            "{text}; usando \"{}\"",
+            self.wished_stereo().0.name()
+        ));
+        (self.options.notice)(&text);
+    }
+
+    /// Qualidade ou desempenho, com o VR ligado.
+    fn other_stereo(&mut self) {
+        if self.told != Active::Vr {
+            self.options
+                .log
+                .line("o atalho do modo de 3D só vale com o VR ligado");
+            return self.sound(MB_ICONHAND);
+        }
+        let next = match self.wished_stereo().0 {
+            StereoMode::Full => StereoMode::Depth,
+            _ => StereoMode::Full,
+        };
+        if (self.options.stereo_locked)(next) {
+            self.tell_locked(next);
+            return self.sound(MB_ICONHAND);
+        }
+        self.chosen = Some(next);
+        self.tell_stereo();
+        let name = in_menu(self.asked);
+        let worked = self.stereo == self.asked;
+        (self.options.notice)(&if worked {
+            format!("Modo {name}")
+        } else {
+            format!("Modo {name} indisponível agora")
+        });
+        self.sound(if worked { MB_OK } else { MB_ICONHAND });
+    }
+
+    /// A próxima proporção de quadros gerados, com o VR ligado e a geração escolhida no jogo.
+    fn other_frames(&mut self) {
+        if self.told != Active::Vr || !(self.options.more_frames)() {
+            self.options
+                .log
+                .line("o atalho dos quadros gerados só vale com o VR ligado e a geração de quadros ligada no jogo");
+            return self.sound(MB_ICONHAND);
+        }
+        let next = self.frames.unwrap_or(self.config.frames).next();
+        self.frames = Some(next);
+        self.share_config();
+        self.options.log.line(format!(
+            "quadros gerados para cada tantos do jogo: {}",
+            next.name()
+        ));
+        (self.options.notice)(&in_words(next));
+        self.unproven = Some(next);
+        self.sound(MB_OK);
+    }
+
+    /// Uns segundos depois da escolha já se sabe se o jogo dá conta.
+    fn tell_missing(&mut self) {
+        let Some(choice) = self.unproven else { return };
+        let Some((rate, wanted)) = PACE.reached(choice) else {
+            return;
+        };
+        self.unproven = None;
+        let missing = (wanted - rate).round();
+        if missing >= 1.0 {
+            let text = format!(
+                "{}: o jogo está em {rate:.0}, faltam {missing:.0}",
+                in_words(choice)
+            );
+            (self.options.notice)(&text);
+            self.options.log.line(text);
+        }
+    }
+
+    /// Começa o teste do olho principal, ou mostra a outra opção. Um som para a primeira e outro para a segunda.
+    fn compare(&mut self) {
+        if self.stereo != StereoMode::Depth {
+            self.options
+                .log
+                .line("o teste do olho principal é do modo de 3D \"depth\", com o VR ligado");
+            return self.sound(MB_ICONHAND);
+        }
+        let trial = match self.trial {
+            None if let Some(target) = Self::aim_target() => {
+                self.options.log.line(
+                    "teste do olho principal: de olhos abertos, cubra o anel com a ponta do controle e aperte F8 + O; F8 + P pula",
+                );
+                self.trial = Some(Trial {
+                    aim: Some(target),
+                    first: self.config.stereo.main_eye,
+                    now: self.config.stereo.main_eye,
+                    touched: Instant::now(),
+                });
+                self.share_config();
+                return self.sound(MB_OK);
+            }
+            Some(Trial {
+                aim: Some(target), ..
+            }) => {
+                self.aimed(target);
+                Self::first_option(&self.options.log)
+            }
+            Some(t) => Trial {
+                now: Eye::BOTH[1 - t.now.index()],
+                touched: Instant::now(),
+                ..t
+            },
+            None => Self::first_option(&self.options.log),
+        };
+        self.show_option(trial);
+    }
+
+    fn show_option(&mut self, trial: Trial) {
+        self.trial = Some(trial);
+        self.share_config();
+        self.sound(if trial.now == trial.first {
+            MB_ICONASTERISK
+        } else {
+            MB_ICONEXCLAMATION
+        });
+    }
+
+    /// O começo da comparação, com a ordem sorteada.
+    fn first_option(log: &Log) -> Trial {
+        let seed = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() / 100);
+        let first = Eye::BOTH[(seed % 2) as usize];
+        log.line(
+            "teste do olho principal: F8 + O alterna entre as duas opções; F8 + P fica com a que está aparecendo",
+        );
+        Trial {
+            aim: None,
+            first,
+            now: first,
+            touched: Instant::now(),
+        }
+    }
+
+    /// Para onde mirar, se há um controle à vista.
+    fn aim_target() -> Option<Vec3> {
+        let seen = HANDS.read()?.hands;
+        let any = seen.iter().any(|h| h.aim.is_some() || h.grip.is_some());
+        aim::target(&EYES.read()?).filter(|_| any)
+    }
+
+    /// O fim da mira: o olho achado vira a sugestão.
+    fn aimed(&mut self, target: Vec3) {
+        let found = EYES
+            .read()
+            .zip(HANDS.read())
+            .and_then(|(eyes, input)| aim::eye(&eyes, aim::tip(&eyes, &input, target)?, target));
+        let Some(eye) = found else {
+            return self.options.log.line("mira: não deu para dizer o olho");
+        };
+        let path = &self.options.config_path;
+        // Uma escolha já gravada vale mais.
+        let chosen = std::fs::read_to_string(path).is_ok_and(|t| has_main_eye(&t));
+        self.options.log.line(format!(
+            "mira: {eye:?}{}",
+            if chosen {
+                ", e fica o que já estava escolhido"
+            } else {
+                ""
+            }
+        ));
+        if !chosen {
+            self.config.stereo.main_eye = eye;
+            if let Err(e) = self.save_main_eye(eye) {
+                self.options.log.line(format!("não gravei no vr.toml: {e}"));
+            }
+        }
+    }
+
+    fn save_main_eye(&self, eye: Eye) -> std::io::Result<()> {
+        let path = &self.options.config_path;
+        match std::fs::read_to_string(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            text => {
+                // Arquivo novo e troca de nome: ninguém lê pela metade.
+                let new = path.with_extension("novo");
+                std::fs::write(&new, with_main_eye(&text.unwrap_or_default(), eye))
+                    .and_then(|()| std::fs::rename(&new, path))
+            }
+        }
+    }
+
+    /// Guarda no `vr.toml` o olho que está valendo no teste. Na mira, só passa para a comparação.
+    fn pick(&mut self) {
+        let Some(trial) = self.trial.take() else {
+            return;
+        };
+        if trial.aim.is_some() {
+            return self.show_option(Self::first_option(&self.options.log));
+        }
+        let saved = self.save_main_eye(trial.now);
+        self.config.stereo.main_eye = trial.now;
+        self.share_config();
+        self.options.log.line(match saved {
+            Ok(()) => format!("olho principal escolhido: {:?}", trial.now),
+            Err(e) => format!("olho principal escolhido, mas não gravei no vr.toml: {e}"),
+        });
+        self.sound(MB_OK);
+    }
+
+    /// Passa a configuração à sessão, com o olho do teste no lugar do escolhido.
+    fn share_config(&mut self) {
+        let config = self.current_config();
+        let eye = config.stereo.main_eye;
+        if std::mem::replace(&mut self.told_eye, eye) != eye {
+            self.options.log.line(format!("olho principal: {eye:?}"));
+        }
+        if let Some(s) = &self.session {
+            s.shared.set_aim(self.trial.and_then(|t| t.aim));
+            *s.shared
+                .config
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = config;
+        }
+    }
+
+    fn current_config(&self) -> VrConfig {
+        let mut config = self.config.clone();
+        config.frames = self.frames.unwrap_or(config.frames);
+        if let Some(t) = self.trial {
+            config.stereo.main_eye = t.now;
+        }
+        config
+    }
+
+    /// Avisa quem usa quando o que está de fato no headset muda.
+    fn tell(&mut self) {
+        let live = self.session.is_some()
+            && matches!(
+                *self.status.lock().unwrap_or_else(PoisonError::into_inner),
+                Status::Showing | Status::Asleep
+            );
+        let now = if live { self.wanted } else { Active::Off };
+        if now != self.told {
+            self.told = now;
+            (self.options.on_change)(now);
+            if now == self.wanted && std::mem::take(&mut self.announce) {
+                (self.options.notice)(match now {
+                    Active::Off => "VR desligado",
+                    Active::Screen => "Tela virtual ligada",
+                    Active::Vr => "VR ligado",
+                });
+            }
+        }
+        self.tell_stereo();
+    }
+
+    fn tell_stereo(&mut self) {
+        let (wish, locked) = match self.told {
+            Active::Vr => self.wished_stereo(),
+            _ => (StereoMode::Mono, false),
+        };
+        if locked && !self.warned_lock {
+            let asked = self.chosen.or(self.config.stereo.mode);
+            self.tell_locked(asked.unwrap_or(self.options.default_stereo));
+        }
+        self.warned_lock &= locked;
+        if wish != self.asked {
+            self.asked = wish;
+            let busy = |on| {
+                if let Some(s) = &self.session {
+                    s.shared.switching.store(on, Release);
+                }
+            };
+            busy(true);
+            let ok = wish == StereoMode::Mono || (self.options.on_stereo)(wish);
+            let now = if ok { wish } else { StereoMode::Mono };
+            if !ok {
+                self.options.log.line(format!(
+                    "o modo de 3D \"{}\" não está disponível agora neste jogo; usando \"mono\", a mesma imagem nos dois olhos",
+                    wish.name()
+                ));
+            } else if self.told == Active::Vr {
+                self.options
+                    .log
+                    .line(format!("modo de 3D: \"{}\"", wish.name()));
+            }
+            if now == StereoMode::Mono && self.stereo != StereoMode::Mono {
+                (self.options.on_stereo)(StereoMode::Mono);
+            }
+            busy(false);
+            self.stereo = now;
+        }
+        if let Some(s) = &self.session {
+            s.shared.set_stereo(self.stereo);
+        }
+        let over = |t: &Trial| self.stereo != StereoMode::Depth || t.touched.elapsed() > TRIAL;
+        if self.trial.as_ref().is_some_and(over) {
+            self.trial = None;
+            self.share_config();
+            self.options
+                .log
+                .line("teste do olho principal: terminou sem escolha");
+        }
+    }
+
+    fn sound(&self, kind: MESSAGEBOX_STYLE) {
+        if self.options.sounds {
+            // SAFETY: sem ponteiros; o som toca em segundo plano.
+            let _ = unsafe { MessageBeep(kind) };
+        }
+    }
+
+    fn read_config(&mut self) {
+        let path = &self.options.config_path;
+        let now = std::fs::metadata(path)
+            .and_then(|m| Ok((m.modified()?, m.len())))
+            .ok();
+        if now == self.seen {
+            return;
+        }
+        let config = if now.is_none() {
+            VrConfig::default()
+        } else {
+            // Arquivo preso por quem está gravando: a data não é anotada, e a próxima volta tenta de novo.
+            let Ok(text) = std::fs::read_to_string(path) else {
+                return;
+            };
+            match VrConfig::parse(&text) {
+                Ok((config, warnings)) => {
+                    for w in warnings {
+                        self.options.log.line(format!("vr.toml: {w}"));
+                    }
+                    config
+                }
+                Err(e) => {
+                    self.options
+                        .log
+                        .line(format!("vr.toml ignorado, não consegui ler: {e}"));
+                    self.config.clone()
+                }
+            }
+        };
+        self.seen = now;
+        // O atalho vale até o arquivo pedir outra coisa.
+        if (config.enabled, config.mode) != (self.config.enabled, self.config.mode) {
+            self.wanted = match (config.enabled, config.mode) {
+                (false, _) => Active::Off,
+                (true, Mode::Screen) => Active::Screen,
+                (true, Mode::Vr) => Active::Vr,
+            };
+        }
+        *self.keys.lock().unwrap_or_else(PoisonError::into_inner) = config.keys.clone();
+        if config.stereo.mode != self.config.stereo.mode {
+            self.chosen = None;
+        }
+        if config.frames != self.config.frames {
+            self.frames = None;
+        }
+        if config.comfort != self.config.comfort {
+            (self.options.on_comfort)(config.comfort);
+        }
+        self.config = config;
+        self.share_config();
+    }
+
+    fn turn_on(&mut self) {
+        if let Some(old) = self.stuck.take_if(|t| t.is_finished()) {
+            let _ = old.join();
+            self.warned_stuck = false;
+        }
+        if self.stuck.is_some() {
+            if !std::mem::replace(&mut self.warned_stuck, true) {
+                self.options.log.line(
+                    "a sessão de VR anterior ainda não encerrou; feche e abra o jogo se demorar",
+                );
+            }
+            return;
+        }
+        self.options.log.line("VR ligado: procurando o headset");
+        let shared = Arc::new(Shared {
+            stop: AtomicBool::new(false),
+            recenter: AtomicBool::new(false),
+            config: Mutex::new(self.current_config()),
+            stereo: Mutex::new(self.stereo),
+            switching: AtomicBool::new(false),
+            aim: Mutex::new(None),
+            ground: self.options.ground.clone(),
+            scope: self.options.image_scope.clone(),
+            more_frames: self.options.more_frames.clone(),
+            capture: Arc::new(Capture::new(
+                self.options.log.clone(),
+                self.options.image_head.clone(),
+                self.options.image_read.clone(),
+                self.options.image_shot.clone(),
+                self.options.image_depth.clone(),
+                self.options.image_overlay.clone(),
+                self.options.image_whole.clone(),
+            )),
+            log: self.options.log.clone(),
+            connect: self.options.connect.clone(),
+            retry: self.options.retry,
+            status: self.status.clone(),
+        });
+        let theirs = shared.clone();
+        let thread = std::thread::Builder::new()
+            .name("modbridge-vr".into())
+            .spawn(move || {
+                // O jogo pode ocupar todos os núcleos, e o headset não espera.
+                // SAFETY: vale só para esta thread.
+                let _ =
+                    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
+                let run = std::panic::AssertUnwindSafe(|| session::run(&theirs));
+                std::panic::catch_unwind(run)
+                    .unwrap_or_else(|_| Some("erro interno na sessão de VR".into()))
+            });
+        match thread {
+            Ok(thread) => self.session = Some(Session { shared, thread }),
+            Err(e) => {
+                self.options
+                    .log
+                    .line(format!("VR desligado: não criei a thread: {e}"));
+                self.blocked = true;
+            }
+        }
+    }
+
+    /// Tira os ganchos e solta tudo o que é do jogo. Não depende da thread de VR, que pode estar presa no runtime.
+    fn release_game(&self, capture: &Capture) {
+        capture.stop();
+        let stuck = hooks::remove();
+        if stuck > 0 {
+            self.options.log.line(format!(
+                "{stuck} desvios ficaram porque outro programa enganchou depois; eles só repassam a chamada"
+            ));
+        }
+    }
+
+    /// A sessão acabou sozinha.
+    fn ended(&mut self) {
+        let Some(s) = self.session.take() else { return };
+        self.release_game(&s.shared.capture);
+        let reason = s
+            .thread
+            .join()
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "a sessão terminou".into());
+        self.options.log.line(format!(
+            "VR desligado: {reason}. O jogo segue na tela normal; para tentar de novo, use o atalho"
+        ));
+        if mb_vr::openxr::LEAKED.load(Acquire) {
+            (self.options.notice)("VR desligado: a placa de vídeo demorou demais");
+        }
+        self.set_status(Status::Failed(reason));
+        self.blocked = true;
+        self.sound(MB_ICONHAND);
+    }
+
+    fn turn_off(&mut self) {
+        let Some(s) = self.session.take() else {
+            // Só troca o aviso de falha depois que o usuário desliga.
+            self.set_status(Status::Off);
+            return;
+        };
+        s.shared.stop.store(true, Release);
+        // O headset mostra a despedida enquanto a thread fecha a sessão; as cópias já pararam.
+        self.release_game(&s.shared.capture);
+        let until = Instant::now() + CLOSE;
+        while !s.thread.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if s.thread.is_finished() {
+            let _ = s.thread.join();
+            self.options
+                .log
+                .line("VR desligado: o jogo está como antes");
+        } else {
+            self.stuck = Some(s.thread);
+            self.options
+                .log
+                .line("VR desligado, mas o runtime não respondeu ao pedido de fechar a sessão");
+        }
+        self.set_status(Status::Off);
+    }
+}
+
+/// "1 gerado para cada 2 reais".
+fn in_words(choice: Choice) -> String {
+    let Choice::Fixed(ratio) = choice else {
+        return "Quadros gerados: automático".into();
+    };
+    let (made, real) = ratio.counts();
+    let s = |n, one, more| if n == 1 { one } else { more };
+    format!(
+        "{made} {} para cada {real} {}",
+        s(made, "gerado", "gerados"),
+        s(real, "real", "reais")
+    )
+}

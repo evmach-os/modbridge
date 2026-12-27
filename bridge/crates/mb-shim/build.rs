@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-const PROTO_FILES: [&str; 4] = ["common.proto", "control.proto", "coop.proto", "gamelink.proto"];
+const PROTO_FILES: [&str; 5] = ["common.proto", "control.proto", "coop.proto", "vr.proto", "gamelink.proto"];
 
 fn main() -> Result<(), Box<dyn Error>> {
     // A versão vem da tag (docs/VERSOES.md).

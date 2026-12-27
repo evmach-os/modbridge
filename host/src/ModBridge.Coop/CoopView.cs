@@ -1,7 +1,36 @@
+using ModBridge.Protocol.V1;
+
 namespace ModBridge.Coop;
 
-/// <summary>Um jogador, para a tela.</summary>
-public sealed record CoopPlayerView(uint Id, string Name, bool Self, bool Host, bool Connected, uint RttMs, double Loss, double Health, bool Downed, bool Near, string Place, string Companion);
+/// <summary>O que o convite mostra antes de entrar (<c>CoopApi.PeekAsync</c>).</summary>
+/// <param name="HostName">Quem abriu a sala.</param>
+/// <param name="Players">Quantos estão nela.</param>
+/// <param name="MaxPlayers">Quantos cabem.</param>
+/// <param name="Options">As regras; nulo = o host ainda não disse.</param>
+/// <param name="About">O jogo e as versões; nulo = o host ainda não disse.</param>
+public sealed record CoopRoomCard(string HostName, uint Players, uint MaxPlayers, CoopOptions? Options, CoopAbout? About = null)
+{
+    /// <summary>As regras, para <c>CoopApi.DescribeAsync</c>.</summary>
+    public static byte[] Write(CoopOptions options, CoopAbout? about = null) => CoopWire.Write(new RulesNote(options, about)).Data;
+
+    /// <summary>Lê o que veio do host.</summary>
+    public static CoopRoomCard Read(CoopInviteInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var rules = CoopWire.Read(CoopWire.TopicOf(typeof(RulesNote)), info.Rules.Span) as RulesNote;
+        return new CoopRoomCard(info.HostName, info.Players, info.MaxPlayers, rules?.Options?.Clean(), Clean(rules?.About));
+    }
+
+    // Vem de outro computador: só texto curto.
+    private static CoopAbout? Clean(CoopAbout? about) => about is null
+        ? null
+        : new CoopAbout(Short(about.Game), Short(about.GameVersion), Short(about.ModBridge), about.Support ?? new CoopSupport());
+
+    private static string Short(string? text) => new([.. (text ?? "").Where(c => !char.IsControl(c)).Take(64)]);
+}
+
+/// <summary>Um jogador, para a tela. <paramref name="Hands"/> = joga em VR, então as mãos dele aparecem.</summary>
+public sealed record CoopPlayerView(uint Id, string Name, bool Self, bool Host, bool Connected, uint RttMs, double Loss, double Health, bool Downed, bool Near, string Place, string Companion, bool Hands);
 
 /// <summary>Alguém pedindo algo ao host.</summary>
 public sealed record CoopAskView(uint Peer, string Name, string Detail);
@@ -22,6 +51,7 @@ public sealed record CoopLineView(string Who, string Text, DateTimeOffset At);
 /// <param name="InRegion">Na região do host (combate e loot divididos).</param>
 /// <param name="VisitRefused">Por que não dá para ir até o host agora; nulo = dá.</param>
 /// <param name="Problem">O que o jogo recusou por último.</param>
+/// <param name="MaxPlayers">Quantos cabem, contando o host.</param>
 public sealed record CoopView(
     bool IsHost, string Invite, uint Port, IReadOnlyList<CoopPlayerView> Players, CoopOptions Options, IReadOnlyList<CoopAskView> JoinAsks,
-    IReadOnlyList<CoopAskView> VisitAsks, IReadOnlyList<OfferNote> Offers, IReadOnlyList<CoopLineView> Lines, bool InRegion, string? VisitRefused, string? Problem);
+    IReadOnlyList<CoopAskView> VisitAsks, IReadOnlyList<OfferNote> Offers, IReadOnlyList<CoopLineView> Lines, bool InRegion, string? VisitRefused, string? Problem, uint MaxPlayers);

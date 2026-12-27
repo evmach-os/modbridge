@@ -176,6 +176,14 @@ public static class EventCatalog
         new(EventTypes.CoopMessage,
             "Co-op: um amigo da sala mandou uma mensagem deste mod. name é o assunto, value o conteúdo, peer o número e player o nome de quem mandou.",
             null, string.Empty, string.Empty, ["name", "value", "peer", "player"], null),
+
+        // Protocolo 1.13 (CONTRACTS §27).
+        new(EventTypes.VrGesture,
+            "O jogador fez um gesto com a mão no VR. gesture é point (apontar), wave (acenar), beckon (chamar), stop (parar), offer (oferecer) ou grab (pegar); hand é left ou right; position e direction, quando o jogo sabe, são da mão no mundo.",
+            CapabilityNames.VrGesture, "o jogador", "para quem (se o jogo sabe)", ["gesture", "hand", "position", "direction"], null),
+        new(EventTypes.VrRule,
+            "O jogador fez um gesto que este projeto criou com ctx.Session.Vr.SetRulesAsync (regra sem Action). rule é o nome da regra; hand é left ou right; position e direction, quando o jogo sabe, são da mão no mundo. Os outros projetos não recebem.",
+            CapabilityNames.VrRules, "o jogador", null, ["rule", "hand", "owner", "position", "direction"], null),
     ];
 
     /// <summary>Informação de um tipo exato, ou nulo.</summary>

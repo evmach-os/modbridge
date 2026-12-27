@@ -38,6 +38,15 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         CapabilityNames.EventsDialogue, CapabilityNames.EventsQuest, CapabilityNames.EventsLocation,
     ];
 
+    private static readonly string[] s_cyberpunk =
+    [
+        CapabilityNames.PlayerQuery, CapabilityNames.PlayerTeleport, CapabilityNames.PlayerInventory, CapabilityNames.PlayerEquip,
+        CapabilityNames.WorldSpawn, CapabilityNames.WorldDespawn, CapabilityNames.NpcQuery, CapabilityNames.NpcMoveTo,
+        CapabilityNames.NpcFollow, CapabilityNames.NpcAttack, CapabilityNames.NpcLookAt, CapabilityNames.NpcSay,
+        CapabilityNames.VrStatus, CapabilityNames.VrPose, CapabilityNames.VrInput, CapabilityNames.VrHaptics, CapabilityNames.VrGesture,
+        CapabilityNames.VrRules,
+    ];
+
     private static readonly string[] s_vrchat =
     [
         CapabilityNames.PlayerQuery, CapabilityNames.PlayerMovement, CapabilityNames.PlayerLook, CapabilityNames.PlayerJump,
@@ -86,6 +95,12 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         [CapabilityNames.CoopPose] = "mostrar os jogadores de outros computadores (co-op)",
         [CapabilityNames.CoopPuppet] = "criar os bonecos dos outros jogadores (co-op)",
         [CapabilityNames.CoopCombat] = "dividir combate e loot entre os jogadores (co-op)",
+        [CapabilityNames.VrStatus] = "saber se o jogador está em VR",
+        [CapabilityNames.VrPose] = "saber onde estão a cabeça e as mãos do jogador (VR)",
+        [CapabilityNames.VrInput] = "ler os botões dos controles (VR)",
+        [CapabilityNames.VrHaptics] = "vibrar os controles (VR)",
+        [CapabilityNames.VrGesture] = "reagir aos gestos do jogador: apontar, acenar, chamar, parar, oferecer e pegar (VR)",
+        [CapabilityNames.VrRules] = "criar gestos no corpo e mudar os do jogo (VR)",
         [CapabilityNames.PerceptionVision] = "saber o que um NPC vê",
         [CapabilityNames.PerceptionHearing] = "saber o que um NPC ouve",
         [CapabilityNames.EventsEntity] = "reagir a criaturas que surgem, se ferem ou morrem",
@@ -114,7 +129,7 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         Fixed("vrchat", "VRChat", s_vrchat),
         Fixed("bg3", "Baldur's Gate 3", []),
         Fixed("witcher3", "The Witcher 3", []),
-        Fixed("cyberpunk", "Cyberpunk 2077", []),
+        Fixed("cyberpunk", "Cyberpunk 2077", s_cyberpunk),
     }.ToDictionary(g => g.Game, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>O jogo conhece esta capacidade? As do bridge (teclado, tela, clipes) não dependem do jogo.</summary>

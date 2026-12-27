@@ -138,6 +138,26 @@ public static class CapabilityNames
     /// <summary>Protocolo 1.11 (§26): vida decidida pelo host da sala, dano local suspenso e loot sem o menu do jogo.</summary>
     public const string CoopCombat = "coop.combat";
 
+    /// <summary>Protocolo 1.13 (§27): estado do VR (<see cref="VrApi.GetStatusAsync"/>).</summary>
+    public const string VrStatus = "vr.status";
+
+    /// <summary>Protocolo 1.13 (§27): cabeça e mãos do jogador (<see cref="VrApi.Read"/>).</summary>
+    public const string VrPose = "vr.pose";
+
+    /// <summary>Protocolo 1.13 (§27): botões, gatilhos e analógicos dos controles de VR (<see cref="VrApi.Read"/>).</summary>
+    public const string VrInput = "vr.input";
+
+    /// <summary>Protocolo 1.13 (§27): vibração dos controles de VR (<see cref="VrApi.HapticsAsync"/>).</summary>
+    public const string VrHaptics = "vr.haptics";
+
+    /// <summary>Protocolo 1.13 (§27): evento <c>vr.gesture</c>.</summary>
+    public const string VrGesture = "vr.gesture";
+
+    /// <summary>
+    /// Protocolo 1.14 (§27.6): regras de gestos por projeto (<see cref="VrApi.SetRulesAsync"/>) e o evento <c>vr.rule</c>.
+    /// </summary>
+    public const string VrRules = "vr.rules";
+
     public const string PerceptionVision = "perception.vision";
     public const string PerceptionHearing = "perception.hearing";
 
@@ -188,6 +208,7 @@ public static class CapabilityNames
         CompanionSpawn, CompanionControl, CompanionInventory, CompanionDig, CompanionCraft,
         CompanionInteract, CompanionAbilities, CompanionAppearance, CompanionVoice,
         CoopPose, CoopPuppet, CoopCombat,
+        VrStatus, VrPose, VrInput, VrHaptics, VrGesture, VrRules,
         PerceptionVision, PerceptionHearing,
         EventsEntity, EventsPerception, EventsCompanion, EventsDialogue, EventsQuest, EventsLocation,
         EntityParameters,
@@ -201,6 +222,59 @@ public static class CapabilityNames
 
     /// <summary>Todas as capacidades conhecidas.</summary>
     public static IReadOnlyList<string> All { get; } = [.. Game, .. Bridge];
+}
+
+/// <summary>Os lugares do corpo com nome (<c>VrRule.Place</c>). "Other" é o lado contrário ao da mão principal.</summary>
+public static class VrPlaces
+{
+    /// <summary>Têmpora, dos dois lados.</summary>
+    public const string Temple = "temple";
+
+    /// <summary>Pescoço.</summary>
+    public const string Neck = "neck";
+
+    /// <summary>Atrás do ombro.</summary>
+    public const string Shoulder = "shoulder";
+
+    /// <summary>Atrás do outro ombro.</summary>
+    public const string OtherShoulder = "other_shoulder";
+
+    /// <summary>Peito.</summary>
+    public const string Chest = "chest";
+
+    /// <summary>O outro lado do peito.</summary>
+    public const string OtherChest = "other_chest";
+
+    /// <summary>Quadril.</summary>
+    public const string Hip = "hip";
+
+    /// <summary>O outro lado do quadril.</summary>
+    public const string OtherHip = "other_hip";
+
+    /// <summary>Costas, na altura da lombar.</summary>
+    public const string Back = "back";
+}
+
+/// <summary>Os gestos do evento <see cref="EventTypes.VrGesture"/> (campo <c>gesture</c>).</summary>
+public static class VrGestures
+{
+    /// <summary>Apontou: braço esticado, só o indicador solto.</summary>
+    public const string Point = "point";
+
+    /// <summary>Acenou: mão erguida, de um lado para o outro.</summary>
+    public const string Wave = "wave";
+
+    /// <summary>Chamou: mão aberta à frente, puxando para si.</summary>
+    public const string Beckon = "beckon";
+
+    /// <summary>Mandou parar: palma para a frente, parada.</summary>
+    public const string Stop = "stop";
+
+    /// <summary>Ofereceu: mão à frente com a palma para cima.</summary>
+    public const string Offer = "offer";
+
+    /// <summary>Pegou: fechou a mão à frente do corpo.</summary>
+    public const string Grab = "grab";
 }
 
 /// <summary>Tipos de evento. Ver docs/CONTRACTS.md, seção 5.</summary>
@@ -408,6 +482,20 @@ public static class EventTypes
     /// <summary>O atalho "ir até o host" foi usado no jogo.</summary>
     public const string CoopGotoRequested = "coop.goto_requested";
 
+    /// <summary>
+    /// Protocolo 1.13 (§27): o jogador fez um gesto com a mão no VR. source = o jogador, target = para quem (se o jogo sabe);
+    /// data: <c>gesture</c> (ver <see cref="VrGestures"/>), <c>hand</c> (<c>left</c> ou <c>right</c>) e, se o jogo sabe,
+    /// <c>position</c> e <c>direction</c> da mão no mundo.
+    /// </summary>
+    public const string VrGesture = "vr.gesture";
+
+    /// <summary>
+    /// Protocolo 1.14 (§27.6): o jogador fez um gesto criado por este projeto (<see cref="VrApi.SetRulesAsync"/>). Só o projeto
+    /// dono recebe. source = o jogador; data: <c>rule</c> (o nome da regra), <c>hand</c> (<c>left</c> ou <c>right</c>),
+    /// <c>owner</c> e, se o jogo sabe, <c>position</c> e <c>direction</c> da mão no mundo.
+    /// </summary>
+    public const string VrRule = "vr.rule";
+
     /// <summary>Eventos gerados pelo próprio bridge sobre a sessão (não exigem capacidade).</summary>
     public static IReadOnlyList<string> BridgeEvents { get; } =
     [
@@ -450,9 +538,10 @@ public static class ProtocolInfo
     /// caminho, andar, minerar, colocar, comer, coletar, fabricar, fundir, procurar e parar; 8 = primitivas — ler blocos,
     /// quebrar um bloco e andar por pontos —, com as macros que decidiam no jogo aposentadas; 9 = companheira humana e
     /// RPGs — esperar, interagir, usar habilidade, aparência, ativar, regra de controle e eventos de diálogo, missão e
-    /// lugar; 10 = voz da companheira tocada pelo jogo; 11 = co-op entre computadores, boca e emoção na voz).
+    /// lugar; 10 = voz da companheira tocada pelo jogo; 11 = co-op entre computadores, boca e emoção na voz;
+    /// 12 = estado em memória compartilhada; 13 = realidade virtual; 14 = regras de gestos do VR por projeto).
     /// </summary>
-    public const uint Minor = 11;
+    public const uint Minor = 14;
 }
 
 /// <summary>Marcadores genéricos de <c>EntityState.tags</c>.</summary>

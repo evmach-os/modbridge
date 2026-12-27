@@ -6,6 +6,9 @@ namespace ModBridge.Coop;
 /// <summary>O jogo deste computador, no que o co-op usa.</summary>
 public interface ICoopGame
 {
+    /// <summary>O jogo, as versões e as regras que valem nele.</summary>
+    CoopAbout About { get; }
+
     /// <summary>Uma primitiva (§26.3).</summary>
     Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct);
 
@@ -42,6 +45,9 @@ public interface ICoopGame
     /// <summary>Toca um pedaço de voz numa entidade.</summary>
     Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct);
 
+    /// <summary>O jogador daqui está em VR, com as mãos no jogo? Sem VR não é erro: é falso.</summary>
+    Task<bool> HasHandsAsync(CancellationToken ct);
+
     /// <summary>Os eventos do jogo.</summary>
     IAsyncEnumerable<GameEvent> EventsAsync(CancellationToken ct);
 }
@@ -61,14 +67,22 @@ public interface ICoopLink
     /// <summary>Tira alguém.</summary>
     Task KickAsync(uint peer, CancellationToken ct);
 
+    /// <summary>Diz as regras a quem olhar o convite (só o host).</summary>
+    Task DescribeAsync(ReadOnlyMemory<byte> rules, CancellationToken ct);
+
     /// <summary>Sai ou encerra.</summary>
     Task LeaveAsync(CancellationToken ct);
 }
 
 /// <summary>O jogo de uma sessão do bridge.</summary>
-public sealed class SessionGame(GameSession session) : ICoopGame
+/// <param name="session">A sessão.</param>
+/// <param name="modBridgeVersion">A versão do ModBridge, para o convite.</param>
+public sealed class SessionGame(GameSession session, string modBridgeVersion = "") : ICoopGame
 {
-    private static readonly string[] s_events = ["coop.*", EventTypes.PlayerChat];
+    private static readonly string[] s_events = ["coop.*", EventTypes.PlayerChat, EventTypes.EntityDamaged, EventTypes.EntityDied];
+
+    /// <inheritdoc/>
+    public CoopAbout About => new(session.Game, session.Info.GameVersion, modBridgeVersion, CoopSupport.Of(session.Capabilities));
 
     /// <inheritdoc/>
     public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct) => session.Coop.ControlAsync(request, ct);
@@ -114,6 +128,24 @@ public sealed class SessionGame(GameSession session) : ICoopGame
     public Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct) => session.Companions.SendVoiceAsync(entityId, chunk, ct);
 
     /// <inheritdoc/>
+    public async Task<bool> HasHandsAsync(CancellationToken ct)
+    {
+        if (!session.Capabilities.Has(CapabilityNames.VrStatus))
+        {
+            return false;
+        }
+
+        try
+        {
+            return (await session.Vr.GetStatusAsync(ct).ConfigureAwait(false)).Active;
+        }
+        catch (ModBridgeException)
+        {
+            return false; // o VR é um extra: sem resposta, vale como tela normal
+        }
+    }
+
+    /// <inheritdoc/>
     public IAsyncEnumerable<GameEvent> EventsAsync(CancellationToken ct) => session.SubscribeAsync(EventFilter.ForTypes(s_events), ct);
 }
 
@@ -131,6 +163,9 @@ public sealed class BridgeLink(ModBridgeClient client) : ICoopLink
 
     /// <inheritdoc/>
     public Task KickAsync(uint peer, CancellationToken ct) => client.Coop.KickAsync(peer, ct: ct);
+
+    /// <inheritdoc/>
+    public Task DescribeAsync(ReadOnlyMemory<byte> rules, CancellationToken ct) => client.Coop.DescribeAsync(rules, ct);
 
     /// <inheritdoc/>
     public Task LeaveAsync(CancellationToken ct) => client.Coop.LeaveAsync(ct: ct);

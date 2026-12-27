@@ -26,8 +26,9 @@ fn transport() -> Arc<quinn::TransportConfig> {
     t.keep_alive_interval(Some(Duration::from_secs(1)));
     t.max_idle_timeout(Some(quinn::VarInt::from_u32(6_000).into()));
     t.datagram_receive_buffer_size(Some(256 * 1024));
-    // Pouca fila de propósito: pose velha na fila vale menos que nada.
-    t.datagram_send_buffer_size(32 * 1024);
+    // Pouca fila de propósito, uns três quadros de uma sala cheia: pose velha na fila vale menos que nada.
+    t.datagram_send_buffer_size(12 * 1024);
+    t.congestion_controller_factory(Arc::new(crate::pace::Steady::default()));
     t.max_concurrent_uni_streams(0u8.into());
     t.max_concurrent_bidi_streams(1u8.into());
     // 1200 bytes é o mínimo do QUIC e passa nas VPNs; ele descobre sozinho se cabe mais.

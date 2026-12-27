@@ -19,6 +19,9 @@ pub mod config;
 pub mod json;
 pub mod link;
 pub mod log;
+pub mod state_shm;
+pub mod vr;
+pub mod vr_rules;
 
 /// Pacote protobuf `modbridge.v1` (mensagens prost + serde do pbjson), gerado no build a partir de
 /// `proto/modbridge/v1`.
@@ -329,6 +332,18 @@ pub unsafe extern "C" fn mb_shim_send_snapshot(shim: *mut MbShim, snapshot_json:
     })
 }
 
+/// Protocolo 1.12: o jogo conferiu o estado em `captured_us` (Unix epoch, µs; 0 = agora) e nada mudou.
+///
+/// # Safety
+/// Ver [`mb_shim_destroy`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mb_shim_state_unchanged(shim: *mut MbShim, captured_us: i64) {
+    // SAFETY: contrato da função.
+    if let Some(s) = unsafe { shim_ref(shim) } {
+        guard("mb_shim_state_unchanged", (), || s.link.state_unchanged(captured_us));
+    }
+}
+
 /// Protocolo 1.11: próximo CoopPoseFrame recebido (JSON), ou NULL. Liberar com [`mb_shim_free`].
 ///
 /// # Safety
@@ -360,6 +375,36 @@ pub unsafe extern "C" fn mb_shim_send_coop_poses(shim: *mut MbShim, frame_json: 
         Ok(f) => s.link.send_coop_poses(f),
         Err(e) => warn!("mb_shim_send_coop_poses: {e}"),
     })
+}
+
+/// Protocolo 1.13: envia um VrFrame (JSON), sem resposta.
+///
+/// # Safety
+/// Ver [`mb_shim_set_capabilities`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mb_shim_send_vr_frame(shim: *mut MbShim, frame_json: *const c_char) {
+    // SAFETY: contrato da função.
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(frame_json, "mb_shim_send_vr_frame") })
+    else {
+        return;
+    };
+    guard("mb_shim_send_vr_frame", (), || match json::from_json::<v1::VrFrame>(text, "VrFrame") {
+        Ok(f) => s.link.send_vr_frame(f),
+        Err(e) => warn!("mb_shim_send_vr_frame: {e}"),
+    })
+}
+
+/// Protocolo 1.13: liga o reconhecedor de gestos para este jogador; NULL desliga.
+///
+/// # Safety
+/// Ver [`mb_shim_set_capabilities`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mb_shim_set_vr_gestures(shim: *mut MbShim, player_id: *const c_char) {
+    // SAFETY: contrato da função.
+    let (Some(s), player) = (unsafe { shim_ref(shim) }, unsafe { arg(player_id, "mb_shim_set_vr_gestures") }) else {
+        return;
+    };
+    guard("mb_shim_set_vr_gestures", (), || s.link.recognize_vr_gestures(player));
 }
 
 /// Enfileira um Event (JSON).

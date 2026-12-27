@@ -7,12 +7,15 @@ namespace ModBridge.Coop;
 // O que cada mensagem faz, e os eventos do jogo daqui.
 public sealed partial class CoopPlay
 {
+    // Quanto o mesmo personagem pode ter andado de um jogo para o outro.
+    private const double TwinM = 30;
     private const int MaxChat = 300;
 
     /// <summary>Convidado: os inimigos que o host anunciou.</summary>
     private readonly Dictionary<uint, EnemyInfo> _enemyInfo = [];
     private readonly Dictionary<uint, int> _bindTries = [];
     private DateTimeOffset _weatherAt;
+    private bool _rulesKnown;
 
     // Vai do convidado para todos, passando pelo host.
     private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote;
@@ -48,8 +51,9 @@ public sealed partial class CoopPlay
             case ProfileNote n:
                 var before = _profiles.GetValueOrDefault(n.From);
                 _profiles[n.From] = n;
-                if (n.From != Self && before is not null && before with { From = n.From } != n)
+                if (n.From != Self && before is not null && before with { From = n.From, Hands = n.Hands } != n)
                 {
+                    // Pôr ou tirar o headset não troca o boneco: as mãos vêm (ou deixam de vir) nas poses.
                     await RemovePuppetAsync(CoopKeys.Player(n.From), ct).ConfigureAwait(false);
                     await RemovePuppetAsync(CoopKeys.Companion(n.From), ct).ConfigureAwait(false);
                 }
@@ -90,8 +94,15 @@ public sealed partial class CoopPlay
             case NoticeNote n:
                 await SayAsync(n.Text, ct).ConfigureAwait(false);
                 break;
-            case RulesNote n:
-                _options = n.Options.Clean();
+            case RulesNote { Options: not null } n:
+                var rules = n.Options.Clean();
+                var changed = _rulesKnown && rules != _options;
+                (_options, _rulesKnown) = (rules, true);
+                if (changed && !IsHost)
+                {
+                    await SayAsync("O host mudou as regras da sala. Valem daqui para a frente.", ct).ConfigureAwait(false);
+                }
+
                 break;
             case SkyNote n when !IsHost:
                 await SkyAsync(n, ct).ConfigureAwait(false);
@@ -136,7 +147,10 @@ public sealed partial class CoopPlay
             case VisitAnswerNote n:
                 await VisitAnsweredAsync(n, ct).ConfigureAwait(false);
                 break;
-            case OfferNote or OwnNote or GrantNote or DroppedNote or DropsGoneNote:
+            case XpNote n when double.IsFinite(n.Amount) && n.Amount > 0:
+                await DoAsync(new CoopRequest { Experience = new CoopExperience { EntityId = _entities.GetValueOrDefault(n.Key) ?? "", Amount = n.Amount } }, ct).ConfigureAwait(false);
+                break;
+            case OfferNote or OwnNote or GrantNote or LootGoneNote or DroppedNote or DropsGoneNote:
                 await LootNoteAsync(note, ct).ConfigureAwait(false);
                 break;
             default:
@@ -173,6 +187,13 @@ public sealed partial class CoopPlay
                 break;
             case EventTypes.CoopDoor when _where.TryGetValue(Self, out var at) && (_near || IsHost):
                 await ToAllAsync(new DoorNote(at.World, e.SourceId, Flag(e.Data, "open") == true), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.EntityDamaged or EventTypes.EntityDied when IsHost:
+                if (_enemies.TryGetValue(e.SourceId, out var struck) && _keys.TryGetValue(e.TargetId, out var by) && CoopKeys.IsPerson(by) && Mine(by))
+                {
+                    struck.StruckBy(Self);
+                }
+
                 break;
             case EventTypes.CoopDowned:
                 await ToHostAsync(new FellNote(), ct).ConfigureAwait(false);
@@ -339,7 +360,7 @@ public sealed partial class CoopPlay
         var here = (await _game.NpcsAsync(ct).ConfigureAwait(false)).ToDictionary(n => n.Id, StringComparer.Ordinal);
         foreach (var e in missing)
         {
-            var linked = !e.Dynamic && here.TryGetValue(e.Id, out var local) && local.Alive && await TryAsync($"ligar {e.Name}", async () =>
+            var linked = here.TryGetValue(e.Id, out var local) && local.Alive && (!e.Dynamic || Same(local, e)) && await TryAsync($"ligar {e.Name}", async () =>
             {
                 await DoAsync(new CoopRequest { PuppetBind = new CoopPuppetBind { Key = e.Key, EntityId = e.Id } }, ct).ConfigureAwait(false);
                 _puppets.Add(e.Key);
@@ -361,6 +382,11 @@ public sealed partial class CoopPlay
             }
         }
     }
+
+    // Há jogo que chama de criado na partida até quem vem do mapa, com o mesmo id em todo computador. Id igual, registro igual e
+    // por perto = a mesma pessoa.
+    private static bool Same(EntityState local, EnemyInfo e) =>
+        Text(local.Extra, "record") is { Length: > 0 } record && record == e.Base && local.Position.DistanceTo(new Vec3(e.X, e.Y, e.Z)) < TwinM;
 
     private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
     {

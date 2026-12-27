@@ -229,6 +229,9 @@ internal sealed partial class StudioRpc
         _rpc.Handle<SkyrimAlwaysActiveParams, InstallResultDto>("skyrim/setAlwaysActive", (p, ct) => _runtime.SetSkyrimAlwaysActiveAsync(p.Enabled, ct));
         _rpc.Handle<SkyrimAllowRemoteDesktopParams, InstallResultDto>("skyrim/setAllowRemoteDesktop", (p, ct) => _runtime.SetSkyrimAllowRemoteDesktopAsync(p.Enabled, ct));
         _rpc.Handle<InstallResultDto>("skyrim/launch", ct => _runtime.LaunchSkyrimAsync(ct));
+        _rpc.Handle<CyberpunkVrParams, InstallResultDto>("cyberpunk/setVr", (p, ct) => _runtime.SetCyberpunkVrAsync(p.Enabled, ct));
+        _rpc.Handle<CyberpunkDirectoryParams, InstallResultDto>("cyberpunk/setDirectory", (p, ct) => _runtime.SetCyberpunkDirectoryAsync(p.Directory, ct));
+        _rpc.Handle<InstallResultDto>("cyberpunk/launch", ct => _runtime.LaunchCyberpunkAsync(ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
         _rpc.Handle<GamepadInstallResultDto>("gamepad/install", ct => _runtime.InstallGamepadDriverAsync(ct));
 

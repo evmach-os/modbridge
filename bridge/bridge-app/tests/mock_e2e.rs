@@ -178,10 +178,18 @@ async fn sessions_and_capabilities() {
         "coop.pose",
         "coop.puppet",
         "coop.combat",
+        // Protocolo 1.13.
+        "vr.status",
+        "vr.pose",
+        "vr.input",
+        "vr.haptics",
+        "vr.gesture",
+        // Protocolo 1.14.
+        "vr.rules",
     ] {
         assert!(names.contains(&n), "{n}");
     }
-    assert_eq!(names.len(), 49);
+    assert_eq!(names.len(), 55);
 
     bridge.shutdown("fim do teste").await;
 }
@@ -743,7 +751,8 @@ async fn companion_inventory_equip_and_mine() {
             companion_id: cid.clone(),
             action: Some(Action::BreakBlock(CompanionBreakBlock {
                 position: Some(Vec3::new(ore.x + 0.5, 64.5, ore.z + 0.5)),
-                collect: true, ..Default::default()
+                collect: true,
+                ..Default::default()
             })),
         })
         .await
