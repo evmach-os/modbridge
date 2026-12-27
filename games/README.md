@@ -13,9 +13,9 @@ terceiros. O lado do bridge de cada jogo (capacidades e roteamento) fica em
 | --- | --- | --- | --- | --- | --- | --- |
 | Minecraft 26.4.1 | [minecraft/](minecraft/) | Mod Fabric em Java 25 (nomes oficiais Mojang), lados cliente e servidor | Fabric Loader 0.20.1 (Fabric API opcional) | Entidade `modbridge:companion` com modelo próprio | 0–7 | **v0.1** |
 | Skyrim SE 1.7.104 (Steam) | [skyrim/](skyrim/README.md) | Plugin SKSE64 próprio (C++20 + `mb-shim` Rust estático) + Papyrus próprio | **SKSE64 2.3.1** (loader de terceiros aceito; instalado pelo Studio com o aceite do usuário) | `ModBridge.esp` gerado por código (`tools/mb-esp`); Creation Kit (oficial) para o Papyrus | 8 | em implementação |
-| Baldur's Gate 3 | [bg3/](bg3/README.md) | DLL Rust própria + goal do Osiris | Proxy DLL própria | Osiris e templates do Larian Toolkit (oficial) | 8 | preparado |
-| The Witcher 3 | [witcher3/](witcher3/README.md) | WitcherScript próprio + DLL Rust própria | Pasta `mods` + proxy DLL própria | WitcherScript e REDkit (oficial) | 9 | preparado |
-| Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | Só DLL Rust própria, via RTTI | Proxy DLL própria (sem RED4ext) | Nenhum (sem redscript) | 10 | preparado |
+| Baldur's Gate 3 | [bg3/](bg3/README.md) | DLL Rust própria + goal do Osiris | Proxy DLL própria | Osiris e templates do Larian Toolkit (oficial) | 9 | preparado |
+| The Witcher 3 | [witcher3/](witcher3/README.md) | WitcherScript próprio + DLL Rust própria | Pasta `mods` + proxy DLL própria | WitcherScript e REDkit (oficial) | 10 | preparado |
+| Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | Só DLL Rust própria, via RTTI | Proxy DLL própria (sem RED4ext) | Nenhum (sem redscript) | 11 | em desenvolvimento |
 
 "Preparado" = pasta, README com a abordagem técnica, esqueletos com TODOs e adaptador stub no
 bridge declarando zero capacidades.

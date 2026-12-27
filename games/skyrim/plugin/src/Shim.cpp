@@ -66,6 +66,11 @@ void Shim::SendSnapshot(const json& snapshot)
 	if (m_shim) mb_shim_send_snapshot(m_shim, snapshot.dump(-1, ' ', false, json::error_handler_t::replace).c_str());
 }
 
+void Shim::StateUnchanged(int64_t capturedUs)
+{
+	if (m_shim) mb_shim_state_unchanged(m_shim, capturedUs);
+}
+
 void Shim::EmitEvent(const json& event)
 {
 	if (m_shim) mb_shim_emit_event(m_shim, event.dump(-1, ' ', false, json::error_handler_t::replace).c_str());

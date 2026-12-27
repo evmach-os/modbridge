@@ -1,0 +1,195 @@
+//! # mb-vr-hands
+//!
+//! O que as mãos do jogador fazem no VR: sacar, golpear, lançar, bloquear, dirigir; e como os dedos ficam. Só contas, sem
+//! nada de jogo nem de Windows: quem sabe apertar botões e chamar o jogo é o adapter.
+//!
+//! ```text
+//!  mãos e botões + Around ─► [moves] ─► Out { gestos, estados } ─► tabela do adapter ─► jogo
+//! ```
+//!
+//! | Módulo | O que é |
+//! | --- | --- |
+//! | [`body`] | os lugares do corpo, com os números do `mb-vr-rules` |
+//! | [`holster`] | que arma fica em que lugar do corpo |
+//! | [`fingers`] | botões e toques → quanto cada dedo fecha |
+//! | [`pad`] | controles do headset → controle comum; volante; giro em passos |
+//! | [`moves`] | os movimentos de [`Gesture`], e os estados que duram enquanto a mão está ali |
+
+pub mod body;
+pub mod fingers;
+pub mod holster;
+pub mod moves;
+pub mod pad;
+
+/// O que o jogador tem na mão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Item {
+    /// Não deu para saber: só valem os movimentos que não dependem disso.
+    #[default]
+    Unknown,
+    Empty,
+    Gun,
+    Blade,
+    /// Luta com os próprios braços: punhos, garras, implantes.
+    Arms,
+}
+
+/// Onde o jogador está.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Spot {
+    #[default]
+    Unknown,
+    OnFoot,
+    /// A pé, com as duas mãos ocupadas pelo jogo.
+    Carrying,
+    /// Num veículo, sem dirigir: passageiro, torre, entrando ou saindo.
+    Riding,
+    Driving,
+    /// Dirigindo, com a arma pronta.
+    DriverCombat,
+    Menu,
+}
+
+impl Spot {
+    /// Na ordem dos números.
+    pub const ALL: [Self; 7] = [
+        Self::Unknown,
+        Self::OnFoot,
+        Self::Carrying,
+        Self::Riding,
+        Self::Driving,
+        Self::DriverCombat,
+        Self::Menu,
+    ];
+
+    pub fn at_the_wheel(self) -> bool {
+        matches!(self, Self::Driving | Self::DriverCombat)
+    }
+
+    /// O jogador comanda o personagem? `following` = a câmera dele segue a cabeça; `seen` = o headset está na imagem.
+    ///
+    /// Num veículo a câmera é do jogo, mas quem joga é o usuário: sem isto o lateral viraria RB, que segurado abre o rádio.
+    pub fn playing(self, following: bool, seen: bool) -> bool {
+        self != Self::Menu && (following || self.in_vehicle() && seen)
+    }
+
+    pub fn in_vehicle(self) -> bool {
+        self == Self::Riding || self.at_the_wheel()
+    }
+
+    /// As regras dos projetos valem? É o [`mb_vr_rules::Frame::playing`].
+    pub fn rules_apply(self) -> bool {
+        self == Self::OnFoot
+    }
+}
+
+/// Um movimento que sai uma vez. Os nomes são os que os projetos usam em `VrRule.gesture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    Draw,
+    Holster,
+    /// Pegou no peito e lançou.
+    Throw,
+    /// Pegou no peito e levou ao pescoço.
+    Heal,
+    Reload,
+    Swing,
+    /// Golpe curto com a arma de fogo.
+    Bash,
+    /// Combinações de punho fechado, na mão da arma e na outra.
+    FistMain,
+    FistOther,
+    Drop,
+}
+
+impl Gesture {
+    pub const ALL: [Self; 10] = [
+        Self::Draw,
+        Self::Holster,
+        Self::Throw,
+        Self::Heal,
+        Self::Reload,
+        Self::Swing,
+        Self::Bash,
+        Self::FistMain,
+        Self::FistOther,
+        Self::Drop,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Draw => "draw",
+            Self::Holster => "holster",
+            Self::Throw => "throw",
+            Self::Heal => "heal",
+            Self::Reload => "reload",
+            Self::Swing => "swing",
+            Self::Bash => "bash",
+            Self::FistMain => "fist",
+            Self::FistOther => "other_fist",
+            Self::Drop => "drop",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_vr_rules::{Action, Catalog, NONE, PROTECTED, RuleSpec, Rules};
+
+    /// Como o adapter dá uma ação a cada gesto: o `match` não deixa esquecer nenhum.
+    fn usual(g: Gesture) -> &'static str {
+        match g {
+            Gesture::Draw => "weapon.draw",
+            Gesture::Holster => "weapon.holster",
+            Gesture::Throw => "grenade.throw",
+            Gesture::Heal => "heal",
+            Gesture::Reload => "weapon.reload",
+            Gesture::Swing => "melee.attack",
+            Gesture::Bash => "melee.quick",
+            Gesture::FistMain => "arms.toggle",
+            Gesture::FistOther => "launcher.toggle",
+            Gesture::Drop => "weapon.drop",
+        }
+    }
+
+    #[test]
+    fn a_project_can_turn_off_every_gesture_and_none_traps_the_player() {
+        let gestures = Gesture::ALL.map(|g| (g.name().to_string(), usual(g).to_string()));
+        let catalog = Catalog {
+            gestures: gestures.to_vec(),
+            ..Catalog::default()
+        };
+        let off = Gesture::ALL.map(|g| {
+            let spec = RuleSpec {
+                gesture: g.name().into(),
+                action: NONE.into(),
+                ..RuleSpec::default()
+            };
+            (1, spec)
+        });
+        let rules = Rules::build(&catalog, &off).expect("todas valem");
+        for (i, g) in Gesture::ALL.into_iter().enumerate() {
+            assert!(!PROTECTED.contains(&usual(g)));
+            assert_eq!(
+                rules.gesture(i).map(|r| rules.rule(r).action),
+                Some(Action::Nothing)
+            );
+        }
+    }
+
+    #[test]
+    fn rules_only_apply_on_foot() {
+        for spot in [
+            Spot::Unknown,
+            Spot::Carrying,
+            Spot::Riding,
+            Spot::Driving,
+            Spot::DriverCombat,
+            Spot::Menu,
+        ] {
+            assert!(!spot.rules_apply(), "{spot:?}");
+        }
+        assert!(Spot::OnFoot.rules_apply());
+    }
+}

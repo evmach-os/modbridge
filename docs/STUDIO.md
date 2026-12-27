@@ -380,19 +380,37 @@ que vem depois, com os botões **Parar** e **Pode ir**.
 
 ### Jogar com amigos (botão Amigos)
 
-De 2 a 4 pessoas no Skyrim, cada uma no seu computador, na mesma rede ou por Hamachi, Radmin VPN ou parecido. Todos precisam da mesma
+De 2 a 8 pessoas no Skyrim, cada uma no seu computador, na mesma rede ou por Hamachi, Radmin VPN ou parecido. Todos precisam da mesma
 versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz o quê.
 
-1. Quem recebe os amigos (o **host**) abre o Skyrim num save, clica em **Amigos** e abre a sala. Se o Windows perguntar, permita a rede.
+1. Quem recebe os amigos (o **host**) abre o Skyrim num save, clica em **Amigos**, escolhe o tamanho (até 2, 4 ou 8; o padrão é 4) e
+   abre a sala. Se o Windows perguntar, permita a rede. Com mais de 4, o host precisa de internet com bom envio (6 Mbit/s).
 2. Mande o convite. Ele vale só para aquela sala, e o host ainda aprova cada entrada.
-3. O amigo abre o jogo, cola o convite e entra. O Studio copia antes os saves mais novos dele.
+3. O amigo abre o jogo e cola o convite. Antes de entrar, a tela mostra o jogo, quantas pessoas estão na sala, as versões, as regras
+   e o que estiver diferente. Aí ele clica em **Entrar**, e o Studio copia antes os saves mais novos dele.
 
 - **Quem manda é o host:** vida e morte dos inimigos, loot, hora, clima e fogo amigo, que começa desligado.
-- **Loot:** cada um recebe a sua cópia, uma vez só. Item largado no chão é um só: o primeiro que pegar leva.
+- **Regras:** já vêm com um bom padrão. Para mudar, o host abre **Regras e rede** antes de abrir a sala, ou **Regras da sala** depois.
+  Só aparecem as que funcionam no jogo aberto; no Skyrim não há escolha de itens nem de experiência.
+- **Loot:** no padrão, cada um recebe a sua cópia, uma vez só. Item largado no chão é um só: o primeiro que pegar leva.
 - **Lutar e saquear juntos** só vale na região em que o host está. Fora dela, use **Ir até o host** (não funciona em combate).
 - **Se o host sair, a sala acaba.** Quem cair tem 10 s para voltar no mesmo lugar.
 - **Use um save separado** para o co-op. Missões, diálogos e casas continuam de cada um.
 - A sala usa a porta UDP 47810, criptografada, aberta só enquanto ela existir.
+
+### Cyberpunk 2077 (botão Jogos e mods)
+
+Só a versão 2.51 da Steam. O cartão do jogo faz tudo; não é preciso copiar arquivos.
+
+1. **Instalar…** pergunta se você vai jogar no **Monitor** ou em **VR**. O jogo precisa estar fechado.
+2. **Abrir o jogo** abre pela Steam. Depois o cartão diz se o ModBridge ligou e, se não ligou, por quê.
+3. Para trocar entre Monitor e VR, use **Jogar em** no cartão. Não precisa reinstalar.
+
+- **VR:** o cartão mostra qual programa de VR o Windows vai usar (Virtual Desktop, SteamVR…). Sem headset, o jogo abre no monitor.
+- **Reparar** aparece quando a instalação parou no meio ou o antivírus tirou um arquivo.
+- **Remover** tira só o que o ModBridge instalou. O jogo, os saves e os outros mods ficam.
+- **Outros mods** (RED4ext, Cyber Engine Tweaks, ReShade, Vortex…) só geram um aviso; o ModBridge não mexe neles.
+- **Jogo em outra pasta:** use **Trocar…** ou **Escolher a pasta do jogo…**.
 
 ### Criar mod conversando (painel Criar mod)
 
@@ -545,7 +563,8 @@ A galeria de exemplos abre uma **cópia** do exemplo numa pasta que você escolh
 | `host/examples/vrchat/` | Específicos do VRChat (OSC): ver [docs/jogos/vrchat](jogos/vrchat/README.md#exemplos). |
 | `host/examples/midia/` | Ferramentas de mídia do bridge (prints, clipes, replay): ver [MIDIA.md](MIDIA.md). |
 | `host/examples/ia/` | **IA local** (motor-llm): visão, NPC que conversa, decisões tipadas e cérebros; rodam com e sem o motor. Ver [IA.md](IA.md#13-exemplos). |
-| `host/examples/bg3/`, `witcher3/`, `cyberpunk/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
+| `host/examples/cyberpunk/` | Parceira de rua e gestos das mãos no VR. |
+| `host/examples/bg3/`, `witcher3/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
 
 Cada exemplo de jogo termina o `LEIAME.md` com `Compatível com outros jogos: sim/não (motivo)`.
 
@@ -568,6 +587,8 @@ Simples:
 | `03-OuvirSons` | Evento `sound.played` | Handler de evento, ler `data` do evento, depender de `perception.hearing` |
 | `04-CompanheiroAmigo` | Evento `companion.interact` | Reagir a uma interação com o companheiro (`events.companion`, `companion.control`) |
 | `05-ContadorDeQuedas` | Evento `entity.died` + estado | `ctx.State` preservado entre recargas (salve, edite, veja o contador continuar) |
+| `09-GestosNoVr` | Evento `vr.gesture` | Reagir aos gestos da mão no VR e vibrar o controle; sem headset, o mock simula o jogador (`/mb vr beckon`) |
+| `10-RegrasNoVr` | Principal + evento `vr.rule` | Criar gestos num lugar do corpo com `session.Vr.SetRulesAsync` (`/mb vr at back`) |
 
 Complexos:
 
@@ -638,6 +659,7 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Projetos recentes | lista mantida pelo Studio |
 | Endereço do Control API (Avançado) | `pipe://nome` ou `tcp://host:porta` do bridge |
 | IA ligada (`aiEnabled`, em **IA e modelos**) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
+| Pasta do Cyberpunk (`cyberpunkDirectory`) | vazia (padrão) = procurar na Steam; muda no cartão do jogo |
 | Caminho do motor-llm (`motorLlmPath`, em **IA e modelos › Avançado**) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
 | Abrir o motor com o Studio (`startMotorWithStudio`, em **IA e modelos**) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |
@@ -651,6 +673,9 @@ Para voltar ao padrão, feche o Studio e apague o `studio.json`.
 | --- | --- | --- |
 | Janela em branco ou erro do WebView2 ao abrir | WebView2 Runtime ausente | Instale o "Microsoft Edge WebView2 Runtime" (Evergreen) |
 | Build falha com mensagem sobre o Monaco | Sem internet no primeiro build ou hash diferente | Tente de novo com rede; o pacote fica em cache em `obj/` |
+| Cyberpunk: "O jogo foi atualizado" | O ModBridge só conhece a versão 2.51 | O jogo abre normal, sem ModBridge nem VR. Espere uma versão nova do ModBridge |
+| Cyberpunk: um arquivo com o nome do nosso já está na pasta | Outro mod usa `hid.dll` | Remova o outro mod primeiro; o ModBridge não troca arquivo dos outros |
+| Cyberpunk: "Ligou sem o VR" | Headset desligado ou programa de VR fechado | O motivo está ao lado. Ligue o headset: o VR tenta de novo sozinho. Se não ligar, aperte **F8 + V** no jogo |
 | "Bridge indisponível" | Bridge fechado ou em outro endereço | Abra o bridge; confira o endereço nas configurações ([COMO-RODAR.md §16](COMO-RODAR.md#16-solução-de-problemas)) |
 | Nenhuma sessão na lista | Jogo não conectou (ou o bridge está sem `--mock`) | `modbridge status`; para testar sem jogo, bridge com `--mock` |
 | Comando falha com `UNIMPLEMENTED` | O jogo da sessão não tem a capacidade | Confira as capacidades da sessão e use `Capabilities.Has(...)` |

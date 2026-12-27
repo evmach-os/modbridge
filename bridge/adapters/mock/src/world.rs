@@ -733,6 +733,10 @@ pub struct MockWorld {
     pub(crate) player_task: Option<crate::player_tasks::PlayerJob>,
     /// Protocolo 1.9: porta, baú e o lugar atual do jogador (módulo `rpg`).
     pub(crate) rpg: RpgState,
+    /// Protocolo 1.13: o jogador de VR simulado (módulo `vr`).
+    pub(crate) vr: crate::vr::VrPlayer,
+    /// Protocolo 1.14: as regras de gestos dos projetos.
+    pub(crate) vr_rules: crate::vr::VrRulesPlayer,
     /// Protocolo 1.10: por companheira, a fala atual e o próximo pedaço esperado.
     pub(crate) voices: HashMap<String, (u64, u32)>,
 }
@@ -790,6 +794,8 @@ impl MockWorld {
             perception_timer_ms: 0,
             player_task: None,
             rpg: RpgState::new(),
+            vr: crate::vr::VrPlayer::new(),
+            vr_rules: crate::vr::VrRulesPlayer::new(),
         };
 
         let mut player = Entity::new(
@@ -1461,6 +1467,7 @@ impl MockWorld {
         }
         // Protocolo 1.9: o jogador cruzou x = 100 (location.changed).
         self.tick_location();
+        self.tick_vr(dt);
 
         let cutoff = self.game_time_ms - SOUND_MEMORY_MS;
         while self.sounds.front().is_some_and(|s| s.game_ms < cutoff) {
@@ -1674,7 +1681,10 @@ impl MockWorld {
             Behavior::Wander { target, wait_ms } => match target {
                 Some(t) => {
                     let speed = e.speed * 0.5;
-                    if self.step_towards(e, &t, speed, 0.3, dt) {
+                    let from = (e.pos.x, e.pos.z);
+                    let arrived = self.step_towards(e, &t, speed, 0.3, dt);
+                    // Parou numa parede: desiste, em vez de ficar encostado nela para sempre.
+                    if arrived || (e.pos.x, e.pos.z) == from {
                         let wait_ms = self.rng.range_i64(2000, 6000);
                         e.behavior = Behavior::Wander {
                             target: None,
@@ -2049,6 +2059,7 @@ impl MockWorld {
             world,
             events,
             side: Side::Both as i32,
+            ..Default::default()
         })
     }
 }

@@ -27,6 +27,9 @@ internal sealed record CoopSettings
 
     public bool CopySaves { get; init; } = true;
 
+    /// <summary>Quantos cabem na próxima sala, contando o host.</summary>
+    public uint MaxPlayers { get; init; } = CoopRoomSizes.Default;
+
     public CoopOptions Options { get; init; } = new();
 
     /// <summary>Código aleatório deste computador (ver <see cref="CoopSelf.Token"/>); a tela não o recebe.</summary>
@@ -39,9 +42,23 @@ internal sealed record CoopSettings
 /// <param name="Room">A sala; nulo = nenhuma.</param>
 /// <param name="Settings">Os ajustes.</param>
 /// <param name="Ended">Por que a última sala acabou.</param>
-internal sealed record CoopStateDto(string? Unavailable, string? Busy, CoopView? Room, CoopSettings Settings, string? Ended);
+/// <param name="Support">Que regras têm efeito no jogo aberto; a tela só mostra essas.</param>
+internal sealed record CoopStateDto(string? Unavailable, string? Busy, CoopView? Room, CoopSettings Settings, string? Ended, CoopSupport Support);
 
 internal sealed record CoopJoinParams(string Invite);
+
+/// <summary><c>coop/peek</c>: a sala do convite, antes de entrar.</summary>
+/// <param name="HostName">Quem abriu.</param>
+/// <param name="Players">Quantos estão.</param>
+/// <param name="MaxPlayers">Quantos cabem.</param>
+/// <param name="Game">O nome do jogo (vazio = o host ainda não disse).</param>
+/// <param name="GameVersion">A versão dele.</param>
+/// <param name="ModBridge">A versão do ModBridge do host.</param>
+/// <param name="Options">As regras; nulo = o host ainda não disse.</param>
+/// <param name="Support">Que regras têm efeito no jogo do host.</param>
+/// <param name="Differences">O que vai impedir a entrada, em frases.</param>
+internal sealed record CoopPeekDto(
+    string HostName, uint Players, uint MaxPlayers, string Game, string GameVersion, string ModBridge, CoopOptions? Options, CoopSupport Support, IReadOnlyList<string> Differences);
 
 internal sealed record CoopPeerParams(uint Peer, bool Accept);
 
@@ -57,6 +74,8 @@ internal sealed record CoopAddressesDto(IReadOnlyList<string> Addresses);
 /// </summary>
 internal sealed class CoopStudioService : IAsyncDisposable
 {
+    private static readonly string s_version = typeof(CoopStudioService).Assembly.GetName().Version?.ToString(3) ?? "?";
+
     private readonly JsonRpcHost _rpc;
     private readonly BridgeService _bridge;
     private readonly ConsoleSink _console;
@@ -66,6 +85,7 @@ internal sealed class CoopStudioService : IAsyncDisposable
     private CoopSettings _settings;
     private ModBridgeClient? _client;
     private CoopPlay? _play;
+    private CoopSupport _support = new();
     private string _session = "";
     private string? _busy;
     private string? _ended;
@@ -83,6 +103,7 @@ internal sealed class CoopStudioService : IAsyncDisposable
         rpc.Handle<CoopSettings, CoopStateDto>("coop/save", (p, _) => Task.FromResult(Save(p)));
         rpc.Handle<CoopStateDto>("coop/host", ct => EnterAsync("opening", null, ct));
         rpc.Handle<CoopJoinParams, CoopStateDto>("coop/join", (p, ct) => EnterAsync("joining", p.Invite, ct));
+        rpc.Handle<CoopJoinParams, CoopPeekDto>("coop/peek", (p, ct) => PeekAsync(p.Invite, ct));
         rpc.Handle<CoopStateDto>("coop/leave", async _ =>
         {
             if (_play is { } play)
@@ -132,7 +153,8 @@ internal sealed class CoopStudioService : IAsyncDisposable
         return Task.FromResult(State());
     }
 
-    private CoopStateDto State() => new(Unavailable(), _busy, _play?.View, _settings with { Token = "" }, _ended);
+    private CoopStateDto State() => new(Unavailable(), _busy, _play?.View, _settings with { Token = "" }, _ended,
+        _play is null && _bridge.Session is { } session ? CoopSupport.Of(session.Capabilities) : _support);
 
     // Junta mudanças seguidas numa notificação só.
     private void Changed()
@@ -157,6 +179,32 @@ internal sealed class CoopStudioService : IAsyncDisposable
 
     private async Task<CoopAddressesDto> AddressesAsync(CancellationToken ct) =>
         new(_bridge.Client is { } client ? [.. (await client.Coop.GetRoomAsync(ct)).Addresses] : []);
+
+    private async Task<CoopPeekDto> PeekAsync(string invite, CancellationToken ct)
+    {
+        if (_bridge.Client is not { } client)
+        {
+            throw new StudioException("O ModBridge ainda está ligando. Tente de novo em alguns segundos.");
+        }
+
+        CoopRoomCard card;
+        try
+        {
+            card = CoopRoomCard.Read(await client.Coop.PeekAsync(invite.Trim(), ct));
+        }
+        catch (ModBridgeException ex)
+        {
+            throw new StudioException(ex.Message);
+        }
+
+        var about = card.About ?? new CoopAbout("", "", "", new CoopSupport());
+        IReadOnlyList<string> differences = card.About is not null && _bridge.Session is { } session
+            ? about.Differences(new SessionGame(session, s_version).About)
+            : [];
+        return new CoopPeekDto(
+            card.HostName, card.Players, card.MaxPlayers, GameInstallers.Find(about.Game)?.DisplayName ?? about.Game, about.GameVersion, about.ModBridge,
+            card.Options, about.Support, differences);
+    }
 
     private async Task<CoopStateDto> EnterAsync(string busy, string? invite, CancellationToken ct)
     {
@@ -186,13 +234,15 @@ internal sealed class CoopStudioService : IAsyncDisposable
             var client = _client = await ModBridgeClient.ConnectAsync(new ModBridgeClientOptions { Address = current.Client.Address.ToString() }, ct);
             var session = await client.GetSessionAsync(current.Id, ct);
             var world = await session.World.GetAsync(ct: ct);
-            var version = typeof(CoopStudioService).Assembly.GetName().Version?.ToString(3) ?? "?";
-            var requirements = CoopRequirements.Of(session.Info, version);
+            var requirements = CoopRequirements.Of(session.Info, s_version);
             await client.Coop.LeaveAsync(ct: ct); // sala que sobrou de um Studio que fechou
             CoopRoom room;
             if (invite is null)
             {
-                var request = new CoopHostRequest { Session = session.Id, PlayerName = name, Port = _settings.Port, Address = _settings.Address };
+                var request = new CoopHostRequest
+                {
+                    Session = session.Id, PlayerName = name, Port = _settings.Port, Address = _settings.Address, MaxPlayers = CoopRoomSizes.Clean(_settings.MaxPlayers),
+                };
                 request.Requirements.Add(requirements);
                 room = await client.Coop.HostAsync(request, ct);
             }
@@ -204,7 +254,9 @@ internal sealed class CoopStudioService : IAsyncDisposable
             }
 
             var me = new CoopSelf { Name = name, Avatar = _settings.Avatar.Trim(), TakeAll = _settings.TakeAll, Token = _settings.Token };
-            var play = new CoopPlay(new SessionGame(session), new BridgeLink(client), room, me, _settings.Options, LedgerPath(world.SaveId));
+            var game = new SessionGame(session, s_version);
+            _support = game.About.Support;
+            var play = new CoopPlay(game, new BridgeLink(client), room, me, _settings.Options, LedgerPath(world.SaveId));
             play.Changed += Changed;
             play.Log += text => _console.Write(ScriptLogLevel.Warning, "co-op", text);
             play.Closed += why =>
@@ -307,6 +359,7 @@ internal sealed class CoopStudioService : IAsyncDisposable
             Avatar = Short(p.Avatar, 64),
             Address = Short(p.Address, 64),
             Port = p.Port is 0 or >= 1024 and <= 65535 ? p.Port : 0,
+            MaxPlayers = CoopRoomSizes.Clean(p.MaxPlayers),
             Options = (p.Options ?? new CoopOptions()).Clean(),
         };
         _play?.SetOptions(_settings.Options);

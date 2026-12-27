@@ -6,8 +6,9 @@ use mb_proto::v1::coop_request::Action;
 use mb_proto::v1::coop_server::Coop;
 use mb_proto::v1::coop_update::Update;
 use mb_proto::v1::{
-    CommandReply, CoopApproveRequest, CoopHostRequest, CoopJoinRequest, CoopKickRequest, CoopLeaveRequest, CoopRequest,
-    CoopRoom, CoopRoomRequest, CoopSendRequest, CoopUpdate, CoopWatchRequest,
+    Capability, CommandReply, CoopApproveRequest, CoopDescribeRequest, CoopHostRequest, CoopInviteInfo, CoopItem,
+    CoopJoinRequest, CoopKickRequest, CoopLeaveRequest, CoopPeekRequest, CoopRequest, CoopRoom, CoopRoomRequest,
+    CoopSendRequest, CoopUpdate, CoopWatchRequest, value::Kind,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -16,6 +17,9 @@ use tonic::{Request, Response, Status};
 
 use crate::context::ControlContext;
 use crate::status::status_from_core;
+
+/// Parâmetro de `coop.pose`: a maior velocidade (m/s) que algo alcança neste jogo, veículos inclusive.
+const MAX_SPEED: &str = "max_speed_mps";
 
 /// Serviço `Coop`.
 #[derive(Debug, Clone)]
@@ -40,6 +44,16 @@ impl CoopService {
     }
 }
 
+/// O que o jogo do host informa em `max_speed_mps` (0 = nada: vale o padrão da sala).
+fn max_speed(capabilities: &[Capability]) -> f32 {
+    let pose = capabilities.iter().find(|c| c.name == mb_core::capability::names::COOP_POSE);
+    match pose.and_then(|c| c.params.get(MAX_SPEED)).and_then(|v| v.kind.as_ref()) {
+        Some(Kind::DoubleValue(v)) => *v as f32,
+        Some(Kind::IntValue(v)) => *v as f32,
+        _ => 0.0,
+    }
+}
+
 fn status(e: PeerError) -> Status {
     let text = e.to_string();
     match e {
@@ -57,8 +71,11 @@ impl Coop for CoopService {
     async fn host(&self, request: Request<CoopHostRequest>) -> Result<Response<CoopRoom>, Status> {
         let r = request.into_inner();
         let port = u16::try_from(r.port).map_err(|_| Status::invalid_argument("`port` vai de 0 a 65535"))?;
+        let session = self.session(&r.session)?;
+        let info = self.ctx.core.session_info(&session).map_err(status_from_core)?;
         let options = HostOptions {
-            session: self.session(&r.session)?,
+            max_speed: max_speed(&info.capabilities),
+            session,
             name: r.player_name,
             port,
             address: r.address,
@@ -77,6 +94,14 @@ impl Coop for CoopService {
             requirements: r.requirements,
         };
         self.ctx.peers.join(options).await.map(Response::new).map_err(status)
+    }
+
+    async fn peek(&self, request: Request<CoopPeekRequest>) -> Result<Response<CoopInviteInfo>, Status> {
+        self.ctx.peers.peek(&request.into_inner().invite).await.map(Response::new).map_err(status)
+    }
+
+    async fn describe(&self, request: Request<CoopDescribeRequest>) -> Result<Response<CoopRoom>, Status> {
+        self.ctx.peers.describe(request.into_inner().rules).map(Response::new).map_err(status)
     }
 
     async fn approve(&self, request: Request<CoopApproveRequest>) -> Result<Response<CoopRoom>, Status> {
@@ -113,13 +138,16 @@ impl Coop for CoopService {
     type WatchStream = ReceiverStream<Result<CoopUpdate, Status>>;
 
     async fn watch(&self, _request: Request<CoopWatchRequest>) -> Result<Response<Self::WatchStream>, Status> {
-        let mut updates = self.ctx.peers.watch();
-        let first = CoopUpdate { update: Some(Update::Room(self.ctx.peers.state())) };
+        let (asks, mut updates) = self.ctx.peers.watch_asks();
+        let mut first = vec![CoopUpdate { update: Some(Update::Room(self.ctx.peers.state())) }];
+        first.extend(asks);
         let shutdown = self.ctx.shutdown_token().clone();
         let (tx, rx) = mpsc::channel(256);
         tokio::spawn(async move {
-            if tx.send(Ok(first)).await.is_err() {
-                return;
+            for update in first {
+                if tx.send(Ok(update)).await.is_err() {
+                    return;
+                }
             }
             loop {
                 let update = tokio::select! {
@@ -141,6 +169,12 @@ impl Coop for CoopService {
         });
         Ok(Response::new(ReceiverStream::new(rx)))
     }
+}
+
+const ITEMS: &str = "cada item exige `id` e `count` > 0";
+
+fn bad_items(items: &[CoopItem]) -> bool {
+    items.iter().any(|i| i.count <= 0 || i.id.is_empty())
 }
 
 fn validate(r: &CoopRequest) -> Result<(), Status> {
@@ -168,10 +202,44 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
         Some(Action::LootRead(a)) => entity(&a.entity_id),
         Some(Action::LootLock(a)) => entity(&a.entity_id),
         Some(Action::Door(a)) => entity(&a.entity_id),
-        Some(Action::LootTake(a)) if a.items.iter().any(|i| i.count <= 0 || i.id.is_empty()) => {
-            Some("cada item exige `id` e `count` > 0")
-        }
+        Some(Action::LootTake(a)) if bad_items(&a.items) => Some(ITEMS),
+        Some(Action::LootRemove(a)) if bad_items(&a.items) => Some(ITEMS),
+        Some(Action::LootRemove(a)) => entity(&a.entity_id),
+        Some(Action::Experience(a)) if !(a.amount.is_finite() && a.amount > 0.0) => Some("`amount` é um número finito > 0"),
         _ => None,
     };
     problem.map_or(Ok(()), |p| Err(Status::invalid_argument(format!("`coop`: {p}"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use mb_proto::v1::{CoopExperience, CoopLootRemove, Value};
+
+    use super::*;
+
+    #[test]
+    fn the_speed_limit_comes_from_the_game() {
+        let pose = |kind| Capability {
+            name: "coop.pose".into(),
+            version: 1,
+            params: [(MAX_SPEED.to_string(), Value { kind })].into(),
+        };
+        assert_eq!(max_speed(&[pose(Some(Kind::DoubleValue(110.0)))]), 110.0);
+        assert_eq!(max_speed(&[pose(Some(Kind::IntValue(90)))]), 90.0);
+        assert_eq!(max_speed(&[pose(Some(Kind::StringValue("muito".into())))]), 0.0);
+        assert_eq!(max_speed(&[]), 0.0);
+    }
+
+    #[test]
+    fn loot_remove_and_experience_are_checked() {
+        let ask = |action| validate(&CoopRequest { session: String::new(), action: Some(action) }).is_ok();
+        let items = |count| vec![CoopItem { id: "ouro".into(), count, ..Default::default() }];
+        assert!(ask(Action::LootRemove(CoopLootRemove { entity_id: "1".into(), items: items(2) })));
+        assert!(!ask(Action::LootRemove(CoopLootRemove { entity_id: "1".into(), items: items(0) })));
+        assert!(!ask(Action::LootRemove(CoopLootRemove { entity_id: String::new(), items: items(2) })));
+        assert!(ask(Action::Experience(CoopExperience { entity_id: String::new(), amount: 50.0 })));
+        for amount in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(!ask(Action::Experience(CoopExperience { entity_id: String::new(), amount })));
+        }
+    }
 }

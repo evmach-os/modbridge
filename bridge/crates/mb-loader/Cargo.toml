@@ -7,7 +7,19 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# Sem dependências por enquanto: o scanner de padrões é Rust puro.
-# TODO(fase-8, comum): adicionar `windows` (workspace) com as features de
-# LibraryLoader/Memory/ProcessStatus quando a proxy DLL e os hooks forem implementados.
 [dependencies]
+# Decodifica e realoca instruções x86-64 (MIT). Sem formatadores nem VEX/EVEX extra.
+iced-x86 = { workspace = true, features = ["std", "decoder", "encoder", "block_encoder", "instr_info"] }
+
+# `windows-sys` e não `windows`: com as outras threads suspensas nada pode alocar, e o `Result` do `windows` pode.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }

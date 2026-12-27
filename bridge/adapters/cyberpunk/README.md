@@ -1,39 +1,29 @@
 # mb-adapter-cyberpunk — Cyberpunk 2077
 
-Estado: **stub** (fase 0). O adaptador existe, é registrado no bridge com o id `cyberpunk` e
-declara **zero capacidades**: qualquer comando para uma sessão `cyberpunk` responde
-`UNIMPLEMENTED`.
+O lado do bridge. As capacidades são as que a DLL dentro do jogo anuncia ao conectar.
 
-## Abordagem técnica
+**Regra:** só código próprio. Nada de RED4ext, redscript, Cyber Engine Tweaks, ArchiveXL, TweakXL ou outro extender.
 
-Regra do projeto: **só código próprio**. Nada de RED4ext, red4ext-rs, redscript, Cyber
-Engine Tweaks (CET), ArchiveXL/TweakXL ou qualquer outro extender/biblioteca de modding de
-terceiros.
+## As partes dentro do jogo
 
-- **DLL própria em Rust**, carregada por uma **proxy DLL própria** (`version.dll`,
-  `dxgi.dll` ou `winmm.dll` ao lado do executável, repassando as exportações para a DLL do
-  sistema). Carregador compartilhado com BG3 e Witcher 3 no crate
-  [`mb-loader`](../../crates/mb-loader/README.md).
-- **RTTI da REDengine 4**: a DLL localiza o registro de tipos do RTTI por assinatura de
-  bytes (pattern scan) e, a partir dele, resolve classes, propriedades e funções por nome
-  (`PlayerPuppet`, `NPCPuppet`, sistemas de IA/animação...). Leitura de estado e chamadas
-  de função passam todas pelo RTTI; não há script nativo utilizável sem redscript.
-- **Hooks próprios** (trampolins escritos no `mb-loader`) no laço de atualização do jogo
-  para aplicar comandos no tick e coletar snapshots.
-- **Shim + adaptador num só binário**: a DLL dentro do jogo é ao mesmo tempo o shim e o
-  adaptador; este crate será compilado dentro dela e fala o mesmo protocolo Game Link.
+| Crate | O que faz |
+| --- | --- |
+| [`dll/`](dll) | `modbridge_cyberpunk.dll`: confere a versão, liga as outras partes e entrega o VR à API `vr.*` |
+| [`cyberpunk-rtti`](../cyberpunk-rtti) | Lê jogador e NPCs pelo sistema de tipos do jogo e publica no bridge. Não escreve no jogo |
+| [`cyberpunk-camera`](../cyberpunk-camera) | A câmera segue a cabeça |
+| [`cyberpunk-stereo`](../cyberpunk-stereo) | O jogo desenha os dois olhos; profundidade; efeitos de tela desligados no VR |
+| [`cyberpunk-hud`](../cyberpunk-hud) | O HUD no mesmo lugar para os dois olhos; entregue à parte, em resolução cheia, para ir por cima da imagem de cada um |
+| [`cyberpunk-call`](../cyberpunk-call) | Chama funções do jogo na thread dele |
+| [`cyberpunk-act`](../cyberpunk-act) | As ações dos scripts: criar e comandar personagens, agir com o jogador |
+| [`cyberpunk-coop`](../cyberpunk-coop) | Jogar com amigos: o corpo de cada um, combate e saque. Vem desligado |
+| [`cyberpunk-hands`](../cyberpunk-hands) | Os controles do headset no jogo |
+| [`cyberpunk-reach`](../cyberpunk-reach) | A mão pega e usa as coisas, dirige, atende o telefone e responde diálogos |
+| [`cyberpunk-touch`](../cyberpunk-touch) | O dedo aperta os botões das telas do mundo |
 
-## TODOs
+Quem carrega a DLL é a proxy [`mb-proxy`](../../crates/mb-proxy/README.md). Numa versão do jogo que não esteja na tabela,
+nada liga.
 
-- `TODO(fase-8, comum)`: `mb-loader` — proxy DLL, pattern scan e hooks compartilhados.
-- `TODO(fase-11, cyberpunk)`: localizar o registro de tipos do RTTI.
-- `TODO(fase-11, cyberpunk)`: ler player e NPCs.
-- `TODO(fase-11, cyberpunk)`: spawn de NPC e animações.
-- `TODO(fase-11, cyberpunk)`: preencher a tabela de capacidades do adaptador
-  (`CAPABILITIES`) e um teste de fumaça que conecta, faz `Hello` e lista o player.
+- O que cada capacidade faz: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md#capacidades).
+- Teste de fumaça com o jogo aberto: `bridge-app/tests/cyberpunk_ao_vivo.rs`.
 
-## Riscos
-
-- Maior esforço de engenharia reversa dos três jogos (sem RED4ext).
-- Atualizações do jogo quebram endereços: assinaturas de bytes em vez de offsets fixos,
-  teste a cada atualização.
+Notas de engenharia reversa: [`rtti-notes.md`](../../../games/cyberpunk/docs/rtti-notes.md).

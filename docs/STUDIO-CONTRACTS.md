@@ -418,8 +418,8 @@ sob o cursor: lista vazia (nunca erro).
     `ai.js`, a mesma regra de `AiMotors.IsOnlineModel`): selo `badge online` com o provedor e "dados saem do computador"
     nas listas (`modelChoiceLabel`, linhas da tabela, editor de perfis, ai-model das Opções, rastro). Escolher um online
     sem o aceite (`ensureOnlineConsent`) abre o diálogo com `title`/`text` do motor **sem mudar uma palavra**; "Aceitar"
-    manda a `textVersion` mostrada (origem `modbridge-studio`); "Agora não" desfaz a escolha. "Usar como padrão" (linha do
-    modelo online ou recomendado de provedor com chave) grava `aiDefaultModel` depois do aceite. Revogar volta
+    manda a `textVersion` mostrada (origem `modbridge-studio`); "Agora não" desfaz a escolha. Escolher como IA padrão um
+    modelo online grava `aiDefaultModel` depois do aceite. Revogar volta
     `aiDefaultModel` online para `""`. `ai/test` com `consentRequired` mostra o botão do aceite. `ai/trace`: `provider` e
     `costUsd` (selo e "custo: US$ …" na chamada);
   - explorador: grupo **Cérebros** com ícone próprio; bandeja: linha da IA na dica, item "IA: …" e "Abrir motor-llm";
@@ -499,13 +499,14 @@ Organizados por grupo (`host/examples/<grupo>/<exemplo>`; id na galeria = `"<gru
 - `geral/` — só a API genérica; rodam em qualquer jogo com as capacidades usadas e **contra o mock sem
   alteração**. Simples: `01-OlaMundo` (principal), `02-DiaENoite` (principal + ação síncrona),
   `03-OuvirSons` (evento `sound.played`), `04-CompanheiroAmigo` (evento `companion.interact`),
-  `05-ContadorDeQuedas` (evento `entity.died` + estado). Complexos: `06-GuardaPatrulha`,
+  `05-ContadorDeQuedas` (evento `entity.died` + estado), `09-GestosNoVr` (evento `vr.gesture`),
+  `10-RegrasNoVr` (principal + evento `vr.rule`). Complexos: `06-GuardaPatrulha`,
   `07-AssistenteDeColeta`, `08-ArenaDeOndas`.
 - `<jogo>/` — um conjunto por jogo implementado, com **3 simples de categorias diferentes
   (movimentação, NPC, pensamento/reação) + 2 complexos (segundo player/companheiro; ação-reação do
   player principal)**, usando IDs e regras do jogo mas só pelo SDK; também rodam contra o mock sem
   lançar erros; o `LEIAME.md` termina com "Compatível com outros jogos: sim/não (motivo)". Hoje:
-  `minecraft/` e `vrchat/`; `bg3/`, `witcher3/`, `cyberpunk/` só com o LEIAME até existirem os shims.
+  `minecraft/`, `vrchat/` e `cyberpunk/`; `bg3/` e `witcher3/` só com o LEIAME até existirem os shims.
 - `midia/` — ferramentas de mídia (§15 do CONTRACTS): `01-Prints`, `02-ClipesDeAudio`,
   `03-ReplayDeMomentos`.
 - `ia/` — **IA local** (motor-llm; galeria "IA local", depois de Mídia; guia em [IA.md](IA.md), contrato em
@@ -557,7 +558,8 @@ Windows); **instalação assistida do mod** por jogo.
   usuário) e o app roda de lá, então `AppContext.BaseDirectory` e `Assembly.Location` funcionam e o
   Roslyn encontra as referências para compilar os scripts.
 - Layout dentro do pacote (relativo a `AppContext.BaseDirectory`): `bridge/modbridge-bridge.exe`,
-  `bridge/modbridge.exe`, `mods/minecraft/modbridge-<versão>.jar`, `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
+  `bridge/modbridge.exe`, `mods/minecraft/modbridge-<versão>.jar`, `mods/cyberpunk/bin/x64/{hid.dll, modbridge_cyberpunk.dll}`
+  (as duas ou nenhuma: sem elas o publish avisa e segue), `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
   SHA-256 conferido no publish e no uso), `examples/**`, `nativos/**` (§9), `wwwroot/**` (com `wwwroot/monaco/vs/**`).
 - Sem dependências instaladas além do WebView2 Runtime: bridge com runtime C estático (`bridge/.cargo/config.toml`).
 - **Pasta de dados** (`ModBridgeHome.ApplyKnownLocation`): `MODBRIDGE_HOME`; `dados` ao lado do `.exe`; `%ProgramData%\Evmach\ModBridge`, se
@@ -664,9 +666,13 @@ public static class GamepadDriver
 ```csharp
 namespace ModBridge.Installers;
 
-public enum InstallState { NotDetected, GameFound, LoaderMissing, Installed, Outdated, NotSupportedYet }
+public enum InstallState { NotDetected, GameFound, LoaderMissing, Installed, Outdated, UnsupportedVersion, NotSupportedYet }
 public sealed record GameInstallTarget(string Id, string DisplayName, string ModsDirectory, string? LoaderVersion);
-public sealed record GameInstallStatus(InstallState State, string Message, IReadOnlyList<GameInstallTarget> Targets, string? HelpUrl);
+public sealed record GameInstallStatus(InstallState State, string Message, IReadOnlyList<GameInstallTarget> Targets, string? HelpUrl)
+{
+    public IReadOnlyList<GameNote> Notes { get; init; }   // avisos do jogo; o diagnóstico mostra cada um
+}
+public sealed record GameNote(string Id, string Title, string Text, bool Warning);
 public sealed record InstallResult(bool Success, string Message, string? InstalledPath);
 
 public interface IGameModInstaller
@@ -680,7 +686,7 @@ public interface IGameModInstaller
 
 public static class GameInstallers
 {
-    public static IReadOnlyList<IGameModInstaller> All { get; }   // minecraft + os 3 "em breve"
+    public static IReadOnlyList<IGameModInstaller> All { get; }   // minecraft, skyrim, cyberpunk + os "em breve"
     public static string? FindBundledMod(string gameId);          // <base>/mods/<jogo>/...
 }
 ```
@@ -690,7 +696,7 @@ lista os perfis Fabric com loader ≥ 0.20.1 para 26.4.x (`versions/fabric-loade
 e a pasta `mods` de cada um (`gameDir` do perfil ou `.minecraft/mods`); instala copiando o `.jar`
 (remove `modbridge-*.jar` antigos); sem Fabric → `LoaderMissing` com link para
 `https://fabricmc.net/use/installer/` e a versão exata a escolher. Fabric API é opcional (avisa).
-BG3/Witcher 3/Cyberpunk: `NotSupportedYet` com a fase do ROADMAP.
+BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim e Cyberpunk: §8.4.
 
 ### 8.4 Integração no Studio
 
@@ -712,6 +718,24 @@ BG3/Witcher 3/Cyberpunk: `NotSupportedYet` com a fase do ROADMAP.
   ModBridge usa `games/install` / `games/uninstall` com o alvo `game`; o "arquivo do mod" é a pasta
   `mods/skyrim/` do pacote (dev: `games/skyrim/dist/`). Tudo o que é copiado vai para o manifesto
   `Data\SKSE\ModBridge\install.json`; remover apaga só o que está nele (e devolve os arquivos substituídos).
+- **Cyberpunk** no mesmo painel (`CyberpunkInstaller`): o cartão traz `cyberpunk` (`CyberpunkCardDto`: pasta, versão, modo, runtime
+  OpenXR ativo, outros mods, última abertura). O alvo é `game`; o "arquivo do mod" é a pasta `mods/cyberpunk/` do pacote (dev:
+  `games/cyberpunk/dist/`).
+  - **Busca:** pasta escolhida (`cyberpunkDirectory` no `studio.json`), depois todas as bibliotecas da Steam. `MB_CYBERPUNK_DIR` vale
+    mais que as duas (testes). Só a 2.51 da Steam (arquivo 3.0.88.65183); outra versão ou loja → `unsupportedVersion`, e só dá para remover.
+  - **Arquivos:** `bin\x64\modbridge-install.json` guarda o SHA-256 de cada DLL e é gravado **antes** da cópia, com `pending`. As DLLs
+    são copiadas com nome temporário, conferidas e só então trocadas, a `hid.dll` por último: se parar no meio, o jogo abre sem o
+    ModBridge e o cartão mostra **Reparar**. Um arquivo com o nosso nome e hash desconhecido nunca é trocado nem apagado. O
+    `modbridge-dev.json` do `deploy-dev.ps1` é reconhecido e absorvido. Com o jogo aberto, nada muda.
+  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem os atalhos F8 + T e F8 + V. O Studio só mexe nessa linha; as
+    outras chaves são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não apaga o arquivo. Aqui
+    `%LOCALAPPDATA%` é literal, mesmo no modo portátil: é onde a DLL lê.
+  - **Última abertura:** vem do `modbridge.log` mais novo (`bin\x64` ou `%LOCALAPPDATA%\ModBridge`) e de
+    `cyberpunk\modbridge-cyberpunk.log`. O leitor (`CyberpunkLogs`) depende do texto destas linhas; quem mudar uma muda a outra:
+    `proxy carregada em`, `… .dll ligada`, `o jogo segue sem o ModBridge: `, `desligado: `, `leitura desligada: `, `VR ligado`,
+    `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
+  - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
+    Steam) e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão
   ligado), fechar para a bandeja (padrão ligado), iniciar com o Windows (padrão desligado).
 

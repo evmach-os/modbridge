@@ -15,7 +15,8 @@ dotnet run --project host/src/ModBridge.Host -- --project host/examples/geral/01
 host/examples/
 ├── geral/          API genérica: rodam em QUALQUER jogo com as capacidades usadas, e no mock
 │   ├── 01-OlaMundo ... 05-ContadorDeQuedas      simples (uma pasta/um conceito cada)
-│   └── 06-GuardaPatrulha ... 08-ArenaDeOndas    complexos (várias pastas juntas)
+│   ├── 06-GuardaPatrulha ... 08-ArenaDeOndas    complexos (várias pastas juntas)
+│   └── 09-GestosNoVr, 10-RegrasNoVr             simples (gestos com a mão no VR; o mock simula o jogador)
 ├── linguagens/     os mesmos conceitos em Lua e em TypeScript (cada número tem as duas versões)
 ├── midia/          ferramentas de mídia do bridge (prints, clipes de áudio, replay) — ver docs/MIDIA.md
 ├── ia/             IA local (motor-llm): visão, conversa, decisões tipadas, cérebros — ver docs/IA.md
@@ -37,7 +38,9 @@ host/examples/
 │   └── 06-MemoriaDoAvatar (+ ...IA)             em duas versões: memória sem IA / com IA
 ├── bg3/            só o LEIAME por enquanto (shim na fase 9)
 ├── witcher3/       só o LEIAME por enquanto (shim na fase 10)
-└── cyberpunk/      só o LEIAME por enquanto (shim na fase 11)
+└── cyberpunk/      específicos do Cyberpunk 2077
+    ├── 01-ParceiraDeRua                         simples (uma personagem do jogo que segue o jogador)
+    └── 02-MeusGestosNoVr                        simples (desliga, troca e cria gestos das mãos)
 ```
 
 - **`geral/`** — usam só o SDK genérico, conferem as capacidades e degradam com aviso. Rodam contra o `mock`

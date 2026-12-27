@@ -2,17 +2,27 @@
 //!
 //! Base comum do carregador **próprio** usado por Baldur's Gate 3, The Witcher 3 e
 //! Cyberpunk 2077. Nada de extenders de terceiros (Script Extender, RED4ext, CET...):
-//! o jogo carrega uma proxy DLL nossa, que carrega a DLL do ModBridge (shim +
-//! adaptador do jogo), que encontra funções por assinatura de bytes e instala hooks
+//! o jogo carrega uma proxy DLL nossa (`mb-proxy`), que carrega a DLL do ModBridge (shim +
+//! adaptador do jogo), que encontra funções por assinatura de bytes e instala ganchos
 //! próprios.
 //!
-//! Estado: esqueleto (fase 0). O [`pattern_scan`] já é real e testado; [`proxy`] e
-//! [`hooks`] têm os tipos e os pontos de extensão documentados.
+//! - [`pattern_scan`]: busca por assinaturas;
+//! - [`hooks`]: gancho inline e de tabela virtual (Windows x86-64);
+//! - [`reloc`]: cópia do começo de uma função para outro endereço;
+//! - [`pe`]: exports, imports e versão de um executável ou DLL;
+//! - [`proxy`]: dados da proxy DLL e aviso de proxies de outros mods;
+//! - [`filelog`]: log em arquivo, ao lado do jogo.
 //!
-//! TODO(fase-8, comum): implementar a proxy DLL (cdylib) e os hooks inline x86-64.
+//! Nada aqui conhece um jogo específico.
 
+#[cfg(windows)]
+pub mod filelog;
 pub mod hooks;
 pub mod pattern_scan;
+pub mod pe;
 pub mod proxy;
+pub mod reloc;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod win;
 
 pub use pattern_scan::{Pattern, PatternError, ScanError};

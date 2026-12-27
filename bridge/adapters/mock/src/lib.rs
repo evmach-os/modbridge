@@ -66,6 +66,9 @@
 //! `mock:forge`, cofre trancado `mock:strongbox`, portão `mock:gate`, braseiro `mock:brazier` e os
 //! itens no chão), `items` no fim do `interact`/`activate`, minerar o veio com picareta, as
 //! habilidades `unlock` e `light_torch` e a `station` do `craft` (a forja). Também no módulo `rpg`.
+//!
+//! Protocolo 1.13 (VR, CONTRACTS §27): um jogador de VR simulado, com gestos e botões por `/mb vr ...`. Módulo `vr`.
+//! Protocolo 1.14: aceita as regras de gestos dos projetos; o gesto padrão é `draw` (lateral no quadril saca e guarda a arma).
 
 mod autonomy;
 mod blocks;
@@ -75,8 +78,11 @@ mod perception;
 mod player_tasks;
 pub mod rng;
 pub mod rpg;
+mod vr;
 mod world;
 
+use mb_shim::state_shm::{StatePublisher, VrPublisher};
+use prost::Message as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -162,6 +168,9 @@ pub fn hello(instance_id: &str) -> Hello {
             // Protocolo 1.9: nomes aceitos pela ação `appearance`.
             let avatars: Vec<String> = rpg::AVATARS.iter().map(|s| (*s).to_string()).collect();
             cap.params = data([("avatars", avatars)]);
+        } else if cap.name == names::VR_RULES {
+            // Protocolo 1.14: as ações e os gestos padrão (CONTRACTS §27.6).
+            cap.params = vr::rules_params();
         } else if cap.name == names::COMPANION_VOICE {
             cap.params = data([
                 ("codec", Value::from("ima_adpcm")),
@@ -202,9 +211,22 @@ impl Default for MockConfig {
         Self {
             seed: 0x5EED_2026,
             tick: Duration::from_millis(TICK_MS as u64),
-            instance_id: "mock-instance".to_string(),
+            instance_id: unique_instance(),
         }
     }
+}
+
+/// Como nos jogos de verdade, um id por jogo aberto: o nome da memória compartilhada sai dele.
+fn unique_instance() -> String {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("mock-{}-{}-{n}", std::process::id(), now_us())
+}
+
+fn now_us() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_micros()).unwrap_or(0))
 }
 
 /// Sessão simulada em execução.
@@ -254,7 +276,9 @@ pub async fn start(core: Arc<Core>, config: MockConfig) -> Result<MockGame, Core
     } else {
         config.tick
     };
-    let task = tokio::spawn(run_loop(link, world, tick, cancel.clone()));
+    let state = StatePublisher::new(&config.instance_id);
+    let vr = state.vr();
+    let task = tokio::spawn(run_loop(link, world, state, vr, tick, cancel.clone()));
     info!(session = %session_id, "jogo simulado (mock) iniciado");
     Ok(MockGame {
         session_id,
@@ -266,6 +290,8 @@ pub async fn start(core: Arc<Core>, config: MockConfig) -> Result<MockGame, Core
 async fn run_loop(
     mut link: InProcessLink,
     mut world: MockWorld,
+    mut state: StatePublisher,
+    mut vr: VrPublisher,
     tick: Duration,
     cancel: CancellationToken,
 ) {
@@ -278,7 +304,20 @@ async fn run_loop(
             _ = cancel.cancelled() => break,
             _ = interval.tick() => {
                 world.tick(dt_ms);
-                if let Some(snapshot) = world.take_snapshot() {
+                let captured_us = now_us();
+                if let Some(mut frame) = world.take_vr_frame() {
+                    frame.captured_us = captured_us;
+                    vr.publish_encoded(&frame.encode_to_vec());
+                    link.send_vr_frame(frame);
+                }
+                let snapshot = world.take_snapshot();
+                if snapshot.is_none() {
+                    state.confirm(captured_us);
+                }
+                if let Some(mut snapshot) = snapshot {
+                    snapshot.captured_us = captured_us;
+                    snapshot.capture_cost_us = u32::try_from(now_us() - captured_us).unwrap_or(0);
+                    state.apply_encoded(&snapshot.encode_to_vec());
                     if !link.send_snapshot(snapshot) {
                         reason = "link fechado".to_string();
                         break;

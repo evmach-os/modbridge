@@ -13,6 +13,11 @@ public sealed partial class CoopPlay
 
     private static readonly TimeSpan EnemyPatience = TimeSpan.FromSeconds(3);
 
+    /// <summary>O aviso do último golpe pode chegar depois da morte: a experiência espera por ele.</summary>
+    private static readonly TimeSpan LastBlow = TimeSpan.FromSeconds(0.5);
+
+    private const double MaxXp = 1_000_000;
+
     private sealed class Enemy
     {
         public required uint Key { get; init; }
@@ -24,7 +29,24 @@ public sealed partial class CoopPlay
         public uint Every { get; set; }
 
         public DateTimeOffset Seen { get; set; }
+
+        /// <summary>Quem o acertou (ou estava em combate quando ele caiu).</summary>
+        public HashSet<uint> Fighters { get; } = [];
+
+        /// <summary>De quem foi o último golpe; 0 = de nenhum jogador.</summary>
+        public uint Last { get; private set; }
+
+        /// <summary>Quanto o jogo do host diz que ele vale; 0 = o jogo não informa.</summary>
+        public double Xp { get; set; }
+
+        public void StruckBy(uint peer)
+        {
+            Fighters.Add(peer);
+            Last = peer;
+        }
     }
+
+    private readonly List<(Enemy Enemy, DateTimeOffset At)> _defeated = [];
 
     private readonly Dictionary<string, Enemy> _enemies = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, CoopAskView> _joinAsks = [];
@@ -40,6 +62,7 @@ public sealed partial class CoopPlay
     private async Task HostCycleAsync(CancellationToken ct)
     {
         await TryAsync("inimigos", () => EnemiesAsync(ct)).ConfigureAwait(false);
+        await RewardAsync(ct).ConfigureAwait(false);
         if (Due("quedas", 0.25))
         {
             await TryAsync("quedas", () => DownsAsync(ct)).ConfigureAwait(false);
@@ -110,6 +133,7 @@ public sealed partial class CoopPlay
                 await DoAsync(new CoopRequest { Share = new CoopShare { Key = enemy.Key, EntityId = n.Id, Every = every } }, ct).ConfigureAwait(false);
             }
 
+            enemy.Xp = Number(n.Extra, "experience") is var xp && double.IsFinite(xp) && xp > 0 ? Math.Min(xp, MaxXp) : enemy.Xp;
             var info = InfoOf(enemy.Key, n);
             var died = info.Dead && !enemy.Info.Dead;
             if (died || Math.Abs(info.Health - enemy.Info.Health) > 0.5 || Math.Abs(info.MaxHealth - enemy.Info.MaxHealth) > 0.5)
@@ -120,6 +144,9 @@ public sealed partial class CoopPlay
             enemy.Info = info;
             if (died)
             {
+                // Agora: daqui a pouco o combate acaba e ninguém mais está nele.
+                enemy.Fighters.UnionWith(Players.Where(p => _where.GetValueOrDefault(p) is { InCombat: true } && WithHost(p)));
+                _defeated.Add((enemy, now + LastBlow));
                 await TryAsync("loot do inimigo", () => RecordAsync(n.Id, n.Name, info.Dynamic, ct)).ConfigureAwait(false);
             }
         }
@@ -148,8 +175,28 @@ public sealed partial class CoopPlay
         }
     }
 
+    private bool WithHost(uint peer) => peer == Self || RegionRules.Inside(_where.GetValueOrDefault(Self), _where.GetValueOrDefault(peer), true);
+
+    private async Task RewardAsync(CancellationToken ct)
+    {
+        foreach (var (enemy, _) in _defeated.Where(d => d.At <= Now).ToList())
+        {
+            _defeated.RemoveAll(d => d.Enemy == enemy);
+            if (enemy.Xp <= 0)
+            {
+                continue; // cada jogo cuida da própria experiência
+            }
+
+            foreach (var peer in Players.Where(p => _options.Xp == XpShare.Killer ? p == enemy.Last : enemy.Fighters.Contains(p)).ToList())
+            {
+                await TryAsync("experiência", () => ToPeerAsync(peer, new XpNote(enemy.Key, enemy.Xp), ct)).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // Em alguns jogos o tipo é só a classe; aí a forma que cria outro igual vem em `record`.
     private static EnemyInfo InfoOf(uint key, EntityState n) => new(
-        key, n.Id, n.Type, n.Name, Flag(n.Extra, "dynamic") == true, n.World, n.Position.X, n.Position.Y, n.Position.Z, n.Health, n.MaxHealth, !n.Alive);
+        key, n.Id, Text(n.Extra, "record") is { Length: > 0 } record ? record : n.Type, n.Name, Flag(n.Extra, "dynamic") == true, n.World, n.Position.X, n.Position.Y, n.Position.Z, n.Health, n.MaxHealth, !n.Alive);
 
     // Em pedaços: cada mensagem tem um limite de tamanho.
     private async Task SendEnemiesAsync(uint peer, IReadOnlyList<EnemyInfo> list, CancellationToken ct)
@@ -232,7 +279,6 @@ public sealed partial class CoopPlay
         }
 
         await TellDownsAsync(ct).ConfigureAwait(false);
-        await SayAsync("Um jogador saiu da sala.", ct).ConfigureAwait(false);
     }
 
     // Onde está um participante: o boneco dele no jogo do host é mais recente que o último aviso.
@@ -277,6 +323,7 @@ public sealed partial class CoopPlay
         var amount = _hits.Judge(n.By, n.Amount, n.Cause ?? "", PlaceOf(n.By), _positions.GetValueOrDefault(id), _options.PlayerDamage, Now);
         if (amount > 0)
         {
+            enemy.StruckBy(CoopKeys.PeerOf(n.By));
             // Tira da vida de agora; a vida nova vai a todos no próximo ciclo, junto com o que o host bateu.
             await DoAsync(new CoopRequest { Life = new CoopLife { EntityId = id, Damage = amount, DamageKind = n.Cause ?? "" } }, ct).ConfigureAwait(false);
         }

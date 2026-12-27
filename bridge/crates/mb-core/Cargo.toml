@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 mb-proto.workspace = true
+mb-vr-rules.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 thiserror.workspace = true

@@ -9,6 +9,7 @@ import com.evmach.modbridge.core.ModBridgeCore;
 import com.evmach.modbridge.core.Values;
 import com.evmach.modbridge.features.Features;
 import com.evmach.modbridge.link.GameLinkConnection;
+import com.evmach.modbridge.link.StateMemory;
 import com.evmach.modbridge.protocol.v1.CommandResult;
 import com.evmach.modbridge.protocol.v1.Event;
 import com.evmach.modbridge.protocol.v1.Side;
@@ -129,8 +130,11 @@ public final class ServerRuntime {
                 if (relayUp && !events.isEmpty()) {
                     safely("relay-events", () -> RelayServer.distributeEvents(s, events));
                 }
+            } else if (linkUp) {
+                STATE.confirm(StateMemory.nowUs()); // jogo pausado: nada muda
             }
         } else {
+            STATE.close();
             ServerEvents.clear();
         }
     }
@@ -141,6 +145,7 @@ public final class ServerRuntime {
             return;
         }
         stopLink("servidor parando");
+        STATE.close();
         try {
             RelayServer.onServerStopped();
         } catch (RuntimeException | LinkageError e) {
@@ -216,19 +221,34 @@ public final class ServerRuntime {
         }
     }
 
+    /** Um por processo: o nome sai da instância, que não muda entre mundos. */
+    private static final StateMemory STATE = new StateMemory(ModBridgeCore.instanceId(), Log::warn);
+    private static long lastPublishUs;
+
     private static void sendSnapshot(MinecraftServer s, GameLinkConnection l, List<Event> events) {
         SnapshotBuilder builder = snapshots;
         if (builder == null) {
             return;
         }
+        long startedUs = StateMemory.nowUs();
         long gen = l.generation();
         boolean full = l.takeResync();
         try {
             TickSnapshot.Builder snapshot = builder.build(s, full, events);
             if (snapshot == null) {
+                STATE.confirm(startedUs);
                 return;
             }
-            l.sendSnapshot(snapshot.setSeq(l.nextSnapshotSeq()).build(), gen);
+            // A publicação também roda na thread do jogo, mas só se sabe quanto custou depois: entra a do estado anterior.
+            long builtUs = StateMemory.nowUs();
+            TickSnapshot ready = snapshot.setSeq(l.nextSnapshotSeq()).setCapturedUs(startedUs)
+                    .setCaptureCostUs((int) Math.max(0L, builtUs - startedUs + lastPublishUs)).build();
+            if (l.sendSnapshot(ready, gen)) {
+                STATE.apply(ready);
+            } else {
+                STATE.close();
+            }
+            lastPublishUs = StateMemory.nowUs() - builtUs;
         } catch (RuntimeException e) {
             l.requestResync();
             Log.errorRateLimited("snapshot", 10_000L, "falha montando o TickSnapshot: {}", e.toString());

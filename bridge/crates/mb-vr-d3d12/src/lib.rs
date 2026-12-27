@@ -1,0 +1,132 @@
+//! # mb-vr-d3d12
+//!
+//! Leva a imagem de um jogo em Direct3D 12 para o headset, numa **tela virtual** ou nos **dois olhos**, de dentro do
+//! processo do jogo.
+//! **Não conhece nenhum jogo:** quem usa entrega só o caminho do `vr.toml` e um lugar para o log.
+//!
+//! | Módulo | Conteúdo |
+//! | --- | --- |
+//! | [`config`] | o `vr.toml` (chaves no README) |
+//! | [`control`] | liga e desliga, pelos atalhos ou pelo arquivo |
+//! | [`hotkeys`] | F8 + T, F8 + V e F8 |
+//! | [`session`] | a thread de VR, no ritmo do headset |
+//! | [`hooks`] | ganchos do DXGI e do D3D12 |
+//! | [`capture`] | cópia da imagem do jogo no `Present` |
+//! | [`color`], [`painter`] | conversão de cor e desenho na imagem do headset |
+//! | [`stereo`] | o que cada olho recebe |
+//! | [`screen`] | posição, tamanho e curva da tela |
+//!
+//! Desligado (o padrão), não há gancho nem runtime OpenXR carregado. A DLL que contém este crate não pode ser
+//! descarregada depois de o VR ter sido ligado uma vez.
+
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[path = "../../mb-vr/examples/vr-teste/gpu.rs"]
+#[allow(dead_code)]
+mod gpu_de_teste;
+
+pub mod config;
+pub mod screen;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod ahead;
+mod aim;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod capture;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod color;
+mod comfort;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod control;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod gpu;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod hooks;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod hotkeys;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod keep;
+pub mod pace;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod painter;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod rebuild;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod scope;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod session;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod stereo;
+#[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
+pub mod tape;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod whole;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod window;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use control::{Options, Vr, start};
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use hotkeys::Command;
+/// A lente da imagem de que saem os dois olhos.
+pub use rebuild::lens_for;
+
+use std::sync::Arc;
+
+/// Para onde vão as linhas de log. Poucas: ligar, desligar, falhas e um resumo por minuto.
+#[derive(Clone)]
+pub struct Log(Arc<dyn Fn(&str) + Send + Sync>);
+
+impl Log {
+    pub fn new(write: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(write))
+    }
+
+    pub fn line(&self, text: impl AsRef<str>) {
+        (self.0)(text.as_ref());
+    }
+}
+
+/// Como conectar ao runtime OpenXR.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub type Connect = Arc<dyn Fn() -> mb_vr::Result<mb_vr::openxr::OpenXrRuntime> + Send + Sync>;
+
+/// O que está no headset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Active {
+    #[default]
+    Off,
+    /// O jogo numa tela parada.
+    Screen,
+    /// A câmera do jogo segue a cabeça.
+    Vr,
+}
+
+/// Quem quer saber quando isso muda.
+pub type OnChange = Arc<dyn Fn(Active) + Send + Sync>;
+
+/// Quando o jogo leu a cabeça com que fez a imagem que está mostrando, se for possível saber.
+pub type ImageRead = Arc<dyn Fn() -> Option<std::time::Instant> + Send + Sync>;
+
+/// O olhar (de `mb_vr::head::SLOT`) com que o jogo fez a imagem que está mostrando, se for possível saber.
+pub type ImageHead = Arc<dyn Fn() -> Option<mb_vr::math::Pose> + Send + Sync>;
+
+/// Onde o jogo põe a pessoa parada: a posição e a rotação da câmera **sem** a cabeça, em metros. Só muda quando ela anda ou
+/// gira pelos controles. `None` = agora não.
+pub type Ground = Arc<dyn Fn() -> Option<mb_vr::math::Pose> + Send + Sync>;
+/// A pessoa quer quadros entre os do jogo? Perguntada a cada quadro do headset, na thread de VR.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub type MoreFrames = Arc<dyn Fn() -> bool + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Off,
+    /// Conectando, ou esperando a primeira imagem do jogo.
+    Starting,
+    /// Sem headset, ou depois de uma queda: tenta de novo sozinho.
+    Waiting(String),
+    /// Sessão aberta, com o headset fora da cabeça.
+    Asleep,
+    Showing,
+    /// Não volta sozinho: desligar e ligar.
+    Failed(String),
+}

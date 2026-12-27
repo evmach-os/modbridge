@@ -1,0 +1,46 @@
+// As regras da sala em palavras (wwwroot/js/coop-rules.js). Rodar: node --test host/tests/ModBridge.Studio.Ui/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SIZES, choicesFor, chosen, describeRoom, describeRules, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
+
+const none = { singleLoot: false, experience: false, guestQuestItems: true };
+const all = { singleLoot: true, experience: true, guestQuestItems: false };
+const rules = { loot: 'Raffle', money: 'First', xp: 'Killer', friendlyFire: false, playerDamage: 1, enemyDamage: 1 };
+const keys = (support) => choicesFor(support).map((c) => `${c.key}:${c.options.map((o) => o.value).join(',')}`);
+
+test('só aparece a regra que o jogo declara', () => {
+  assert.deepEqual(keys(none), ['money:Each,Split']);
+  assert.deepEqual(keys(undefined), ['money:Each,Split']);
+  assert.deepEqual(keys({ ...none, experience: true }), ['money:Each,Split', 'xp:Fighters,Killer']);
+  assert.deepEqual(keys(all), ['loot:Each,First,Raffle', 'money:Each,Split,First', 'xp:Fighters,Killer']);
+});
+
+test('uma regra guardada que este jogo não tem volta ao padrão na lista', () => {
+  assert.equal(chosen(choicesFor(none)[0], rules), 'Each');
+  assert.equal(chosen(choicesFor(all)[1], rules), 'First');
+  assert.equal(chosen(choicesFor(all)[0], undefined), 'Each');
+});
+
+test('as regras em frases, sem as que não valem', () => {
+  assert.deepEqual(describeRules(rules, none), ['Dinheiro: o valor inteiro para cada um', 'Fogo amigo: desligado']);
+  assert.deepEqual(describeRules({ ...rules, friendlyFire: true, enemyDamage: 1.5 }, all), [
+    'Itens de corpos e baús: sorteio entre quem participou', 'Dinheiro: quem pegar primeiro leva', 'Experiência: só para quem derrotou',
+    'Fogo amigo: ligado', 'Dano dos inimigos nos convidados: 1,5x']);
+  assert.deepEqual(describeRules(null, all), []);
+});
+
+test('o convite mostra jogo, pessoas, versão, regras e o que difere', () => {
+  const peek = { hostName: 'Ana', players: 2, maxPlayers: 8, game: 'Skyrim Special Edition', gameVersion: '1.6', modBridge: '0.9.0', options: rules, support: none, differences: ['x'] };
+  assert.deepEqual(describeRoom(peek), {
+    title: 'Sala de Ana', facts: ['Skyrim Special Edition 1.6', '2 de 8 pessoas na sala', 'ModBridge 0.9.0'],
+    rules: ['Dinheiro: o valor inteiro para cada um', 'Fogo amigo: desligado'], warnings: ['x'],
+  });
+  const early = describeRoom({ hostName: '', players: 4, maxPlayers: 4, game: '', gameVersion: '', modBridge: '', options: null, support: none, differences: [] });
+  assert.deepEqual(early, { title: 'Sala de um amigo', facts: ['Sala cheia: 4 de 4 pessoas'], rules: [], warnings: [] });
+});
+
+test('o tamanho padrão não traz aviso; o de 8, sim', () => {
+  assert.deepEqual(SIZES.map((s) => s.value), [2, 4, 8]);
+  assert.equal(sizeHint(4), '');
+  assert.notEqual(sizeHint(8), '');
+});

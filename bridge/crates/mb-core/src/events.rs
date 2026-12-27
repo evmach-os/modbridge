@@ -138,6 +138,7 @@ pub const PLAYER_TASK_EVENT_TYPES: &[&str] = &[PLAYER_TASK_PROGRESS, PLAYER_TASK
 /// - protocolo 1.9: `dialogue.*` → `events.dialogue`, `quest.*` → `events.quest`,
 ///   `location.*` → `events.location`;
 /// - protocolo 1.11: `coop.*` → `coop.pose`;
+/// - protocolo 1.13: `vr.*` → `vr.gesture`; 1.14: `vr.rule` → `vr.rules`;
 /// - tipo desconhecido: `None`.
 ///
 /// O filtro do `Subscribe` não depende disto (um jogo pode mandar qualquer tipo); a tabela serve
@@ -167,6 +168,10 @@ pub fn covering_capability(event_type: &str) -> Option<&'static str> {
         Some(names::EVENTS_LOCATION)
     } else if ty.starts_with("coop.") {
         Some(names::COOP_POSE)
+    } else if ty == mb_vr_rules::EVENT {
+        Some(names::VR_RULES)
+    } else if ty.starts_with("vr.") {
+        Some(names::VR_GESTURE)
     } else {
         None
     }

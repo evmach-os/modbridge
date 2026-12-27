@@ -22,6 +22,7 @@ public:
 	std::optional<json> PollCommand();
 	void SendResult(const json& result);
 	void SendSnapshot(const json& snapshot);
+	void StateUnchanged(int64_t capturedUs);     // nada mudou desde o último snapshot
 	void EmitEvent(const json& event);
 	bool TakeResync();
 	std::optional<json> PollCoopPoses();          // CoopPoseFrame de outro computador

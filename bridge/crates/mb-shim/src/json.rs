@@ -120,6 +120,7 @@ mod tests {
             world: None,
             events: vec![Event { r#type: "companion.downed".into(), timestamp_ms: 1, ..Default::default() }],
             side: Side::Both as i32,
+            ..Default::default()
         };
         let back = roundtrip(&s);
         let out: serde_json::Value = serde_json::from_str(&to_json(&back)).unwrap();

@@ -13,8 +13,8 @@ public abstract record CoopNote
 /// <summary>Convidado → host, ao entrar e ao voltar de uma queda: "estou pronto, me mande tudo".</summary>
 public sealed record HelloNote(string Token) : CoopNote;
 
-/// <summary>Quem é e o que leva.</summary>
-public sealed record ProfileNote(string Name, string Avatar, CompanionInfo? Companion) : CoopNote;
+/// <summary>Quem é e o que leva. <paramref name="Hands"/> = está em VR agora: as poses dele trazem cabeça e mãos.</summary>
+public sealed record ProfileNote(string Name, string Avatar, CompanionInfo? Companion, bool Hands = false) : CoopNote;
 
 /// <summary>A companheira de alguém.</summary>
 public sealed record CompanionInfo(string Name, string Base, string Avatar);
@@ -47,8 +47,8 @@ public sealed record ChatNote(string Text) : CoopNote;
 /// <summary>Host → um convidado: um aviso para mostrar.</summary>
 public sealed record NoticeNote(string Text) : CoopNote;
 
-/// <summary>Host → todos: as regras.</summary>
-public sealed record RulesNote(CoopOptions Options) : CoopNote;
+/// <summary>Host → todos: as regras. <paramref name="About"/> só vai no convite.</summary>
+public sealed record RulesNote(CoopOptions Options, CoopAbout? About = null) : CoopNote;
 
 /// <summary>Host → todos: hora e clima.</summary>
 public sealed record SkyNote(string World, long TimeOfDayMs, long DayLengthMs, string Weather) : CoopNote;
@@ -121,6 +121,14 @@ public sealed record GrantNote(string Grant, LootRef Object, IReadOnlyList<LootI
 
 /// <summary>Convidado → host: recebi.</summary>
 public sealed record GotNote(string Grant) : CoopNote;
+
+/// <summary>
+/// Host → todos: <paramref name="By"/> ficou com estes itens, que eram um só para todos: saem do corpo ou baú de cada jogo.
+/// </summary>
+public sealed record LootGoneNote(LootRef Object, uint By, IReadOnlyList<LootItem> Items) : CoopNote;
+
+/// <summary>Host → um jogador: a experiência por um inimigo derrotado.</summary>
+public sealed record XpNote(uint Key, double Amount) : CoopNote;
 
 /// <summary>Convidado → host: larguei um item. <paramref name="Tag"/> volta na resposta.</summary>
 public sealed record DropNote(string Tag, LootItem Item, string World, double X, double Y, double Z) : CoopNote;

@@ -167,6 +167,9 @@ internal sealed class ProjectComponent
     /// <summary>Termina quando OnStart/OnConnectedAsync deste componente terminam (ou ele para antes).</summary>
     internal Task StartCompleted => _startCompleted.Task;
 
+    /// <summary><c>OnStart</c> falhou: o componente não recebe mais nada.</summary>
+    internal bool StartFailed => _startFailed;
+
     /// <summary>Começa a rodar (OnStart/OnConnectedAsync são os primeiros itens do laço).</summary>
     public void Start()
     {

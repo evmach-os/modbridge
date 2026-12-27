@@ -353,7 +353,41 @@ internal sealed record GameInstallDto(
 /// <summary>Um cartão do painel "Jogos e mods": status ao vivo + detecção do instalador (nulo para jogos sem
 /// instalador, ex.: <c>mock</c>).</summary>
 /// <param name="Skyrim">Detalhes do Skyrim (SKSE, Plugins.txt, bAlwaysActive, "Abrir com SKSE"); nulo nos outros jogos.</param>
-internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null);
+/// <param name="Cyberpunk">Detalhes do Cyberpunk (VR ou monitor, outros mods, última abertura); nulo nos outros jogos.</param>
+internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null);
+
+/// <summary>Parte do cartão do Cyberpunk no painel "Jogos e mods" (<c>CyberpunkInstaller.Inspect</c>).</summary>
+/// <param name="Chosen">A pasta foi escolhida à mão.</param>
+/// <param name="Files"><c>none</c> | <c>complete</c> | <c>outdated</c> | <c>incomplete</c>.</param>
+/// <param name="Foreign">Arquivos com o nome dos nossos que são de outro mod.</param>
+/// <param name="VrEnabled">VR, monitor ou nulo (nunca escolhido = monitor).</param>
+/// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
+/// <param name="NotLoaded">O jogo está aberto, mas o ModBridge não entrou nele.</param>
+/// <param name="LastStart">Última abertura desde a instalação, ou nulo.</param>
+internal sealed record CyberpunkCardDto(
+    string? GameDirectory,
+    bool Chosen,
+    string? GameVersion,
+    bool GameSupported,
+    string Files,
+    IReadOnlyList<string> Foreign,
+    bool? VrEnabled,
+    string? OpenXr,
+    bool OpenXrExists,
+    IReadOnlyList<CyberpunkConflictDto> Conflicts,
+    bool Running,
+    bool NotLoaded,
+    CyberpunkStartDto? LastStart);
+
+internal sealed record CyberpunkConflictDto(string Name, string Text, IReadOnlyList<string> Files);
+
+internal sealed record CyberpunkStartDto(long AtMs, bool On, string? Reason, bool? VrOn, string? VrReason, string LogFile);
+
+/// <summary><c>cyberpunk/setVr</c>: verdadeiro = VR; falso = monitor.</summary>
+internal sealed record CyberpunkVrParams(bool Enabled);
+
+/// <summary><c>cyberpunk/setDirectory</c>: nulo = voltar a procurar na Steam.</summary>
+internal sealed record CyberpunkDirectoryParams(string? Directory);
 
 /// <summary>Parte do cartão do Skyrim no painel "Jogos e mods" (<c>SkyrimInstaller.Inspect</c>).</summary>
 /// <param name="GameSupported">Steam na versão suportada.</param>

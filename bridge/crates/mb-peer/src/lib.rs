@@ -5,18 +5,23 @@
 //! o centro: um convidado só fala com ele, e é ele que repassa.
 
 mod invite;
+mod pace;
 mod pose;
 mod room;
 mod tls;
 mod wire;
 
 pub use invite::Invite;
-pub use room::{HostOptions, JoinOptions, PeerHub};
+pub use room::{HostOptions, JoinOptions, PeerHub, Traffic};
 
 /// Porta UDP padrão.
 pub const DEFAULT_PORT: u16 = 47810;
 /// Maior mensagem do `Coop.Send`.
 pub const MAX_MESSAGE: usize = 64 * 1024;
+/// Quantos cabem numa sala, contando o host (docs/benchmarks/2026-12-26-coop-8-pessoas.md).
+pub const MAX_PLAYERS: u32 = 8;
+/// Maior descrição da sala (`Coop.Describe`).
+pub const MAX_RULES: usize = 4 * 1024;
 
 /// Falhas da sala, com texto para mostrar.
 #[derive(Debug, Clone, thiserror::Error)]

@@ -63,7 +63,7 @@ impl Conn {
             accepted,
             session_id: session.into(),
             reason: if accepted { String::new() } else { "major diferente".into() },
-            protocol_version: Some(ProtocolVersion { major: 1, minor: 11 }),
+            protocol_version: Some(ProtocolVersion { major: 1, minor: 14 }),
             bridge_version: "teste".into(),
             heartbeat_interval_ms: 1000,
             link_timeout_ms: 5000,
@@ -188,7 +188,7 @@ fn hello_command_result_snapshot_events_and_goodbye() {
     assert_eq!(hello.game_version, "1.7.104");
     assert_eq!(hello.instance_id, "inst-1");
     assert_eq!(hello.side, mb_shim::v1::Side::Both as i32);
-    assert_eq!(hello.protocol_version, Some(ProtocolVersion { major: 1, minor: 11 }));
+    assert_eq!(hello.protocol_version, Some(ProtocolVersion { major: 1, minor: 14 }));
     assert_eq!(hello.capabilities[0].name, "companion.control");
     assert!(hello.extra.contains_key("world"));
     assert!(hello.extra.contains_key("mb_shim"));
@@ -412,4 +412,143 @@ fn disabled_in_toml_never_connects() {
     unsafe { mb_shim_log(shim.0, 3, msg.as_ptr()) };
     shim.destroy();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn vr_frames_are_paced_resent_on_reconnect_and_become_gestures() {
+    let server = Server::new();
+    let shim = Shim::new(&server.address(), "");
+    // Antes de conectar: o motivo do VR não ter ligado não se perde.
+    shim.call(mb_shim_send_vr_frame, r#"{"status":{"active":false,"failure":"sem headset"}}"#);
+    let (mut conn, _) = server.accept();
+    conn.ack(true, "skyrim-1");
+    shim.wait_state(MB_STATE_CONNECTED);
+    let Some(shim_message::Msg::VrFrame(first)) = conn.recv() else { panic!("esperava o quadro guardado") };
+    assert_eq!(first.status.unwrap().failure, "sem headset");
+    assert!(first.captured_us > 0, "o mb-shim carimba");
+
+    let c = CString::new("0x14").unwrap();
+    // SAFETY: ponteiros vivos.
+    unsafe { mb_shim_set_vr_gestures(shim.0, c.as_ptr()) };
+    // 1 s a 100 quadros por segundo com a mão em "pare" e um aperto curto no meio.
+    let stop = mb_gesture::motion::gesture(mb_gesture::Gesture::Stop, mb_gesture::Hand::Right, 0.0, 0.0);
+    let pose = |p: mb_gesture::Pose| {
+        let ([x, y, z], [qx, qy, qz, qw]) = (p.position, p.rotation);
+        format!(
+            r#"{{"tracked":true,"position":{{"x":{x},"y":{y},"z":{z}}},"rotation":{{"x":{qx},"y":{qy},"z":{qz},"w":{qw}}},"worldPosition":{{"x":10}}}}"#
+        )
+    };
+    let (head, right) = (pose(stop.head.unwrap()), pose(stop.right.pose.unwrap()));
+    for i in 0..100_i64 {
+        let captured = 1_000_000 + i * 10_000;
+        let primary = i == 50;
+        shim.call(
+            mb_shim_send_vr_frame,
+            &format!(
+                r#"{{"capturedUs":"{captured}","status":{{"active":true}},"head":{head},"right":{{"pose":{right},"input":{{"primary":{primary}}}}}}}"#
+            ),
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    shim.destroy();
+    let (mut frames, mut pressed, mut gestures) = (0, 0, Vec::new());
+    while let Some(m) = conn.recv() {
+        match m {
+            shim_message::Msg::VrFrame(f) => {
+                frames += 1;
+                pressed += i32::from(f.right.unwrap().input.unwrap().primary);
+            }
+            shim_message::Msg::Snapshot(s) => gestures.extend(s.events),
+            shim_message::Msg::Goodbye(_) => break,
+            other => panic!("inesperado: {other:?}"),
+        }
+    }
+    assert!((10..45).contains(&frames), "{frames} quadros de 100");
+    assert_eq!(pressed, 1, "o aperto de um quadro só chega");
+    assert_eq!(gestures.len(), 1, "{gestures:?}");
+    let e = &gestures[0];
+    assert_eq!((e.r#type.as_str(), e.source.as_ref().unwrap().id.as_str()), ("vr.gesture", "0x14"));
+    let text = |k: &str| match &e.data[k].kind {
+        Some(mb_shim::v1::value::Kind::StringValue(s)) => s.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((text("gesture"), text("hand")), ("stop".into(), "right".into()));
+    assert!(e.data.contains_key("position"));
+}
+
+#[test]
+fn vr_haptics_reach_the_game_as_json() {
+    let server = Server::new();
+    let shim = Shim::new(&server.address(), "");
+    let (mut conn, _) = server.accept();
+    conn.ack(true, "skyrim-1");
+    conn.send(bridge_message::Msg::Command(Command {
+        request_id: 3,
+        timeout_ms: 5000,
+        op: Some(mb_shim::v1::command::Op::VrHaptics(mb_shim::v1::VrHapticsRequest {
+            hand: mb_shim::v1::VrHand::Left as i32,
+            strength: 0.5,
+            duration_ms: 80,
+            ..Default::default()
+        })),
+    }));
+    let v: serde_json::Value = serde_json::from_str(&poll_until(&shim)).unwrap();
+    assert_eq!(v["vrHaptics"]["hand"], "VR_HAND_LEFT");
+    assert_eq!((v["vrHaptics"]["strength"].as_f64(), v["vrHaptics"]["durationMs"].as_u64()), (Some(0.5), Some(80)));
+}
+
+/// O link confere, guarda e responde sozinho; ao cair, voltam os gestos padrão.
+#[test]
+fn vr_rules_wait_in_the_slot_until_the_link_falls() {
+    use mb_shim::v1::{Side, VrOwnedRule, VrRule, VrRulesTable, command::Op, value::Kind};
+    use mb_vr_rules::{Action, Fired, Follow, Hand};
+    let server = Server::new();
+    let id = link::Identity {
+        game: "jogo".into(),
+        game_version: String::new(),
+        shim_version: String::new(),
+        instance_id: format!("regras-{}", std::process::id()),
+        side: Side::Both,
+        process_id: 0,
+    };
+    let declared = vec![vr_rules::capability(&["weapon.draw", "jump"], &[("draw", "weapon.draw")])];
+    let link = link::Link::start(id, server.address(), true, declared, Default::default());
+    let (mut conn, hello) = server.accept();
+    assert!(hello.capabilities[0].params.contains_key("gestures"));
+    conn.ack(true, "jogo-1");
+    let mut send = |request_id, rules: Vec<VrRule>| {
+        let rules = rules.into_iter().map(|r| VrOwnedRule { rule: Some(r), owner_id: 7 }).collect();
+        let op = Some(Op::VrRules(VrRulesTable { rules }));
+        conn.send(bridge_message::Msg::Command(Command { request_id, timeout_ms: 1000, op }));
+        loop {
+            match conn.recv().expect("resposta") {
+                shim_message::Msg::Result(r) => break r,
+                _ => continue,
+            }
+        }
+    };
+    let (slot, mut follow) = (link.vr_rules(), Follow::default());
+    let call = VrRule { name: "chamar".into(), place: "back".into(), ..Default::default() };
+    let jump = VrRule { gesture: "draw".into(), action: "jump".into(), ..Default::default() };
+    assert_eq!(send(1, vec![call, jump]).code, 0);
+    let rules = follow.get(&slot);
+    assert_eq!(rules.gesture(0).map(|r| rules.rule(r).action), Some(Action::Game(1)));
+    let e = vr_rules::event(rules, Fired { rule: 0, hand: Hand::Left }, &Default::default(), "p1");
+    let kind = |k: &str| e.data[k].kind.clone().unwrap();
+    assert_eq!((e.r#type.as_str(), kind("owner")), ("vr.rule", Kind::IntValue(7)));
+    assert_eq!((kind("rule"), kind("hand")), (Kind::StringValue("chamar".into()), Kind::StringValue("left".into())));
+
+    // Recusada: a anterior continua.
+    let bad = send(2, vec![VrRule { gesture: "voar".into(), ..Default::default() }]);
+    assert!(bad.code == 4 && bad.message.contains("tem: draw"), "{bad:?}");
+    assert!(!follow.get(&slot).is_empty());
+    let newer = send(3, vec![VrRule { name: "x".into(), place: "hip".into(), when: 99, ..Default::default() }]);
+    assert!(newer.message.contains("mais nova"), "{newer:?}");
+
+    conn.stream.shutdown(std::net::Shutdown::Both).unwrap();
+    let limit = Instant::now() + Duration::from_secs(5);
+    while !follow.get(&slot).is_empty() {
+        assert!(Instant::now() < limit, "as regras ficaram depois da queda");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }

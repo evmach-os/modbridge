@@ -54,7 +54,8 @@ fn capabilities_are_all_game_capabilities() {
     // companion.abilities, companion.appearance, events.dialogue, events.quest, events.location;
     // complemento do 1.9: + world.objects. Protocolo 1.10: + companion.voice.
     // Protocolo 1.11: + coop.pose, coop.puppet, coop.combat.
-    assert_eq!(CAPABILITIES.len(), 49);
+    // Protocolo 1.13: + vr.status, vr.pose, vr.input, vr.haptics, vr.gesture. Protocolo 1.14: + vr.rules.
+    assert_eq!(CAPABILITIES.len(), 55);
     assert!(CAPABILITIES.contains(&"world.objects"));
     assert!(CAPABILITIES.contains(&"player.autopilot"));
     assert!(CAPABILITIES.contains(&"player.tasks"));
@@ -402,6 +403,30 @@ fn move_to_walks_and_reports_goal() {
     assert!(goals.iter().any(|g| g.name == "move_to" && !g.running));
     let events = take_events(&mut w);
     assert!(events.iter().any(|e| e.r#type == "entity.goal_changed"));
+}
+
+#[test]
+fn wandering_npc_does_not_freeze_at_the_wall() {
+    for seed in 1..=10 {
+        let mut w = MockWorld::new(seed, "s");
+        run(
+            &mut w,
+            Op::Teleport(TeleportRequest {
+                entity_id: "mock-npc-1".into(),
+                position: Some(Vec3::new(8.0, 64.0, 0.5)),
+                keep_rotation: true,
+                ..Default::default()
+            }),
+        );
+        let (mut last, mut still) = (position(&w, "mock-npc-1"), 0);
+        for _ in 0..180_000 / TICK_MS {
+            ticks(&mut w, 1);
+            let now = position(&w, "mock-npc-1");
+            still = if now.distance_xz(&last) < 1e-6 { still + TICK_MS } else { 0 };
+            assert!(still < 20_000, "semente {seed}: parado em {now:?}");
+            last = now;
+        }
+    }
 }
 
 #[test]
@@ -1888,7 +1913,7 @@ async fn runs_as_core_session() {
 
     let info = core.session_info("").expect("sessão");
     assert_eq!(info.game, "mock");
-    assert_eq!(info.capabilities.len(), 49);
+    assert_eq!(info.capabilities.len(), 55);
 
     let r = core
         .execute("", Op::GetPlayers(GetPlayersRequest::default()))
@@ -3432,4 +3457,28 @@ mod rpg_1_9_complement {
         ));
         assert_eq!(d["reason"].as_str(), Some("no_station"));
     }
+}
+
+#[test]
+fn vr_points_at_who_is_in_front() {
+    let mut w = MockWorld::new(1, "mock-1");
+    let p = position(&w, PLAYER_ID);
+    let player = w.entities.get_mut(PLAYER_ID).expect("jogador");
+    player.yaw = 90.0; // olha para -X
+    let npc = w.entities.get_mut("mock-npc-1").expect("npc");
+    (npc.pos.x, npc.pos.y, npc.pos.z) = (p.x - 5.0, p.y, p.z);
+    take_events(&mut w);
+    w.vr_command("point right").expect("gesto");
+    w.tick(1000);
+    let ev = take_events(&mut w).into_iter().find(|e| e.r#type == "vr.gesture").expect("evento");
+    assert_eq!(ev.target.map(|t| t.id).as_deref(), Some("mock-npc-1"));
+    let dir = ev.data["direction"].as_vec3().expect("direção");
+    assert!(dir.x < -0.9, "aponta para onde o jogador olha: {dir:?}");
+    let frame = w.take_vr_frame().expect("quadro");
+    let head = frame.head.and_then(|h| h.world_position).expect("cabeça");
+    assert!((head.x - p.x).abs() < 0.01 && (head.y - p.y - 1.7).abs() < 0.01);
+    // A mão direita de quem olha para -X fica para -Z.
+    let hand = frame.right.and_then(|h| h.pose).and_then(|h| h.world_position).expect("mão");
+    assert!(hand.z < p.z && hand.x < p.x, "{hand:?}");
+    assert!(w.vr_command("dançar").is_err() && w.vr_command("press nada").is_err());
 }

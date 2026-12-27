@@ -1,7 +1,7 @@
 // "Jogos e mods": um cartão por jogo (status ao vivo do monitor + detecção do instalador: mod instalado →
 // conectado → scripts rodando), instalar/atualizar/remover o mod por destino (ex.: perfis Fabric do Minecraft), a parte
-// do Skyrim (SKSE64 com consentimento explícito, bAlwaysActive, "Abrir com SKSE") e o cartão do controle virtual
-// (ViGEmBus, com consentimento explícito antes de instalar).
+// do Skyrim (SKSE64 com consentimento explícito, bAlwaysActive, "Abrir com SKSE"), a do Cyberpunk (VR ou monitor, outros
+// mods, última abertura) e o cartão do controle virtual (ViGEmBus, com consentimento explícito antes de instalar).
 
 import * as rpc from './rpc.js';
 import { state, on } from './state.js';
@@ -154,6 +154,19 @@ export async function openGamesDialog() {
     render();
   };
 
+  // O jogo abre e fecha com a tela aberta: relê e só redesenha se algo mudou.
+  const poll = async () => {
+    if (!data || busy.size || document.hidden) return;
+    try {
+      const fresh = await rpc.request('games/status');
+      if (busy.size || JSON.stringify(fresh) === JSON.stringify(data)) return;
+      data = fresh;
+      render();
+    } catch {
+      // a próxima volta tenta de novo
+    }
+  };
+
   const loadGamepad = async () => {
     try {
       gamepad = await rpc.request('gamepad/status');
@@ -206,12 +219,13 @@ export async function openGamesDialog() {
     if (inst.installedVersion) versions.push(`instalado: ${inst.installedVersion}`);
     if (inst.bundledVersion) versions.push(`no pacote: ${inst.bundledVersion}`);
     // O selo do alto já diz "instalado", "não instalado" e "não encontrado": aqui, só o que falta resolver.
-    const problem = ['loaderMissing', 'outdated', 'unsupportedVersion'].includes(inst.state);
+    const incomplete = card.cyberpunk && card.cyberpunk.files === 'incomplete';
+    const problem = incomplete || ['loaderMissing', 'outdated', 'unsupportedVersion'].includes(inst.state);
     if (problem || versions.length) children.push(h('div', { class: 'game-install' },
-      problem ? h('span', { class: `badge install-${inst.state}`, text: INSTALL_LABEL[inst.state] || inst.state }) : null,
+      problem ? h('span', { class: `badge install-${inst.state}`, text: incomplete ? 'Instalação incompleta' : INSTALL_LABEL[inst.state] || inst.state }) : null,
       versions.length ? h('span', { class: 'muted small', text: versions.join(' · ') }) : null));
 
-    if (inst.message) {
+    if (inst.message && !(card.cyberpunk && inst.state === 'installed')) {
       children.push(h('p', { class: 'game-message', text: inst.message }));
     }
 
@@ -234,6 +248,11 @@ export async function openGamesDialog() {
 
     if (card.skyrim) {
       children.push(...skyrimSection(card.skyrim));
+    }
+
+    if (card.cyberpunk) {
+      children.push(...cyberpunkSection(card, card.cyberpunk, inst));
+      return h('div', { class: `game-card link-${link}` }, children);
     }
 
     if ((inst.targets || []).length) {
@@ -298,7 +317,7 @@ export async function openGamesDialog() {
     if (uninstall) {
       const skyrimNote = card.gameId === 'skyrim'
         ? '\n\nRemove só o que o ModBridge instalou (pelo manifesto), tira o ModBridge.esp do Plugins.txt e desfaz o bAlwaysActive. O SKSE instalado pelo ModBridge também sai, a menos que outros mods usem o SKSE. Antes, no jogo, use o poder "ModBridge" → Desligar e salve.'
-        : '';
+        : card.gameId === 'cyberpunk' ? '\n\nSai só o que o ModBridge instalou. O jogo, os saves, os outros mods e a sua escolha entre VR e monitor ficam.' : '';
       const ok = await dialogs.confirmDialog({
         title: 'Remover o mod',
         message: `Remover o mod ModBridge de "${target.displayName}"?\n${target.modsDirectory}${skyrimNote}`,
@@ -416,6 +435,138 @@ export async function openGamesDialog() {
     await skyrimAction('skse', 'skyrim/installSkse', choice);
   };
 
+  // ---------------------------------------------------------------- Cyberpunk (VR ou monitor)
+
+  const cyberpunkSection = (card, cp, inst) => {
+    const out = [];
+    const working = [...busy].some((k) => k.startsWith('cyberpunk|'));
+    const pick = h('button', { type: 'button', class: 'btn small', text: cp.gameDirectory ? 'Trocar…' : 'Escolher a pasta do jogo…', disabled: working, onclick: () => pickCyberpunk() });
+    if (!cp.gameDirectory) return [h('div', { class: 'row gap' }, pick)];
+
+    const installed = cp.files !== 'none';
+    out.push(h('div', { class: 'game-target' },
+      h('div', { class: 'game-target-text' },
+        h('div', { class: 'game-target-name', text: `Cyberpunk 2077 ${cp.gameVersion || ''}`.trim() }),
+        h('div', { class: 'muted small mono ellipsis', text: cp.gameDirectory, title: cp.gameDirectory })),
+      h('div', { class: 'row gap' },
+        cp.chosen ? h('button', { type: 'button', class: 'btn small', text: 'Usar a da Steam', disabled: working, onclick: () => gameAction('cyberpunk|dir', 'cyberpunk/setDirectory', { directory: null }) }) : null,
+        pick)));
+
+    // Numa versão desconhecida nada liga: a mensagem do cartão já diz.
+    if (installed && cp.gameSupported) {
+      const option = (vr, text) => h('label', { class: 'row gap small' },
+        h('input', {
+          type: 'radio',
+          name: 'cyberpunk-mode',
+          checked: !!cp.vrEnabled === vr,
+          disabled: working,
+          onchange: () => gameAction('cyberpunk|vr', 'cyberpunk/setVr', { enabled: vr }),
+        }),
+        h('span', { text }));
+      out.push(h('div', { class: 'game-install', attrs: { role: 'radiogroup', 'aria-label': 'Jogar em' } },
+        h('strong', { class: 'small', text: 'Jogar em' }), option(false, 'Monitor'), option(true, 'VR')));
+      if (cp.vrEnabled) {
+        out.push(badgeLine('warn', cp.openXr && cp.openXrExists ? null : 'Sem VR', openXrText(cp)));
+      }
+
+      out.push(...startLines(cp));
+    }
+
+    for (const c of cp.conflicts) {
+      out.push(badgeLine('warn', c.name, c.text, c.files.join('\n')));
+    }
+
+    const target = (inst.targets || [])[0];
+    const buttons = [];
+    if (target && cp.gameSupported && !cp.foreign.length && cp.files !== 'complete') {
+      const text = { none: 'Instalar…', incomplete: 'Reparar', outdated: 'Atualizar' }[cp.files];
+      buttons.push(h('button', {
+        type: 'button',
+        class: 'btn small primary',
+        text: busy.has('cyberpunk|game') ? 'Aguarde…' : text,
+        disabled: working || cp.running || !inst.bundledModFile,
+        title: cp.running ? 'Feche o jogo antes.' : inst.bundledModFile ? `Copia para ${target.modsDirectory}` : 'O mod não veio neste pacote.',
+        onclick: () => installCyberpunk(card, target, cp),
+      }));
+    }
+
+    buttons.push(h('button', {
+      type: 'button',
+      class: `btn small${cp.files === 'complete' ? ' primary' : ''}`,
+      text: cp.running ? 'Jogo aberto' : busy.has('cyberpunk|launch') ? 'Abrindo…' : 'Abrir o jogo',
+      disabled: working || cp.running,
+      onclick: () => gameAction('cyberpunk|launch', 'cyberpunk/launch', {}),
+    }));
+    if (target && installed) {
+      buttons.push(h('button', {
+        type: 'button',
+        class: 'btn small danger',
+        text: 'Remover',
+        disabled: working || cp.running,
+        title: cp.running ? 'Feche o jogo antes.' : target.modsDirectory,
+        onclick: () => runInstall(card, target, true),
+      }));
+    }
+
+    out.push(h('div', { class: 'row gap' }, buttons));
+    if (!inst.bundledModFile && cp.gameSupported) {
+      out.push(h('div', { class: 'field-hint', text: 'As DLLs do Cyberpunk não vieram neste pacote: compile-as (games/cyberpunk) ou use o ModBridge.exe publicado.' }));
+    }
+
+    return out;
+  };
+
+  /** Selo e frase na mesma linha de texto. */
+  const badgeLine = (level, badge, text, title) => h('div', { class: 'muted small', title },
+    badge ? h('span', { class: `badge ${level}`, text: badge }) : null, badge ? ' ' : null, text);
+
+  /** A última abertura: ligou, não ligou e por quê. */
+  const startLines = (cp) => {
+    if (cp.notLoaded) return [badgeLine('warn', 'Não ligou', 'O jogo está aberto, mas o ModBridge não entrou nele. Feche o jogo e veja se outro mod atrapalha.')];
+    const s = cp.lastStart;
+    if (!s) return [h('div', { class: 'muted small', text: cp.running ? 'Esperando o ModBridge ligar…' : 'Abra o jogo para conferir se o ModBridge liga.' })];
+    const when = new Date(s.atMs).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    const vrFailed = s.on && cp.vrEnabled && s.vrOn === false;
+    const good = s.on && !s.reason && !vrFailed;
+    const label = !s.on ? 'Não ligou' : vrFailed ? 'Ligou sem o VR' : s.reason ? 'Ligou com falha' : s.vrOn && cp.vrEnabled ? 'Ligou em VR' : 'Ligou';
+    const why = s.reason || (vrFailed ? s.vrReason : s.on ? '' : 'O log não diz o motivo.');
+    return [badgeLine(good ? 'ok' : 'warn', label, `${cp.running ? 'Jogo aberto.' : `Última vez: ${when}.`} ${why || ''}`, s.logFile)];
+  };
+
+  const installCyberpunk = async (card, target, cp) => {
+    if (cp.files === 'none') {
+      const mode = await chooseCyberpunkMode(cp);
+      if (mode === null) return;
+      if (!(await gameAction('cyberpunk|vr', 'cyberpunk/setVr', { enabled: mode }, true))) return;
+    }
+
+    await runInstall(card, target, false);
+  };
+
+  const pickCyberpunk = async () => {
+    const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta do Cyberpunk 2077' });
+    if (directory) await gameAction('cyberpunk|dir', 'cyberpunk/setDirectory', { directory });
+  };
+
+  /** Pedido curto de um cartão, com aviso no fim. Devolve se deu certo. */
+  const gameAction = async (key, method, params, quiet = false) => {
+    busy.add(key);
+    render();
+    let ok = false;
+    try {
+      const result = await rpc.request(method, params);
+      ok = result.success;
+      if (!ok || !quiet) dialogs.toast(result.message, ok ? 'success' : 'error', 6000);
+    } catch (error) {
+      dialogs.toast(errorMessage(error), 'error', 8000);
+    } finally {
+      busy.delete(key);
+      await load(false);
+    }
+
+    return ok;
+  };
+
   // ---------------------------------------------------------------- controle virtual
 
   const gamepadCard = () => {
@@ -489,6 +640,7 @@ export async function openGamesDialog() {
   render();
   load(false);
   loadGamepad();
+  const timer = setInterval(poll, 5000);
 
   try {
     await dialogs.modal({
@@ -508,6 +660,7 @@ export async function openGamesDialog() {
       ],
     });
   } finally {
+    clearInterval(timer);
     offGames();
     offRuntime();
     dialogOpen = false;
@@ -572,6 +725,32 @@ async function confirmSkseInstall(sk) {
   }
 
   return { source: option.source, archivePath: option.archivePath };
+}
+
+function openXrText(cp) {
+  return !cp.openXr ? 'Nenhum programa de VR ativo no Windows. Abra o do seu headset e defina-o como runtime OpenXR; até lá, o jogo abre no monitor.'
+    : cp.openXrExists ? `O VR vai usar o ${cp.openXr} (runtime OpenXR ativo).`
+    : `O programa de VR ativo (${cp.openXr}) não está mais no computador. Defina outro como runtime OpenXR.`;
+}
+
+/** "VR" ou "monitor" antes de instalar. Devolve true (VR), false (monitor) ou null (cancelado). */
+async function chooseCyberpunkMode(cp) {
+  let vr = !!cp.vrEnabled;
+  const option = (value, title, text) => h('label', { class: 'row gap game-mode' },
+    h('input', { type: 'radio', name: 'cyberpunk-install-mode', checked: vr === value, onchange: () => { vr = value; } }),
+    h('span', {}, h('strong', { text: title }), h('span', { class: 'muted small', text })));
+  const ok = await dialogs.modal({
+    title: 'Instalar no Cyberpunk 2077',
+    body: h('div', { class: 'consent' },
+      h('p', { class: 'modal-message', text: 'Como você vai jogar? Dá para trocar depois, sem reinstalar.' }),
+      option(false, 'Monitor', 'Imagem, teclado, mouse e controle como sempre. No jogo, F8 + T liga a tela virtual e F8 + V o VR.'),
+      option(true, 'VR', openXrText(cp)),
+      h('p', { class: 'field-hint', text: `Duas DLLs vão para ${cp.gameDirectory}\\bin\\x64. Nenhum arquivo do jogo é trocado.` })),
+    width: 520,
+    cancelValue: false,
+    buttons: [{ label: 'Instalar', value: true, primary: true }, { label: 'Cancelar', value: false }],
+  });
+  return ok ? vr : null;
 }
 
 /** Consentimento explícito antes de instalar o ViGEmBus (driver; precisa de administrador). */

@@ -1242,7 +1242,7 @@ public sealed class SkyrimInstaller : IGameModInstaller
     }
 
     /// <summary><c>"installdir"</c> do <c>appmanifest_489830.acf</c>, ou nulo.</summary>
-    private static string? ReadInstallDir(string acf)
+    internal static string? ReadInstallDir(string acf)
     {
         if (!File.Exists(acf))
         {
@@ -1485,7 +1485,7 @@ public sealed class SkyrimInstaller : IGameModInstaller
         return result;
     }
 
-    private static string? ReadFileVersion(string path)
+    internal static string? ReadFileVersion(string path)
     {
         if (!File.Exists(path))
         {
@@ -1508,7 +1508,7 @@ public sealed class SkyrimInstaller : IGameModInstaller
         }
     }
 
-    private static string? NormalizePath(string path)
+    internal static string? NormalizePath(string path)
     {
         try
         {

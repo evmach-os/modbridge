@@ -25,6 +25,7 @@ public sealed class RawClients
         Media = new Proto.Media.MediaClient(CallInvoker);
         Events = new Proto.Events.EventsClient(CallInvoker);
         Coop = new Proto.Coop.CoopClient(CallInvoker);
+        Vr = new Proto.Vr.VrClient(CallInvoker);
     }
 
     /// <summary>Canal gRPC (pipe ou TCP).</summary>
@@ -62,4 +63,7 @@ public sealed class RawClients
 
     /// <summary>Serviço <c>Coop</c> (a sala entre computadores, protocolo 1.11).</summary>
     public Proto.Coop.CoopClient Coop { get; }
+
+    /// <summary>Serviço <c>Vr</c> (protocolo 1.13).</summary>
+    public Proto.Vr.VrClient Vr { get; }
 }

@@ -1,0 +1,11 @@
+[package]
+name = "mb-coop-pose"
+description = "ModBridge: cabeça, mãos e dedos do co-op (compactar, conferir) e o deslizar entre poses de quem recebe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Sem dependências de propósito: entra na DLL dos jogos.
+[dependencies]

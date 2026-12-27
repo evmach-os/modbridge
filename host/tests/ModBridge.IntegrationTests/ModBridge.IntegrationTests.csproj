@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Coop\ModBridge.Coop.csproj" />
     <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
     <ProjectReference Include="..\ModBridge.Testing\ModBridge.Testing.csproj" />
   </ItemGroup>

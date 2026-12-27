@@ -1,0 +1,216 @@
+//! Salas de verdade em 127.0.0.1, cada uma na sua porta.
+
+use mb_proto::v1::{CoopBody, CoopLimb, CoopPose};
+
+use super::*;
+
+type Seen = Arc<Mutex<Vec<CoopPoseFrame>>>;
+
+fn hub() -> (Arc<PeerHub>, Seen) {
+    let seen = Seen::default();
+    let to = seen.clone();
+    (PeerHub::new(move |_, frame| to.lock().push(frame)), seen)
+}
+
+async fn host(max_players: u32, max_speed: f32) -> (Arc<PeerHub>, Seen, String) {
+    let (hub, seen) = hub();
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let options = HostOptions {
+        session: "jogo".into(),
+        name: "Ana".into(),
+        port,
+        address: "127.0.0.1".into(),
+        max_players,
+        max_speed,
+        ..Default::default()
+    };
+    let invite = hub.host(options).await.unwrap().invite;
+    let (approver, mut updates) = (hub.clone(), hub.watch());
+    tokio::spawn(async move {
+        while let Ok(u) = updates.recv().await {
+            if let Some(Update::JoinAsked(a)) = u.update {
+                let _ = approver.approve(a.peer, true, "");
+            }
+        }
+    });
+    (hub, seen, invite)
+}
+
+async fn guest(invite: &str) -> Result<(Arc<PeerHub>, Seen, u32), PeerError> {
+    let (hub, seen) = hub();
+    let options = JoinOptions { session: "jogo".into(), name: "Bia".into(), invite: invite.into(), ..Default::default() };
+    let room = hub.join(options).await?;
+    Ok((hub, seen, room.self_peer))
+}
+
+async fn until(what: &str, ok: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("não aconteceu: {what}");
+}
+
+fn limb(x: i32, y: i32) -> Option<CoopLimb> {
+    Some(CoopLimb { x, y, z: 0, turn: mb_coop_pose::pack_turn([0.0, 0.0, 0.0, 1.0]).unwrap(), fingers: 0 })
+}
+
+fn frame(peer: u32, seq: u32, x: f32, body: Option<CoopBody>) -> CoopPoseFrame {
+    let poses = vec![CoopPose { key: peer << 24 | 1, x, body, ..Default::default() }];
+    CoopPoseFrame { peer: 0, seq, time_ms: seq * 30, world: "mapa".into(), poses }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn eight_people_see_each_other_and_the_ninth_waits_outside() {
+    let (host_hub, host_seen, invite) = host(8, 0.0).await;
+    let entering: Vec<_> = (0..7).map(|_| tokio::spawn({ let i = invite.clone(); async move { guest(&i).await } })).collect();
+    let mut guests = Vec::new();
+    for e in entering {
+        guests.push(e.await.unwrap().unwrap());
+    }
+    let mut ids: Vec<u32> = guests.iter().map(|g| g.2).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [2, 3, 4, 5, 6, 7, 8]);
+    assert!(guest(&invite).await.is_err_and(|e| e.to_string().contains("cheia")));
+
+    // Uns com mãos, outros só com o corpo, na mesma sala.
+    for (hub, _, id) in &guests {
+        let body = (id % 2 == 0).then(|| CoopBody { head: limb(0, 1_700), left: limb(-300, 1_200), right: None });
+        until("a pose chegar a todos", || {
+            hub.poses("jogo", frame(*id, 1, 1.0, body));
+            let all = guests.iter().filter(|g| g.2 != *id).map(|g| &g.1).chain([&host_seen]);
+            all.into_iter().all(|s| s.lock().iter().any(|f| f.peer == *id && f.poses[0].body == body))
+        })
+        .await;
+    }
+    until("a lista chegar", || guests.iter().all(|g| g.0.state().peers.len() == 8 && g.0.state().max_players == 8)).await;
+    assert!(host_hub.traffic().sent > 0);
+    host_hub.leave("fim");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_room_for_this_computer_is_not_open_to_the_network() {
+    let (host_hub, _, invite) = host(2, 0.0).await;
+    let (hub, _, _) = guest(&invite).await.unwrap();
+    for h in [&host_hub, &hub] {
+        assert!(h.room.lock().as_ref().unwrap().endpoint.local_addr().unwrap().ip().is_loopback());
+    }
+    for (address, here) in [("localhost", true), ("26.1.2.3", false), ("192.168.0.9", false), ("pc-da-ana", false)] {
+        assert_eq!(listen_on(address).is_loopback(), here);
+    }
+    host_hub.leave("");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_host_chooses_the_size() {
+    for (asked, fits) in [(0, 4), (1, 2), (2, 2), (4, 4), (8, 8), (99, 8)] {
+        let (hub, _, _) = host(asked, 0.0).await;
+        assert_eq!(hub.state().max_players, fits);
+        hub.leave("");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_impossible_hand_is_dropped_and_the_room_goes_on() {
+    let (host_hub, seen, invite) = host(2, 0.0).await;
+    let (hub, _, id) = guest(&invite).await.unwrap();
+    let ghost = CoopBody { head: limb(0, 1_700), left: limb(-9_000, 1_200), right: None };
+    for seq in 1..20 {
+        hub.poses("jogo", frame(id, seq, 1.0, Some(ghost)));
+    }
+    until("a pose boa chegar", || {
+        hub.poses("jogo", frame(id, 99, 1.0, None));
+        !seen.lock().is_empty()
+    })
+    .await;
+    assert!(seen.lock().iter().all(|f| f.poses[0].body.is_none()));
+    assert!(host_hub.state().peers.iter().all(|p| p.ready));
+    host_hub.leave("");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_faster_game_gets_a_higher_limit() {
+    for (max_speed, passes) in [(0.0, false), (120.0, true)] {
+        let (host_hub, seen, invite) = host(2, max_speed).await;
+        let (hub, _, id) = guest(&invite).await.unwrap();
+        until("a primeira pose", || {
+            hub.poses("jogo", frame(id, 1, 0.0, None));
+            !seen.lock().is_empty()
+        })
+        .await;
+        // 85 m em 0,8 s: 68 m na folga de 120 m/s, demais para 60 m/s.
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        hub.poses("jogo", frame(id, 2, 85.0, None));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(seen.lock().iter().any(|f| f.poses[0].x == 85.0), passes);
+        host_hub.leave("");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_has_the_invite_sees_the_rules_before_entering() {
+    let (host_hub, _, invite) = host(8, 0.0).await;
+    let mut updates = host_hub.watch();
+    let (visitor, _) = hub();
+    host_hub.describe(b"{\"loot\":\"Each\"}".to_vec()).unwrap();
+    let info = visitor.peek(&invite).await.unwrap();
+    assert_eq!((info.host_name.as_str(), info.players, info.max_players), ("Ana", 1, 8));
+    assert_eq!(info.rules, b"{\"loot\":\"Each\"}");
+    host_hub.describe(b"outra".to_vec()).unwrap();
+    assert_eq!(visitor.peek(&invite).await.unwrap().rules, b"outra");
+    assert_eq!(host_hub.state().peers.len(), 1, "olhar não é entrar");
+    while let Ok(u) = updates.try_recv() {
+        assert!(!matches!(u.update, Some(Update::JoinAsked(_))), "olhar não incomoda o host");
+    }
+
+    // Sem o segredo certo não se vê nada.
+    let mut wrong = Invite::decode(&invite).unwrap();
+    wrong.secret[0] ^= 1;
+    assert!(visitor.peek(&wrong.encode()).await.is_err_and(|e| e.to_string().contains("não é desta sala")));
+    assert!(visitor.peek("MB1-X").await.is_err());
+    assert!(matches!(visitor.describe(Vec::new()), Err(PeerError::NoRoom)));
+    assert!(matches!(host_hub.describe(vec![0; MAX_RULES + 1]), Err(PeerError::TooBig)));
+    let (hub, _, _) = guest(&invite).await.unwrap();
+    assert!(matches!(hub.describe(Vec::new()), Err(PeerError::NotHost)));
+    host_hub.leave("");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ask_from_before_the_host_listens_is_not_lost() {
+    let (host_hub, _) = hub();
+    let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let options = HostOptions { session: "jogo".into(), name: "Ana".into(), port, address: "127.0.0.1".into(), max_players: 2, ..Default::default() };
+    let invite = host_hub.host(options).await.unwrap().invite;
+    let joining = tokio::spawn(async move { guest(&invite).await.map(|(hub, _, id)| (hub, id)) });
+    until("o pedido chegou", || host_hub.room.lock().as_ref().is_some_and(|r| !r.asking.is_empty())).await;
+
+    let (asks, _) = host_hub.watch_asks();
+    let [CoopUpdate { update: Some(Update::JoinAsked(ask)) }] = &asks[..] else { panic!("{asks:?}") };
+    assert_eq!((ask.peer, ask.name.as_str()), (2, "Bia"));
+    host_hub.approve(ask.peer, true, "").unwrap();
+    assert!(host_hub.watch_asks().0.is_empty(), "já respondido");
+    assert_eq!(joining.await.unwrap().unwrap().1, 2);
+    host_hub.leave("");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_version_is_told_why_and_the_room_goes_on() {
+    let (host_hub, _, invite) = host(4, 0.0).await;
+    let invite_data = Invite::decode(&invite).unwrap();
+    let mut endpoint = Endpoint::client(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+    endpoint.set_default_client_config(tls::client(invite_data.fingerprint).unwrap());
+    for peek in [false, true] {
+        let old = wire::Join {
+            secret: invite_data.secret.to_vec(),
+            protocol_minor: mb_proto::PROTOCOL_MINOR - 1,
+            peek,
+            ..Default::default()
+        };
+        let answer = talk(&endpoint, &invite_data, old, HELLO).await;
+        assert!(answer.is_err_and(|e| e.to_string().contains("mesma versão")));
+    }
+    assert!(guest(&invite).await.is_ok());
+    host_hub.leave("");
+}

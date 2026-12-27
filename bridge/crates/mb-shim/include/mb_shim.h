@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #define MB_PROTOCOL_MAJOR 1
-#define MB_PROTOCOL_MINOR 11
+#define MB_PROTOCOL_MINOR 14
 
 typedef struct MbShim MbShim;
 
@@ -88,6 +88,13 @@ void mb_shim_send_result(MbShim *shim, const char *result_json);
 void mb_shim_send_snapshot(MbShim *shim, const char *snapshot_json);
 
 /*
+ * Protocolo 1.12: chame quando o jogo conferiu o estado e não havia nada a mandar. captured_us = quando conferiu (Unix
+ * epoch, us; 0 = agora). O estado também fica em memória compartilhada (CONTRACTS 8.3), e isto diz que ele ainda vale.
+ * No snapshot, capturedUs e captureCostUs dizem quando o estado foi lido e quanto tomou da thread do jogo.
+ */
+void mb_shim_state_unchanged(MbShim *shim, int64_t captured_us);
+
+/*
  * Enfileira um Event (JSON). Sai no próximo snapshot ou, se nenhum vier em 50 ms, num snapshot só com eventos
  * (gameTimeMs = o do último snapshot do jogo). timestampMs vazio = agora. Logo depois de conectar, espera até 1 s
  * pelo snapshot completo do jogo. Guarda no máximo 1024 (descarta os mais antigos), também desconectado.
@@ -100,6 +107,17 @@ void mb_shim_emit_event(MbShim *shim, const char *event_json);
  */
 char *mb_shim_poll_coop_poses(MbShim *shim);
 void mb_shim_send_coop_poses(MbShim *shim, const char *frame_json);
+
+/*
+ * Protocolo 1.13 (VR, CONTRACTS 27): cabeça, mãos e botões (VrFrame em JSON), sem resposta. Chame a cada quadro com o VR
+ * ligado, e uma vez quando ele desligar ou falhar (status.active = false, com o motivo em status.failure). Todo quadro vai
+ * para a memória compartilhada; pelo bridge vão até 30 por segundo. A vibração chega em mb_shim_poll_command (vrHaptics).
+ */
+void mb_shim_send_vr_frame(MbShim *shim, const char *frame_json);
+
+/* Reconhece gestos nesses quadros e manda o evento vr.gesture com este jogador em source ("" = sem source). NULL desliga
+ * (padrão). */
+void mb_shim_set_vr_gestures(MbShim *shim, const char *player_id);
 
 /* 1 se o bridge pediu resync (ou acabou de conectar) desde a última chamada: mande um snapshot com full = true. */
 int mb_shim_take_resync(MbShim *shim);

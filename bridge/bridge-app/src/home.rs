@@ -28,7 +28,10 @@ fn default_home() -> PathBuf {
         return PathBuf::from(xdg).join("modbridge");
     }
     if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(home).join(".local").join("share").join("modbridge");
+        return PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("modbridge");
     }
     std::env::temp_dir().join("modbridge")
 }

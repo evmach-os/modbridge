@@ -1,0 +1,42 @@
+[package]
+name = "mb-proxy"
+description = "ModBridge: proxy DLL própria; repassa uma DLL do sistema e carrega a DLL do ModBridge ao lado do jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Sai como `mb_proxy.dll`; na pasta do jogo recebe o nome da DLL imitada (padrão: `hid.dll`).
+[lib]
+name = "mb_proxy"
+# `rlib` só para o `cargo test` compilar a DLL junto com os testes.
+crate-type = ["cdylib", "rlib"]
+doctest = false
+test = false
+
+# Programa e DLLs só dos testes: nada disso vai para a pasta de um jogo.
+[[example]]
+name = "jogo_teste"
+
+[[example]]
+name = "dll_boa"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "dll_sem_entrada"
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+mb-loader.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+[build-dependencies]
+mb-loader.workspace = true

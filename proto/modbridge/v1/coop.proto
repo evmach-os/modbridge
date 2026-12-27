@@ -38,6 +38,30 @@ message CoopPose {
   float vz = 9;
   // Bits de CoopPoseFlag.
   uint32 flags = 10;
+  // Cabeça e mãos de quem as tem (VR). Ausente = só o corpo, com as animações do jogo.
+  CoopBody body = 11;
+}
+
+// Relativo ao corpo: a partir de (x, y, z) da pose, girado só pelo yaw dela. X para a direita, Y para cima e -Z para a
+// frente, em qualquer jogo. O crate mb-coop-pose escreve, confere e desliza entre as poses. Bloco impossível (cabeça a mais
+// de 3 m do ponto da pose, mão a mais de 1,5 m da cabeça, giro ou dedos inválidos) = a pose inteira é descartada.
+message CoopBody {
+  CoopLimb head = 1;
+  // Punhos (a pose grip do OpenXR). Ausente = a mão não está sendo vista.
+  CoopLimb left = 2;
+  CoopLimb right = 3;
+}
+
+message CoopLimb {
+  // Milímetros.
+  sint32 x = 1;
+  sint32 y = 2;
+  sint32 z = 3;
+  // Quaternion em 32 bits: nos 2 mais altos, qual componente é o maior (x, y, z, w), sempre positivo e que não vai; depois
+  // os outros três, nessa ordem, 10 bits cada, de -0,7071 (0) a 0,7071 (1022).
+  fixed32 turn = 4;
+  // Só nas mãos: curvatura dos dedos, 5 bits cada, de 0 (esticado) a 31 (fechado); o polegar nos bits mais baixos.
+  uint32 fingers = 5;
 }
 
 enum CoopPoseFlag {
@@ -87,6 +111,8 @@ message CoopRequest {
     CoopLootLock loot_lock = 14;
     CoopReset reset = 15;
     CoopDoor door = 16;
+    CoopLootRemove loot_remove = 17;
+    CoopExperience experience = 18;
   }
 }
 
@@ -206,6 +232,20 @@ message CoopLootTake {
   CoopLootEffect effect = 3;
 }
 
+// Tira estes itens (os que houver) do corpo ou baú deste jogo, sem dar a ninguém: outro jogador ficou com eles.
+message CoopLootRemove {
+  string entity_id = 1;
+  repeated CoopItem items = 2;
+}
+
+// Dá ao jogador local a experiência por um inimigo derrotado. Só para jogo que informa EntityState.extra["experience"]: com
+// a sala aberta, ele não dá sozinho a experiência desse inimigo.
+message CoopExperience {
+  // O inimigo neste jogo (vazio = não está aqui).
+  string entity_id = 1;
+  double amount = 2;
+}
+
 // Abre ou fecha uma porta (sem atravessar, sem destrancar e sem gerar coop.door de volta).
 message CoopDoor {
   string entity_id = 1;
@@ -237,7 +277,7 @@ message CoopHostRequest {
   uint32 port = 3;
   // Endereço a pôr no convite (vazio = o melhor candidato; ver CoopRoom.addresses).
   string address = 4;
-  // De 2 a 4, contando o host (0 = 4).
+  // De 2 a 8, contando o host (0 = 4). A tela oferece 2, 4 e 8.
   uint32 max_players = 5;
   // O que precisa ser igual nos dois lados (versões, plugins). Diferente → entrada recusada com a lista.
   map<string, string> requirements = 6;
@@ -267,6 +307,24 @@ message CoopKickRequest {
 
 message CoopRoomRequest {}
 
+// O que mostrar a quem tem o convite, antes de entrar. Substitui o anterior.
+message CoopDescribeRequest {
+  // As regras da sala, escritas pelo host C# (até 4 KiB; o bridge não interpreta).
+  bytes rules = 1;
+}
+
+message CoopPeekRequest {
+  string invite = 1;
+}
+
+message CoopInviteInfo {
+  string host_name = 1;
+  uint32 players = 2;
+  uint32 max_players = 3;
+  // CoopDescribeRequest.rules (vazio = o host ainda não disse).
+  bytes rules = 4;
+}
+
 message CoopPeer {
   // 1 = o host da sala; os convidados recebem de 2 em diante.
   uint32 id = 1;
@@ -287,6 +345,8 @@ message CoopRoom {
   repeated string addresses = 4;
   uint32 port = 5;
   uint32 self_peer = 6;
+  // Quantos cabem, contando o host.
+  uint32 max_players = 7;
 }
 
 message CoopSendRequest {
@@ -332,6 +392,10 @@ service Coop {
   rpc Host(CoopHostRequest) returns (CoopRoom);
   // Volta quando o host aprovar ou recusar (até 60 s).
   rpc Join(CoopJoinRequest) returns (CoopRoom);
+  // Olha uma sala pelo convite, sem entrar e sem incomodar o host.
+  rpc Peek(CoopPeekRequest) returns (CoopInviteInfo);
+  // Só o host da sala.
+  rpc Describe(CoopDescribeRequest) returns (CoopRoom);
   rpc Approve(CoopApproveRequest) returns (CoopRoom);
   rpc Kick(CoopKickRequest) returns (CoopRoom);
   rpc Leave(CoopLeaveRequest) returns (CoopRoom);

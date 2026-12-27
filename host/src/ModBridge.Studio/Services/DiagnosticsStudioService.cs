@@ -123,5 +123,14 @@ internal sealed class DiagnosticsStudioService
         var games = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games");
         yield return ("skyrim-plugin.log", Path.Combine(games, "Skyrim Special Edition", "SKSE", "ModBridge.log"));
         yield return ("skyrim-link.log", Path.Combine(games, "Skyrim Special Edition", "SKSE", "ModBridge.shim.log"));
+        if (GameInstallers.Find(CyberpunkInstaller.Id) is CyberpunkInstaller cyberpunk)
+        {
+            if (cyberpunk.LastProxyLog() is { } proxy)
+            {
+                yield return ("cyberpunk-proxy.log", proxy);
+            }
+
+            yield return ("cyberpunk.log", cyberpunk.GameLogFile);
+        }
     }
 }

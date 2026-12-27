@@ -66,6 +66,12 @@ inline int64_t NowMs()
 	return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+// Unix epoch em µs (TickSnapshot.captured_us).
+inline int64_t EpochUs()
+{
+	return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 // Unix epoch em ms (Event.timestamp_ms).
 inline int64_t EpochMs()
 {

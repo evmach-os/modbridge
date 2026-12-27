@@ -71,6 +71,9 @@ public sealed record GameInstallStatus(
     /// <summary>Versão do mod que vem no pacote do ModBridge, quando conhecida.</summary>
     public string? BundledVersion { get; init; }
 
+    /// <summary>Avisos do jogo para o diagnóstico (ex.: outro mod que pode atrapalhar).</summary>
+    public IReadOnlyList<GameNote> Notes { get; init; } = [];
+
     /// <summary>O mod está no disco (<see cref="InstallState.Installed"/> ou <see cref="InstallState.Outdated"/>)?</summary>
     public bool IsModInstalled => State is InstallState.Installed or InstallState.Outdated;
 
@@ -80,6 +83,13 @@ public sealed record GameInstallStatus(
     /// </summary>
     public bool IsReady => IsModInstalled || State == InstallState.NotRequired;
 }
+
+/// <summary>Um aviso sobre o jogo ou a instalação.</summary>
+/// <param name="Id">Nome estável dentro do jogo.</param>
+/// <param name="Title">O que foi conferido.</param>
+/// <param name="Text">Uma frase simples.</param>
+/// <param name="Warning">Pede atenção (falso = só informa).</param>
+public sealed record GameNote(string Id, string Title, string Text, bool Warning);
 
 /// <summary>Resultado de instalar ou remover o mod.</summary>
 /// <param name="Success">Deu certo?</param>

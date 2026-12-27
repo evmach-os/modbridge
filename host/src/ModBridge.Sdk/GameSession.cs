@@ -16,6 +16,8 @@ namespace ModBridge.Sdk;
 public sealed class GameSession
 {
     private readonly object _gate = new();
+    private readonly GameSession? _source;
+    private EventHandler<SessionCapabilitiesChangedEventArgs>? _capabilitiesChanged;
     private SessionInfo _info;
     private CapabilitySet _capabilities;
     private long _refreshSeq;
@@ -32,7 +34,20 @@ public sealed class GameSession
         Companions = new CompanionApi(this);
         Perception = new PerceptionApi(this);
         Coop = new CoopGameApi(this);
+        Live = new LiveApi(this);
+        Vr = new VrApi(this);
     }
+
+    /// <summary>A mesma sessão, vista por quem anota o que ela cria: dados e capacidades vêm da original.</summary>
+    internal GameSession(GameSession source, SpawnedEntities spawned)
+        : this(source.Client, source.Info, source.Capabilities)
+    {
+        _source = source._source ?? source;
+        Spawned = spawned;
+    }
+
+    /// <summary>Quem anota o que esta sessão cria (nulo = ninguém).</summary>
+    internal SpawnedEntities? Spawned { get; }
 
     /// <summary>
     /// As capacidades desta sessão mudaram (<see cref="Capabilities"/> já tem o conjunto novo). Disparado pela
@@ -40,7 +55,32 @@ public sealed class GameSession
     /// <see cref="RefreshAsync"/> (na continuação de quem chamou; exceções propagam). Não é disparado quando o
     /// conjunto não mudou.
     /// </summary>
-    public event EventHandler<SessionCapabilitiesChangedEventArgs>? CapabilitiesChanged;
+    public event EventHandler<SessionCapabilitiesChangedEventArgs>? CapabilitiesChanged
+    {
+        add
+        {
+            if (_source is not null)
+            {
+                _source.CapabilitiesChanged += value;
+            }
+            else
+            {
+                _capabilitiesChanged += value;
+            }
+        }
+
+        remove
+        {
+            if (_source is not null)
+            {
+                _source.CapabilitiesChanged -= value;
+            }
+            else
+            {
+                _capabilitiesChanged -= value;
+            }
+        }
+    }
 
     /// <summary>Cliente dono da sessão.</summary>
     public ModBridgeClient Client { get; }
@@ -49,7 +89,7 @@ public sealed class GameSession
     /// Dados da sessão no momento em que foi aberta (ou da última atualização: <see cref="RefreshAsync"/> ou
     /// automática, ver <see cref="ModBridgeClientOptions.AutoRefreshCapabilities"/>).
     /// </summary>
-    public SessionInfo Info => Volatile.Read(ref _info);
+    public SessionInfo Info => _source?.Info ?? Volatile.Read(ref _info);
 
     /// <summary>ID da sessão (ex.: <c>mock-1</c>).</summary>
     public string Id => Info.Id;
@@ -65,13 +105,19 @@ public sealed class GameSession
     /// propriedade passa a apontar para um conjunto novo quando as capacidades mudam (ver
     /// <see cref="CapabilitiesChanged"/>).
     /// </summary>
-    public CapabilitySet Capabilities => Volatile.Read(ref _capabilities);
+    public CapabilitySet Capabilities => _source?.Capabilities ?? Volatile.Read(ref _capabilities);
 
     /// <summary>Protagonista: movimento, câmera, ações, chat.</summary>
     public PlayerApi Player { get; }
 
     /// <summary>Ambiente: tempo, clima, blocos, spawn.</summary>
     public WorldApi World { get; }
+
+    /// <summary>O último estado do jogo, lido da memória deste PC (protocolo 1.12).</summary>
+    public LiveApi Live { get; }
+
+    /// <summary>Realidade virtual: cabeça, mãos, botões e vibração (protocolo 1.13, §27).</summary>
+    public VrApi Vr { get; }
 
     /// <summary>NPCs: leitura, navegação, ataque, animação, fala.</summary>
     public NpcApi Npcs { get; }
@@ -101,6 +147,12 @@ public sealed class GameSession
     /// </summary>
     internal async Task RefreshCoreAsync(string? reason, CancellationToken ct)
     {
+        if (_source is not null)
+        {
+            await _source.RefreshCoreAsync(reason, ct).ConfigureAwait(false);
+            return;
+        }
+
         var seq = Interlocked.Increment(ref _refreshSeq);
         var id = Id;
         var sessions = await Client.ListSessionsAsync(ct).ConfigureAwait(false);
@@ -139,7 +191,7 @@ public sealed class GameSession
 
         if (args is not null)
         {
-            CapabilitiesChanged?.Invoke(this, args);
+            _capabilitiesChanged?.Invoke(this, args);
         }
     }
 

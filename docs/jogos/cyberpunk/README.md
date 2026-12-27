@@ -1,9 +1,10 @@
 # Cyberpunk 2077 — como rodar
 
-**Situação: planejado – fase 11.** Ainda não há shim: o adaptador `cyberpunk` do bridge é um stub
-com zero capacidades, então o jogo **não abre sessão** e os comandos de jogo (`player.*`, `npc.*`,
-`world.*`, companheiro, percepção, eventos) não existem para ele. O que já funciona é o input
-virtual e a captura do bridge, que atuam no Windows e não precisam de shim.
+**Situação: em desenvolvimento, só na versão 2.51 do jogo.** Os scripts leem o jogador e os NPCs, criam e comandam
+personagens (andar, seguir, olhar, falar, lutar), teleportam, leem o inventário e trocam de arma. A lista completa está na
+[tabela de capacidades](../../../games/cyberpunk/README.md#capacidades). Input virtual e captura funcionam em qualquer versão.
+
+**Para jogar em VR: [VR.md](VR.md).**
 
 Guias gerais (valem aqui):
 
@@ -11,6 +12,7 @@ Guias gerais (valem aqui):
   problemas; em especial o **[§15 Jogos sem shim](../../COMO-RODAR.md#15-jogos-sem-shim-input-e-captura)**,
   com as três formas de mandar input e capturar.
 - [SCRIPTS.md](../../SCRIPTS.md) e [STUDIO.md](../../STUDIO.md): escrever e rodar scripts.
+- Instalar, abrir e remover pelo Studio: [guia do Studio](../../STUDIO.md#cyberpunk-2077-botão-jogos-e-mods).
 - Plano técnico do shim, notas de RTTI e TODOs: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md).
 
 ## Valores deste jogo
@@ -21,9 +23,9 @@ Guias gerais (valem aqui):
 | Processo | `Cyberpunk2077` |
 | Executável | `<jogo>\bin\x64\Cyberpunk2077.exe` |
 | Aceita controle? | Sim, suporte nativo a controle Xbox |
-| Sessão | Nenhuma hoje; `cyberpunk-1` quando o shim existir |
+| Sessão | `cyberpunk-1`, com a DLL instalada e um save carregado |
 
-## O que já funciona hoje (sem shim)
+## O que funciona sem a DLL
 
 | Capacidade | No Cyberpunk |
 | --- | --- |
@@ -33,7 +35,7 @@ Guias gerais (valem aqui):
 | `input.mouse` | Mira/câmera (movimento relativo; o jogo usa o delta bruto) e cliques |
 | `input.gamepad` | Controle Xbox 360 virtual (com o ViGEmBus): analógico esquerdo anda, direito mira |
 
-## Como rodar hoje
+## Como rodar sem a DLL
 
 1. Abra o bridge **sem** `--mock` e o jogo, com um save carregado.
 2. `modbridge status`: "sessões: nenhuma" e as capacidades `input.*`/`media.*` do bridge.
@@ -54,23 +56,20 @@ Guias gerais (valem aqui):
        hold: TimeSpan.FromSeconds(2), releaseAfter: true);
    ```
 
-## Abordagem planejada do shim (fase 11)
+## Como a DLL funciona
 
-- **Proxy DLL própria** em `bin\x64\` (candidatas `version.dll`, `winmm.dll`, `dxgi.dll`, ou
-  encadeada com outros carregadores), com o `mb-loader` comum da fase 8.
+- **Proxy DLL própria** (`hid.dll`) em `bin\x64\`, que carrega a `modbridge_cyberpunk.dll`.
 - **Só a DLL, via RTTI da REDengine 4:** achando o registro de tipos, classes, propriedades e
   funções são resolvidas **por nome**. A lógica dos scripts oficiais do jogo é chamada pelo RTTI;
   nenhum script novo é compilado e não há arquivos de conteúdo.
 - **Sem RED4ext, red4ext-rs, redscript, Cyber Engine Tweaks, ArchiveXL ou TweakXL:** não instale
   nada disso para o ModBridge.
 - Companheiro: NPC de um registro de personagem existente (TweakDB), com aparência existente.
-- Mesma API: com o shim, os scripts passam a rodar no Cyberpunk conforme as capacidades
-  declaradas. Previsto: `world.time` e `world.weather` viáveis; `world.block` fica de fora; eixo
-  vertical **Z** (`up_axis = "z"`).
+- Mesma API dos outros jogos, conforme as capacidades declaradas. Eixo vertical **Z** (`up_axis = "z"`).
 
-Detalhes e tabela de capacidades a preencher: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md)
+Detalhes e tabela de capacidades: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md)
 e [games/cyberpunk/docs/rtti-notes.md](../../../games/cyberpunk/docs/rtti-notes.md). Fase e
-critérios: [ROADMAP.md](../../ROADMAP.md#fase-10--cyberpunk-2077).
+critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
 
 ## O que testar primeiro
 
@@ -80,17 +79,15 @@ critérios: [ROADMAP.md](../../ROADMAP.md#fase-10--cyberpunk-2077).
    - [ ] teclado com `focus_window` (andar com `W` segurado; abrir o inventário);
    - [ ] mouse: mirar com movimento relativo;
    - [ ] controle virtual: andar com o analógico, mirar com o direito.
-2. **Teste de fumaça do shim** (quando a fase 11 começar): conecta, faz `Hello`, a sessão
+2. **Teste de fumaça da DLL** (`bridge/bridge-app/tests/cyberpunk_ao_vivo.rs`): conecta, faz `Hello`, a sessão
    `cyberpunk-1` aparece em `ListSessions` (até 60 s), `GetCapabilities` contém `player.query` e
    `GetPlayers` devolve o jogador com posição diferente de (0, 0, 0) e vida > 0.
-3. Depois: leitura de NPCs; só então comandos.
+3. Personagens: o mesmo teste com `MODBRIDGE_AO_VIVO=cyberpunk-npc`. Não salve o jogo depois dele.
 
 ## Exemplos
 
-Ainda não há exemplos próprios (sem shim até a fase 11). Em
-[`host/examples/cyberpunk/LEIAME.md`](../../../host/examples/cyberpunk/LEIAME.md): quais exemplos de
-[`host/examples/geral/`](../../../host/examples/geral) devem funcionar quando o shim existir e ideias de exemplos
-específicos deste jogo.
+`01-ParceiraDeRua` chama a Judy para andar com você. `02-MeusGestosNoVr` desliga, troca e cria gestos das mãos no VR. Eles e os exemplos gerais que servem aqui estão em
+[`host/examples/cyberpunk/LEIAME.md`](../../../host/examples/cyberpunk/LEIAME.md).
 
 ## Problemas comuns
 
@@ -99,6 +96,6 @@ específicos deste jogo.
 | Captura preta | Troque para janela ou tela cheia sem bordas |
 | Teclas/cliques não chegam | Confira o título; não rode o jogo como administrador (ou rode o bridge também elevado); pare de digitar em outra janela durante o envio |
 | Controle ignorado | `modbridge status` (motivo do `input.gamepad`); `modbridge setup gamepad` e reinicie o bridge; mantenha o jogo em primeiro plano |
-| Host/Studio esperando sessão | Normal sem shim: use o bridge com `--mock` como âncora (opção C) ou um programa com o SDK (opção B) |
+| Host/Studio esperando sessão | Falta a DLL, ou não há save carregado. Sem a DLL, use o bridge com `--mock` como âncora (opção C) ou um programa com o SDK (opção B) |
 
 Mais em [COMO-RODAR.md §16](../../COMO-RODAR.md#16-solução-de-problemas).

@@ -126,6 +126,14 @@ def outros():
     # os dois motores de script vão compilados dentro do mb_script.dll
     yield "Lua", "5.4", "MIT", "https://www.lua.org", fixa("lua")
     yield "QuickJS-ng", "", "MIT", "https://github.com/quickjs-ng/quickjs", fixa("quickjs")
+    # o VR: o loader da Khronos vai compilado, e dos outros usamos formatos e achados
+    loader = CARGO / "crates/mb-vr/vendor/openxr-loader"
+    versao = re.search(r"release-([\d.]+)", (loader / "README.md").read_text(encoding="utf-8"))[1]
+    yield "OpenXR loader", versao, "Apache-2.0 OR MIT", "https://github.com/KhronosGroup/OpenXR-SDK", [limpar((loader / "LICENSES" / f"{n}.txt").read_bytes()) for n in ("Apache-2.0", "MIT")]
+    yield "JsonCpp", "", "domínio público OR MIT", "https://github.com/open-source-parsers/jsoncpp", textos(loader / "src/jsoncpp")
+    yield "Streamline (formatos)", "", "MIT", "https://github.com/NVIDIA-RTX/Streamline", fixa("streamline")
+    yield "FidelityFX SDK (formatos)", "", "MIT", "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK", fixa("fidelityfx")
+    yield "cyberpunk-vr-port (pontos do jogo)", "", "MIT", "https://github.com/dariulone/cyberpunk-vr-port", fixa("cyberpunk-vr-port")
     yield "Biblioteca padrão do Rust", "", "MIT OR Apache-2.0", "https://github.com/rust-lang/rust", fixa("rust", "rust-direitos")
 
 

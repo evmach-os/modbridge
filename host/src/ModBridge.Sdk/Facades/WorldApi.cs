@@ -230,15 +230,22 @@ public sealed class WorldApi : SessionApi
         }
 
         CopyExtra(request.Extra, extra);
-        return CallAsync(o => Raw.World.SpawnEntityAsync(request, o), CapabilityNames.WorldSpawn, ct);
+        return Session.Spawned is { } spawned
+            ? spawned.AddAsync(Session, () => SpawnAsync(request, CancellationToken.None), ct)
+            : SpawnAsync(request, ct);
     }
 
+    private Task<EntityState> SpawnAsync(SpawnEntityRequest request, CancellationToken ct) =>
+        CallAsync(o => Raw.World.SpawnEntityAsync(request, o), CapabilityNames.WorldSpawn, ct);
+
     /// <summary>Remove uma entidade (<c>world.despawn</c>).</summary>
-    public Task<CommandReply> DespawnAsync(string entityId, CancellationToken ct = default)
+    public async Task<CommandReply> DespawnAsync(string entityId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(entityId);
         var request = new DespawnRequest { Session = SessionId, EntityId = entityId };
-        return CommandAsync(o => Raw.World.DespawnAsync(request, o), CapabilityNames.WorldDespawn, ct);
+        var reply = await CommandAsync(o => Raw.World.DespawnAsync(request, o), CapabilityNames.WorldDespawn, ct).ConfigureAwait(false);
+        Session.Spawned?.Forget(entityId);
+        return reply;
     }
 
     /// <summary>

@@ -183,7 +183,10 @@ pub(crate) struct OscSender {
 impl OscSender {
     /// Abre o socket de envio (porta escolhida pelo sistema, na família do destino).
     pub(crate) async fn bind(target: SocketAddr) -> std::io::Result<Self> {
-        let local = if target.is_ipv4() {
+        let local = if target.ip().is_loopback() {
+            // Só neste computador: não abre nada para a rede, e o firewall não pergunta.
+            SocketAddr::new(target.ip(), 0)
+        } else if target.is_ipv4() {
             SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))
         } else {
             SocketAddr::from((Ipv6Addr::UNSPECIFIED, 0))

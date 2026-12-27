@@ -411,7 +411,7 @@ máquina), faça isso só em rede confiável.
 
 ## 15. Jogos sem shim: input e captura
 
-Baldur's Gate 3, The Witcher 3 e Cyberpunk 2077 ainda não têm shim (fases 8 a 10): o bridge não
+Baldur's Gate 3 e The Witcher 3 ainda não têm shim (fases 9 e 10), e o Cyberpunk 2077 sem a DLL fica igual: o bridge não
 cria sessão para eles e as capacidades de jogo (`player.*`, `npc.*`, `world.*`...) não existem. Mas
 o input virtual e a captura do bridge atuam no **sistema operacional** e já funcionam em qualquer
 janela:
@@ -534,7 +534,7 @@ jogo rodando como administrador só recebe input de um bridge também elevado (v
   (`MODBRIDGE_GAMELINK` no shim).
 - Veja o log do jogo (no Minecraft, `[ModBridge]`): mostra se conectou, se o `Hello` foi recusado
   (versão de protocolo) e por quê.
-- O jogo ainda não tem shim (BG3, Witcher 3, Cyberpunk)? Então **não haverá sessão**: só input e
+- O jogo ainda não tem shim (BG3, Witcher 3)? Então **não haverá sessão**: só input e
   captura funcionam ([§15](#15-jogos-sem-shim-input-e-captura)). Veja a página do jogo em
   [docs/jogos/](jogos/README.md).
 - O host fica em "esperando uma sessão de jogo..." até a sessão existir; isso é normal.

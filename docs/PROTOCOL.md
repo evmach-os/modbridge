@@ -1,8 +1,8 @@
-# ModBridge — Referência do protocolo (v1.10)
+# ModBridge — Referência do protocolo (v1.14)
 
 Referência completa dos dois protocolos do ModBridge e da memória compartilhada de mídia. A fonte
 da verdade das mensagens são os arquivos em `proto/modbridge/v1/` (`common.proto`,
-`control.proto`, `gamelink.proto`); endereços, nomes de capacidades e eventos são fixados em
+`control.proto`, `gamelink.proto`, `coop.proto`, `vr.proto`); endereços, nomes de capacidades e eventos são fixados em
 [CONTRACTS.md](CONTRACTS.md). Se algo aqui divergir deles, eles valem.
 
 Pacote protobuf: `modbridge.v1` · C#: `ModBridge.Protocol.V1` · Java:
@@ -26,7 +26,7 @@ Os dois protocolos usam o **mesmo vocabulário**: as requisições do Control AP
 
 ## 2. Versionamento
 
-- Versão atual do protocolo: **1.10** (`ProtocolVersion { major: 1, minor: 10 }`). Versão dos
+- Versão atual do protocolo: **1.14** (`ProtocolVersion { major: 1, minor: 14 }`). Versão dos
   componentes: `0.5.0`.
 - Acréscimos desde a 1.0 (todos aditivos): **1.1** `CapabilitiesUpdate` (capacidades trocadas em tempo de
   execução, [CONTRACTS §13](CONTRACTS.md#13-minecraft-multiplayer-protocolo-11)); **1.2** parâmetros de entidade
@@ -66,7 +66,16 @@ Os dois protocolos usam o **mesmo vocabulário**: as requisições do Control AP
   `light_torch` do `use_ability`, [CONTRACTS §22.9](CONTRACTS.md#229-complemento-objetos-itens-obtidos-estação-e-habilidades-de-ferramenta).
   **1.10** voz da companheira pelo jogo (ação `voice` (27) do `ControlCompanionRequest`, capacidade `companion.voice`):
   [CONTRACTS §25](CONTRACTS.md#25-a-voz-pelo-jogo-protocolo-110).
-  O bridge 1.10 aceita shims 1.0 a 1.10 (um shim 1.4–1.7 que ainda declare `companion.mine`/`companion.explore` não
+  **1.11** co-op entre computadores (serviço `Coop`, op `coop` (62), `coop_poses`, capacidades `coop.*`), [CONTRACTS §26](CONTRACTS.md#26-co-op-entre-computadores-protocolo-111).
+  **1.12** estado do jogo em memória compartilhada (`TickSnapshot.captured_us` e `capture_cost_us`), [CONTRACTS §8.3](CONTRACTS.md#83-estado-do-jogo--localmodbridgestateinstance_id-protocolo-112).
+  **1.13** realidade virtual (serviço `Vr`, op `vr_haptics` (63), `vr_frame`, capacidades `vr.*`, evento `vr.gesture`),
+  [CONTRACTS §27](CONTRACTS.md#27-realidade-virtual-protocolo-113); e, no co-op, `CoopPose.body`, `Coop.Peek`, `Coop.Describe`,
+  `CoopRoom.max_players`, as ações `loot_remove` e `experience`, o parâmetro `max_speed_mps` de `coop.pose` e os de
+  `coop.combat` (`loot_remove`, `experience`, `guest_quest_items`),
+  [CONTRACTS §26](CONTRACTS.md#26-co-op-entre-computadores-protocolo-111).
+  **1.14** regras de gestos do VR por projeto (`Vr.SetRules`, `ClearRules` e `GetRules`, op `vr_rules` (64), capacidade `vr.rules`,
+  evento `vr.rule`), [CONTRACTS §27.6](CONTRACTS.md#276-regras-de-gestos-protocolo-114).
+  O bridge 1.14 aceita shims 1.0 a 1.14 (um shim 1.4–1.7 que ainda declare `companion.mine`/`companion.explore` não
   libera mais as ações aposentadas; um shim ≤ 1.8 não declara as capacidades do 1.9).
 - O shim declara a versão em `Hello.protocol_version`; o bridge responde a dele em
   `HelloAck.protocol_version` e a sessão expõe a do shim em `SessionInfo.protocol_version`.
@@ -125,6 +134,9 @@ depois `0x02`).
 | `snapshot` (3) | `TickSnapshot` (estado alterado + eventos do tick) |
 | `ping` (4) / `pong` (5) | Heartbeat e medição de RTT |
 | `goodbye` (6) | Encerramento educado |
+| `capabilities` (7) | Troca das capacidades (1.1) |
+| `coop_poses` (8) | Poses para a sala de co-op, sem resposta (1.11) |
+| `vr_frame` (9) | Cabeça, mãos e botões do VR, sem resposta (1.13) |
 
 | `BridgeMessage.msg` (bridge → jogo) | Uso |
 | --- | --- |
@@ -862,6 +874,9 @@ Comando de capacidade não declarada → `UNIMPLEMENTED`.
 | `events.dialogue` | shim | evento `dialogue.line` (1.9; Skyrim e mock) |
 | `events.quest` | shim | evento `quest.updated` (1.9; Skyrim e mock) |
 | `events.location` | shim | evento `location.changed` (1.9; Skyrim e mock) |
+| `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | shim | `Vr.GetStatus`; `Vr.GetFrame` e `Vr.Watch` (pose ou input); `Vr.Haptics` (1.13) |
+| `vr.gesture` | shim | evento `vr.gesture` (1.13) |
+| `vr.rules` | shim | `Vr.SetRules`, `Vr.ClearRules`, `Vr.GetRules`; evento `vr.rule` (1.14) |
 | `input.keyboard` | bridge | `Input.SendKeys` |
 | `input.mouse` | bridge | `Input.SendMouse` |
 | `input.gamepad` | bridge (só com o driver ViGEmBus ok) | `Input.SendGamepad` |
@@ -907,6 +922,8 @@ capacidade. `GetPerception` exige `perception.vision` **ou** `perception.hearing
 | `dialogue.line` | shim | source = quem fala; target = quem ouve | `text`, `topic`, `choice` (bool: escolha do jogador), `speaker_name` (1.9) | — |
 | `quest.updated` | shim | — | `quest` (id), `name`, `stage` (int), `objective` (texto), `state` (`started`, `objective`, `completed`, `failed`) (1.9) | — |
 | `location.changed` | shim | source = jogador | `location` (id), `name`, `kind` (`city`, `town`, `dungeon`, `interior`, `wilderness`, `other`), `discovered` (bool), `previous` (1.9) | — |
+| `vr.gesture` | shim | source = jogador; target = para quem, se o jogo souber | `gesture` (`point`, `wave`, `beckon`, `stop`, `offer`, `grab`), `hand` (`left`, `right`), `position` e `direction` (vec3, se o jogo souber) (1.13) | — |
+| `vr.rule` | shim | source = jogador | `rule`, `hand` (`left`, `right`), `owner` (int, o dono da regra), `position` e `direction` (vec3, se o jogo souber) (1.14) | — |
 
 - `timestamp_ms` é Unix epoch em ms.
 - Eventos do shim viajam em `TickSnapshot.events`; o bridge completa o encaminhamento para os

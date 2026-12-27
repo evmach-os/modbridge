@@ -27,6 +27,7 @@ package modbridge.v1;
 import "modbridge/v1/common.proto";
 import "modbridge/v1/control.proto";
 import "modbridge/v1/coop.proto";
+import "modbridge/v1/vr.proto";
 
 option csharp_namespace = "ModBridge.Protocol.V1";
 option java_package = "com.evmach.modbridge.protocol.v1";
@@ -138,6 +139,12 @@ message Command {
 
     // Protocolo 1.11: primitivas do co-op (CONTRACTS §26).
     CoopRequest coop = 62;
+
+    // Protocolo 1.13: vibração dos controles de VR (CONTRACTS §27).
+    VrHapticsRequest vr_haptics = 63;
+
+    // Protocolo 1.14: a tabela de regras de gestos (CONTRACTS §27.6).
+    VrRulesTable vr_rules = 64;
   }
 }
 
@@ -177,6 +184,10 @@ message TickSnapshot {
   // Eventos do tick, agrupados.
   repeated Event events = 7;
   Side side = 8;
+  // Protocolo 1.12: instante em que o jogo começou a ler este estado (Unix epoch, µs) e quanto a leitura tomou da
+  // thread do jogo (µs). 0 = o shim não informa.
+  int64 captured_us = 9;
+  uint32 capture_cost_us = 10;
 }
 
 // jogo -> bridge
@@ -191,6 +202,8 @@ message ShimMessage {
     CapabilitiesUpdate capabilities = 7;
     // Protocolo 1.11: poses das entidades compartilhadas (sem resposta).
     CoopPoseFrame coop_poses = 8;
+    // Protocolo 1.13: cabeça, mãos e botões do VR (sem resposta).
+    VrFrame vr_frame = 9;
   }
 }
 

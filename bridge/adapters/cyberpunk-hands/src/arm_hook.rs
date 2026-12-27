@@ -1,0 +1,597 @@
+//! O gancho na pose: antes de o jogo copiar a pose animada para o esqueleto do jogador, os braços vão até as mãos.
+//!
+//! A função roda para todos os esqueletos, em várias threads, milhares de vezes por segundo. Os que não são do jogador saem
+//! na primeira comparação.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
+use mb_loader::hooks::{HookError, InlineHook};
+use mb_vr::hands::{HANDS, WORLD, WorldView};
+use mb_vr::head::FOLLOWING;
+use mb_vr::math::{Pose, Quat, Vec3};
+use mb_vr::{HandInput, InputState};
+
+use crate::arm::{
+    Body, Bone, How, Limb, Skeleton, TOUCHED, both_hold, follow, follow_free, model, on_foot,
+};
+use crate::fingers::{Context, Live, Thing};
+use crate::hand::{Hand, mix};
+use crate::layout::{self, Layout};
+use crate::moves::Item;
+use crate::torso::{self, Torso};
+use crate::{act, aim_hook};
+
+type Apply = extern "system-unwind" fn(*mut u8, *mut u8, *mut u8, u32) -> usize;
+
+/// Esqueleto do jogo: ossos pai em `+0x40`, nomes em `+0x50` e quantidade em `+0x5C`. Ele fica em `+0x40` do grafo.
+const RIG: usize = 0x40;
+const PARENTS: usize = 0x40;
+const NAMES: usize = 0x50;
+const COUNT: usize = 0x5C;
+/// Pose de repouso, contada a partir do corpo, e a quantidade de ossos dela.
+const REST: usize = 0x60;
+const REST_COUNT: usize = 0x6C;
+/// Pose animada: os ossos ficam em `+0x30`.
+const BONES: usize = 0x30;
+const RETRY: Duration = Duration::from_secs(2);
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+/// Só para comparar no console de desenvolvimento.
+pub static TORSO: AtomicBool = AtomicBool::new(true);
+static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static INSTALLED: Mutex<Option<(u64, InlineHook)>> = Mutex::new(None);
+
+/// Esqueletos que já vimos e não são o do jogador, pela marca de cada um.
+static OTHERS: [AtomicU64; 256] = [const { AtomicU64::new(0) }; 256];
+/// O do jogador. Nunca é liberado; há poucos, e cada um só é guardado uma vez.
+static PLAYER: AtomicPtr<Known> = AtomicPtr::new(std::ptr::null_mut());
+static FOUND: AtomicU32 = AtomicU32::new(0);
+
+static MOVED: AtomicU64 = AtomicU64::new(0);
+static REFUSED: AtomicU32 = AtomicU32::new(0);
+static PANICS: AtomicU32 = AtomicU32::new(0);
+
+#[derive(Clone, Copy)]
+struct Known {
+    mark: u64,
+    skeleton: Skeleton,
+    /// `None` = coluna que não conhecemos: o tronco é o da animação.
+    torso: Option<Torso>,
+    /// Esquerda e direita. `None` = sem dedos ou sem pose de repouso: de mãos vazias, os braços são os da animação.
+    hands: Option<[Hand; 2]>,
+}
+
+/// Até onde um braço livre chegou, no mundo do jogo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reach {
+    /// Onde o pulso devia estar, e onde foi desenhado.
+    pub wanted: Vec3,
+    pub drawn: Vec3,
+    /// A ponta do indicador, como em [`crate::index_tips`].
+    pub tip: Vec3,
+}
+
+/// Veja [`crate::reaches`].
+pub fn reaches() -> [Option<Reach>; 2] {
+    let free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+    let fresh = free.at.is_some_and(|t| t.elapsed() < FRESH) && ENABLED.load(Relaxed);
+    if fresh { free.reach } else { [None; 2] }
+}
+
+/// As mãos livres ao longo do tempo.
+struct Free {
+    hands: [Live; 2],
+    /// Onde cada controle foi visto por último: some devagar dali.
+    seen: [Option<Pose>; 2],
+    /// A outra mão está junto da arma.
+    near: bool,
+    /// O corpo a partir da câmera do jogo, num veículo.
+    seat: Option<Quat>,
+    /// Quanto o cano segue a mão, e não a animação.
+    level: f32,
+    /// Quanto do recuo do tronco já vale.
+    settled: f32,
+    /// A última câmera e as últimas mãos, e há quantas poses elas não mudam.
+    last: Option<(WorldView, InputState)>,
+    missed: u32,
+    tips: [Option<(Vec3, bool)>; 2],
+    reach: [Option<Reach>; 2],
+    at: Option<Instant>,
+}
+
+static FREE: Mutex<Free> = Mutex::new(Free::new());
+/// Quais toques o headset já informou, um bit por lugar de [`touches`].
+static TOUCHES: AtomicU32 = AtomicU32::new(0);
+static LOOSE: AtomicU64 = AtomicU64::new(0);
+/// Poses em que o braço não chegou ao controle, e a maior falta, em milímetros.
+static SHORT: AtomicU64 = AtomicU64::new(0);
+static LACKING: AtomicU32 = AtomicU32::new(0);
+/// O maior recuo do tronco, em milímetros.
+static BACK: AtomicU32 = AtomicU32::new(0);
+/// O corpo num veículo é lido 10 vezes por segundo: em quanto tempo ele alcança a leitura, em segundos.
+const SEAT: f32 = 0.15;
+/// Da animação à mão, e de volta, quando o jogo a pega para uma recarga.
+const LEVEL: f32 = 0.15;
+/// Do tronco da animação ao recuado, quando o VR liga ou uma cena acaba.
+const SETTLE: f32 = 0.2;
+/// Poses seguidas sem notícia da câmera ou das mãos antes de desistir.
+const HELD_OVER: u32 = 30;
+/// Uma ponta mais velha que isto já não vale.
+const FRESH: Duration = Duration::from_millis(100);
+/// Distância entre as mãos para a outra ir para a arma, e para sair dela.
+const JOIN: f32 = 0.2;
+const LEAVE: f32 = 0.28;
+
+impl Free {
+    const fn new() -> Self {
+        Self {
+            hands: [Live::new(); 2],
+            seen: [None; 2],
+            near: false,
+            seat: None,
+            level: 0.0,
+            settled: 0.0,
+            last: None,
+            missed: 0,
+            tips: [None; 2],
+            reach: [None; 2],
+            at: None,
+        }
+    }
+
+    /// A câmera e as mãos de agora. Uma travada do jogo as deixa velhas por um instante: sem repetir as últimas, o tronco
+    /// voltaria ao lugar dele por um quadro, por dentro do rosto.
+    fn latest(&mut self, news: Option<(WorldView, InputState)>) -> Option<(WorldView, InputState)> {
+        match news {
+            Some(_) => (self.last, self.missed) = (news, 0),
+            None => self.missed = self.missed.saturating_add(1),
+        }
+        self.last.filter(|_| self.missed <= HELD_OVER)
+    }
+}
+
+const PLACES: [&str; 5] = ["gatilho", "A/X", "B/Y", "analógico", "apoio"];
+
+fn touches(input: &InputState) -> u32 {
+    let of = |h: &HandInput| {
+        let t = h.touch;
+        [t.trigger, t.primary, t.secondary, t.stick, t.thumbrest]
+    };
+    let seen = |i: usize| input.hands.iter().any(|h| of(h)[i]);
+    (0..PLACES.len()).fold(0, |n, i| n | u32::from(seen(i)) << i)
+}
+
+/// Veja [`crate::index_tips`].
+pub fn index_tips() -> [Option<(Vec3, bool)>; 2] {
+    let free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+    let fresh = free.at.is_some_and(|t| t.elapsed() < FRESH) && ENABLED.load(Relaxed);
+    if fresh { free.tips } else { [None; 2] }
+}
+
+/// Liga os braços. Em erro nada muda no jogo. Repetir não faz mal.
+pub fn turn_on() -> Result<(), String> {
+    if ENABLED.load(SeqCst) {
+        return Ok(());
+    }
+    let base = module_base();
+    let layout = layout::verify_arm(&ProcessMemory, base)?;
+    // SAFETY: `verify_arm` conferiu cada byte da função.
+    unsafe { install(base, layout) }
+}
+
+/// Desliga e devolve o código original. Mesmo com erro, os braços já são os do jogo.
+pub fn turn_off() -> Result<(), String> {
+    ENABLED.store(false, SeqCst);
+    let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((_, hook)) = installed.as_mut() else {
+        return Ok(());
+    };
+    // SAFETY: o executável do jogo nunca é descarregado.
+    retry(|| unsafe { hook.uninstall() })
+        .map_err(|e| format!("os braços voltaram ao normal, mas o gancho ficou no lugar: {e}"))
+}
+
+pub fn summary() -> String {
+    // SAFETY: nunca liberado.
+    let (bones, mirror) = unsafe { PLAYER.load(Acquire).as_ref() }
+        .map_or((0, false), |k| (k.skeleton.count, k.skeleton.can_mirror()));
+    let seen = TOUCHES.load(Relaxed);
+    let places: Vec<_> = (0..PLACES.len())
+        .filter(|i| seen & 1 << i != 0)
+        .map(|i| PLACES[i])
+        .collect();
+    format!(
+        "braços: {} poses levadas às mãos ({} de mão livre, {} com o braço curto, faltando até {} cm), tronco recuado até {} cm, {} recusadas, toques já vistos: {}, {} esqueletos do jogador ({bones} ossos), arma na mão {}, {} falhas",
+        MOVED.load(Relaxed),
+        LOOSE.load(Relaxed),
+        SHORT.load(Relaxed),
+        LACKING.load(Relaxed) / 10,
+        BACK.load(Relaxed) / 10,
+        REFUSED.load(Relaxed),
+        if places.is_empty() {
+            "nenhum".into()
+        } else {
+            places.join(", ")
+        },
+        FOUND.load(Relaxed),
+        match (act::fit().left_handed, mirror) {
+            (false, _) => "direita",
+            (true, true) => "esquerda",
+            (true, false) => "esquerda (sem espelhar: faltam ossos)",
+        },
+        PANICS.load(Relaxed)
+    )
+}
+
+/// # Safety
+/// `layout.pose` é, em `base`, uma função com a assinatura de [`Layout::pose`] até o processo acabar.
+#[doc(hidden)]
+pub unsafe fn install(base: u64, layout: &'static Layout) -> Result<(), String> {
+    let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
+    let failed = |e| format!("não liguei os braços: {e}");
+    if installed.as_ref().is_none_or(|(b, _)| *b != base) {
+        let target = (base + u64::from(layout.pose.rva)) as usize;
+        // SAFETY: contrato desta função.
+        let hook = unsafe { InlineHook::new(target, apply as *const () as usize) };
+        *installed = Some((base, hook.map_err(failed)?));
+    }
+    let (_, hook) = installed.as_mut().expect("preparado acima");
+    ORIGINAL.store(hook.trampoline(), SeqCst);
+    MOVED.store(0, Relaxed);
+    LOOSE.store(0, Relaxed);
+    SHORT.store(0, Relaxed);
+    LACKING.store(0, Relaxed);
+    BACK.store(0, Relaxed);
+    REFUSED.store(0, Relaxed);
+    PANICS.store(0, Relaxed);
+    // SAFETY: o trampolim já está guardado, e esta biblioteca nunca é descarregada.
+    retry(|| unsafe { hook.install() }).map_err(failed)?;
+    ENABLED.store(true, SeqCst);
+    Ok(())
+}
+
+fn retry(mut f: impl FnMut() -> Result<(), HookError>) -> Result<(), HookError> {
+    let start = Instant::now();
+    loop {
+        match f() {
+            Err(HookError::Busy(_)) if start.elapsed() < RETRY => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            r => return r,
+        }
+    }
+}
+
+extern "system-unwind" fn apply(
+    graph: *mut u8,
+    context: *mut u8,
+    pose: *mut u8,
+    lod: u32,
+) -> usize {
+    let mut undo = None;
+    if ENABLED.load(Acquire) {
+        match catch_unwind(AssertUnwindSafe(|| arms(graph, pose))) {
+            Ok(done) => undo = done,
+            Err(_) => {
+                PANICS.fetch_add(1, Relaxed);
+                ENABLED.store(false, SeqCst);
+            }
+        }
+    }
+    #[cfg(debug_assertions)]
+    // SAFETY: o mesmo campo que `arms` leu; a pose vive até o fim desta chamada.
+    unsafe {
+        crate::record::after(pose.add(BONES).cast::<*const Bone>().read());
+    }
+    // SAFETY: o trampolim da função original, com a mesma assinatura.
+    let original: Apply = unsafe { std::mem::transmute(ORIGINAL.load(Relaxed)) };
+    let result = original(graph, context, pose, lod);
+    if let Some(undo) = undo {
+        undo.restore();
+    }
+    result
+}
+
+/// A pose animada volta a ser a do jogo depois da cópia: se ele a reaproveitar, não vê os nossos braços.
+struct Undo {
+    bones: *mut Bone,
+    saved: [Option<(usize, Bone)>; TOUCHED + torso::MOVED],
+}
+
+impl Undo {
+    fn restore(self) {
+        for (i, bone) in self.saved.into_iter().flatten() {
+            // SAFETY: a mesma pose, na mesma chamada; os índices foram conferidos em `Skeleton::find`.
+            unsafe { *self.bones.add(i) = bone };
+        }
+    }
+}
+
+fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
+    // SAFETY: a função original, conferida byte a byte, lê estes mesmos campos.
+    let (rig, bones) = unsafe {
+        (
+            graph.add(RIG).cast::<*mut u8>().read(),
+            pose.add(BONES).cast::<*mut Bone>().read(),
+        )
+    };
+    if rig.is_null() || bones.is_null() || !bones.is_aligned() {
+        return None;
+    }
+    // SAFETY: um esqueleto vivo do jogo: `animRig`, com os campos na posição que o sistema de tipos dele informa.
+    let (parents, names, count) = unsafe {
+        (
+            rig.add(PARENTS).cast::<*const i16>().read(),
+            rig.add(NAMES).cast::<*const u64>().read(),
+            rig.add(COUNT).cast::<u32>().read() as usize,
+        )
+    };
+    if parents.is_null() || names.is_null() || !(8..=2048).contains(&count) {
+        return None;
+    }
+    // SAFETY: as duas listas têm um item por osso.
+    let (names, parents) = unsafe {
+        (
+            std::slice::from_raw_parts(names, count),
+            std::slice::from_raw_parts(parents, count),
+        )
+    };
+    let Known {
+        skeleton,
+        torso,
+        hands,
+        ..
+    } = player(rig, names, parents)?;
+    let torso = torso.filter(|_| TORSO.load(Relaxed));
+    let mut free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+    let news = FOLLOWING.read().and(WORLD.read().zip(HANDS.read()));
+    let Some((mut view, input)) = free.latest(news) else {
+        *free = Free::new();
+        return None;
+    };
+    TOUCHES.fetch_or(touches(&input), Relaxed);
+    let now = Instant::now();
+    let dt = free.at.map_or(0.0, |t| (now - t).as_secs_f32()).min(0.1);
+    // Num banco o corpo olha para a frente do veículo, e a câmera gira à parte. Sem saber dele, os braços são os da animação.
+    let mut yaw = 0.0;
+    let turn = if act::spot().in_vehicle() {
+        let Some(new) = act::seat() else {
+            *free = Free::new();
+            return None;
+        };
+        let seat = free
+            .seat
+            .map_or(new, |old| mix(old, new, (dt / SEAT).min(1.0)));
+        free.seat = Some(seat);
+        view.aim * seat
+    } else {
+        free.seat = None;
+        // O corpo segue a pessoa que se vira na sala. As contas são feitas como se V já estivesse virado; o quadril gira no fim.
+        if torso.is_some() {
+            yaw = act::yaw();
+            view.aim = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), yaw) * view.aim;
+        }
+        on_foot(&view)
+    };
+    let (item, fit) = (act::item(), act::fit());
+    let armed = usize::from(!fit.left_handed);
+    let weapon = matches!(item, Item::Gun | Item::Blade | Item::Arms);
+    // SAFETY: a pose tem um osso por item do esqueleto, e só esta thread mexe nela durante a chamada.
+    let pose = unsafe { std::slice::from_raw_parts_mut(bones, count) };
+
+    #[cfg(debug_assertions)]
+    crate::record::before(pose, names, parents, rest(rig, count), &view, turn);
+
+    // De quem é cada mão.
+    let [left, right] = [0, 1].map(|h| input.hands[h].grip.map(|g| g.pose.position));
+    let apart = left.zip(right).map(|(l, r)| l.distance(r));
+    let limit = if free.near { LEAVE } else { JOIN };
+    free.near = apart.is_some_and(|d| d < limit);
+    let helping = weapon
+        && item != Item::Arms
+        && (free.near || act::supported())
+        && both_hold(pose, parents, &skeleton);
+    let steering = act::steering();
+    let things = near();
+    let level = f32::from(u8::from(item == Item::Gun && !act::busy()));
+    free.level += (level - free.level).clamp(-dt / LEVEL, dt / LEVEL);
+    let how = How {
+        left_handed: fit.left_handed,
+        mirror: item != Item::Arms && skeleton.can_mirror(),
+        body: turn,
+        level: free.level,
+    };
+    let drawn = [0, 1].map(|h| {
+        let (body, carrying) = act::hints(h);
+        let context = Context {
+            // Sem saber da mão, ela fica com o jogo.
+            animated: act::busy() || hands.is_none(),
+            // Algo que não é arma, como um objeto de missão, ocupa as duas.
+            holding: steering[h]
+                || item == Item::Unknown
+                || if h == armed { weapon } else { helping },
+            carrying,
+            body,
+            thing: things[h],
+        };
+        let hand = &input.hands[h];
+        if let (Some(grip), Some(aim)) = (hand.grip, hand.aim) {
+            free.seen[h] = Some(Pose::new(grip.pose.position, aim.rotation));
+        }
+        free.hands[h].step(now, hand, &context)
+    });
+    free.tips = [None; 2];
+    free.reach = [None; 2];
+    free.at = Some(now);
+    if torso.is_none() && !weapon && drawn.iter().all(|d| d.follow <= 0.0) {
+        return None;
+    }
+
+    free.settled = (free.settled + dt / SETTLE).min(1.0);
+    let spine = torso.iter().flat_map(|t| t.touched());
+    let mut touched = skeleton.touched().chain(spine);
+    let undo = Undo {
+        bones,
+        saved: std::array::from_fn(|_| touched.next().map(|i| (i, pose[i]))),
+    };
+    let mut move_all = || {
+        let camera = model(pose, parents, skeleton.camera)?.position;
+        let limbs = match &torso {
+            Some(torso) => torso.limbs(pose, &skeleton.arms),
+            None => skeleton.arms.map(|a| Limb::new(pose, a, None)),
+        };
+        if let Some(torso) = &torso {
+            let eye = Body::new(pose, parents, &skeleton, &view, turn)?.eye(&view);
+            let arms = &skeleton.arms;
+            let room = match act::spot().in_vehicle() {
+                true => torso::SEATED,
+                false => torso::ROOM,
+            };
+            let moved = torso.settle(pose, parents, arms, eye, room, free.settled)?;
+            BACK.fetch_max((moved * 1000.0) as u32, Relaxed);
+        }
+        if weapon {
+            let hand = view.place(aim_hook::aim_of(&input)?, &crate::axes());
+            follow(pose, parents, &skeleton, &limbs, &view, hand, &how)?;
+        }
+        let turn_all = |pose: &mut [Bone]| match &torso {
+            Some(torso) if yaw != 0.0 => torso.turn(pose, parents, camera, yaw),
+            _ => Some(()),
+        };
+        let Some(hands) = &hands else {
+            return turn_all(pose);
+        };
+        let body = Body::new(pose, parents, &skeleton, &view, turn)?;
+        for (h, (hand, drawn)) in hands.iter().zip(drawn).enumerate() {
+            if item == Item::Gun && h == armed && !act::busy() {
+                hand.trigger(pose, &drawn.shape, 1.0);
+            }
+            let (Some(place), true) = (free.seen[h], drawn.follow > 0.0) else {
+                continue;
+            };
+            let place = view.place(place, &crate::axes());
+            let arm = skeleton.arms[h];
+            let missing = follow_free(pose, parents, &limbs[h], hand, &body, place, drawn.follow)?;
+            if drawn.follow >= 1.0 && missing.length() > 0.005 {
+                SHORT.fetch_add(1, Relaxed);
+                LACKING.fetch_max((missing.length() * 1000.0) as u32, Relaxed);
+            }
+            hand.close(pose, &drawn.shape, drawn.follow);
+            LOOSE.fetch_add(1, Relaxed);
+            if drawn.follow > 0.5 {
+                let (bone, tip) = hand.index_tip();
+                let tip = model(pose, parents, bone)?.transform_point(tip);
+                let wrist = model(pose, parents, arm[2])?.position;
+                // A ponta segue o controle mesmo onde o braço desenhado não chega.
+                let tip = body.outside(tip + missing);
+                free.tips[h] = Some((tip, drawn.straight));
+                free.reach[h] = Some(Reach {
+                    wanted: body.outside(wrist + missing),
+                    drawn: body.outside(wrist),
+                    tip,
+                });
+            }
+        }
+        turn_all(pose)
+    };
+    if move_all().is_none() {
+        REFUSED.fetch_add(1, Relaxed);
+        undo.restore();
+        return None;
+    }
+    MOVED.fetch_add(1, Relaxed);
+    Some(undo)
+}
+
+/// Quem sabe o que há perto de cada mão.
+type Near = fn() -> [Option<(Thing, f32)>; 2];
+static NEAR: Mutex<Option<Near>> = Mutex::new(None);
+
+/// Veja [`crate::set_near`].
+pub fn set_near(source: Near) {
+    *NEAR.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
+}
+
+fn near() -> [Option<(Thing, f32)>; 2] {
+    let source = *NEAR.lock().unwrap_or_else(PoisonError::into_inner);
+    source.map_or([None; 2], |f| f())
+}
+
+/// A pose de repouso do esqueleto. Vazia se ele não a tiver.
+fn rest<'a>(rig: *const u8, count: usize) -> &'a [Bone] {
+    // SAFETY: um esqueleto vivo do jogo, com os campos na posição que o sistema de tipos dele informa.
+    let (rest, n) = unsafe {
+        (
+            rig.add(REST).cast::<*const Bone>().read(),
+            rig.add(REST_COUNT).cast::<u32>().read() as usize,
+        )
+    };
+    if rest.is_null() || !rest.is_aligned() || n != count {
+        return &[];
+    }
+    // SAFETY: a lista tem `n` itens, e é usada só durante esta chamada.
+    unsafe { std::slice::from_raw_parts(rest, n) }
+}
+
+/// O esqueleto, se for o do jogador.
+fn player(rig: *const u8, names: &[u64], parents: &[i16]) -> Option<Known> {
+    let address = |p: *const u8| p.expose_provenance() as u64;
+    // Com os endereços e a quantidade, um esqueleto novo no lugar de um antigo não se confunde com ele.
+    let mark = address(rig).rotate_left(24)
+        ^ address(names.as_ptr().cast()).rotate_left(3)
+        ^ address(parents.as_ptr().cast())
+        ^ names.len() as u64;
+    // SAFETY: nunca liberado.
+    if let Some(known) = unsafe { PLAYER.load(Acquire).as_ref() }
+        && known.mark == mark
+    {
+        return Some(*known);
+    }
+    let slot = &OTHERS[(mark.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as usize];
+    if slot.load(Relaxed) == mark {
+        return None;
+    }
+    let Some(skeleton) = Skeleton::find(names, parents) else {
+        slot.store(mark, Relaxed);
+        return None;
+    };
+    let rest = rest(rig, names.len());
+    let hand = |h: usize| {
+        let digits = &skeleton.digits()?[h];
+        Hand::find(rest, parents, skeleton.arms[h][2], digits, h == 1)
+    };
+    let known = Known {
+        mark,
+        skeleton,
+        torso: Torso::find(names, parents, &skeleton.arms),
+        hands: hand(0).zip(hand(1)).map(|(l, r)| [l, r]),
+    };
+    // A única alocação, uma vez por esqueleto do jogador; o limite evita encher a memória se algo der errado.
+    if FOUND.fetch_add(1, Relaxed) < 64 {
+        PLAYER.store(Box::leak(Box::new(known)), Release);
+    }
+    Some(known)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hitch_keeps_the_last_view_and_a_real_stop_does_not() {
+        let view = WorldView {
+            camera: Pose::IDENTITY,
+            aim: Quat::IDENTITY,
+            head: Pose::IDENTITY,
+        };
+        let mut free = Free::new();
+        assert!(free.latest(None).is_none(), "nada foi visto ainda");
+        assert!(free.latest(Some((view, InputState::default()))).is_some());
+        assert!((0..HELD_OVER).all(|_| free.latest(None).is_some()));
+        assert!(free.latest(None).is_none());
+    }
+}
