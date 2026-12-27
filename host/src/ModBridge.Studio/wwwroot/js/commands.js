@@ -187,9 +187,9 @@ export function openGames() {
   return games.openGamesDialog();
 }
 
-/** Diálogo "IA e modelos" (motor, placas, modelos, perfis do projeto, testar perfil). */
-export function openAi(tab) {
-  return ai.openAiDialog(tab);
+/** Diálogo "IA e modelos": ligar, escolher a padrão, testar, online e modelos. */
+export function openAi() {
+  return ai.openAiDialog();
 }
 
 /** Tela Áudio (microfone e som do jogo para a IA). */

@@ -3,6 +3,7 @@
 import * as rpc from './rpc.js';
 import { modal, confirmDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
+import { openGamesDialog } from './games.js';
 
 let open = false;
 let state = null;
@@ -79,10 +80,10 @@ function saveSettings(patch) {
 function startView() {
   const s = state.settings;
   const blocked = Boolean(state.unavailable || state.busy);
-  const name = h('input', { type: 'text', value: s.name, attrs: { maxlength: 32, placeholder: 'Jogador' }, onchange: () => saveSettings({ name: name.value }) });
-  const avatar = h('input', { type: 'text', value: s.avatar, attrs: { maxlength: 64, placeholder: 'corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
-  const invite = h('input', { type: 'text', attrs: { 'aria-label': 'Convite', placeholder: 'Cole o convite aqui', autocomplete: 'off', spellcheck: 'false' } });
-  const address = h('select', { onchange: () => saveSettings({ address: address.value }) },
+  const name = h('input', { type: 'text', class: 'input', value: s.name, attrs: { maxlength: 32, placeholder: 'Jogador' }, onchange: () => saveSettings({ name: name.value }) });
+  const avatar = h('input', { type: 'text', class: 'input', value: s.avatar, attrs: { maxlength: 64, placeholder: 'corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
+  const invite = h('input', { type: 'text', class: 'input', attrs: { 'aria-label': 'Convite', placeholder: 'Cole o convite aqui', autocomplete: 'off', spellcheck: 'false' } });
+  const address = h('select', { class: 'input', onchange: () => saveSettings({ address: address.value }) },
     h('option', { value: '', text: 'Escolher sozinho' }),
     ...addresses.map((a) => {
       const at = a.lastIndexOf(': ');
@@ -108,7 +109,7 @@ function startView() {
 
   body.append(
     h('p', { class: 'muted', text: 'De 2 a 4 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi. Quem abre a sala é o host: o jogo dele decide combate, loot, hora e clima.' }),
-    state.unavailable ? h('p', { class: 'coop-lag', text: state.unavailable }) : '',
+    state.unavailable ? h('p', { class: 'coop-lag' }, `${state.unavailable} `, h('button', { type: 'button', class: 'link-btn inline', text: 'Jogos e mods…', onclick: () => openGamesDialog() })) : '',
     state.ended ? h('p', { class: 'muted', text: `A última sala acabou: ${state.ended}` }) : '',
     h('div', { class: 'coop-options' },
       h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu nome' }), name),
@@ -139,7 +140,7 @@ function roomView() {
   const chat = h('div', { class: 'coop-chat', attrs: { role: 'log' } });
   const status = h('p', { class: 'muted' });
   const visit = button('Ir até o host', () => call('coop/visit'));
-  const text = h('input', { type: 'text', attrs: { maxlength: 300, 'aria-label': 'Mensagem', placeholder: 'Mensagem para a sala' } });
+  const text = h('input', { type: 'text', class: 'input', attrs: { maxlength: 300, 'aria-label': 'Mensagem', placeholder: 'Mensagem para a sala' } });
   const send = () => {
     if (text.value.trim()) call('coop/chat', { text: text.value });
     text.value = '';
@@ -152,7 +153,7 @@ function roomView() {
   });
 
   if (isHost) {
-    const invite = h('input', { type: 'text', value: state.room.invite, attrs: { readonly: 'readonly', 'aria-label': 'Convite' } });
+    const invite = h('input', { type: 'text', class: 'input', value: state.room.invite, attrs: { readonly: 'readonly', 'aria-label': 'Convite' } });
     body.append(h('h3', { text: 'Convite' }),
       h('div', { class: 'coop-row' }, invite, button('Copiar', async () => {
         invite.select();
@@ -254,7 +255,7 @@ function optionsView() {
     return h('label', { class: 'check' }, input, h('span', { text: label }));
   };
   const number = (key, label, min, max, step) => {
-    const input = h('input', { type: 'number', min, max, step, value: o[key], onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
+    const input = h('input', { type: 'number', class: 'input', min, max, step, value: o[key], onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
     return h('label', { class: 'field' }, h('span', { class: 'field-label', text: label }), input);
   };
   return h('details', {}, h('summary', { text: 'Regras da sala' }), h('div', { class: 'coop-options' },

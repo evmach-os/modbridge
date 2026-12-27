@@ -77,7 +77,7 @@ async function refresh() {
   render();
 }
 
-async function send({ prompt, profile, model }) {
+async function send({ prompt, model }) {
   // A IA lê o disco: o que está só no editor ficaria de fora e viraria conflito ao aplicar.
   const dirty = editor.dirtyTabs().length;
   if (dirty) {
@@ -93,7 +93,7 @@ async function send({ prompt, profile, model }) {
   current = { changes: [], applied: [], ...current, busy: true };
   render();
   try {
-    current = await rpc.request('coding/run', { prompt, profile, model });
+    current = await rpc.request('coding/run', { prompt, model });
     return true;
   } catch (error) {
     reportError(ui.log, error);

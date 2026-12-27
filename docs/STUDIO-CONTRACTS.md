@@ -398,15 +398,20 @@ sob o cursor: lista vazia (nunca erro).
   `LanguageService.CompletionEnabled = false`.
 - **IA local** (motor-llm; contrato e RPC `ai/*`, `run/brains`, `run/brainControl` em
   [IA-CONTRACTS §6](IA-CONTRACTS.md#6-studio)):
-  - barra de status: item **IA** (ponto colorido + modelo, ou "fechado"; o clique abre o painel IA), alimentado pelo
+  - barra de status: item **IA** (ponto colorido + modelo, ou "fechado"; o clique abre IA e modelos), alimentado pelo
     `AiStatusMonitor` do `ModBridge.Runtime` (IA-CONTRACTS §5);
   - painel inferior **IA** (ao lado de Console/Problemas/Eventos) com as vistas **Chamadas** (hora, origem,
     perfil → modelo, resultado, ms, tokens; ao expandir: system, contexto, prompt, miniatura do print, resposta,
     ferramentas), **Cérebros** (iniciar/parar/acordar/"só registrar" e a última decisão) e **Memória** (memória dos
     personagens; abaixo);
-  - diálogo **IA e modelos** (menu e bandeja): status do motor, **modelo de IA padrão do ModBridge**, **Modelos online**,
-    placas (VRAM livre), modelos com Carregar (gpu:0, gpu:1, cpu)/Descarregar, editor de perfis (salva a seção `ai` do
-    manifesto) e **Testar perfil**;
+  - diálogo **IA e modelos** (barras e bandeja), o único lugar da **IA padrão** (`aiDefaultModel`), com o teste dela
+    (`ai/test` com o perfil `modelo:padrao`), **Modelos online**, modelos com Carregar (gpu:0, gpu:1, cpu)/Descarregar e, em
+    Avançado, placas e caminho do motor;
+  - **Opções › IA deste projeto** (`project/ai`, `project/saveAi`): a opção `ai-model` do projeto ou, sem ela, o `model` do
+    perfil padrão. A primeira gravação copia o manifesto para `.studio/modbridge.project.antes-ia.json`;
+  - **Opções › Avançado › Perfis de IA do código**: editor da seção `ai`, com teste por perfil;
+  - Criar mod, Programar e Blender mostram a IA em uso e mandam o modelo; a escolha própria deles fica em
+    `localStorage` (`mb.agentModels`; as chaves antigas `mb.mod`, `mb.coding` e `mb.blender` são lidas uma vez e mantidas);
   - **modelos online** (RPC `ai/online`, `ai/acceptOnline {textVersion}`, `ai/revokeOnline` — IA-CONTRACTS §6): o aceite
     é do **motor** (fonte única; o Studio não guarda nada). `state.aiOnline` no front-end (consultado ao abrir o diálogo
     e depois de cada decisão; notificação interna `aiOnline`). Modelo online = nome `provedor:modelo` (`isOnlineName` em
@@ -853,7 +858,7 @@ nunca `native`), tira `nativeRef` e grava `"nativeOrigin": {"id", "version"}`. O
   nativo serão copiados para o projeto e ele deixa de atualizar sozinho" → **Sim**: `natives/fork`, reabre as mesmas abas
   (agora do projeto, mesma posição) e aplica a tecla; **Não**: continua só leitura (sem perguntar de novo por 30 s).
 - Painel **Opções**: formulário pelos tipos (texto, número com `min`/`max`, caixa de seleção, lista, modelo de IA),
-  ajuda, padrão e **Voltar ao padrão**; grava com `project/saveOptions`. `ai-model`: lista com **Padrão do ModBridge
+  ajuda, padrão e **Voltar ao padrão**; grava com `project/saveOptions`. `ai-model`: lista com **A padrão
   (`<modelo atual>`)** (valor `""`; o modelo atual = `aiDefaultModel`, senão o padrão do motor), todos os modelos que o
   motor informa (`ai/status`: carregado/carregando, padrão do motor, padrão do ModBridge; os online com o provedor e
   "dados saem do computador" — só listados com o aceite), as `choices` como sugestões e

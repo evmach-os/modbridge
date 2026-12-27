@@ -60,12 +60,12 @@ dotnet run --project host/src/ModBridge.Studio -- --project D:\Projetos\MeuProje
 ## Segundo plano e bandeja
 
 - **Bridge**: processo filho do app (Job Object: morre junto), reiniciado se cair (até 5 vezes por minuto; depois
-  "falhou" e o botão **Reiniciar o bridge** no painel Sessão). O painel Sessão conecta no endereço do bridge
+  "falhou" e o botão **Reiniciar o bridge** no painel Execução). O Studio conecta no endereço do bridge
   supervisionado quando o endereço das configurações está vazio e reconecta quando ele reinicia; com um endereço
   configurado (ou "Conectar" manual a um bridge externo) vale o configurado.
 - **Projeto ativo** (`activeProject`): roda sozinho (`ProjectAgent`) quando um jogo conecta — mesmo com a janela
   fechada — se "rodar o projeto ativo automaticamente" estiver ligado (ou se o usuário pediu **Executar** na
-  bandeja/painel). Abrir no Studio um projeto diferente do ativo pergunta se ele passa a ser o ativo.
+  bandeja/painel). Sem projeto ativo, abrir um pergunta se ele passa a ser; já havendo um, só um aviso oferece a troca.
 - **Um executor por vez**: o agente e a execução manual nunca rodam juntos. **F5** pausa (para) o agente e executa
   pelo Studio, com a escolha de sessão; **Shift+F5** para a execução manual e, se o projeto ativo estiver para rodar
   automaticamente, o agente volta (o mesmo vale quando a execução manual termina por outro motivo: sessão caiu, outro
@@ -122,7 +122,7 @@ do bridge (`ListSessions` a cada 2 s + eventos `session.opened/closed`):
 | `scriptsRunning` | conectado e há scripts rodando nessa sessão (projeto ativo no agente ou execução pelo Studio) |
 
 Jogos sem instalador que conectam (ex.: `mock`) também aparecem. No Studio: segmento na **barra de status** com o
-jogo conectado (clique abre o painel) e o diálogo **Jogos e mods** (botão na barra de ferramentas e no painel Sessão):
+jogo conectado (clique abre o painel) e o diálogo **Jogos e mods** (botão na barra de ferramentas):
 um cartão por jogo com o estado, a detecção (perfis/destinos, versão do loader, versão do mod instalado e a do pacote),
 **Instalar / Atualizar / Remover** por destino e o link de ajuda quando falta o loader (Fabric); e o cartão **Controle
 virtual** (ViGEmBus pelo `Input.GetInputStatus` do bridge) com **Instalar driver**, que antes pede um consentimento
@@ -137,13 +137,13 @@ O ModBridge usa só IAs locais do **motor-llm** (`MotorLLM.exe`); o motor é opc
   um modelo carrega; motor fechado responde rápido); avisa só quando muda. Resumos: "IA: pronta — X na VRAM (gpu:0)",
   "IA: carregando X (40%)", "IA: motor-llm aberto, nenhum modelo carregado", "IA: motor-llm fechado", "IA: desligada".
   Com `aiEnabled` desligado o monitor não consulta nada. O Studio usa o endereço padrão do motor (`MOTORLLM_ENDERECO` →
-  pipe `motor-llm` → TCP 47950); o `ai.address` do projeto vale para os scripts e para "Testar perfil".
+  pipe `motor-llm` → TCP 47950); o `ai.address` do projeto vale para os scripts e para os testes.
 - **Caminho do motor**: quando o processo `MotorLLM` é visto rodando, o caminho do executável (`MainModule`, ou
   `QueryFullProcessImageName` se o processo for elevado) vai para `motorLlmPath`. **Abrir motor-llm** (diálogo e
   bandeja) inicia esse executável; `startMotorWithStudio` o abre junto com o app (se o motor não estiver aberto).
-- **Barra de status**: item **IA** (ponto colorido + modelo pronto, "fechado" ou "desligada"); clique abre o painel IA.
+- **Barra de status**: item **IA** (ponto colorido + modelo pronto, "fechado" ou "desligada"); clique abre "IA e modelos".
 - **Painel IA** (embaixo, ao lado de Console/Problemas/Eventos): **Chamadas** — o rastro (`AiTrace`) das chamadas dos
-  scripts, cérebros e do "Testar perfil" (hora, origem, perfil → modelo, resultado, ms, tokens, resposta; ao expandir:
+  scripts, cérebros e dos testes (hora, origem, perfil → modelo, resultado, ms, tokens, resposta; ao expandir:
   system, contexto, prompt, miniatura do print, resposta, pensamento, ferramentas e métricas; até 300 chamadas, miniatura
   só nas 30 últimas), **Cérebros** — os cérebros do projeto em execução (F5; sem ela, o projeto ativo em segundo
   plano): iniciar/parar, acordar, "só registrar" (dry run) e a última decisão, ao vivo pelos ciclos — e **Memória** — a
@@ -154,15 +154,20 @@ O ModBridge usa só IAs locais do **motor-llm** (`MotorLLM.exe`); o motor é opc
   a aba visível; parado, abre um `MemoryStore` temporário na pasta do projeto (`ScriptProject.CreateMemoryOptions()`,
   formato da seção `memory` do manifesto: JSON em `.state/memoria` ou SQLite em `.state/memoria.db`) e o descarta — nada
   é criado só para olhar.
-- **Diálogo "IA e modelos"** (botão **Modelos de IA** da barra de ferramentas, painel Sessão, painel IA, bandeja): **Motor e
-  modelos** (status, versão, sessões/fila, abrir o motor, ligar/desligar a IA, placas com VRAM livre, modelos com
-  Carregar — placa padrão/gpu:0/gpu:1/cpu, com progresso — e Descarregar; **Modelo de IA padrão do ModBridge**: a lista dos
-  modelos do motor ou "Outro…" para digitar, grava `aiDefaultModel`), **Perfis do projeto** (editor da seção `ai` do
-  `modbridge.project.json`: perfil padrão, endereço, rastro, e por perfil modelo, placa, preload, system, máx. tokens,
-  temperatura, think, prioridade, tokens por imagem/contexto, tempo máximo, chamadas/min e reserva; adicionar, remover,
-  salvar — grava só a seção `ai`, mantendo o resto do manifesto) e **Testar perfil** (pedido + "com print" / "com
-  contexto"; com sessão de jogo usa um `AiEnvironment` temporário, com reserva e rastro; sem sessão vai direto ao motor,
-  sem print/contexto/rastro).
+- **"IA e modelos"** (barra de ferramentas, barra de status, painel IA, bandeja): o único lugar da **IA padrão**
+  (`aiDefaultModel`). Uma página: motor (abrir, ligar, abrir junto), IA padrão com o teste (`modelo:padrao`; com sessão de jogo,
+  "com print" e "com a situação", reserva e rastro; sem sessão, direto ao motor), a IA própria dos painéis de criar, modelos
+  online, modelos do computador (Carregar — placa padrão/gpu:0/gpu:1/cpu, com progresso — e Descarregar) e, em Avançado, placas
+  com VRAM livre e o caminho do motor.
+- **IA deste projeto** (primeira linha de **Opções**, `Services/AiManifest.cs`): a opção `ai-model` do projeto ou, sem ela, o
+  modelo do perfil padrão. O resto do manifesto fica igual, e a primeira gravação guarda o arquivo de antes em
+  `.studio/modbridge.project.antes-ia.json` (nunca trocado nem apagado).
+- **Perfis de IA do código** (Opções › Avançado): editor da seção `ai` (perfil padrão, endereço, rastro, e por perfil modelo,
+  placa, preload, system, limites, chamadas/min e reserva), com teste por perfil.
+- **Qual IA responde** (`ai-choice.js`): a dos painéis de criar, se houver → a do projeto → a padrão → a do motor-llm. A dos painéis
+  fica em `localStorage` (`mb.agentModels`); as chaves antigas (`mb.mod`, `mb.coding`, `mb.blender`) são lidas uma vez e ficam.
+- **Painel Execução** (direita): começa fechado; a escolha fica em `mb.sidePanel`. Sozinho, só abre com mais de um jogo conectado e
+  nenhum escolhido.
 - **Explorador**: grupo **Cérebros** (`Cerebros/`, ícone próprio); **Novo arquivo** oferece **Cérebro** (`fs/newFile`
   kind `brain`, modelo do `ProjectTemplates`).
 - **Exemplos**: grupo `ia` ("IA local", depois de Mídia), 01–03 simples e 04+ complexos. Versões do mesmo exemplo
@@ -366,7 +371,9 @@ ModBridge.Studio/
     ├── css/themes.css, css/app.css, css/natives.css, css/learning.css, css/plans.css, css/open-with-ai.css
     └── js/ main.js rpc.js state.js util.js icons.js monaco-setup.js editor.js panels.js
            explorer.js session.js statusbar.js dialogs.js project.js commands.js games.js
-           ai.js (status da IA + diálogo "IA e modelos") ai-panel.js (painel IA: Chamadas, Cérebros e Memória)
+           ai.js (status da IA + diálogo "IA e modelos") ai-choice.js (qual IA responde, sem tela; testado com node --test)
+           project-ai.js (IA do projeto e dos painéis) ai-picker.js (o seletor de IA) ai-test.js (o teste)
+           ai-profiles.js (Perfis de IA do código) ai-panel.js (painel IA: Chamadas, Cérebros e Memória)
            natives.js (galeria Nativos, vincular, "Tornar este projeto seu?", painel Opções)
            open-with-ai.js ("Abrir com IA": ferramentas achadas, pedido inicial, "Atualizar arquivos de IA", abrir sozinho)
            learning-panel.js (painel Aprendizado: lista, abas, ritmo) learning-views.js (Agora, Decisões, Pesos,
@@ -481,6 +488,7 @@ tudo na mesma origem `https://studio.modbridge`).
 | Ctrl+S / Ctrl+Shift+S | Salvar / Salvar tudo |
 | Shift+Alt+F | Formatar documento |
 | F5 / Shift+F5 / Ctrl+Shift+F5 | Executar / Parar / Recarregar |
+| Ctrl+Alt+B | Abrir ou fechar o painel Execução |
 | Ctrl+N | Novo arquivo (por tipo) |
 | Ctrl+O | Abrir projeto |
 | Ctrl+Shift+N | Novo projeto |
@@ -596,6 +604,8 @@ Transporte: `window.chrome.webview.postMessage(obj)` → `CoreWebView2.WebMessag
 | `natives/fork` | — | `{project, nativeDirectory, copied:[rel], skipped:[rel], stateCopied}` — "Tornar este projeto seu": para a execução do projeto (F5 e segundo plano), copia estado e arquivos, troca `nativeRef` por `nativeOrigin` e reabre |
 | `project/options` | — | `ProjectOptionsDto` `{source:"native"\|"project"\|"none", nativeId, nativeTitle, options:[{key, label, type, default, choices:[{value, label}], help, min, max}], values:{chave: valor}, running}` (relê o manifesto; `type`: `string`\|`int`\|`double`\|`bool`\|`choice`\|`ai-model`\|`ai-voice`) |
 | `project/saveOptions` | `{values:{chave: valor\|null}}` | `ProjectOptionsDto` atualizado — grava `"optionValues"` (`null` = volta ao padrão); valor inválido ou opção desconhecida = erro com o motivo, nada gravado |
+| `project/ai` | — | `{model, source: option\|profile\|none, optionKey, others:[{name, model}]}` — a IA do projeto aberto (`model` vazio = a padrão) |
+| `project/saveAi` | `{model}` | o mesmo — grava na opção `ai-model` ou no perfil padrão; copia o manifesto antes da primeira vez |
 | `ai-files/update` | — | `AiFilesResultDto` `{status:"generated"\|"upToDate"\|"disabled", game, gameName, reason, written:[rel], kept:[rel], warnings:[texto]}` — "Atualizar arquivos de IA": regera tudo no projeto aberto (ponteiros editados continuam protegidos; avisos também no Console) |
 | `ai-tools/list` | — | `{tools:[{id, name, kind:"cli"\|"editor", found, path, acceptsPrompt, installUrl, description}], terminal:"wt"\|"cmd", projectDirectory, aiFilesEnabled, autoOpen: AiAutoOpenConfigDto\|null}` — ferramentas de IA no PATH (processo + usuário + máquina) e nas pastas de instalação conhecidas; `autoOpen` = `{project: id\|"none"\|null, global: id\|"", effective: id\|null, source:"project"\|"global"\|"none"}` (relê o manifesto) |
 | `ai-tools/open` | `{id, prompt?}` | `{tool, name, promptPassed, promptCopied, message, files: AiFilesResultDto\|null}` — garante os arquivos de IA em dia e abre a ferramenta na pasta do projeto (CLIs num terminal, editores com a pasta); `promptCopied`: o pedido não foi passado (o front-end deixa na área de transferência). Anota a abertura (projeto + ferramenta) nesta sessão do Studio |
@@ -648,7 +658,7 @@ Transporte: `window.chrome.webview.postMessage(obj)` → `CoreWebView2.WebMessag
 | `ai/acceptOnline` | `{textVersion}` | `AiOnlineStatusDto` — registra o aceite no motor (origem `modbridge-studio`) com a versão do texto mostrado |
 | `ai/revokeOnline` | — | `AiOnlineStatusDto` — revoga no motor (os pedidos online param na hora) |
 | `ai/profiles` | — | `AiProfilesDto` `{defaultProfile, address, trace, profiles:[AiProfileDto], fromProject, warning}` — a seção `ai` do manifesto do projeto aberto (relida do disco); sem projeto: o padrão, `fromProject` falso |
-| `ai/saveProfiles` | `AiProfilesDto` | `AiProfilesDto` — valida pelo `AiSettings.Parse` e grava só a propriedade `ai` do `modbridge.project.json` (as outras ficam, na mesma ordem); sem projeto = erro |
+| `ai/saveProfiles` | `AiProfilesDto` | `AiProfilesDto` — valida pelo `AiSettings.Parse` e grava só a propriedade `ai` do `modbridge.project.json` (as outras ficam, na mesma ordem; copia o manifesto antes da primeira vez); sem projeto = erro |
 | `ai/test` | `{profile, prompt, withScreen, withContext}` | `{text, profile, model, elapsedMs, outcome, error, traceId, note, consentRequired}` (`consentRequired`: modelo online sem o aceite) — com sessão: `AiEnvironment` temporário (fonte `studio:teste`, marca `teste`); sem sessão: direto no motor (sem print/contexto/rastro; `note` explica) |
 | `ai/trace` | `{max?}` | `AiCallDto[]` (as últimas, até 200; padrão 100; `provider`/`costUsd` nas chamadas a modelo online) |
 | `ai/clearTrace` | — | `null` |

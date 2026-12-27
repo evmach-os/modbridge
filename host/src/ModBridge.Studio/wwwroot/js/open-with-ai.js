@@ -20,30 +20,17 @@ import * as commands from './commands.js';
 const LAST_TOOL_KEY = 'modbridge.openWithAi.lastTool';
 const LAST_PROMPT_KEY = 'modbridge.openWithAi.lastPrompt';
 
-/** Ícone do botão (16x16, traço em currentColor, como os de icons.js): balão de conversa com faísca. */
+/** Ícone do item no menu "Criar com IA" (16x16, traço em currentColor, como os de icons.js): balão de conversa com faísca. */
 export const icon = '<svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h8a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H6l-3 2.5v-2.5h-.5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"/><path d="M12.8 1.2l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/><path d="M4.5 7h4"/></svg>';
 
 let opening = false;
 let autoOpenWired = false;
 
-/**
- * Botão da barra de ferramentas (criado com o toolButton do main.js), habilitado só com um projeto aberto. Também liga o
- * "abrir sozinho" ao abrir um projeto (evento projectOpened, emitido pelo project.js/natives.js).
- * @param {(icon: string, label: string|null, title: string, onClick: Function, extraClass?: string) => HTMLElement} toolButton
- */
-export function toolbarButton(toolButton) {
-  const button = toolButton(icon, 'Abrir com IA',
-    'Abrir com IA: abre o projeto no Claude Code, Copilot (VS Code), Cursor, Grok, Gemini ou Codex, com os arquivos de IA do ModBridge em dia',
-    () => openWithAiDialog());
-  const update = () => { button.disabled = !state.project; };
-  on('project', update);
-  update();
-  if (!autoOpenWired) {
-    autoOpenWired = true;
-    on('projectOpened', (info) => { autoOpenForProject(info); });
-  }
-
-  return button;
+/** Liga o "abrir sozinho" ao abrir um projeto (evento projectOpened, emitido pelo project.js/natives.js). */
+export function wireAutoOpen() {
+  if (autoOpenWired) return;
+  autoOpenWired = true;
+  on('projectOpened', (info) => { autoOpenForProject(info); });
 }
 
 // ---------------------------------------------------------------- abrir sozinho

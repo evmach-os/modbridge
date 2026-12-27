@@ -60,7 +60,7 @@ Um projeto é uma pasta com o manifesto `modbridge.project.json` e estas pastas:
 
 O manifesto guarda nome, descrição, versão do SDK, intervalo de tick (`tickMs`, padrão 50), a
 sessão (`session` vazio = a única conectada) e, opcionalmente, a seção `ai` com os perfis de IA local
-([IA.md §4](IA.md#4-perfis-ai-no-manifesto); editável pelo diálogo **IA e modelos**). Todos os `.cs` do projeto (menos `bin/`, `obj/`,
+([IA.md §4](IA.md#4-perfis-ai-no-manifesto); a IA do projeto se troca em **Opções**). Todos os `.cs` do projeto (menos `bin/`, `obj/`,
 `.state/` e `.studio/`) são compilados **juntos**, então qualquer arquivo enxerga os outros.
 
 ### Ações síncronas × assíncronas
@@ -195,16 +195,19 @@ funcionando.
 
 ## 5. Executar o projeto
 
-1. **Conectar ao bridge:** o Studio mostra o status da conexão (endereço configurável em
-   [Configurações](#8-configurações)).
-2. **Escolher a sessão:** a lista mostra as sessões conectadas (`mock-1`, `minecraft-1`...) e as
-   capacidades de cada uma. Com uma sessão só, ela é usada.
+O painel **Execução** (à direita) começa fechado e lembra se você o deixou aberto. Abra pelo botão no canto da barra de
+cima, por Ctrl+Alt+B ou clicando em **Bridge** ou **Ativo** na barra de status.
+
+1. **Conectar ao bridge:** é automático; a barra de status mostra a conexão. Para reconectar à mão: painel Execução ›
+   Avançado.
+2. **Escolher o jogo:** com um jogo só, ele é usado. Com vários e nenhum escolhido, o painel Execução abre sozinho com a
+   lista (`mock-1`, `minecraft-1`...).
 3. **Executar / Parar:** compila o projeto, carrega e chama `OnStart` dos scripts principais e
    `OnConnectedAsync` das conexões; parar chama `OnStop` e salva o estado em `<projeto>/.state/`.
 4. **Hot reload:** com o projeto rodando, salvar recompila e troca o código na hora, preservando o
    `ctx.State` de cada componente. **Erro de compilação** não derruba nada: a versão anterior
    continua rodando e os erros aparecem em Problemas e no Console.
-5. **Executar ação:** um botão lista as ações do projeto (`[Action]`) e roda a escolhida. Útil
+5. **Executar ação** (painel Execução): lista as ações do projeto (`[Action]`) e roda a escolhida. Útil
    para testar uma ação isolada (projete as ações para terem padrões razoáveis sem argumentos).
 
 Painéis:
@@ -230,16 +233,22 @@ O mesmo projeto também roda fora do Studio:
 
 O Studio mostra e controla a IA local ([IA.md](IA.md)); o motor (`MotorLLM.exe`) é opcional:
 
-- **Barra de status:** item **IA** com um ponto colorido e o modelo (ou "fechado"); o clique abre o painel **IA**.
+- **Barra de status:** item **IA** com um ponto colorido e o modelo (ou "fechado"); o clique abre **IA e modelos**.
 - **Painel IA:** as vistas **Chamadas** (o rastro de cada pedido: dá para ver exatamente o que foi ao modelo),
   **Cérebros** (iniciar, parar, acordar, "só registrar" — decide sem agir — e a última decisão) e **Memória** (abaixo).
-- **Diálogo IA e modelos** (menu e bandeja): status do motor, placas de vídeo (VRAM livre), modelos com
-  **Carregar** (placa `gpu:0`, `gpu:1` ou `cpu`) e **Descarregar**, editor de perfis (adicionar, remover e salvar
-  na seção `ai` do manifesto) e **Testar perfil**.
-- **Modelos online (opcional):** por padrão nada sai do computador. No diálogo **IA e modelos → Motor e modelos →
-  Modelos online**, "Ler e aceitar…" mostra o **texto do aceite que vem do motor-llm** (o mesmo da tela dele) e, se
+- **IA e modelos** (barra de cima, barra de status e bandeja) é o único lugar para ligar a IA, escolher a **IA padrão** e
+  testá-la. Também permite os modelos online e mostra os modelos do computador, com **Carregar** (placa `gpu:0`, `gpu:1` ou
+  `cpu`) e **Descarregar**. Placas e caminho do motor ficam em Avançado.
+- **IA de um projeto:** em **Opções**, a primeira linha é **IA deste projeto**. "A padrão" segue a de IA e modelos. Na
+  primeira troca, o Studio guarda o manifesto como era em `.studio/modbridge.project.antes-ia.json`.
+- **Criar mod, Programar e Blender** usam a IA do projeto e mostram qual é. Para usar outra só neles: IA e modelos › "Outra IA
+  para Criar mod, Programar e Blender".
+- **Perfis de IA do código** (Opções › Avançado): só para scripts que citam um perfil pelo nome, com instruções, limites e
+  reserva próprios (seção `ai` do manifesto).
+- **Modelos online (opcional):** por padrão nada sai do computador. Em **IA e modelos › Modelos online**,
+  "Ler e permitir…" mostra o **texto do aceite que vem do motor-llm** (o mesmo da tela dele) e, se
   você aceitar, registra **no motor** (que é quem guarda e confere o aceite, para todos os programas). Escolher um
-  modelo online (`provedor:modelo`) num perfil, no modelo padrão ou em "Usar como padrão" sem o aceite abre esse
+  modelo online (`provedor:modelo`) em qualquer lista de IA sem o aceite abre esse
   diálogo; recusar desfaz a escolha. Os modelos online aparecem com o **selo do provedor** e "dados saem do
   computador"; aceito, um deles pode ser o modelo padrão do ModBridge. **Revogar** corta na hora (e o padrão do
   ModBridge online volta ao padrão do motor). As chaves dos provedores ficam só na tela do motor. No painel IA →
@@ -416,8 +425,8 @@ Comece sem projeto: descreva o mod em português ("quero um vendedor de poções
 
 ### Programar com a IA do motor (painel Programar)
 
-O motor-llm também programa nos scripts do projeto aberto, com modelo local ou online. Escreva o pedido, escolha o perfil e, se
-quiser, outro modelo. A IA lê os arquivos, propõe as mudanças, compila com as mesmas regras do painel Problemas e corrige os
+O motor-llm também programa nos scripts do projeto aberto, com modelo local ou online. Escreva o pedido; a caixa
+mostra a IA em uso, com **Trocar…**. A IA lê os arquivos, propõe as mudanças, compila com as mesmas regras do painel Problemas e corrige os
 erros (até 5 vezes sozinha).
 
 - **Nada é gravado sozinho.** As mudanças aparecem em diff; "Aplicar tudo" ou "Aplicar este arquivo" grava, "Desfazer" volta o
@@ -627,10 +636,10 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Tema | claro ou escuro |
 | Tamanho da fonte | tamanho do texto do editor |
 | Projetos recentes | lista mantida pelo Studio |
-| Endereço do Control API | `pipe://nome` ou `tcp://host:porta` do bridge |
-| IA local (`aiEnabled`) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
-| Caminho do motor-llm (`motorLlmPath`) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
-| Abrir o motor com o Studio (`startMotorWithStudio`) | desligado (padrão) ou ligado |
+| Endereço do Control API (Avançado) | `pipe://nome` ou `tcp://host:porta` do bridge |
+| IA ligada (`aiEnabled`, em **IA e modelos**) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
+| Caminho do motor-llm (`motorLlmPath`, em **IA e modelos › Avançado**) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
+| Abrir o motor com o Studio (`startMotorWithStudio`, em **IA e modelos**) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |
 | Abrir uma ferramenta de IA ao abrir um projeto (`autoOpenAiTool`) | nenhuma (padrão), `claude`, `codex`, `gemini`, `grok`, `code` ou `cursor` — vale quando o projeto não define `"aiTools": { "autoOpen": ... }` ([seção 11](#11-arquivos-de-ia-e-abrir-com-ia)) |
 
@@ -669,7 +678,7 @@ com a lista; ou use **Projeto › Nativos** na barra de ferramentas (sem projeto
 Studio cria um projeto novo e o liga ao nativo). O manifesto do projeto ganha `"nativeRef": "<id>"` e:
 
 - o projeto passa a rodar o código do nativo (F5, segundo plano, painel IA — tudo igual a um projeto comum); `tickMs` e
-  as seções `ai`/`memory` vêm do nativo (uma seção `ai` salva pelo diálogo **IA e modelos** no seu projeto vale mais);
+  as seções `ai`/`memory` vêm do nativo (uma seção `ai` salva pelas **Opções** no seu projeto vale mais);
 - o Explorador mostra os arquivos do nativo com o selo **nativo**, só leitura, e uma faixa com **Tornar seu…**,
   **Opções…**, **Trocar…** e **Deixar de usar**;
 - a memória e o estado ficam na pasta de dados do ModBridge (`%LOCALAPPDATA%\ModBridge\nativos\<id>\.state`, ou
@@ -683,8 +692,8 @@ mantém só leitura (o Studio não pergunta de novo por alguns segundos). També
 **Tornar seu…** da faixa; **Novo arquivo** num projeto vinculado faz a mesma pergunta. Depois disso o projeto não
 atualiza mais com o ModBridge.
 
-**Opções (sem código):** o botão **Opções** (barra de ferramentas, cabeçalho do Explorador ou faixa do nativo) abre um
-formulário com as opções que o nativo (ou o seu manifesto, na lista `"options"`) declara — texto, número inteiro, número
+**Opções (sem código):** o botão **Opções** (barra de ferramentas, cabeçalho do Explorador ou faixa do nativo) existe em todo
+projeto. Traz a **IA deste projeto** e as opções que o nativo (ou o seu manifesto, na lista `"options"`) declara — texto, número inteiro, número
 decimal, liga/desliga ou lista — com a ajuda de cada uma, o padrão e **Voltar ao padrão**. Os valores ficam em
 `"optionValues"` do manifesto do **seu** projeto (o projeto continua vinculado). Com o projeto rodando, salvar recarrega
 o projeto com os valores novos. Nos scripts: `ctx.Options.Get<T>("chave")` ([SCRIPTS.md §11](SCRIPTS.md#11-opções-sem-código-ctxoptions-e-nativos)).
@@ -755,7 +764,7 @@ entrada `modbridge` das configs MCP (as outras entradas ficam como estão) e as 
 - Avisos (ponteiro editado, JSON inválido numa config MCP, entrada tirada do `.claude/settings.json`...) aparecem no
   painel **Console**.
 
-**Abrir com IA.** O botão **Abrir com IA** da barra de ferramentas (com um projeto aberto) lista as ferramentas
+**Abrir com IA.** **Criar com IA › Abrir com IA**, na barra de ferramentas (com um projeto aberto), lista as ferramentas
 encontradas no PATH — `claude` (Claude Code), `code` (VS Code + Copilot), `cursor`, `grok`, `gemini` e `codex` — e abre a
 escolhida **na pasta do projeto**: as de terminal no Windows Terminal (ou no Prompt de Comando, se ele não existir), os
 editores com a pasta. Antes de abrir, o Studio confere os arquivos de IA. O campo **"O que você quer fazer?"** é

@@ -99,6 +99,10 @@ select.input { padding: 2px 6px; }
   font-size: 11px; line-height: 16px; white-space: nowrap;
   background: var(--bg-elev2); color: var(--fg-muted);
 }
+/* O que é pouco usado fica recolhido aqui, com o mesmo jeito em todas as telas. */
+.more > summary { cursor: pointer; color: var(--link); }
+.more[open] { display: flex; flex-direction: column; gap: 8px; }
+.more[open] > summary { margin-bottom: 8px; }
 .badge.ok { background: rgba(63, 185, 80, 0.18); color: var(--success); }
 .badge.warn { background: rgba(204, 167, 0, 0.18); color: var(--warning); }
 .badge.simple { background: rgba(55, 148, 255, 0.18); color: var(--info); }
@@ -126,6 +130,11 @@ kbd {
   grid-template-columns: var(--explorer-w) 4px minmax(200px, 1fr) 4px var(--session-w);
   min-height: 0;
 }
+
+/* Painel Execução fechado (session.js). */
+#workbench.no-session { grid-template-columns: var(--explorer-w) 4px minmax(200px, 1fr); }
+#workbench.no-session > [data-split="session"],
+#workbench.no-session > #session-panel { display: none; }
 
 #center {
   display: grid;
@@ -169,7 +178,6 @@ kbd {
   background: var(--toolbar-bg); border-bottom: 1px solid var(--border);
 }
 /* Janela estreita: os botões ficam só com o ícone (o nome continua na dica). */
-@media (max-width: 1720px) { .tool-group.compact .tool-label { display: none; } }
 @media (max-width: 1100px) { .tool-group .tool-label { display: none; } }
 .brand { display: flex; align-items: center; gap: 6px; margin-right: 10px; }
 .brand-mark {
@@ -190,6 +198,7 @@ kbd {
   font: inherit; cursor: pointer; white-space: nowrap;
 }
 .tool:hover:not(:disabled) { background: var(--bg-hover); }
+.tool.active { background: var(--bg-selected); }
 .tool:disabled { opacity: 0.4; cursor: default; }
 .tool.run:not(:disabled) .tool-icon { color: #3fb950; }
 .tool.stop:not(:disabled) .tool-icon { color: var(--error); }
@@ -254,6 +263,11 @@ kbd {
 .recent-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
 .recent-row .icon-btn { visibility: hidden; }
 .recent-row:hover .icon-btn { visibility: visible; }
+.first-steps { display: flex; flex-direction: column; gap: 12px; margin: 0 0 20px; padding: 0; list-style: none; }
+.first-steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 10px; align-items: center; }
+.step-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1px solid var(--border-strong); border-radius: 50%; }
+.first-steps .done .step-mark { border-color: var(--success); color: var(--success); }
+.step-title { color: var(--fg-strong); }
 table.shortcuts { border-collapse: collapse; }
 table.shortcuts td { padding: 3px 12px 3px 0; }
 
@@ -262,7 +276,7 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 #bottom-panel { display: flex; flex-direction: column; min-height: 0; background: var(--bg); border-top: 1px solid var(--border); }
 .panel-tabs { display: flex; align-items: center; height: 32px; padding: 0 8px; flex: none; gap: 2px; }
 .panel-tab {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   height: 32px; padding: 0 10px;
   border: none; border-bottom: 1px solid transparent; background: none;
   color: var(--fg-muted); font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
@@ -603,15 +617,6 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 /* ---------------------------------------------------------------- IA local: diálogo "IA e modelos" */
 
 .ai-dialog { display: flex; flex-direction: column; gap: 10px; }
-.ai-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
-.ai-tab {
-  height: 30px; padding: 0 12px;
-  border: none; border-bottom: 2px solid transparent; background: none;
-  color: var(--fg-muted); font: inherit; cursor: pointer;
-}
-.ai-tab:hover { color: var(--fg); }
-.ai-tab.active { color: var(--fg-strong); border-bottom-color: var(--accent); }
-.ai-tab-body { min-height: 320px; }
 .ai-sections { display: flex; flex-direction: column; gap: 10px; }
 .ai-card {
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
@@ -621,6 +626,9 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 .ai-card.ai-loading, .ai-card.ai-idle { border-left-color: var(--warning); }
 .ai-card.ai-closed { border-left-color: var(--error); }
 .ai-card.ai-off { border-left-color: var(--border-strong); opacity: 0.85; }
+.ai-in-project { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; }
+.ai-in-project:empty { display: none; }
+.ai-test { display: flex; flex-direction: column; gap: 6px; }
 .ai-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--fg-muted); }
 .ai-dot.ready { background: var(--success); box-shadow: 0 0 6px var(--success); }
 .ai-dot.loading, .ai-dot.idle { background: var(--warning); }

@@ -26,6 +26,8 @@ internal sealed partial class StudioRpc
         _rpc.Handle<NativeForkResultDto>("natives/fork", ForkNativeAsync);
         _rpc.Handle<ProjectOptionsDto>("project/options", _ => Task.Run(() => GetProjectOptions()));
         _rpc.Handle<SaveOptionsParams, ProjectOptionsDto>("project/saveOptions", (p, _) => Task.Run(() => SaveProjectOptions(p)));
+        _rpc.Handle<ProjectAiDto>("project/ai", _ => Task.Run(() => GetProjectAi()));
+        _rpc.Handle<SaveProjectAiParams, ProjectAiDto>("project/saveAi", (p, _) => Task.Run(() => SaveProjectAi(p)));
     }
 
     /// <summary>
@@ -161,10 +163,32 @@ internal sealed partial class StudioRpc
                         $"Este projeto não tem opções (nem o nativo nem a lista \"options\" do {ScriptProject.ManifestFileName}).");
                 }
 
+                AiManifest.BackupOnce(project.ManifestPath);
                 project.SetOptionValues(p.Values ?? new Dictionary<string, JsonElement?>());
             },
             "Opções não salvas: ");
         return NativesService.GetOptions(project, IsProjectRunning(project.Directory));
+    }
+
+    /// <summary>A IA do projeto aberto (sem projeto: o padrão do ModBridge).</summary>
+    private ProjectAiDto GetProjectAi()
+    {
+        var project = _projects.Current;
+        if (project is null)
+        {
+            return new ProjectAiDto(string.Empty, "none", null, []);
+        }
+
+        project.ReloadManifest();
+        return AiManifest.Read(project);
+    }
+
+    /// <summary>Troca a IA do projeto aberto; com o projeto rodando, o ProjectHost recarrega sozinho.</summary>
+    private ProjectAiDto SaveProjectAi(SaveProjectAiParams p)
+    {
+        var (project, _) = RequireProject("Abra um projeto primeiro.");
+        ChangeManifest(project, () => AiManifest.Save(project, p.Model), "IA do projeto não salva: ");
+        return AiManifest.Read(project);
     }
 
     private (ScriptProject Project, string Root) RequireProject(string message)

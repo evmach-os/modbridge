@@ -445,7 +445,7 @@ internal sealed class TrayIcon : IDisposable
         _menu.Items.AddRange(new WinForms.ToolStripItem[]
         {
             new WinForms.ToolStripSeparator(),
-            new WinForms.ToolStripMenuItem("Diagnosticar…", null, (_, _) => _host.OpenDiagnostics()),
+            new WinForms.ToolStripMenuItem("Diagnóstico…", null, (_, _) => _host.OpenDiagnostics()),
             autostart,
             new WinForms.ToolStripSeparator(),
             exit,

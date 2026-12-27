@@ -1,7 +1,7 @@
 // Diálogos modais, menu de contexto e avisos (toasts).
 
 import * as rpc from './rpc.js';
-import { state, on } from './state.js';
+import { state, on, emit } from './state.js';
 import { icons, iconForKind } from './icons.js';
 import { h, clear, errorMessage, isIdentifier, toClassName, storageGet, storageSet, dirname, basename } from './util.js';
 
@@ -679,14 +679,11 @@ export async function settingsDialog({ focus = null } = {}) {
   const formatOnSave = h('input', { type: 'checkbox', checked: !!s.formatOnSave });
   const autoConnect = h('input', { type: 'checkbox', checked: !!s.autoConnect });
   const reopen = h('input', { type: 'checkbox', checked: !!s.reopenLastProject });
-  const address = h('input', { type: 'text', class: 'input', value: s.controlAddress || '', placeholder: 'automático (bridge do ModBridge; senão pipe://modbridge-control → tcp://127.0.0.1:47900)', spellcheck: false });
+  const address = h('input', { type: 'text', class: 'input', value: s.controlAddress || '', placeholder: 'automático', spellcheck: false });
   const autoRun = h('input', { type: 'checkbox', checked: s.autoRunActiveProject !== false });
   const closeToTray = h('input', { type: 'checkbox', checked: s.closeToTray !== false });
   const gameNotifications = h('input', { type: 'checkbox', checked: s.gameNotifications !== false });
   const startWithWindows = h('input', { type: 'checkbox', checked: !!s.startWithWindows });
-  const aiEnabled = h('input', { type: 'checkbox', checked: s.aiEnabled !== false });
-  const startMotor = h('input', { type: 'checkbox', checked: !!s.startMotorWithStudio });
-  const motorPath = h('input', { type: 'text', class: 'input', value: s.motorLlmPath || '', placeholder: 'detectado sozinho quando o MotorLLM.exe estiver aberto', spellcheck: false });
   // "Abrir com IA" sozinho ao abrir um projeto: as ferramentas vêm do .NET (ai-tools/list); sem a lista, só a atual.
   let aiTools = [];
   try {
@@ -711,13 +708,8 @@ export async function settingsDialog({ focus = null } = {}) {
     h('div', { class: 'row' },
       h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Tema' }), theme),
       h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Tamanho da fonte' }), fontSize)),
-    check(completion, 'Autocomplete e ajuda de assinatura', 'Desligado, nada disso roda (nem em segundo plano).'),
+    check(completion, 'Autocomplete e ajuda de assinatura'),
     check(formatOnSave, 'Formatar ao salvar (C#)'),
-    h('label', { class: 'field' },
-      h('span', { class: 'field-label', text: 'Endereço do Control API' }),
-      address,
-      h('span', { class: 'field-hint', text: 'pipe://nome ou tcp://host:porta. Vazio = automático (pipe → TCP).' })),
-    check(autoConnect, 'Conectar ao bridge ao abrir (e tentar de novo enquanto estiver fora)'),
     check(reopen, 'Reabrir o último projeto ao iniciar'),
     h('div', { class: 'field-label settings-group', text: 'Segundo plano e bandeja' }),
     check(autoRun, 'Rodar o projeto ativo automaticamente',
@@ -725,20 +717,21 @@ export async function settingsDialog({ focus = null } = {}) {
     check(closeToTray, 'Fechar para a bandeja', 'Fechar a janela só esconde o Studio; o bridge e o projeto ativo continuam. Para encerrar: Sair, no ícone da bandeja.'),
     check(gameNotifications, 'Notificações de jogo', 'Aviso da bandeja quando um jogo conecta ou desconecta.'),
     check(startWithWindows, 'Iniciar com o Windows', 'Abre o ModBridge na bandeja ao entrar no Windows (só para o seu usuário).'),
-    h('div', { class: 'field-label settings-group', text: 'IA local (motor-llm)' }),
-    check(aiEnabled, 'IA local ligada', 'Status do motor-llm na barra de status e na bandeja. Desligada, o ModBridge não consulta o motor (os scripts ainda podem usá-lo).'),
-    check(startMotor, 'Abrir o motor-llm junto com o ModBridge', 'Só se o caminho do motor for conhecido e ele ainda não estiver aberto.'),
-    h('label', { class: 'field' },
-      h('span', { class: 'field-label', text: 'Caminho do MotorLLM.exe' }),
-      motorPath,
-      h('span', { class: 'field-hint', text: 'Usado por "Abrir motor-llm". Vazio = o ModBridge guarda sozinho quando vê o motor rodando.' })),
+    h('div', { class: 'field-label settings-group', text: 'Criar com IA' }),
+    h('div', { class: 'field-hint' }, 'O motor e a IA padrão ficam em ',
+      h('button', { type: 'button', class: 'link-btn inline', text: 'IA e modelos', onclick: () => emit('openAiDialog') }), '.'),
     check(modCreation, 'Criar mod conversando', 'O painel "Criar mod": a IA pergunta, monta, ensaia no jogo simulado e corrige. Desligado, o painel some.'),
-    h('div', { class: 'field-label settings-group', text: 'Abrir com IA' }),
     h('label', { class: 'field' },
       h('span', { class: 'field-label', text: 'Abrir uma ferramenta de IA ao abrir um projeto' }),
       autoOpenAi,
-      h('span', { class: 'field-hint', text: 'Abre sozinha na pasta do projeto, como o botão "Abrir com IA" (uma vez por projeto em cada sessão do Studio; ao reabrir, pergunta antes). Vale quando o projeto não define a sua ("aiTools": { "autoOpen": ... } no manifesto, pela caixa do diálogo "Abrir com IA").' })),
-    h('div', { class: 'field-hint mono', text: `Arquivo: ${state.settingsPath || 'studio.json'}` }));
+      h('span', { class: 'field-hint', text: 'Como o "Abrir com IA", uma vez por projeto. Cada projeto pode ter a sua, no próprio "Abrir com IA".' })),
+    h('details', { class: 'more', open: !!s.controlAddress }, h('summary', { text: 'Avançado' }),
+      check(autoConnect, 'Conectar ao bridge ao abrir'),
+      h('label', { class: 'field' },
+        h('span', { class: 'field-label', text: 'Endereço do Control API' }),
+        address,
+        h('span', { class: 'field-hint', text: 'pipe://nome ou tcp://host:porta. Vazio = automático.' })),
+    h('div', { class: 'field-hint mono', text: `Arquivo: ${state.settingsPath || 'studio.json'}` })));
 
   return modal({
     title: 'Configurações',
@@ -759,8 +752,6 @@ export async function settingsDialog({ focus = null } = {}) {
           if (!Number.isFinite(size) || size < 10 || size > 32) return 'Tamanho da fonte: de 10 a 32.';
           const addr = address.value.trim();
           if (addr && !/^(pipe:\/\/[^\s]+|tcp:\/\/[^\s:]+:\d+)$/i.test(addr)) return 'Endereço inválido: use pipe://nome ou tcp://host:porta.';
-          const exe = motorPath.value.trim().replace(/^"|"$/g, '');
-          if (exe && !/\.exe$/i.test(exe)) return 'Caminho do motor-llm: informe o MotorLLM.exe (ou deixe vazio).';
           return true;
         },
         value: () => ({
@@ -775,14 +766,8 @@ export async function settingsDialog({ focus = null } = {}) {
           closeToTray: closeToTray.checked,
           gameNotifications: gameNotifications.checked,
           startWithWindows: startWithWindows.checked,
-          aiEnabled: aiEnabled.checked,
-          startMotorWithStudio: startMotor.checked,
           modCreationEnabled: modCreation.checked,
           autoOpenAiTool: autoOpenAi.value,
-          // Só manda o caminho se mudou (um caminho antigo que sumiu não impede salvar o resto).
-          motorLlmPath: motorPath.value.trim().replace(/^"|"$/g, '') !== (s.motorLlmPath || '')
-            ? motorPath.value.trim().replace(/^"|"$/g, '')
-            : undefined,
         }),
       },
       { label: 'Cancelar', value: null },

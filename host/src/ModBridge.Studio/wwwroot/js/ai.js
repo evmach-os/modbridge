@@ -1,15 +1,17 @@
-// IA local (motor-llm): status (notificações ai/status e ai/loadProgress) e o diálogo "IA e modelos" — motor
-// (abrir, ligar/desligar), placas com VRAM livre, modelos com Carregar (placa) / Descarregar e progresso, modelos
-// online (aceite registrado NO MOTOR, com o texto dele: ai/online, ai/acceptOnline, ai/revokeOnline), editor dos
-// perfis da seção "ai" do modbridge.project.json e "Testar perfil".
+// IA (motor-llm): status (notificações ai/status e ai/loadProgress), o aceite dos modelos online (registrado NO MOTOR, com o texto
+// dele: ai/online, ai/acceptOnline, ai/revokeOnline) e o diálogo "IA e modelos", o único lugar em que a IA padrão se escolhe e se
+// testa. A IA de um projeto fica nas Opções dele (natives.js); os perfis que o código cita, em ai-profiles.js.
 
 import * as rpc from './rpc.js';
 import { state, emit, on } from './state.js';
 import { icons } from './icons.js';
 import { h, clear, errorMessage } from './util.js';
 import * as dialogs from './dialogs.js';
-import * as editor from './editor.js';
 import * as commands from './commands.js';
+import * as projectAi from './project-ai.js';
+import { modelPicker } from './ai-picker.js';
+import { testBox } from './ai-test.js';
+import { AGENT_PANELS, commonAgentModel } from './ai-choice.js';
 
 const MODEL_STATE_LABEL = {
   Desconhecida: 'desconhecido',
@@ -38,8 +40,6 @@ const PROVIDER_NAMES = {
 /** Aviso curto que acompanha todo modelo online. */
 export const ONLINE_NOTICE = 'dados saem do computador';
 
-const IMAGE_TOKENS = [70, 140, 280, 560, 1120];
-const DEFAULT_PROFILE = 'padrao';
 
 /** Rótulo da situação de um modelo (nome do enum do motor → texto). */
 export function modelStateLabel(name) {
@@ -88,12 +88,12 @@ export function defaultModelSetting() {
   return String((state.settings && state.settings.aiDefaultModel) || '').trim();
 }
 
-/** Texto do item "Padrão do ModBridge (…)" das listas de modelo (opções ai-model): o modelo que ele usa agora. */
+/** Texto da escolha vazia da IA de um projeto ("A padrão (…)"): o modelo que ele usa agora. */
 export function defaultModelLabel(status = state.ai) {
   const chosen = defaultModelSetting();
-  if (chosen) return `Padrão do ModBridge (${chosen})`;
+  if (chosen) return `A padrão (${chosen})`;
   const motor = status && status.defaultModel;
-  return motor ? `Padrão do ModBridge (padrão do motor: ${motor})` : 'Padrão do ModBridge (o padrão do motor-llm)';
+  return motor ? `A padrão (${motor})` : 'A padrão do motor-llm';
 }
 
 /** Rótulo de um modelo do motor nas listas: nome + situação (carregado, carregando...) e se é o padrão. */
@@ -350,469 +350,180 @@ export async function refreshStatus() {
   }
 }
 
-// ---------------------------------------------------------------- perfis (ai/profiles)
-
-function emptyProfile(name) {
-  return {
-    name,
-    model: '',
-    device: null,
-    preload: false,
-    system: '',
-    maxTokens: null,
-    temperature: null,
-    think: null,
-    priority: 0,
-    imageTokens: 140,
-    contextTokens: 600,
-    conversationTokens: 8192,
-    fallback: [],
-    timeoutMs: 20000,
-    maxCallsPerMinute: 0,
-  };
-}
-
-function normalizeProfiles(dto) {
-  const list = ((dto && dto.profiles) || []).map((p) => ({ ...emptyProfile(p.name), ...p, fallback: [...(p.fallback || [])] }));
-  if (!list.some((p) => p.name === DEFAULT_PROFILE)) list.unshift(emptyProfile(DEFAULT_PROFILE));
-  return {
-    defaultProfile: (dto && dto.defaultProfile) || DEFAULT_PROFILE,
-    address: (dto && dto.address) || '',
-    trace: !dto || dto.trace !== false,
-    fromProject: !!(dto && dto.fromProject),
-    warning: (dto && dto.warning) || '',
-    profiles: list,
-  };
-}
-
-/** Perfil → formato do ai/saveProfiles (inteiros sempre números: o .NET não aceita nulo neles). */
-function serializeProfile(p) {
-  const int = (value, fallback) => {
-    const n = Number.parseInt(value, 10);
-    return Number.isFinite(n) ? n : fallback;
-  };
-  const optionalInt = (value) => {
-    if (value === null || value === undefined || String(value).trim() === '') return null;
-    const n = Number.parseInt(value, 10);
-    return Number.isFinite(n) ? n : null;
-  };
-  const optionalFloat = (value) => {
-    if (value === null || value === undefined || String(value).trim() === '') return null;
-    const n = Number.parseFloat(String(value).replace(',', '.'));
-    return Number.isFinite(n) ? n : null;
-  };
-
-  return {
-    name: (p.name || '').trim(),
-    model: (p.model || '').trim(),
-    device: p.device || null,
-    preload: !!p.preload,
-    system: p.system || '',
-    maxTokens: optionalInt(p.maxTokens),
-    temperature: optionalFloat(p.temperature),
-    think: p.think === true || p.think === false ? p.think : null,
-    priority: int(p.priority, 0),
-    imageTokens: int(p.imageTokens, 140),
-    contextTokens: int(p.contextTokens, 600),
-    conversationTokens: int(p.conversationTokens, 8192),
-    fallback: (p.fallback || []).map((f) => String(f).trim()).filter(Boolean),
-    timeoutMs: int(p.timeoutMs, 20000),
-    maxCallsPerMinute: int(p.maxCallsPerMinute, 0),
-  };
-}
-
 // ---------------------------------------------------------------- diálogo "IA e modelos"
 
 let dialogOpen = false;
 
-/** Abre o diálogo "IA e modelos" (um só por vez). tab: motor | profiles | test. */
-export async function openAiDialog(initialTab = 'motor') {
+/** Texto da escolha vazia do seletor da IA padrão. */
+function motorDefaultText() {
+  const name = state.ai && state.ai.defaultModel;
+  return name ? `A padrão do motor-llm (${name})` : 'A padrão do motor-llm';
+}
+
+/** "IA e modelos": o único lugar para ligar, escolher a padrão, testar, permitir as online e carregar modelos. Um por vez. */
+export async function openAiDialog() {
   if (dialogOpen) return;
   dialogOpen = true;
 
-  let tab = initialTab;
-  let closeDialog = null;
-  const tabBar = h('div', { class: 'ai-tabs', attrs: { role: 'tablist' } });
-  const body = h('div', { class: 'ai-tab-body' });
-  const root = h('div', { class: 'ai-dialog' }, tabBar, body);
-
-  // estado do diálogo
+  let closeDialog = () => {};
   const devices = new Map(); // modelo → placa escolhida
   const busy = new Set(); // modelos com pedido em andamento
-  let profiles = null;
-  let profilesError = '';
-  let selectedName = null;
-  let profilesDirty = false;
-  let profilesBusy = false;
-  const test = {
-    profile: '',
-    prompt: 'Descreva em uma frase o que um jogador deveria fazer agora.',
-    withScreen: false,
-    withContext: false,
-    running: false,
-    result: null,
-    error: '',
-  };
+  const status = h('div');
+  const project = h('div', { class: 'ai-in-project' });
+  const online = h('div');
+  const models = h('div', { class: 'ai-sections' });
+  const technical = h('div', { class: 'ai-sections' });
 
-  const TABS = [
-    ['motor', 'Motor e modelos'],
-    ['profiles', 'Perfis do projeto'],
-    ['test', 'Testar perfil'],
-  ];
+  // ---------------------------------------------------------------- motor
 
-  const renderTabs = () => {
-    clear(tabBar);
-    for (const [id, label] of TABS) {
-      tabBar.appendChild(h('button', {
-        type: 'button',
-        class: `ai-tab${tab === id ? ' active' : ''}`,
-        attrs: { role: 'tab', 'aria-selected': tab === id ? 'true' : 'false' },
-        text: label + (id === 'profiles' && profilesDirty ? ' ●' : ''),
-        onclick: () => {
-          tab = id;
-          render();
-        },
-      }));
-    }
-  };
-
-  const render = () => {
-    renderTabs();
-    clear(body);
-    if (tab === 'profiles') body.appendChild(renderProfiles());
-    else if (tab === 'test') body.appendChild(renderTest());
-    else body.appendChild(renderMotor());
-  };
-
-  // ---------------------------------------------------------------- motor, placas, modelos
-
-  const renderMotor = () => {
+  const renderStatus = () => {
     const s = state.ai;
     const short = shortStatus(s);
-    const enabled = state.settings.aiEnabled !== false;
-    const wrap = h('div', { class: 'ai-sections' });
-
-    const details = [];
-    if (s && s.available) {
-      if (s.motorVersion) details.push(`versão ${s.motorVersion}`);
-      if (s.address) details.push(s.address);
-      details.push(`${s.sessions} sessão(ões)`);
-      details.push(`${s.queued} na fila`);
-    } else if (s && s.address) {
-      details.push(s.address);
-    }
-
-    const aiEnabled = h('input', {
+    const enabled = h('input', {
       type: 'checkbox',
-      checked: enabled,
+      checked: state.settings.aiEnabled !== false,
       onchange: async () => {
-        const updated = await commands.updateSettings({ aiEnabled: aiEnabled.checked });
-        if (updated) await refreshStatus();
-        render();
+        if (await commands.updateSettings({ aiEnabled: enabled.checked })) await refreshStatus();
       },
     });
     const startWith = h('input', {
       type: 'checkbox',
       checked: !!state.settings.startMotorWithStudio,
-      onchange: async () => {
-        await commands.updateSettings({ startMotorWithStudio: startWith.checked });
-        render();
-      },
+      onchange: () => commands.updateSettings({ startMotorWithStudio: startWith.checked }),
     });
-
-    wrap.appendChild(h('div', { class: `ai-card ai-${short.kind}` },
+    const closed = !!s && s.enabled && !s.available;
+    clear(status);
+    status.appendChild(h('div', { class: `ai-card ai-${short.kind}` },
       h('div', { class: 'game-head' },
         h('span', { class: `ai-dot ${short.kind}` }),
-        h('span', { class: 'game-name', text: 'Motor de IA local (motor-llm)' }),
+        h('span', { class: 'game-name', text: 'motor-llm' }),
         h('span', { class: `badge ${short.kind === 'ready' ? 'ok' : short.kind === 'off' ? '' : 'warn'}`, text: short.text })),
-      h('div', { class: 'game-message', text: s ? s.summary : 'Consultando o motor…' }),
-      details.length ? h('div', { class: 'muted small', text: details.join(' · ') }) : null,
       h('div', {
-        class: 'muted small mono ellipsis',
-        text: s && s.motorPath ? `Executável: ${s.motorPath}` : 'Executável: desconhecido (abra o MotorLLM.exe uma vez; o ModBridge guarda o caminho).',
-        title: (s && s.motorPath) || '',
+        class: 'game-message',
+        text: closed
+          ? s.canStartMotor
+            ? 'O programa que roda a IA está fechado. Abra-o para ver os modelos.'
+            : 'O programa que roda a IA está fechado. Abra o MotorLLM.exe uma vez: o ModBridge guarda onde ele fica.'
+          : 'O programa que roda a IA neste computador. Baixar modelos, chaves e vozes ficam na tela dele.',
       }),
+      closed ? h('div', { class: 'row gap' },
+        h('button', { type: 'button', class: 'btn small primary', text: 'Abrir motor-llm', disabled: !s.canStartMotor, title: s.motorPath || '', onclick: startMotor }),
+        h('button', { type: 'button', class: 'btn small', text: 'Procurar de novo', onclick: refreshStatus })) : null,
       h('div', { class: 'row gap wrap' },
-        s && !s.available
-          ? h('button', {
-            type: 'button',
-            class: 'btn small primary',
-            text: 'Abrir motor-llm',
-            disabled: !s.canStartMotor,
-            title: s.canStartMotor ? s.motorPath : 'Caminho do motor desconhecido (Configurações → IA local).',
-            onclick: async () => {
-              await startMotor();
-              render();
-            },
-          })
-          : null,
-        h('button', {
-          type: 'button',
-          class: 'btn small',
-          text: 'Atualizar',
-          disabled: !enabled,
-          onclick: async () => {
-            await refreshStatus();
-            render();
-          },
-        })),
-      h('label', { class: 'check inline' }, aiEnabled, h('span', { text: 'IA local ligada (status na barra e na bandeja)' })),
-      h('label', { class: 'check inline' }, startWith, h('span', { text: 'Abrir o motor-llm junto com o ModBridge' }))));
-
-    wrap.appendChild(defaultModelSection(s));
-    if (enabled && s && s.available) wrap.appendChild(onlineSection());
-
-    if (!enabled) {
-      wrap.appendChild(h('div', { class: 'empty', text: 'IA local desligada: o ModBridge não consulta o motor-llm. Ligue acima para ver as placas e os modelos.' }));
-      return wrap;
-    }
-
-    if (!s || !s.available) {
-      wrap.appendChild(h('div', { class: 'empty', text: 'Motor-llm fechado. Abra o MotorLLM.exe (botão acima) para ver as placas e os modelos. Sem ele, os scripts usam a reserva (Fallback / ...OrDefault).' }));
-      return wrap;
-    }
-
-    // placas
-    wrap.appendChild(h('div', { class: 'field-label', text: 'Placas de vídeo' }));
-    const gpus = s.gpus || [];
-    if (!gpus.length) {
-      wrap.appendChild(h('div', { class: 'field-hint', text: 'O motor não informou placas (só CPU?).' }));
-    } else {
-      const grid = h('div', { class: 'ai-gpus' });
-      for (const g of gpus) {
-        const total = Number(g.vramTotal) || 0;
-        const free = Number(g.vramFree) || 0;
-        const usedPct = total > 0 ? Math.round(((total - free) / total) * 100) : 0;
-        grid.appendChild(h('div', { class: 'ai-gpu' },
-          h('div', { class: 'row' },
-            h('span', { class: 'ai-gpu-icon', html: icons.chip }),
-            h('span', { class: 'game-target-name ellipsis grow', text: `gpu:${g.index} — ${g.name}`, title: g.name })),
-          h('div', { class: 'ai-bar', title: `${usedPct}% em uso` }, h('div', { class: 'ai-bar-fill', style: { width: `${usedPct}%` } })),
-          h('div', { class: 'muted small', text: `${formatBytes(free)} livres de ${formatBytes(total)}` })));
-      }
-
-      wrap.appendChild(grid);
-    }
-
-    // modelos
-    wrap.appendChild(h('div', { class: 'field-label', text: 'Modelos' }));
-    const models = s.models || [];
-    if (!models.length) {
-      wrap.appendChild(h('div', { class: 'field-hint', text: 'O motor não conhece nenhum modelo (veja a configuração do motor-llm).' }));
-      return wrap;
-    }
-
-    const table = h('div', { class: 'ai-models' },
-      h('div', { class: 'ai-model ai-model-head' },
-        h('span', { text: 'Modelo' }), h('span', { text: 'Situação' }), h('span', { text: 'Aceita' }),
-        h('span', { text: 'Memória' }), h('span', { text: '' })));
-    for (const m of models) table.appendChild(isOnlineModel(m) ? onlineModelRow(m) : modelRow(m, gpus));
-    wrap.appendChild(table);
-    wrap.appendChild(h('div', { class: 'field-hint', text: 'Carregar deixa o modelo pronto na placa escolhida (VRAM) ou na CPU (RAM); Descarregar libera a memória. Perfis com "preload" carregam sozinhos quando o projeto começa. Modelos online (só com o aceite) rodam no provedor: não ocupam placa nem memória daqui.' }));
-    return wrap;
+        h('label', { class: 'check inline' }, enabled, h('span', { text: 'IA ligada' })),
+        h('label', { class: 'check inline' }, startWith, h('span', { text: 'Abrir o motor-llm junto com o ModBridge' })))));
   };
 
-  // Modelo de IA padrão do ModBridge (aiDefaultModel do studio.json): vale para todo perfil sem modelo e para as
-  // opções "ai-model" deixadas no padrão, em todos os projetos (o .NET aplica ao processo: AiMotors.DefaultModel).
-  const OTHER_MODEL = '__outro__';
-  let savingDefault = false;
+  // ---------------------------------------------------------------- a padrão, a do projeto e a dos painéis de criar
 
-  const saveDefaultModel = async (value) => {
-    savingDefault = true;
-    render();
-    try {
+  const standard = modelPicker({
+    value: defaultModelSetting(),
+    first: motorDefaultText,
+    label: 'IA padrão',
+    onChange: async (value) => {
       const updated = await commands.updateSettings({ aiDefaultModel: value });
-      if (updated) {
-        dialogs.toast(updated.aiDefaultModel
-          ? `Modelo de IA padrão do ModBridge: ${updated.aiDefaultModel}.`
-          : 'Modelo de IA padrão do ModBridge: o padrão do motor-llm.', 'success');
-      }
-    } finally {
-      savingDefault = false;
-      if (dialogOpen) render();
-    }
-  };
-
-  const defaultModelSection = (s) => {
-    const chosen = defaultModelSetting();
-    const available = !!(s && s.available);
-    const models = (available && s.models) || [];
-    const known = models.some((m) => sameModel(m.name, chosen));
-    const motorDefault = s && s.defaultModel;
-    const select = h('select', {
-      class: 'input',
-      disabled: savingDefault,
-      onchange: async () => {
-        let value = select.value;
-        if (value === OTHER_MODEL) {
-          const typed = await dialogs.promptDialog({
-            title: 'Modelo de IA padrão do ModBridge',
-            label: 'Nome do modelo no motor-llm (como aparece na lista de modelos; online: provedor:modelo)',
-            value: chosen,
-            placeholder: 'ex.: gemma-4-E4B-it ou anthropic:claude-haiku-5-5',
-            validate: (v) => (v.length > 200 ? 'Nome longo demais (máximo 200 caracteres).' : null),
-          });
-          if (typed === null || typed === undefined) {
-            render();
-            return;
-          }
-
-          value = typed;
-        }
-
-        value = value.trim();
-        if (value === chosen) return;
-        if (isOnlineName(value) && !(await ensureOnlineConsent(value))) {
-          render();
-          return;
-        }
-
-        await saveDefaultModel(value);
-      },
+      standard.set(defaultModelSetting());
+      if (updated) dialogs.toast(value ? `IA padrão: ${value}.` : 'IA padrão: a do motor-llm.', 'success');
     },
-    h('option', { value: '', text: motorDefault ? `Padrão do motor-llm (${motorDefault})` : 'Padrão do motor-llm', selected: !chosen }),
-    models.map((m) => h('option', { value: m.name, text: modelChoiceLabel(m), selected: sameModel(m.name, chosen) })),
-    chosen && !known
-      ? h('option', { value: chosen, text: `${chosen} (${available ? 'o motor não tem este modelo' : 'motor fechado'})`, selected: true })
-      : null,
-    h('option', { value: OTHER_MODEL, text: 'Outro (digitar o nome)…' }));
+  });
+  const test = testBox({ profile: () => 'modelo:padrao', close: () => closeDialog(null), label: 'Testar a padrão' });
 
-    return h('div', { class: 'ai-card' },
-      h('label', { class: 'field' },
-        h('span', { class: 'field-label', text: 'Modelo de IA padrão do ModBridge' }),
-        select,
-        h('span', {
-          class: 'field-hint',
-          text: 'Vale para todo perfil sem modelo (o "padrao") e para as opções "Modelo de IA" deixadas em "Padrão do ModBridge", '
-            + 'em todos os projetos — também nos que estão rodando, a partir do próximo pedido. "Padrão do motor-llm" = o escolhido no motor, em Configurações › Modelos padrão. Um modelo escolhido aqui vale só para o ModBridge e vem antes daquele. '
-            + 'Um modelo online só pode ser o padrão depois do aceite (os dados saem do computador); revogar volta para o padrão do motor.',
-        })),
-      isOnlineName(chosen) ? h('div', { class: 'row gap' }, onlineBadge(chosen)) : null,
-      chosen && available && !known
-        ? h('div', { class: 'error-text small', text: `O motor-llm não tem o modelo "${chosen}": os pedidos sem modelo vão falhar até ele existir no motor (ou escolha outro).` })
-        : null);
+  const EACH = 'Cada painel com a sua';
+  const agentHost = h('div');
+  const agentNote = h('span', { class: 'field-hint' });
+  let agents = null;
+  const renderAgents = () => {
+    if (agents) agents.dispose();
+    const saved = projectAi.agentModels();
+    const common = commonAgentModel(saved);
+    agents = modelPicker({
+      value: common || '',
+      first: () => (common === null ? EACH : 'A mesma do projeto'),
+      label: 'IA para criar e programar',
+      onChange: (value) => {
+        projectAi.setAgentModel(value);
+        renderAgents();
+      },
+    });
+    clear(agentHost);
+    agentHost.append(agents.el);
+    if (common === null) {
+      agentHost.append(h('button', { type: 'button', class: 'link-btn', text: 'Usar a do projeto nos três', onclick: () => { projectAi.setAgentModel(''); renderAgents(); } }));
+    }
+
+    agentNote.textContent = common === null
+      ? Object.entries(AGENT_PANELS).map(([key, name]) => `${name}: ${saved[key] || 'a do projeto'}`).join(' · ')
+      : 'Um modelo maior costuma errar menos ao escrever código. O jogo continua com a IA do projeto.';
+    return common !== '';
+  };
+  const agentOpen = renderAgents();
+
+  const renderProject = () => {
+    clear(project);
+    if (!state.project) return;
+    const { model, from } = projectAi.modelInUse();
+    project.append(
+      h('span', { text: from === 'project' ? `O projeto "${state.project.name}" usa outra: ${model}.` : `O projeto "${state.project.name}" usa a padrão.` }),
+      h('button', { type: 'button', class: 'link-btn', text: 'Trocar neste projeto…', onclick: () => { closeDialog(null); commands.openOptions(); } }));
   };
 
-  // Modelos online (opcional): o aceite mora no motor (ai/online); o Studio mostra o texto dele e registra a decisão.
+  // ---------------------------------------------------------------- modelos online
+
   let onlineBusy = false;
-
-  const useAsDefault = async (name) => {
-    if (!(await ensureOnlineConsent(name))) return;
-    await saveDefaultModel(name);
-  };
-
-  const onlineSection = () => {
+  const renderOnline = () => {
+    clear(online);
     const st = state.aiOnline;
-    const card = h('div', { class: 'ai-card ai-online' },
+    if (!(state.ai && state.ai.available) || !st || !st.supported) return;
+    const act = (work) => async () => {
+      onlineBusy = true;
+      renderOnline();
+      try {
+        await work();
+      } finally {
+        onlineBusy = false;
+        renderOnline();
+      }
+    };
+    const when = st.accepted && st.acceptedAt ? ` Permitido em ${new Date(st.acceptedAt).toLocaleDateString('pt-BR')}.` : '';
+    online.append(h('div', { class: 'ai-card ai-online' },
       h('div', { class: 'game-head' },
         h('span', { class: 'game-name', text: 'Modelos online (opcional)' }),
-        st && st.supported
-          ? h('span', { class: `badge ${st.accepted ? 'warn' : ''}`, text: st.accepted ? 'permitidos — dados saem do computador' : 'não permitidos' })
-          : null));
-    if (!st) {
-      card.appendChild(h('div', { class: 'muted small', text: 'Consultando o motor…' }));
-      return card;
-    }
-
-    if (!st.supported) {
-      card.appendChild(h('div', { class: 'muted small', text: st.error || 'Este motor-llm não tem modelos online.' }));
-      return card;
-    }
-
-    card.appendChild(h('div', {
-      class: 'game-message',
-      text: 'Por padrão nada sai do computador: a IA roda no motor-llm, nesta máquina. Com o seu aceite (registrado no motor), '
-        + 'perfis e o modelo padrão podem usar APIs externas — Claude, GPT, Grok, Gemini, DeepSeek e outros — com o nome provedor:modelo. '
-        + 'Os pedidos (mensagens, prints e contexto do jogo) vão para o provedor, que tem a política dele, e o custo é seu.',
-    }));
-    if (st.accepted) {
-      const when = st.acceptedAt ? new Date(st.acceptedAt).toLocaleString('pt-BR') : '';
-      const by = st.acceptedBy === 'painel' ? 'na tela do motor' : st.acceptedBy ? `por ${st.acceptedBy}` : '';
-      card.appendChild(h('div', { class: 'muted small', text: `Aceito${when ? ' em ' + when : ''}${by ? ' ' + by : ''} (texto versão ${st.textVersion}).` }));
-    }
-
-    card.appendChild(h('div', { class: 'row gap wrap' },
-      st.accepted
-        ? h('button', {
-          type: 'button',
-          class: 'btn small danger',
-          text: onlineBusy ? 'Aguarde…' : 'Revogar',
-          disabled: onlineBusy,
-          title: 'Para os pedidos online na hora (no motor, para todos os programas) e nada mais sai do computador.',
-          onclick: async () => {
-            onlineBusy = true;
-            render();
-            try { await revokeOnlineConsent(); } finally { onlineBusy = false; if (dialogOpen) render(); }
-          },
-        })
-        : h('button', {
-          type: 'button',
-          class: 'btn small primary',
-          text: onlineBusy ? 'Aguarde…' : 'Ler e aceitar…',
-          disabled: onlineBusy,
-          onclick: async () => {
-            onlineBusy = true;
-            render();
-            try { await openConsentDialog(); } finally { onlineBusy = false; if (dialogOpen) render(); }
-          },
-        })));
-
-    // provedores: se há chave (configurada só na tela do motor) e os recomendados
-    const providers = st.providers || [];
-    if (providers.length) {
-      const list = h('div', { class: 'ai-online-providers' });
-      for (const p of providers) {
-        list.appendChild(h('div', { class: 'ai-online-provider' },
-          h('span', { class: 'ai-online-name', text: p.name || p.id }),
-          h('span', {
-            class: `badge ${p.hasKey ? 'ok' : ''}`,
-            text: p.hasKey ? 'chave configurada' : 'sem chave',
-            title: p.hasKey ? 'A chave fica no motor (nunca passa pelo ModBridge).' : 'Configure a chave na tela do motor-llm (Modelos › Online › Provedores).',
-          }),
-          h('span', { class: 'row gap wrap' }, (p.recommended || []).map((name) => h('button', {
-            type: 'button',
-            class: `btn small chip${sameModel(name, defaultModelSetting()) ? ' active' : ''}`,
-            text: name,
-            disabled: !st.accepted || !p.hasKey || savingDefault,
-            title: !st.accepted
-              ? 'Aceite os modelos online para usar.'
-              : !p.hasKey ? 'Sem chave deste provedor no motor.' : `Usar ${name} como modelo padrão do ModBridge (${ONLINE_NOTICE}).`,
-            onclick: () => useAsDefault(name),
-          })))));
-      }
-
-      card.appendChild(list);
-      card.appendChild(h('div', {
-        class: 'field-hint',
-        text: 'As chaves e a lista dos modelos de cada provedor ficam na tela do motor-llm. Num perfil, escreva o modelo como provedor:modelo e '
-          + 'ponha um perfil local na reserva: sem o aceite, sem chave ou com o provedor fora, a reserva responde.',
-      }));
-    }
-
-    return card;
+        h('span', { class: `badge ${st.accepted ? 'warn' : ''}`, text: st.accepted ? ONLINE_NOTICE : 'não permitidos' })),
+      h('div', {
+        class: 'game-message',
+        text: `Claude, GPT, Gemini e outros. Mensagens, prints e contexto do jogo vão para o provedor, e o custo é seu.${when}`,
+      }),
+      h('div', { class: 'ai-online-providers' }, (st.providers || []).map((p) => h('div', { class: 'ai-online-provider' },
+        h('span', { class: 'ai-online-name', text: p.name || p.id }),
+        h('span', { class: `badge ${p.hasKey ? 'ok' : ''}`, text: p.hasKey ? 'com chave' : 'sem chave' })))),
+      h('div', { class: 'field-hint', text: 'As chaves ficam na tela do motor-llm e nunca passam pelo ModBridge.' }),
+      h('div', { class: 'row' }, st.accepted
+        ? h('button', { type: 'button', class: 'btn small danger', text: 'Revogar', disabled: onlineBusy, onclick: act(revokeOnlineConsent) })
+        : h('button', { type: 'button', class: 'btn small', text: 'Ler e permitir…', disabled: onlineBusy, onclick: act(() => openConsentDialog()) }))));
   };
 
-  const onlineModelRow = (m) => {
-    const isModBridgeDefault = sameModel(m.name, defaultModelSetting());
-    return h('div', { class: `ai-model online${m.state === 'Erro' ? ' error' : ''}` },
-      h('span', { class: 'ai-model-name' },
-        h('span', { class: 'ellipsis', text: m.name, title: m.name }),
-        m.isDefault ? h('span', { class: 'badge simple', text: 'padrão do motor' }) : null,
-        isModBridgeDefault ? h('span', { class: 'badge simple', text: 'padrão do ModBridge' }) : null),
-      h('span', null, onlineBadge(m), m.error ? h('div', { class: 'error-text small', text: m.error }) : null),
-      h('span', { class: 'muted small', text: [m.image ? 'imagem' : null, m.json ? 'JSON' : null, m.tools ? 'ferramentas' : null, m.thinking ? 'pensamento' : null].filter(Boolean).join(', ') || '—' }),
-      h('span', { class: 'muted small', text: 'no provedor' }),
-      isModBridgeDefault
-        ? h('span', { class: 'muted small', text: '' })
-        : h('button', {
-          type: 'button',
-          class: 'btn small',
-          text: 'Usar como padrão',
-          disabled: savingDefault,
-          title: `Modelo de IA padrão do ModBridge = ${m.name} (${ONLINE_NOTICE}).`,
-          onclick: () => useAsDefault(m.name),
-        }));
+  // ---------------------------------------------------------------- modelos deste computador
+
+  const renderModels = () => {
+    clear(models);
+    const s = state.ai;
+    if (!s || !s.available) return;
+    const list = (s.models || []).filter((m) => !isOnlineModel(m));
+    models.append(h('div', { class: 'field-label', text: 'Modelos neste computador' }));
+    if (!list.length) {
+      models.append(h('div', { class: 'field-hint', text: 'Nenhum ainda. Baixe um na tela do motor-llm.' }));
+      return;
+    }
+
+    models.append(
+      h('div', { class: 'ai-models' },
+        h('div', { class: 'ai-model ai-model-head' },
+          h('span', { text: 'Modelo' }), h('span', { text: 'Situação' }), h('span', { text: 'Aceita' }), h('span', { text: 'Memória' }), h('span', { text: '' })),
+        list.map((m) => modelRow(m, s.gpus || []))),
+      h('div', { class: 'field-hint', text: 'O motor carrega sozinho no primeiro pedido. Carregar antes evita a espera; Descarregar libera a memória.' }));
   };
+
+  const render = () => renderModels();
 
   const modelRow = (m, gpus) => {
     const load = loads.get(m.name);
@@ -878,8 +589,7 @@ export async function openAiDialog(initialTab = 'motor') {
     return h('div', { class: `ai-model${m.state === 'Erro' ? ' error' : ''}` },
       h('span', { class: 'ai-model-name' },
         h('span', { class: 'ellipsis', text: m.name, title: m.name }),
-        m.isDefault ? h('span', { class: 'badge simple', text: 'padrão do motor' }) : null,
-        sameModel(m.name, defaultModelSetting()) ? h('span', { class: 'badge simple', text: 'padrão do ModBridge' }) : null),
+        (defaultModelSetting() ? sameModel(m.name, defaultModelSetting()) : m.isDefault) ? h('span', { class: 'badge simple', text: 'padrão' }) : null),
       h('span', null, situation, m.error ? h('div', { class: 'error-text small', text: m.error }) : null),
       h('span', { class: 'muted small', text: caps.join(', ') || '—' }),
       h('span', { class: 'muted small', text: memory.join(' · ') || '—' }),
@@ -915,501 +625,79 @@ export async function openAiDialog(initialTab = 'motor') {
     }
   };
 
-  // ---------------------------------------------------------------- perfis
+  // ---------------------------------------------------------------- avançado
 
-  const loadProfiles = async () => {
-    try {
-      profiles = normalizeProfiles(await rpc.request('ai/profiles'));
-      profilesError = '';
-      profilesDirty = false;
-      if (!profiles.profiles.some((p) => p.name === selectedName)) {
-        selectedName = profiles.defaultProfile && profiles.profiles.some((p) => p.name === profiles.defaultProfile)
-          ? profiles.defaultProfile
-          : (profiles.profiles[0] || {}).name || null;
-      }
-    } catch (error) {
-      profilesError = errorMessage(error);
-    }
-
-    if (dialogOpen && (tab === 'profiles' || tab === 'test')) render();
-  };
-
-  const markDirty = () => {
-    if (!profilesDirty) {
-      profilesDirty = true;
-      renderTabs();
-    }
-  };
-
-  /** Nomes para a lista do campo Modelo: os do motor e, com o aceite, os online recomendados (provedores com chave). */
-  const modelChoices = () => {
-    const list = ((state.ai && state.ai.models) || []).map((m) => ({ name: m.name, label: modelChoiceLabel(m) }));
-    const st = state.aiOnline;
-    if (st && st.accepted) {
-      for (const p of st.providers || []) {
-        if (!p.hasKey) continue;
-        for (const name of p.recommended || []) {
-          if (!list.some((x) => sameModel(x.name, name))) list.push({ name, label: `online · ${p.name || p.id} · ${ONLINE_NOTICE}` });
-        }
-      }
-    }
-
-    return list;
-  };
-
-  const renderProfiles = () => {
-    const wrap = h('div', { class: 'ai-sections' });
-    if (profilesError) wrap.appendChild(h('div', { class: 'error-text small', text: profilesError }));
-    if (!profiles) {
-      wrap.appendChild(h('div', { class: 'empty', text: 'Lendo os perfis…' }));
-      return wrap;
-    }
-
-    if (!profiles.fromProject) {
-      wrap.appendChild(h('div', { class: 'field-hint', text: 'Nenhum projeto aberto: estes são os perfis padrão. Abra um projeto para editar os perfis dele (seção "ai" do modbridge.project.json).' }));
-    }
-
-    if (profiles.warning) wrap.appendChild(h('div', { class: 'error-text small', text: profiles.warning }));
-
-    // geral
-    const names = profiles.profiles.map((p) => p.name);
-    const defaultSelect = h('select', {
-      class: 'input',
-      onchange: () => {
-        profiles.defaultProfile = defaultSelect.value;
-        markDirty();
-      },
-    }, names.map((n) => h('option', { value: n, text: n, selected: n === profiles.defaultProfile })));
-    const address = h('input', {
-      type: 'text',
-      class: 'input',
-      value: profiles.address,
-      placeholder: 'automático (MOTORLLM_ENDERECO → pipe://motor-llm → tcp://127.0.0.1:47950)',
-      spellcheck: false,
-      oninput: () => {
-        profiles.address = address.value.trim();
-        markDirty();
-      },
-    });
-    const trace = h('input', {
-      type: 'checkbox',
-      checked: profiles.trace,
-      onchange: () => {
-        profiles.trace = trace.checked;
-        markDirty();
-      },
-    });
-    wrap.appendChild(h('div', { class: 'row' },
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Perfil padrão' }), defaultSelect),
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Endereço do motor' }), address)));
-    wrap.appendChild(h('label', { class: 'check inline' }, trace, h('span', { text: 'Registrar as chamadas (painel IA → Chamadas)' })));
-
-    // lista + editor
-    const list = h('div', { class: 'ai-profile-list' });
-    const editorEl = h('div', { class: 'ai-profile-editor' });
-    const renderList = () => {
-      clear(list);
-      for (const p of profiles.profiles) {
-        list.appendChild(h('button', {
-          type: 'button',
-          class: `ai-profile-item${p.name === selectedName ? ' selected' : ''}`,
-          onclick: () => {
-            selectedName = p.name;
-            render();
-          },
-        },
-        h('span', { class: 'ellipsis', text: p.name || '(sem nome)' }),
-        p.name === profiles.defaultProfile ? h('span', { class: 'badge simple', text: 'padrão' }) : null,
-        h('span', { class: 'muted small ellipsis', text: p.model || 'modelo padrão' }),
-        isOnlineName(p.model) ? h('span', { class: 'badge online', text: providerLabel(providerOf(p.model)), title: `Modelo online: ${ONLINE_NOTICE}.` }) : null));
-      }
-
-      list.appendChild(h('div', { class: 'row gap' },
-        h('button', {
-          type: 'button',
-          class: 'btn small',
-          text: 'Adicionar',
-          onclick: async () => {
-            const name = await dialogs.promptDialog({
-              title: 'Novo perfil',
-              label: 'Nome do perfil (ex.: visao, rapido)',
-              value: 'novo',
-              validate: (value) => {
-                if (!/^[A-Za-z0-9_.-]+$/.test(value)) return 'Use letras, números, _ . ou - (sem espaços).';
-                if (profiles.profiles.some((p) => p.name.toLowerCase() === value.toLowerCase())) return 'Já existe um perfil com esse nome.';
-                return null;
-              },
-            });
-            if (!name) return;
-            profiles.profiles.push(emptyProfile(name));
-            selectedName = name;
-            markDirty();
-            render();
-          },
-        }),
-        h('button', {
-          type: 'button',
-          class: 'btn small danger',
-          text: 'Remover',
-          disabled: !selectedName || selectedName === DEFAULT_PROFILE,
-          title: selectedName === DEFAULT_PROFILE ? 'O perfil "padrao" sempre existe (o modelo padrão do ModBridge, escolhido na aba Motor e modelos).' : '',
-          onclick: () => {
-            const removed = selectedName;
-            profiles.profiles = profiles.profiles.filter((p) => p.name !== removed);
-            for (const p of profiles.profiles) p.fallback = (p.fallback || []).filter((f) => f !== removed);
-            if (profiles.defaultProfile === removed) profiles.defaultProfile = DEFAULT_PROFILE;
-            selectedName = DEFAULT_PROFILE;
-            markDirty();
-            render();
-          },
-        })));
-    };
-
-    renderList();
-    const current = profiles.profiles.find((p) => p.name === selectedName);
-    if (current) editorEl.appendChild(profileEditor(current, renderList));
-    else editorEl.appendChild(h('div', { class: 'empty', text: 'Escolha um perfil.' }));
-    wrap.appendChild(h('div', { class: 'ai-profiles' }, list, editorEl));
-
-    wrap.appendChild(h('div', { class: 'row gap' },
-      h('button', {
-        type: 'button',
-        class: 'btn primary',
-        text: profilesBusy ? 'Salvando…' : 'Salvar no manifesto',
-        disabled: !profiles.fromProject || profilesBusy,
-        title: profiles.fromProject ? 'Grava a seção "ai" do modbridge.project.json (o resto do manifesto é mantido).' : 'Abra um projeto para salvar.',
-        onclick: () => saveProfiles(),
-      }),
-      h('button', {
-        type: 'button',
-        class: 'btn',
-        text: 'Descartar alterações',
-        disabled: !profilesDirty || profilesBusy,
-        onclick: () => loadProfiles(),
-      }),
-      h('span', { class: 'muted small', text: profilesDirty ? 'Alterações não salvas.' : '' })));
-    return wrap;
-  };
-
-  const profileEditor = (p, renderList) => {
-    const field = (label, input, hint) => h('label', { class: 'field grow' },
-      h('span', { class: 'field-label', text: label }), input, hint ? h('span', { class: 'field-hint', text: hint }) : null);
-    const text = (key, attrs = {}) => {
-      const input = h('input', {
-        type: 'text',
-        class: 'input',
-        value: p[key] === null || p[key] === undefined ? '' : String(p[key]),
-        spellcheck: false,
-        ...attrs,
-        oninput: () => {
-          p[key] = input.value;
-          markDirty();
-        },
-      });
-      return input;
-    };
-
-    const listId = `ai-models-${Math.random().toString(36).slice(2)}`;
-    const model = text('model', {
-      placeholder: `vazio = o modelo padrão do ModBridge (${defaultModelSetting() || (state.ai && state.ai.defaultModel ? `padrão do motor: ${state.ai.defaultModel}` : 'o padrão do motor-llm')}); online: provedor:modelo`,
-      attrs: { list: listId },
-    });
-    const datalist = h('datalist', { id: listId }, modelChoices().map((c) => h('option', { value: c.name, label: c.label })));
-    const modelBadge = h('span', { class: 'row gap' });
-    const showModelBadge = () => {
-      clear(modelBadge);
-      const badge = onlineBadge(p.model);
-      if (badge) modelBadge.appendChild(badge);
-    };
-    showModelBadge();
-    // Escolheu um modelo online sem o aceite: o diálogo do aceite (texto do motor) abre; recusou = volta ao anterior.
-    let lastModel = p.model || '';
-    model.addEventListener('change', async () => {
-      const value = model.value.trim();
-      if (isOnlineName(value) && !sameModel(value, lastModel) && !(await ensureOnlineConsent(value))) {
-        p.model = lastModel;
-        model.value = lastModel;
-        dialogs.toast('Sem o aceite dos modelos online, o perfil continua com o modelo anterior.', 'info', 5000);
+  const path = h('input', {
+    type: 'text',
+    class: 'input grow',
+    spellcheck: false,
+    value: state.settings.motorLlmPath || '',
+    placeholder: 'detectado sozinho quando o motor-llm abre',
+    attrs: { 'aria-label': 'Caminho do MotorLLM.exe' },
+    onchange: async () => {
+      const exe = path.value.trim().replace(/^"|"$/g, '');
+      if (exe && !/\.exe$/i.test(exe)) {
+        dialogs.toast('Informe o MotorLLM.exe, ou deixe vazio.', 'warning');
       } else {
-        lastModel = value;
+        await commands.updateSettings({ motorLlmPath: exe });
+        await refreshStatus();
       }
 
-      showModelBadge();
-      renderList();
-    });
-
-    const device = h('select', {
-      class: 'input',
-      onchange: () => {
-        p.device = device.value || null;
-        markDirty();
-      },
-    }, [['', 'a do motor'], ['gpu:0', 'gpu:0'], ['gpu:1', 'gpu:1'], ['cpu', 'cpu']]
-      .map(([value, label]) => h('option', { value, text: label, selected: (p.device || '') === value })));
-
-    const preload = h('input', {
-      type: 'checkbox',
-      checked: !!p.preload,
-      onchange: () => {
-        p.preload = preload.checked;
-        markDirty();
-      },
-    });
-
-    const system = h('textarea', {
-      class: 'input mono',
-      rows: 4,
-      value: p.system || '',
-      spellcheck: false,
-      placeholder: 'Instruções fixas do perfil (o cérebro/pedido pode somar as dele).',
-      oninput: () => {
-        p.system = system.value;
-        markDirty();
-      },
-    });
-
-    const think = h('select', {
-      class: 'input',
-      onchange: () => {
-        p.think = think.value === '' ? null : think.value === 'true';
-        markDirty();
-      },
-    }, [['', 'padrão do modelo'], ['true', 'sim'], ['false', 'não']]
-      .map(([value, label]) => h('option', { value, text: label, selected: String(p.think === null || p.think === undefined ? '' : p.think) === value })));
-
-    const imageTokens = h('select', {
-      class: 'input',
-      onchange: () => {
-        p.imageTokens = Number(imageTokens.value);
-        markDirty();
-      },
-    }, IMAGE_TOKENS.map((n) => h('option', { value: String(n), text: String(n), selected: Number(p.imageTokens) === n })));
-
-    const others = profiles.profiles.map((x) => x.name).filter((n) => n !== p.name);
-    const fallback = h('input', {
-      type: 'text',
-      class: 'input',
-      value: (p.fallback || []).join(', '),
-      placeholder: others.length ? `ex.: ${others.join(', ')}` : 'outros perfis, em ordem',
-      spellcheck: false,
-      oninput: () => {
-        p.fallback = fallback.value.split(/[\s,;]+/).map((f) => f.trim()).filter(Boolean);
-        markDirty();
-      },
-    });
-
-    const name = h('input', {
-      type: 'text',
-      class: 'input',
-      value: p.name,
-      spellcheck: false,
-      disabled: p.name === DEFAULT_PROFILE,
-      title: p.name === DEFAULT_PROFILE ? 'O perfil "padrao" não pode ser renomeado.' : '',
-      onchange: () => {
-        const value = name.value.trim();
-        if (!/^[A-Za-z0-9_.-]+$/.test(value) || profiles.profiles.some((x) => x !== p && x.name.toLowerCase() === value.toLowerCase())) {
-          dialogs.toast('Nome inválido ou repetido.', 'warning');
-          name.value = p.name;
-          return;
-        }
-
-        const old = p.name;
-        p.name = value;
-        for (const x of profiles.profiles) x.fallback = (x.fallback || []).map((f) => (f === old ? value : f));
-        if (profiles.defaultProfile === old) profiles.defaultProfile = value;
-        selectedName = value;
-        markDirty();
-        renderList();
-      },
-    });
-
-    return h('div', { class: 'form' },
-      datalist,
-      h('div', { class: 'row' }, field('Nome', name), h('label', { class: 'field grow' },
-        h('span', { class: 'field-label', text: 'Modelo' }), model, modelBadge)),
-      h('div', { class: 'row' },
-        field('Placa', device),
-        h('label', { class: 'check inline ai-preload' }, preload, h('span', { text: 'Carregar ao iniciar o projeto (preload)' }))),
-      field('System do perfil', system),
-      h('div', { class: 'row' },
-        field('Máx. tokens', text('maxTokens', { placeholder: 'padrão' })),
-        field('Temperatura', text('temperature', { placeholder: 'padrão' })),
-        field('Pensar (think)', think),
-        field('Prioridade', text('priority'))),
-      h('div', { class: 'row' },
-        field('Tokens por imagem', imageTokens),
-        field('Tokens de contexto', text('contextTokens')),
-        field('Teto da conversa (0 = sem)', text('conversationTokens')),
-        field('Tempo máx. (ms)', text('timeoutMs')),
-        field('Chamadas/min (0 = sem limite)', text('maxCallsPerMinute'))),
-      field('Reserva (fallback)', fallback, 'Perfis tentados em ordem quando este não serve (modelo ausente, sem imagem/ferramentas/JSON) ou falha. '
-        + 'Vale entre local e online: num perfil online, ponha um perfil local aqui — sem o aceite, sem chave ou com o provedor fora, ele responde.'));
-  };
-
-  const saveProfiles = async () => {
-    if (!profiles || !profiles.fromProject) return;
-    const manifest = state.project && state.project.manifestPath;
-    const open = manifest ? editor.findTab(manifest) : null;
-    if (open && editor.isDirty(open)) {
-      dialogs.toast('O modbridge.project.json tem alterações não salvas no editor: salve ou descarte antes de salvar os perfis.', 'warning', 7000);
-      return;
-    }
-
-    profilesBusy = true;
-    render();
-    try {
-      const saved = await rpc.request('ai/saveProfiles', {
-        defaultProfile: profiles.defaultProfile,
-        address: profiles.address || null,
-        trace: profiles.trace,
-        profiles: profiles.profiles.map(serializeProfile),
-        fromProject: true,
-      });
-      profiles = normalizeProfiles(saved);
-      profilesDirty = false;
-      profilesError = '';
-      dialogs.toast('Perfis salvos no modbridge.project.json.', 'success');
-    } catch (error) {
-      profilesError = errorMessage(error);
-    } finally {
-      profilesBusy = false;
-      if (dialogOpen) render();
-    }
-  };
-
-  // ---------------------------------------------------------------- testar perfil
-
-  const renderTest = () => {
-    const wrap = h('div', { class: 'ai-sections' });
-    const names = profiles ? profiles.profiles.map((p) => p.name) : [DEFAULT_PROFILE];
-    if (!test.profile || !names.includes(test.profile)) test.profile = (profiles && profiles.defaultProfile) || DEFAULT_PROFILE;
-
-    const sessionText = state.session
-      ? `Sessão de jogo: ${state.session.id} (${state.session.game}) — print e contexto disponíveis, com reserva e rastro como nos scripts.`
-      : 'Sem sessão de jogo: o teste vai direto ao motor, sem print e sem contexto (e sem rastro).';
-    wrap.appendChild(h('div', { class: 'field-hint', text: sessionText }));
-    if (profilesDirty) {
-      wrap.appendChild(h('div', { class: 'field-hint', text: 'Atenção: o teste usa os perfis SALVOS no manifesto (há alterações não salvas na aba Perfis).' }));
-    }
-
-    const profile = h('select', {
-      class: 'input',
-      onchange: () => { test.profile = profile.value; },
-    }, names.map((n) => h('option', { value: n, text: n, selected: n === test.profile })));
-    const prompt = h('textarea', {
-      class: 'input',
-      rows: 4,
-      value: test.prompt,
-      oninput: () => { test.prompt = prompt.value; },
-    });
-    const withScreen = h('input', {
-      type: 'checkbox',
-      checked: test.withScreen,
-      disabled: !state.session,
-      onchange: () => { test.withScreen = withScreen.checked; },
-    });
-    const withContext = h('input', {
-      type: 'checkbox',
-      checked: test.withContext,
-      disabled: !state.session,
-      onchange: () => { test.withContext = withContext.checked; },
-    });
-
-    wrap.appendChild(h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Perfil' }), profile));
-    wrap.appendChild(h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Pedido' }), prompt));
-    wrap.appendChild(h('div', { class: 'row wrap' },
-      h('label', { class: 'check inline' }, withScreen, h('span', { text: 'Com print da tela do jogo' })),
-      h('label', { class: 'check inline' }, withContext, h('span', { text: 'Com contexto do jogo (jogador, mundo, arredores, eventos)' }))));
-    wrap.appendChild(h('div', { class: 'row gap' },
-      h('button', {
-        type: 'button',
-        class: 'btn primary',
-        text: test.running ? 'Testando…' : 'Testar',
-        disabled: test.running,
-        onclick: () => runTest(),
-      })));
-
-    if (test.error) wrap.appendChild(h('div', { class: 'error-text small', text: test.error }));
-    const r = test.result;
-    if (r) {
-      const ok = r.outcome === 'ok' || r.outcome === 'fallback';
-      wrap.appendChild(h('div', { class: `ai-card ${ok ? 'ai-ready' : 'ai-closed'}` },
+      path.value = state.settings.motorLlmPath || '';
+    },
+  });
+  const renderTechnical = () => {
+    clear(technical);
+    const s = state.ai;
+    if (!s || !s.available) return;
+    technical.append(h('div', {
+      class: 'muted small',
+      text: [s.motorVersion && `motor-llm ${s.motorVersion}`, s.address, `${s.sessions} programa(s) conectado(s)`, `${s.queued} pedido(s) na fila`].filter(Boolean).join(' · '),
+    }));
+    technical.append(h('div', { class: 'ai-gpus' }, (s.gpus || []).map((g) => {
+      const total = Number(g.vramTotal) || 0;
+      const free = Number(g.vramFree) || 0;
+      const used = total > 0 ? Math.round(((total - free) / total) * 100) : 0;
+      return h('div', { class: 'ai-gpu' },
         h('div', { class: 'row' },
-          h('span', { class: `badge outcome-${r.outcome}`, text: r.outcome }),
-          h('span', { class: 'muted small', text: `${r.profile}${r.model ? ' → ' + r.model : ''} · ${r.elapsedMs} ms` }),
-          h('span', { class: 'grow' }),
-          r.traceId
-            ? h('button', {
-              type: 'button',
-              class: 'btn small',
-              text: 'Ver no painel IA',
-              onclick: () => {
-                emit('aiShowCall', r.traceId);
-                if (closeDialog) closeDialog(null);
-              },
-            })
-            : null),
-        r.text ? h('pre', { class: 'ai-pre', text: r.text }) : null,
-        r.error ? h('div', { class: 'error-text small', text: r.error }) : null,
-        r.consentRequired
-          ? h('div', { class: 'row gap' }, h('button', {
-            type: 'button',
-            class: 'btn small primary',
-            text: 'Ler e aceitar os modelos online…',
-            onclick: async () => {
-              if (await openConsentDialog()) {
-                test.result = null;
-                render();
-              }
-            },
-          }))
-          : null,
-        r.note ? h('div', { class: 'field-hint', text: r.note }) : null));
-    }
-
-    return wrap;
-  };
-
-  const runTest = async () => {
-    if (!test.prompt.trim()) {
-      test.error = 'Escreva o pedido.';
-      render();
-      return;
-    }
-
-    test.running = true;
-    test.error = '';
-    render();
-    try {
-      test.result = await rpc.request('ai/test', {
-        profile: test.profile || null,
-        prompt: test.prompt,
-        withScreen: !!(state.session && test.withScreen),
-        withContext: !!(state.session && test.withContext),
-      });
-    } catch (error) {
-      test.result = null;
-      test.error = errorMessage(error);
-    } finally {
-      test.running = false;
-      if (dialogOpen && tab === 'test') render();
-    }
+          h('span', { class: 'ai-gpu-icon', html: icons.chip }),
+          h('span', { class: 'game-target-name ellipsis grow', text: `gpu:${g.index} — ${g.name}`, title: g.name })),
+        h('div', { class: 'ai-bar', title: `${used}% em uso` }, h('div', { class: 'ai-bar-fill', style: { width: `${used}%` } })),
+        h('div', { class: 'muted small', text: `${formatBytes(free)} livres de ${formatBytes(total)}` }));
+    })));
   };
 
   // ---------------------------------------------------------------- abrir
 
-  // O motor muda sozinho (carregando, pronto, fechou): só a aba "Motor e modelos" se redesenha (as outras têm campos
-  // em edição).
-  const offAi = on('ai', () => { if (tab === 'motor') render(); });
-  const offLoad = on('aiLoad', () => { if (tab === 'motor') render(); });
-  const offProject = on('project', () => { if (!profilesDirty) loadProfiles(); });
-  const offSession = on('session', () => { if (tab === 'test') render(); });
-  const offOnline = on('aiOnline', () => { if (tab === 'motor') render(); });
+  const root = h('div', { class: 'ai-dialog ai-sections' },
+    status,
+    h('div', { class: 'ai-card' },
+      h('div', { class: 'field' },
+        h('span', { class: 'field-label', text: 'IA padrão' }),
+        standard.el,
+        h('span', { class: 'field-hint', text: 'Vale em todos os projetos que não escolheram outra, já no próximo pedido.' })),
+      project,
+      test.el,
+      h('details', { class: 'more', open: agentOpen },
+        h('summary', { text: 'Outra IA para Criar mod, Programar e Blender' }),
+        agentHost, agentNote)),
+    online,
+    models,
+    h('details', { class: 'more' }, h('summary', { text: 'Avançado: placas e caminho do motor' }),
+      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Caminho do MotorLLM.exe' }), path),
+      technical));
 
-  render();
-  loadProfiles();
+  const renderAll = () => {
+    renderStatus();
+    renderProject();
+    renderOnline();
+    renderModels();
+    renderTechnical();
+  };
+  renderAll();
   if (!state.ai) refreshStatus();
   refreshOnline();
+  const off = [on('ai', renderAll), on('settings', renderAll), on('aiOnline', renderOnline), on('projectAi', renderProject), on('aiLoad', renderModels)];
 
   try {
     await dialogs.modal({
@@ -1418,21 +706,14 @@ export async function openAiDialog(initialTab = 'motor') {
         closeDialog = close;
         return root;
       },
-      width: 980,
+      width: 820,
       className: 'modal-large ai-modal',
-      // Sem botão "primário": Enter nos campos dos perfis não fecha o diálogo.
+      // Sem botão "primário": Enter num campo não fecha o diálogo.
       buttons: [{ label: 'Fechar', value: null }],
     });
   } finally {
-    offAi();
-    offLoad();
-    offProject();
-    offSession();
-    offOnline();
+    off.forEach((stop) => stop());
+    for (const part of [standard, agents, test]) part.dispose();
     dialogOpen = false;
-  }
-
-  if (profilesDirty) {
-    dialogs.toast('Os perfis editados não foram salvos (abra "IA e modelos" → Perfis do projeto → Salvar no manifesto).', 'warning', 7000);
   }
 }

@@ -1,5 +1,5 @@
 // Painel "Blender": a IA modela no Blender aberto e o usuário acompanha. Achar/abrir o Blender, instalar o add-on, conversar
-// (perfis e modelos existentes), passos em tempo real, viewport, pausar, parar, desfazer, salvar e "Enviar para o Skyrim".
+// (com a IA em uso no projeto), passos em tempo real, viewport, pausar, parar, desfazer, salvar e "Enviar para o Skyrim".
 // RPCs blender/* (README, Ponte JS ↔ .NET). Python livre: desligado por padrão; ligado, cada código é mostrado antes.
 
 import * as rpc from './rpc.js';
@@ -197,12 +197,12 @@ function renderBar() {
 
 // ---------------------------------------------------------------- pedido, Python e parada
 
-async function send({ prompt, profile, model }) {
+async function send({ prompt, model }) {
   ui.log.add({ kind: 'user', text: prompt });
   current = { ...current, busy: true };
   render();
   try {
-    current = await rpc.request('blender/run', { prompt, profile, model, shareView: ui.shareView.checked, allowPython: ui.allowPython.checked });
+    current = await rpc.request('blender/run', { prompt, model, shareView: ui.shareView.checked, allowPython: ui.allowPython.checked });
     return true;
   } catch (error) {
     reportError(ui.log, error);

@@ -106,7 +106,7 @@ public partial class MainWindow : Window, IStudioShell
         };
 
         // Segundo plano → painéis: log (bridge, agente, instalação), compilações/erros/eventos do projeto ativo, e
-        // reconexão do painel Sessão quando o bridge supervisionado (re)inicia.
+        // reconexão do painel Execução quando o bridge supervisionado (re)inicia.
         _runtime.LogWritten += (level, category, message) => _console.Write(level, category, message);
         _runtime.AgentBuilt += (result, directory) => _run.ReportAgentBuild(result, directory);
         _runtime.AgentScriptError += (error, directory) => _run.ReportAgentScriptError(error, directory);

@@ -155,7 +155,7 @@ só desta sessão; a memória **persistente** de um personagem é `ctx.Memory("L
 ## 4. Perfis (`ai` no manifesto)
 
 Um **perfil** é um modelo com nome e as configurações dele. Ficam na seção opcional `ai` do
-`modbridge.project.json` (edite à mão ou no diálogo **IA e modelos** do Studio):
+`modbridge.project.json` (edite à mão ou, no Studio, em **Opções › Avançado › Perfis de IA do código**):
 
 ```json
 "ai": {
@@ -191,14 +191,13 @@ Um **perfil** é um modelo com nome e as configurações dele. Ficam na seção 
 
 ### 4.1 Modelo padrão do ModBridge e opção `ai-model`
 
-**O modelo de IA padrão do ModBridge** é escolhido no Studio, em **IA e modelos → Motor e modelos → Modelo de IA padrão
-do ModBridge** (a lista dos modelos do motor, ou "Outro…" para digitar um nome). Fica no `studio.json`
+**O modelo de IA padrão do ModBridge** é escolhido no Studio, em **IA e modelos › IA padrão** (a lista dos modelos do motor, ou "Outro…" para digitar um nome). Fica no `studio.json`
 (`aiDefaultModel`; vazio = o padrão do motor-llm, que se escolhe lá em Configurações › Modelos padrão) e vale para o **processo inteiro** (`AiMotors.DefaultModel`): os
-projetos do Studio (F5), o projeto ativo em segundo plano e o **Testar perfil**. Trocar vale no próximo pedido, também
+projetos do Studio (F5), o projeto ativo em segundo plano e os testes. Trocar vale no próximo pedido, também
 nos projetos que já estão rodando (sem recarregar).
 
 Quem usa esse modelo: **todo perfil sem `model`** — o `padrao` e qualquer outro perfil com `model` vazio
-(`AiSettings.Resolve` preenche o modelo; a pré-carga também) — e a opção `ai-model` deixada em "Padrão do ModBridge".
+(`AiSettings.Resolve` preenche o modelo; a pré-carga também) — e a opção `ai-model` deixada em "A padrão".
 Perfil com `model` fixo continua com o dele. Sem modelo padrão do ModBridge, o pedido vai sem modelo e o motor usa o
 padrão dele (o que ele marca como padrão na lista de modelos). Se o modelo escolhido não existir no motor, os pedidos
 desses perfis falham com "o modelo … não existe no motor-llm" (o diálogo avisa) — a reserva (`fallback`) do perfil vale
@@ -214,7 +213,7 @@ como sempre.
 ```
 
 O valor é um texto: `""` (o padrão, quando não há `"default"`) = o modelo padrão do ModBridge; qualquer outro = o nome
-de um modelo do motor. No painel **Opções**, a lista traz **Padrão do ModBridge (`<modelo atual>`)**, todos os modelos
+de um modelo do motor. No painel **Opções**, a lista traz **A padrão (`<modelo atual>`)**, todos os modelos
 que o motor informa (marcando o carregado e os padrões) e **Outro…** para digitar (com o motor fechado, o valor salvo
 e "Outro…"; a lista se completa quando o motor abre).
 
@@ -256,12 +255,12 @@ pensamento, rastro) é igual. Desenho do motor: `motor-llm/docs/ONLINE.md`.
 (mensagens, system, prints e contexto do jogo, ferramentas — e a conversa inteira a cada turno) vão para o provedor,
 que tem a política dele, e que o custo é dele. A **fonte da verdade é o motor**: o ModBridge não guarda o aceite.
 
-- No Studio, **IA e modelos → Motor e modelos → Modelos online**: "Ler e aceitar…" abre o diálogo com o **texto que o
+- No Studio, **IA e modelos › Modelos online**: "Ler e permitir…" abre o diálogo com o **texto que o
   motor manda** (o mesmo da tela dele) e registra o aceite no motor (origem `modbridge-studio`). Escolher um modelo
   online (num perfil, no modelo padrão) sem o aceite abre o mesmo diálogo; recusou, nada muda.
 - **Revogar** (mesmo lugar, ou na tela do motor) corta na hora: os pedidos online param, o motor volta o padrão dele
   para a reserva local e o Studio volta o modelo padrão do ModBridge online para o padrão do motor.
-- Aceito, um modelo online pode ser o **padrão** ("Usar como padrão" na lista de modelos, ou um recomendado do provedor).
+- Aceito, um modelo online pode ser a **IA padrão**: as listas trazem também os recomendados de cada provedor com chave.
 - As **chaves** dos provedores ficam só no motor (tela dele: Modelos › Online › Provedores); o ModBridge só sabe se
   há uma.
 
@@ -277,7 +276,7 @@ online deve ter um **perfil local na reserva**:
 ```
 
 Sem reserva que sirva, o pedido falha com `AiOnlineConsentRequiredException` e a frase diz o que fazer ("aceite em IA e
-modelos › Modelos online, ou ponha um perfil com modelo local na reserva"). No **Testar perfil**, o resultado traz o
+modelos › Modelos online, ou ponha um perfil com modelo local na reserva"). No teste, o resultado traz o
 botão do aceite. O motor só **lista** os online com o aceite; um perfil online fora da lista não é pulado: o pedido vai e
 o motor decide.
 
@@ -892,12 +891,11 @@ existem, característica=valor já vista (sem combinações) e ação do reflexo
   travar), **Impactos** e **Bom senso** (editáveis, valem na hora), **Curva**, **Sugestões** (as do nível 4 depois de
   cada luta, com aceitar/recusar e o porquê: [§8.4](#84-sugestões-de-pesos-depois-de-cada-luta)), pontos de
   restauração, exportar/importar, reprocessar, zerar e modo treino. Com o projeto parado, mostra o que está gravado.
-- **IA e modelos** (menu e bandeja): status do motor, o **modelo de IA padrão do ModBridge**
-  ([§4.1](#41-modelo-padrão-do-modbridge-e-opção-ai-model)), **Modelos online** (aceite com o texto do motor, revogar,
-  provedores com/sem chave e os recomendados — [§4.2](#42-modelos-online-opcional)), placas de vídeo (VRAM livre),
-  modelos com Carregar (na `gpu:0`, `gpu:1` ou `cpu`) e Descarregar (selos "padrão do motor" e "padrão do ModBridge";
-  os online com o selo do provedor, "dados saem do computador" e "Usar como padrão"), o editor de perfis (salva a
-  seção `ai` do manifesto; modelo online com selo e o aceite antes) e **Testar perfil**.
+- **IA e modelos** (barras e bandeja): ligar a IA, escolher a **IA padrão** ([§4.1](#41-modelo-padrão-do-modbridge-e-opção-ai-model))
+  e testá-la, **Modelos online** ([§4.2](#42-modelos-online-opcional)) e os modelos do computador, com Carregar (na `gpu:0`,
+  `gpu:1` ou `cpu`) e Descarregar.
+- **Opções › IA deste projeto**: a IA só deste projeto. Em Avançado, **Perfis de IA do código** edita a seção `ai` do
+  manifesto e testa cada perfil.
 - **Opções** (painel do projeto): a opção `ai-model` vira a lista dos modelos do motor
   ([§4.1](#41-modelo-padrão-do-modbridge-e-opção-ai-model)).
 - **Explorador:** o grupo **Cérebros**; "Novo arquivo" oferece **Cérebro**.
@@ -1034,7 +1032,7 @@ e rodam contra o mock sem motor (endereço inexistente) e com o `FakeMotor` (um 
 | `AiRateLimitedException` / ciclos `rateLimited` | passou do limite por minuto | aumentar `maxCallsPerMinute` (perfil) ou `MaxCallsPerMinute` (cérebro); `EveryMs` maior |
 | Cérebro não age | em "só registrar" (`DryRun`), parado, sem `[Brain]` (`MB0006`), ou caindo no `Fallback` | painel IA → Cérebros (estado e última decisão) e → Chamadas (o erro) |
 | Cérebro ignora as ferramentas | decisão tipada (`Brain<T>`, `MB0010`) | use `Brain` (texto) para ferramentas, ou aja em `ActAsync` |
-| `Perfil de IA desconhecido` (`MB0008`) | o nome não está em `ai.profiles` | criar o perfil (diálogo **IA e modelos**) ou corrigir o nome |
+| `Perfil de IA desconhecido` (`MB0008`) | o nome não está em `ai.profiles` | criar o perfil (**Opções › Avançado › Perfis de IA do código**) ou corrigir o nome |
 | Sem memória na placa (`SemMemoria`) | os dois modelos na mesma placa pequena, ou outro programa usando a VRAM | mudar a placa do modelo no motor-llm (tela Modelos → dispositivo: `gpu:1` ou `cpu`); descarregar o que não usa |
 | Conversa "esquece" tudo de repente | passou do contexto do modelo; a conversa recomeçou sozinha (aviso no log) | falas mais curtas; `ResetAsync` de vez em quando |
 | O personagem não lembra de nada | o pedido não tem `WithMemory`, a memória é de outro mundo (`global: true` vale para todos) ou ainda está vazia | painel IA → Chamadas (procure o bloco `[Memória de …]` no contexto) e → Memória |

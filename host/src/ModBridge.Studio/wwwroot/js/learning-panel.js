@@ -589,7 +589,7 @@ function emptyView(kind) {
       h('span', { class: 'lr-empty-icon', html: icons.reflex }),
       h('span', { text: 'Este projeto não tem reflexos (nada para aprender aqui)' })),
     h('p', { text: 'O painel Aprendizado mostra o que os reflexos aprenderam. Um reflexo é o cérebro rápido do personagem: uma classe [Reflex] na pasta Reflexos/ do projeto. A cada tick ele percebe a situação (as características), escolhe uma ação (atacar, recuar, bloquear…) e aprende com o resultado (os impactos: dano, morte, o dono ferido…).' }),
-    h('p', { text: 'Para ver um reflexo aprendendo sem escrever código, use um nativo que tem reflexos (ex.: o parceiro) — botão Nativos da barra de cima.' }),
+    h('p', { text: 'Para ver um reflexo aprendendo sem escrever código, use um nativo que tem reflexos (ex.: o parceiro): menu Projeto › Nativos.' }),
     h('p', { text: 'Com um reflexo no projeto, este painel mostra o que ele vê agora, cada decisão e o porquê, os pesos aprendidos, os impactos e o bom senso (editáveis) e a curva do aprendizado.' }),
     h('div', { class: 'row wrap' },
       h('button', {

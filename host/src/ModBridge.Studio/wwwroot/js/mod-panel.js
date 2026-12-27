@@ -107,18 +107,18 @@ async function saveFirst() {
   return save && (await editor.saveAll());
 }
 
-async function send({ prompt, profile, model }) {
+async function send({ prompt, model }) {
   const s = current || {};
   if (s.directory) {
     if (!(await saveFirst())) return false;
     ui.log.add({ kind: 'user', text: prompt });
-    return act('mod/fix', { text: prompt, profile, model });
+    return act('mod/fix', { text: prompt, model });
   }
 
   ui.log.add({ kind: 'user', text: prompt });
   return s.question || s.card
-    ? act('mod/answer', { text: prompt, profile, model })
-    : act('mod/start', { request: prompt, game: ui.game.value, profile, model });
+    ? act('mod/answer', { text: prompt, model })
+    : act('mod/start', { request: prompt, game: ui.game.value, model });
 }
 
 function answer(text) {

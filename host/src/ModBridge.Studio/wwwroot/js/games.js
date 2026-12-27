@@ -94,6 +94,11 @@ export async function openGamesDialog() {
   let loadError = '';
   let gamepad = null;
   let gamepadBusy = false;
+  /** Partes recolhidas que a pessoa abriu: a tela se refaz quando o status muda. */
+  const opened = new Set();
+  const more = (key, title, children, open = false) => h('details', {
+    class: 'more', open: open || opened.has(key), ontoggle: (event) => (event.target.open ? opened.add(key) : opened.delete(key)),
+  }, h('summary', { text: title }), children);
 
   const liveStatus = (gameId) => (state.games || []).find((g) => g.gameId === gameId) || null;
 
@@ -103,7 +108,7 @@ export async function openGamesDialog() {
     root.appendChild(h('div', { class: 'games-bridge muted small' },
       h('span', { class: `status-dot ${rt && (rt.bridgeState === 'running' || rt.bridgeState === 'attached') ? 'connected' : rt && rt.bridgeState === 'starting' ? 'connecting' : 'disconnected'}` }),
       h('span', { text: rt ? `Bridge: ${bridgeLabel(rt.bridgeState)}${rt.bridgeMessage && rt.bridgeState === 'failed' ? ` — ${rt.bridgeMessage}` : ''}` : 'Bridge: …' }),
-      h('span', { class: 'muted', text: ' · O status muda sozinho: mod instalado → conectado (jogo aberto com o mod) → scripts rodando.' })));
+      h('span', { class: 'muted', text: ' · Instale o mod e abra o jogo: ele conecta sozinho.' })));
 
     if (loadError) {
       root.appendChild(h('div', { class: 'error-text small', text: loadError }));
@@ -121,12 +126,20 @@ export async function openGamesDialog() {
         }
       }
 
+      const missing = [];
       for (const card of cards) {
-        grid.appendChild(gameCard({ ...card, status: liveStatus(card.gameId) || card.status }));
+        const status = liveStatus(card.gameId) || card.status;
+        const away = card.install && ['notDetected', 'notSupportedYet'].includes(card.install.state) && !(status && status.connected);
+        if (away) missing.push(card);
+        else grid.appendChild(gameCard({ ...card, status }));
       }
 
       grid.appendChild(gamepadCard());
       root.appendChild(grid);
+      if (missing.length) {
+        root.appendChild(more('missing', `Outros jogos (${missing.length}): ${missing.map((c) => c.displayName).join(', ')}`,
+          h('div', { class: 'games-grid' }, missing.map((card) => gameCard({ ...card, status: liveStatus(card.gameId) || card.status })))));
+      }
     }
   };
 
@@ -180,7 +193,7 @@ export async function openGamesDialog() {
       children.push(h('div', { class: 'game-line', text: parts.join(' · ') }));
     }
 
-    if (s && s.summary && !comingSoon) {
+    if (s && s.state === 'scriptsRunning' && s.summary) {
       children.push(h('div', { class: 'muted small', text: s.summary }));
     }
 
@@ -192,8 +205,10 @@ export async function openGamesDialog() {
     const versions = [];
     if (inst.installedVersion) versions.push(`instalado: ${inst.installedVersion}`);
     if (inst.bundledVersion) versions.push(`no pacote: ${inst.bundledVersion}`);
-    children.push(h('div', { class: 'game-install' },
-      h('span', { class: `badge install-${inst.state}`, text: INSTALL_LABEL[inst.state] || inst.state }),
+    // O selo do alto já diz "instalado", "não instalado" e "não encontrado": aqui, só o que falta resolver.
+    const problem = ['loaderMissing', 'outdated', 'unsupportedVersion'].includes(inst.state);
+    if (problem || versions.length) children.push(h('div', { class: 'game-install' },
+      problem ? h('span', { class: `badge install-${inst.state}`, text: INSTALL_LABEL[inst.state] || inst.state }) : null,
       versions.length ? h('span', { class: 'muted small', text: versions.join(' · ') }) : null));
 
     if (inst.message) {
@@ -343,41 +358,38 @@ export async function openGamesDialog() {
       }));
     }
 
-    if (sk.gameSupported) {
-      buttons.push(h('button', {
-        type: 'button',
-        class: 'btn small',
-        text: sk.alwaysActive ? 'Desligar bAlwaysActive' : 'Ligar bAlwaysActive=1',
-        title: `Grava em ${sk.alwaysActiveFile}`,
-        disabled: working,
-        onclick: () => skyrimAction('ini', 'skyrim/setAlwaysActive', { enabled: !sk.alwaysActive }),
-      }));
-    }
-
-    if (buttons.length) out.push(h('div', { class: 'row gap' }, buttons));
+    const activeBtn = !sk.gameSupported ? null : h('button', {
+      type: 'button',
+      class: 'btn small',
+      text: sk.alwaysActive ? 'Voltar a pausar sem foco' : 'Não pausar sem foco (recomendado)',
+      title: `bAlwaysActive em ${sk.alwaysActiveFile}`,
+      disabled: working,
+      onclick: () => skyrimAction('ini', 'skyrim/setAlwaysActive', { enabled: !sk.alwaysActive }),
+    });
+    if (activeBtn && !sk.alwaysActive) buttons.push(activeBtn);
+    if (buttons.length) out.push(h('div', { class: 'row gap wrap' }, buttons));
 
     if (sk.gameSupported) {
-      out.push(h('label', { class: 'row gap small', title: 'Grava [game] allow_remote_desktop no ModBridge.toml do jogo; volta ao atualizar ou reinstalar o mod.' },
-        h('input', {
-          type: 'checkbox',
-          checked: !!sk.allowRemoteDesktop,
-          disabled: working,
-          onchange: (event) => skyrimAction('rdp', 'skyrim/setAllowRemoteDesktop', { enabled: event.target.checked }),
-        }),
-        h('span', { text: 'Permitir pela área de trabalho remota' })));
-      if (sk.remoteSession && !sk.allowRemoteDesktop) {
-        out.push(h('div', { class: 'game-install' },
+      const remote = sk.remoteSession && !sk.allowRemoteDesktop;
+      out.push(more('skyrim', 'Avançado', [
+        sk.alwaysActive ? h('div', { class: 'row gap' }, activeBtn) : null,
+        h('label', { class: 'row gap small', title: 'Grava [game] allow_remote_desktop no ModBridge.toml do jogo; volta ao atualizar ou reinstalar o mod.' },
+          h('input', {
+            type: 'checkbox',
+            checked: !!sk.allowRemoteDesktop,
+            disabled: working,
+            onchange: (event) => skyrimAction('rdp', 'skyrim/setAllowRemoteDesktop', { enabled: event.target.checked }),
+          }),
+          h('span', { text: 'Permitir pela área de trabalho remota' })),
+        remote ? h('div', { class: 'game-install' },
           h('span', { class: 'badge warn', text: 'Área de Trabalho Remota' }),
-          h('span', { class: 'muted small', text: 'Esta sessão é remota: o Skyrim recusa abrir assim ("cannot be run from remote desktop"). Marque a opção acima para abrir mesmo assim.' })));
-      }
+          h('span', { class: 'muted small', text: 'Esta sessão é remota: o Skyrim recusa abrir assim. Marque a opção acima para abrir mesmo assim.' })) : null,
+        h('div', { class: 'muted small', text: sk.pluginActive ? 'ModBridge.esp ativo no Plugins.txt.' : 'ModBridge.esp ainda não está ativo no Plugins.txt (ativa ao instalar).' }),
+      ], remote));
     }
 
     const hints = [];
     if (sk.gameSupported) {
-      hints.push(sk.alwaysActive
-        ? 'bAlwaysActive=1: o jogo continua rodando sem foco (com o Studio na frente).'
-        : 'Recomendado: bAlwaysActive=1, para o jogo não pausar quando o Studio estiver na frente.');
-      hints.push(sk.pluginActive ? 'ModBridge.esp ativo no Plugins.txt.' : 'ModBridge.esp ainda não está ativo no Plugins.txt (ativa ao instalar).');
       hints.push('Sempre abra pelo SKSE ("Abrir com SKSE"): pelo launcher da Steam o ModBridge não carrega.');
     }
     for (const text of hints) out.push(h('div', { class: 'muted small', text }));
@@ -486,7 +498,7 @@ export async function openGamesDialog() {
       className: 'modal-large',
       buttons: [
         {
-          label: 'Atualizar',
+          label: 'Procurar de novo',
           validate: async () => {
             await Promise.all([load(true), loadGamepad()]);
             return false; // fica aberto

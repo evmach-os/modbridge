@@ -1,25 +1,22 @@
-// Peças comuns dos painéis em que a IA do motor-llm trabalha (Programar e Blender): a caixa do pedido com o perfil e o
-// modelo, e o registro dos passos em tempo real.
+// Peças comuns dos painéis em que a IA trabalha (Criar mod, Programar e Blender): a caixa do pedido, que mostra a IA em uso, e o
+// registro dos passos em tempo real. A IA se escolhe em "IA e modelos" e nas Opções do projeto, nunca aqui.
 
-import * as rpc from './rpc.js';
 import { state, on } from './state.js';
-import { h, clear, errorMessage, storageGet, storageSet } from './util.js';
+import { h, clear, errorMessage } from './util.js';
 import * as ai from './ai.js';
+import * as projectAi from './project-ai.js';
 
 const MAX_STEPS = 400;
 const MARKS = { tool: '›', op: '·', compile: '»', error: '!', done: '✓', status: 'i', user: 'você', text: 'IA' };
 
 /**
- * Caixa do pedido: texto, perfil, modelo, Enviar e Parar. options: {key (localStorage), placeholder, extras, onSend, onStop}.
- * onSend({prompt, profile, model}) roda até o fim; devolve false para o texto voltar à caixa (ex.: não foi enviado).
+ * Caixa do pedido: texto, a IA em uso, Enviar e Parar. options: {key ('mod' | 'coding' | 'blender'), placeholder, extras, onSend, onStop}.
+ * onSend({prompt, model}) roda até o fim; devolve false para o texto voltar à caixa (ex.: não foi enviado).
  */
 export function composer({ key, placeholder, extras = [], onSend, onStop }) {
   let busy = false;
   let blocked = null;
   let sending = false;
-  let profiles = [];
-  let shown = '';
-  const saved = storageGet(`mb.${key}`, {}) || {};
   const text = h('textarea', {
     class: 'input ag-prompt',
     placeholder,
@@ -31,17 +28,7 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
       }
     },
   });
-  const profileSel = h('select', {
-    class: 'input',
-    title: 'Perfil de IA do projeto',
-    attrs: { 'aria-label': 'Perfil de IA' },
-    onchange: () => {
-      remember();
-      renderModels();
-    },
-  });
-  const modelSel = h('select', { class: 'input', title: 'Modelo desta conversa', attrs: { 'aria-label': 'Modelo' }, onchange: remember });
-  const badgeHost = h('span', { class: 'ag-online' });
+  const using = h('span', { class: 'ag-using' });
   const sendBtn = h('button', { type: 'button', class: 'btn primary', text: 'Enviar', title: 'Enviar (Ctrl+Enter)', onclick: () => send() });
   const stopBtn = h('button', { type: 'button', class: 'btn', text: 'Parar', hidden: true, onclick: () => onStop() });
   const motor = h('div', { class: 'ag-motor', hidden: true },
@@ -49,87 +36,22 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
     h('button', { type: 'button', class: 'link-btn', text: 'IA e modelos…', onclick: () => ai.openAiDialog() }));
   const el = h('div', { class: 'ag-composer' },
     text,
-    h('div', { class: 'ag-row' }, profileSel, modelSel, badgeHost, extras, h('span', { class: 'ag-spacer' }), stopBtn, sendBtn),
+    h('div', { class: 'ag-row' }, using, extras, h('span', { class: 'ag-spacer' }), stopBtn, sendBtn),
     motor);
 
-  function remember() {
-    saved.profile = profileSel.value;
-    saved.model = modelSel.value;
-    storageSet(`mb.${key}`, { profile: saved.profile, model: saved.model });
-    modelSel.title = `Modelo desta conversa: ${effectiveModel() || 'o padrão do motor-llm'}`;
-    renderBadge();
+  /** O modelo a enviar: vazio só quando ninguém escolheu (responde o padrão do motor-llm). */
+  function chosenModel() {
+    const { model, from } = projectAi.modelInUse(key);
+    return from === 'motor' ? '' : model;
   }
 
-  function profileModel() {
-    const profile = profiles.find((p) => p.name === profileSel.value);
-    return (profile && profile.model) || '';
-  }
-
-  /** O modelo que vai responder: o escolhido, o do perfil ou o padrão. */
-  function effectiveModel() {
-    return modelSel.value || profileModel() || ai.defaultModelSetting() || (state.ai && state.ai.defaultModel) || '';
-  }
-
-  function renderBadge() {
-    clear(badgeHost);
-    badgeHost.appendChild(ai.onlineBadge(effectiveModel())
-      || h('span', { class: 'badge', text: 'local', title: 'O modelo roda no seu computador: nada sai dele.' }));
-  }
-
-  function renderModels() {
-    const names = new Set();
-    const groups = { local: [], online: [], missing: [] };
-    const add = (group, name, label) => {
-      if (names.has(name)) return;
-      names.add(name);
-      groups[group].push([name, label]);
-    };
-    for (const m of (state.ai && state.ai.models) || []) {
-      add(ai.isOnlineModel(m) ? 'online' : m.state === 'Ausente' ? 'missing' : 'local', m.name, ai.modelChoiceLabel(m));
-    }
-    // Os online só entram na lista do motor depois do aceite: os recomendados aparecem aqui, e Enviar abre o aceite.
-    for (const provider of (state.aiOnline && state.aiOnline.providers) || []) {
-      if (provider.hasKey) (provider.recommended || []).forEach((name) => add('online', name, `${name} (online)`));
-    }
-
-    // O nome do modelo vem primeiro: a caixa é estreita e cortaria o fim.
-    const own = profileModel();
-    const standard = own || ai.defaultModelSetting() || (state.ai && state.ai.defaultModel) || '';
-    const first = standard ? `${standard} (${own ? 'do perfil' : 'padrão'})` : 'Padrão do motor-llm';
-    // O status chega a cada segundo enquanto um modelo carrega: refazer a lista sem mudança fecharia a caixa aberta.
-    const next = JSON.stringify([first, groups]);
-    if (next !== shown) {
-      shown = next;
-      clear(modelSel);
-      modelSel.appendChild(h('option', { value: '', text: first }));
-      const group = (label, items, disabled) => {
-        if (items.length) modelSel.appendChild(h('optgroup', { attrs: { label } }, items.map(([value, text]) => h('option', { value, text, disabled }))));
-      };
-      group('Neste computador', groups.local.length ? groups.local : [['', 'Nenhum modelo local: abra o motor-llm']], !groups.local.length);
-      group('Online (os dados saem do computador)', groups.online, false);
-      group('Ainda não baixados (baixe no motor-llm)', groups.missing, true);
-    }
-
-    modelSel.value = [...groups.local, ...groups.online].some(([name]) => name === saved.model) ? saved.model : '';
-    modelSel.title = `Modelo desta conversa: ${effectiveModel() || 'o padrão do motor-llm'}`;
-    renderBadge();
-  }
-
-  async function loadProfiles() {
-    let chosen = '';
-    try {
-      const result = await rpc.request('ai/profiles');
-      profiles = result.profiles || [];
-      chosen = result.defaultProfile || '';
-    } catch {
-      profiles = [];
-    }
-
-    if (!profiles.length) profiles = [{ name: 'padrao', model: '' }];
-    clear(profileSel);
-    for (const p of profiles) profileSel.appendChild(h('option', { value: p.name, text: `Perfil ${p.name}` }));
-    profileSel.value = [saved.profile, chosen, profiles[0].name].find((name) => profiles.some((p) => p.name === name));
-    renderModels();
+  function renderUsing() {
+    const { model } = projectAi.modelInUse(key);
+    clear(using);
+    using.append(
+      h('span', { class: 'ag-model ellipsis', text: `IA: ${projectAi.modelInUseText(key)}` }),
+      model ? ai.onlineBadge(model) || h('span', { class: 'badge', text: 'local', title: 'O modelo roda no seu computador: nada sai dele.' }) : '',
+      h('button', { type: 'button', class: 'link-btn', text: 'Trocar…', title: 'Abre IA e modelos', onclick: () => ai.openAiDialog() }));
   }
 
   async function send() {
@@ -139,9 +61,11 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
     update();
     try {
       // Modelo online sem o aceite: abre o aceite existente; sem aceitar, nada é enviado.
-      if (!(await ai.ensureOnlineConsent(effectiveModel()))) return;
+      await projectAi.ready();
+      const model = chosenModel();
+      if (!(await ai.ensureOnlineConsent(model))) return;
       text.value = '';
-      if ((await onSend({ prompt, profile: profileSel.value, model: modelSel.value })) === false && !text.value) text.value = prompt;
+      if ((await onSend({ prompt, model })) === false && !text.value) text.value = prompt;
     } finally {
       sending = false;
       update();
@@ -159,13 +83,11 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
   }
 
   on('ai', () => {
-    renderModels();
+    renderUsing();
     update();
   });
-  on('aiOnline', renderModels);
-  on('settings', renderModels);
-  on('project', loadProfiles);
-  loadProfiles();
+  for (const event of ['aiOnline', 'settings', 'projectAi']) on(event, renderUsing);
+  renderUsing();
   update();
   return {
     el,
@@ -176,9 +98,11 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
       if (next.placeholder) placeholder = next.placeholder;
       update();
     },
-    /** O perfil e o modelo escolhidos, para um pedido sem texto; nulo se o modelo é online e o aceite foi recusado. */
+    /** O modelo em uso, para um pedido sem texto; nulo se o modelo é online e o aceite foi recusado. */
     async choice() {
-      return (await ai.ensureOnlineConsent(effectiveModel())) ? { profile: profileSel.value, model: modelSel.value } : null;
+      await projectAi.ready();
+      const model = chosenModel();
+      return (await ai.ensureOnlineConsent(model)) ? { model } : null;
     },
     focus() {
       text.focus();

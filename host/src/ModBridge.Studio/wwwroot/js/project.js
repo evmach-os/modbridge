@@ -87,13 +87,19 @@ export async function setActiveProject(directory) {
 export async function askActiveProject(info) {
   const rt = state.runtime;
   if (!info || !rt || (rt.activeProject && samePath(rt.activeProject, info.directory))) return;
-  const current = rt.activeProject ? `"${rt.activeProjectName || basename(rt.activeProject)}"` : null;
+  if (rt.activeProject) {
+    // Já existe um: avisa sem interromper. Some sozinho = continua o de antes.
+    dialogs.toast(`O projeto ativo continua "${rt.activeProjectName || basename(rt.activeProject)}".`, 'info', 12000, [
+      { label: `Trocar por "${info.name}"`, onClick: () => setActiveProject(info.directory) },
+    ]);
+    return;
+  }
+
   const choice = await dialogs.choiceDialog({
     title: 'Projeto ativo',
     message: `Tornar "${info.name}" o projeto ativo?`,
-    detail: (current ? `Hoje o projeto ativo é ${current}. ` : 'Ainda não há projeto ativo. ')
-      + 'O projeto ativo roda sozinho em segundo plano quando um jogo conecta, mesmo com o Studio fechado na bandeja'
-      + (rt.autoRun ? '.' : ' (hoje a opção "rodar automaticamente" está desligada nas Configurações).'),
+    detail: 'O projeto ativo roda sozinho em segundo plano quando um jogo conecta, mesmo com o Studio fechado na bandeja'
+      + (rt.autoRun ? '.' : ' (hoje isso está desligado nas Configurações).'),
     buttons: [
       { label: 'Tornar ativo', value: 'yes', primary: true },
       { label: 'Agora não', value: 'no' },
