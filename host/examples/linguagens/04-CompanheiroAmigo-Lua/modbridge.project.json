@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Companheiro amigo (Lua)",
   "description": "Em Lua: chama um companheiro que segue o jogador e conversa.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

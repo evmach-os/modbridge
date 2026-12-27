@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Ouvir sons (TypeScript)",
   "description": "Em TypeScript: reage aos sons do jogo e vira o jogador para o perigo.",
+  "games": ["minecraft"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

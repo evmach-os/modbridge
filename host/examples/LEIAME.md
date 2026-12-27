@@ -55,6 +55,12 @@ host/examples/
   regras (lados cliente/servidor, permissões no multiplayer). Continuam usando **só a API do SDK** — nada fala direto com o jogo — e também
   rodam contra o `mock` sem lançar erros (o que for do jogo só não tem efeito).
 
+## Em quais jogos aparece
+
+A galeria filtra por jogo. Um exemplo de `<jogo>/` aparece no jogo dele. Um de `geral/`, `linguagens/`, `midia/` ou `ia/`
+aparece em todos, a menos que o manifesto diga em quais funciona: `"games": ["minecraft", "skyrim"]`. Quando um jogo ganhar
+uma capacidade que o exemplo exige, acrescente o jogo ali.
+
 ## O marcador "compatível"
 
 Todo exemplo de uma pasta de jogo termina o `LEIAME.md` com uma linha:

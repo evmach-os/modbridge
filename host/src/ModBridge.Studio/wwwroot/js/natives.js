@@ -18,6 +18,7 @@ import { openAiDialog, defaultModelLabel } from './ai.js';
 import { modelPicker } from './ai-picker.js';
 import { openProfilesDialog } from './ai-profiles.js';
 import * as projectAi from './project-ai.js';
+import { gameFilter, filterItems, ALL, GENERIC } from './game-filter.js';
 
 const AI_REQUIRED_HINT = 'Precisa da IA local ativa (IA e modelos…)';
 
@@ -87,9 +88,10 @@ function canLinkHere() {
 }
 
 async function nativesDialog() {
-  const list = await listNatives({ refresh: true });
+  // Os jogos de um nativo são os do `native.titles`; sem títulos, qualquer jogo.
+  const list = (await listNatives({ refresh: true })).map((n) => ({ ...n, native: true, games: Object.keys(n.titles || {}) }));
   const grid = h('div', { class: 'examples-grid natives-grid' });
-  const updaters = [];
+  let updaters = [];
   let resolveChoice = null;
   if (!list.length) {
     grid.appendChild(h('div', { class: 'empty', text: 'Nenhum nativo encontrado na pasta "nativos" do Studio. Recompile o ModBridge.Studio para copiá-los de host/nativos.' }));
@@ -97,11 +99,20 @@ async function nativesDialog() {
 
   const body = ({ close }) => {
     resolveChoice = close;
-    for (const native of list) {
-      const card = nativeCard(native, (choice) => resolveChoice(choice));
-      updaters.push(card.update);
-      grid.appendChild(card.el);
-    }
+    const show = (game) => {
+      clear(grid);
+      updaters = [];
+      const found = filterItems(list, game);
+      for (const native of found) {
+        const card = nativeCard(native, (choice) => resolveChoice(choice), game === ALL || game === GENERIC ? currentGame() : game);
+        updaters.push(card.update);
+        grid.appendChild(card.el);
+      }
+
+      if (!found.length) grid.appendChild(h('div', { class: 'empty', text: dialogs.emptyGallery('nativo', game) }));
+    };
+    const filter = list.length ? gameFilter({ items: list, connected: currentGame(), onChange: show }) : null;
+    if (filter) show(filter.value());
 
     const p = state.project;
     const where = !p
@@ -109,7 +120,8 @@ async function nativesDialog() {
       : canLinkHere()
         ? `O nativo passa a rodar no projeto aberto ("${p.name}").`
         : `O projeto aberto ("${p.name}") já tem código: crie um projeto novo com o nativo ou substitua o atual (o Studio guarda uma cópia dele antes).`;
-    return h('div', null,
+    return h('div', { class: 'gallery' },
+      filter && filter.el,
       h('p', { class: 'modal-detail', text: 'Projetos prontos, que se atualizam junto com o ModBridge. O código fica só leitura; você ajusta pelas Opções. Quer editar? O Studio copia tudo para o seu projeto.' }),
       h('p', { class: 'modal-detail', text: where }),
       grid);
@@ -136,7 +148,8 @@ function currentGame() {
   return state.session ? state.session.game : null;
 }
 
-function nativeCard(native, choose) {
+/** game: o jogo escolhido no filtro (ou o conectado), que decide o título mostrado. */
+function nativeCard(native, choose, game) {
   const p = state.project;
   const linkedHere = !!(p && p.native && samePath(p.native.id, native.id));
   const mode = canLinkHere() ? 'link' : 'new';
@@ -167,13 +180,13 @@ function nativeCard(native, choose) {
   const facts = [`${native.fileCount ?? 0} arquivo(s) de código`];
   if (native.optionCount) facts.push(`${native.optionCount} opção(ões)`);
   // Nome próprio em outros jogos (native.titles): o cartão mostra o do jogo conectado e lista os que mudam.
-  const shown = nativeTitle(native, currentGame());
+  const shown = nativeTitle(native, game);
   const others = Object.entries(native.titles || {}).filter(([, title]) => title !== shown);
   if (others.length) facts.push(others.map(([game, title]) => `${GAME_NAMES[game.toLowerCase()] || game}: ${title}`).join(' · '));
 
   const el = h('div', { class: 'example-card native-card' },
     h('div', { class: 'example-head' },
-      h('span', { class: 'example-name', text: nativeTitle(native, currentGame()) }),
+      h('span', { class: 'example-name', text: shown }),
       h('span', { class: 'example-badges' },
         native.requiresAi ? h('span', { class: 'badge ai', text: 'IA', title: 'Usa a IA local (motor-llm)' }) : null,
         h('span', { class: 'badge native', text: 'nativo' }),

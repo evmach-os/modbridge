@@ -143,6 +143,22 @@ public sealed class ExampleCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Games_ComeFromTheGroupOrTheManifest()
+    {
+        Example("minecraft/01-Guarda", "Guarda");
+        Example("geral/01-Ola", "Olá");
+        var vr = Example("geral/02-Gestos", "Gestos");
+        var manifest = Path.Combine(vr, "modbridge.project.json");
+        File.WriteAllText(manifest, File.ReadAllText(manifest).TrimEnd().TrimEnd('}').TrimEnd() + ", \"games\": [\"Cyberpunk\", 3, \"\"] }");
+
+        var games = ExampleCatalog.Load(_root).ToDictionary(c => c.Default.Project.Id, c => c.Games);
+
+        Assert.Equal(["minecraft"], games["minecraft/01-Guarda"]);
+        Assert.Empty(games["geral/01-Ola"]);
+        Assert.Equal(["cyberpunk"], games["geral/02-Gestos"]);
+    }
+
+    [Fact]
     public void ReadRequiresAi_InvalidOrMissingManifest_IsFalse()
     {
         var dir = Path.Combine(_root, "quebrado");

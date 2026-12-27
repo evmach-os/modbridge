@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Gestos próprios no VR (TypeScript)",
   "description": "Em TypeScript: mão nas costas chama o companheiro, segurar no peito faz ele parar. Gestos criados pelo projeto.",
+  "games": ["cyberpunk"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

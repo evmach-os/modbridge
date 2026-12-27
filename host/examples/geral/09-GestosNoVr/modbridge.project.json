@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Gestos no VR",
   "description": "Chamar traz o companheiro, a mão espalmada faz ele parar, e o controle vibra a cada gesto.",
+  "games": ["cyberpunk"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": ""

@@ -3,6 +3,7 @@
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
 import { icons, iconForKind } from './icons.js';
+import { gameFilter, filterItems, gameName, ALL, GENERIC } from './game-filter.js';
 import { h, clear, errorMessage, isIdentifier, toClassName, storageGet, storageSet, dirname, basename } from './util.js';
 
 let openCount = 0;
@@ -88,6 +89,12 @@ export function modal({ title, body, buttons, width, cancelValue = null, onOpen,
       // Só o modal mais recente trata as teclas.
       const all = root.querySelectorAll('.modal-backdrop');
       if (all.length && all[all.length - 1] !== backdrop) {
+        return;
+      }
+
+      // Lista aberta num campo de escolha: Esc e Enter são dela.
+      const field = event.target;
+      if (field && field.getAttribute && field.getAttribute('role') === 'combobox' && field.getAttribute('aria-expanded') === 'true') {
         return;
       }
 
@@ -540,7 +547,7 @@ export async function examplesDialog({ openAi } = {}) {
   }
 
   const grid = h('div', { class: 'examples-grid' });
-  const updaters = [];
+  let updaters = [];
   let resolveChoice = null;
   if (!examples.length) {
     grid.appendChild(h('div', { class: 'empty', text: 'Nenhum exemplo encontrado na pasta "examples" do Studio. Recompile o ModBridge.Studio para copiá-los de host/examples.' }));
@@ -548,20 +555,31 @@ export async function examplesDialog({ openAi } = {}) {
 
   const body = ({ close }) => {
     resolveChoice = close;
-    let currentGroup = null;
-    for (const ex of examples) {
-      if (ex.group !== currentGroup) {
-        currentGroup = ex.group;
-        grid.appendChild(h('div', { class: 'examples-group', text: ex.groupName || ex.group }));
+    if (!examples.length) return grid;
+    const show = (choice) => {
+      clear(grid);
+      updaters = [];
+      let currentGroup = null;
+      const found = filterItems(examples, choice);
+      for (const ex of found) {
+        if (ex.group !== currentGroup) {
+          currentGroup = ex.group;
+          grid.appendChild(h('div', { class: 'examples-group', text: ex.groupName || ex.group }));
+        }
+
+        const card = exampleCard(ex, (id, mode) => resolveChoice({ id, mode }), openAi);
+        updaters.push(card.update);
+        grid.appendChild(card.el);
       }
 
-      const card = exampleCard(ex, (id, mode) => resolveChoice({ id, mode }), openAi);
-      updaters.push(card.update);
-      grid.appendChild(card.el);
-    }
+      if (!found.length) grid.appendChild(h('div', { class: 'empty', text: emptyGallery('exemplo', choice) }));
+    };
+    const filter = gameFilter({ items: examples, connected: state.session && state.session.game, onChange: show });
+    show(filter.value());
 
-    return h('div', null,
-      h('p', { class: 'modal-detail', text: 'Cada exemplo é aberto como uma CÓPIA numa pasta que você escolhe, ou no lugar do projeto aberto ("Substituir o atual…", que guarda o seu numa pasta ao lado); o original nunca é alterado. Os de "Geral" usam só a API genérica e rodam em qualquer jogo; os de cada jogo usam recursos daquele jogo (veja "Compatível com outros jogos" no LEIAME). Os que usam a IA local (grupo "IA local" e as versões "com IA") só abrem com a IA ativa.' }),
+    return h('div', { class: 'gallery' },
+      filter.el,
+      h('p', { class: 'modal-detail', text: 'O exemplo abre como uma cópia, numa pasta que você escolhe ou no lugar do projeto aberto (o seu fica guardado ao lado). O original nunca muda.' }),
       grid);
   };
 
@@ -578,6 +596,12 @@ export async function examplesDialog({ openAi } = {}) {
   } finally {
     off();
   }
+}
+
+/** Texto da galeria vazia. `what`: "exemplo" ou "nativo". */
+export function emptyGallery(what, choice) {
+  if (choice === ALL) return `Nenhum ${what} encontrado.`;
+  return choice === GENERIC ? `Nenhum ${what} genérico: escolha um jogo ou Todos.` : `Nenhum ${what} para ${gameName(choice)} ainda.`;
 }
 
 /** Um cartão da galeria (com a escolha de versão, se houver mais de uma). Devolve {el, update}. */

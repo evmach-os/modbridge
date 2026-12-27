@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Companheira com cérebro (TypeScript)",
   "description": "Em TypeScript: a Lia conversa e age com a IA local.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

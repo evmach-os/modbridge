@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Ouvir sons",
   "description": "Ação de evento sound.played: distância, placar por categoria e reação a sons hostis.",
+  "games": ["minecraft"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": ""

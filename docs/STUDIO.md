@@ -566,6 +566,13 @@ A galeria de exemplos abre uma **cópia** do exemplo numa pasta que você escolh
 | `host/examples/cyberpunk/` | Parceira de rua e gestos das mãos no VR. |
 | `host/examples/bg3/`, `witcher3/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
 
+**Filtro por jogo:** no alto de **Exemplos** e de **Nativos**, escolha ou digite o jogo. Aparece só o que funciona nele, com
+os feitos para ele antes. **Genérico** mostra os que não são de um jogo só, e **Todos**, a lista inteira. A tela abre no jogo
+conectado ou, sem ele, na última escolha.
+
+Um exemplo sem jogo próprio que não serve em todos diz em quais funciona na chave `"games"` do manifesto
+(`"games": ["minecraft", "skyrim"]`). Sem ela, vale para qualquer jogo. Nos nativos, os jogos são os de `native.titles`.
+
 Cada exemplo de jogo termina o `LEIAME.md` com `Compatível com outros jogos: sim/não (motivo)`.
 
 **Versões "sem IA" / "com IA":** quando um exemplo existe em duas versões (mesmo número na mesma pasta, ex.:

@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "IA 02 — NPC que conversa",
   "description": "O jogador escreve no chat e o NPC mais perto responde pela IA local, lembrando de quem falou e do que foi dito: cada NPC tem uma memória persistente (conversas e a opinião sobre cada jogador, que a IA ajusta pela ferramenta opiniao) além da conversa no motor-llm. Sem o motor, frases prontas e opinião por regra simples.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

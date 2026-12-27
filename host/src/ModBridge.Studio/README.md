@@ -711,7 +711,8 @@ Tipos:
 - `BrainInfoDto`: `{name, typeName, file, profile, everyMs, wakeOn, running, dryRun, cycles, lastCycleAtMs, lastOutcome,
   lastDecision, description}` (`file` absoluto).
 - `ExampleDto`: `{id, name, description, summary, level:"simples"|"complexo", fileCount, group, groupName, groupOrder,
-  requiresAi, versions:[{id, label, name, description, summary, fileCount, requiresAi}]}` — os campos de cima são os da
+  requiresAi, versions:[{id, label, name, description, summary, fileCount, requiresAi}], games}` — `games`: jogos em que
+  funciona, vazio = qualquer jogo (o filtro da galeria, `game-filter.js`); os campos de cima são os da
   versão padrão (a primeira; as sem IA vêm antes); `versions` tem sempre ao menos uma; `label`: `sem IA` | `com IA` (ou
   o nome da pasta sem o número, se duas versões tiverem o mesmo).
 - `MemoryListDto`: `{projectDirectory, source:"none"|"running"|"disk", storage:"json"|"sqlite"|null, location,

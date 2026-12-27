@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Contador de quedas (Lua)",
   "description": "Em Lua: ação de evento com placar que sobrevive a recargas.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",
