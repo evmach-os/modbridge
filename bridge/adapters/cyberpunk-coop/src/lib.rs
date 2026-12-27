@@ -326,8 +326,13 @@ impl<E: Engine> Coop<E> {
             Action::Life(l) => self.life(l)?,
             Action::Guard(g) => {
                 let entity = self.body(&g.entity_id)?;
-                self.engine.guard(entity, g.enabled)?;
-                self.room().guard(entity, g.enabled);
+                // A sala primeiro: ela anota a vida de antes do primeiro golpe já protegido.
+                let was = self.room().is_guarded(entity);
+                self.room().guard(entity, was || g.enabled);
+                let done = self.engine.guard(entity, g.enabled);
+                let on = if done.is_ok() { g.enabled } else { was };
+                self.room().guard(entity, on);
+                done?;
             }
             Action::LootRead(r) => {
                 let items = self.loot(self.body(&r.entity_id)?)?;

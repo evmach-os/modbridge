@@ -466,7 +466,13 @@ impl Room {
 
     pub fn guard(&mut self, entity: u64, on: bool) {
         if on {
-            self.guards.entry(entity).or_default();
+            // A vida de antes: um golpe pode cair já no próximo instante, antes da primeira conta.
+            let right = self.seen.get(&entity).and_then(Seen::fraction);
+            let fresh = || Guard {
+                right,
+                ..Guard::default()
+            };
+            self.guards.entry(entity).or_insert_with(fresh);
         } else {
             self.guards.remove(&entity);
         }
@@ -488,7 +494,10 @@ impl Room {
             right = right.max(SHOWN);
             // Até o jogo mostrar a vida nova, a de antes não é um golpe.
             let now = self.seen.get(&entity).and_then(Seen::fraction);
-            let low = now.filter(|now| *now < right - SCRATCH);
+            let known = g.low.or(g.right);
+            // Mas o que baixou e ainda não foi contado é.
+            let uncounted = known.filter(|known| now.is_some_and(|now| now < known - SCRATCH));
+            let low = uncounted.or(now.filter(|now| *now < right - SCRATCH));
             *g = Guard {
                 right: Some(right),
                 scale,
@@ -767,6 +776,26 @@ mod tests {
         r.guard(HIM, false);
         r.see(HIM, seen(1.0, 10.0, 300));
         assert_eq!(r.hits(300), (vec![], vec![]));
+    }
+
+    #[test]
+    fn golpe_logo_ao_proteger_nao_se_perde() {
+        // O golpe cai entre a proteção e a primeira conta.
+        let mut r = room();
+        r.see(HIM, seen(1.0, 100.0, 0));
+        r.guard(HIM, true);
+        r.see(HIM, seen(1.0, 40.0, 20));
+        assert!((r.hits(20).0[0].amount - 60.0).abs() < 1e-6);
+        // E antes dessa conta ainda chega a vida do host, que não sabe do golpe.
+        let mut r = room();
+        r.see(HIM, seen(1.0, 100.0, 0));
+        r.guard(HIM, true);
+        r.see(HIM, seen(1.0, 40.0, 20));
+        assert_eq!(r.impose(HIM, 100.0, 100.0), Some(1.0));
+        let (hits, back) = r.hits(20);
+        assert!((hits[0].amount - 60.0).abs() < 1e-6);
+        assert_eq!(back, [(HIM, 1.0)]);
+        assert!(r.hits(70).0.is_empty(), "uma vez só");
     }
 
     #[test]
