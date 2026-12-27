@@ -812,8 +812,15 @@ mãos simulados), **P** = vem de `dariulone/cyberpunk-vr-port` (MIT) e foi confe
 | Raio: origem e direção, 3 números cada. Alcance: 2,5 m, ou o do componente (+0x378, se o byte +0x37C) | | E |
 | Resposta (0x38): tela e componente (referências fracas), ponto na tela +0x20 | | E, J |
 | Componentes de uma entidade: vetor de referências em +0xA0 | | P, J |
+| O que o componente mostra: referência forte em +0x140; zerada quando o jogo desmonta a tela | | E, J |
+| Uma cópia forte dela, ou nada: `(componente, &saída)` | 0x1A2D830 | E |
+| Solta uma referência forte | 0x288DE0 | E |
 
 - **Sem gancho.** As duas funções são só chamadas. Elas não dizem a distância: ela sai de três raios (`glass.rs`).
+- **As duas usam +0x140 sem conferir** (0x1A3230A e 0x1A328D2): com a tela desmontada, leem o endereço 0x198 e o jogo cai (J: V
+  teletransportada com a mão perto do computador). Quem chama confere antes, e segurar o objeto não basta: elas releem o campo, que
+  outra thread pode zerar no meio. Por isso `pick.rs` segura o componente e o que ele mostra e entrega uma cópia do componente
+  (0x390 bytes: tudo o que elas leem dele; só leem, E).
 - **Achar as telas:** `GetTargetParts` (§13) dá os aparelhos em volta, inclusive o elevador com o jogador dentro; as telas
   são os `WorldWidgetComponent` deles com `sceneWidgetProperties.isInteractable` (J). A frente é o -Y do componente, ou
   `faceVector` se `useCustomFaceVector`.
@@ -828,6 +835,7 @@ mãos simulados), **P** = vem de `dariulone/cyberpunk-vr-port` (MIT) e foi confe
 | `DeviceActionWidgetControllerBase` | `CallCustomCallback(OnExecuteButtonAction)` na peça |
 | `KeypadDeviceController`: `0` a `9`, `Cancel`, `AuthorizeUser` | `HandleButtonClicked(peça)` |
 | `DeviceThumbnailWidgetControllerBase` | `ExecuteAction(GetAction(), jogador)` na tela |
+| Voltar (`GetReturnButton` do terminal) | `GoUp` e `ResolveBreadcrumbLevel` na tela: um nível acima (E). O evento `RequestBreadCrumbBarUpdateEvent` apaga todos |
 | Computador dormindo | `GoToMenuEvent` com `menuType = MAIN` e `wakeUp` para o dono |
 | `ComputerMenuButtonController` | `GoToMenu(GetMenuID())` |
 | `ComputerDocumentThumbnailWidgetController` | `OpenDocument(controlador)` |
@@ -850,7 +858,8 @@ mãos simulados), **P** = vem de `dariulone/cyberpunk-vr-port` (MIT) e foi confe
 - Painel de porta: abriu a porta.
 - Teclado numérico (computador com uma senha posta só na memória): 5, 0 e 3 apareceram no visor e `Cancel` limpou. A senha certa não
   foi digitada. Cada tecla também tem um controlador `DeviceActionWidgetControllerBase`, sem ação: o teclado vale primeiro.
-- O "voltar" da barra do computador aceita o toque; o efeito dele não foi visto.
+- O "voltar" aceita o toque; o efeito dele não foi visto: o computador da casa tem um nível só (`mainMenu`, `mails`, `internet`), e
+  abrir uma mensagem não cria outro.
 - Custo por quadro, no mesmo lugar, antes e depois (média / 99% / pior, em µs): dedo na máquina de venda 132 / 610 / 990 e
   46 / 230 / 423; dedo no computador 81 / 580 / 1075 e 36 / 240 / 380; sem tela perto 28 / 360 / 587 e 12 / 280 / 361. A primeira
   leitura de uma tela chegou a 966 (e, com o jogo recém-aberto, a 3321; repartida em mais quadros, 1425). No quadro do aperto somam-se 0,7 a 1,2 ms da ação do próprio jogo.

@@ -39,6 +39,9 @@ pedaços de até 0,25 ms por quadro, e são relidos a cada 1 a 2 s ou logo depoi
 Não há gancho novo no jogo: as duas funções que acham o ponto da tela são só chamadas. O SHA-256 delas é conferido antes;
 numa versão desconhecida, nada liga.
 
+Elas usam o que a tela mostra sem conferir se ainda existe. Por isso o componente e o que ele mostra ficam seguros durante a conta,
+e elas recebem uma cópia do componente. Tela já desmontada = nenhum ponto; o resumo diz quantas vezes aconteceu.
+
 ## Testes
 
 `cargo test -p mb-cyberpunk-touch`. No console de desenvolvimento, `telas` mostra as telas, os botões e onde os dedos estão.

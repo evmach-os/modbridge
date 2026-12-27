@@ -16,6 +16,10 @@ pub struct Layout {
     pub plane: Code,
     /// Guarda a resposta das duas e solta a anterior.
     pub answer: Code,
+    /// `(componente, &saída)`: uma referência forte ao que o componente mostra, ou nada.
+    pub shown: Code,
+    /// Solta uma referência forte.
+    pub release: Code,
     /// Vetor de componentes de uma entidade.
     pub components: u32,
 }
@@ -37,6 +41,16 @@ pub const LAYOUTS: &[Layout] = &[Layout {
         0xE8,
         "d5111a62c0860aa6b82938a9e969901dfab6ad46e6be3f7648ef4b3f7c1885f5",
     ),
+    shown: (
+        0x1A2_D830,
+        0x98,
+        "414e1d15db2d9b91e35a2ed5528d7237ed8c47defb8f64a95495cb0e2cd3f453",
+    ),
+    release: (
+        0x28_8DE0,
+        0xB0,
+        "1e111345e62cce02b8340d856619f4a119fcae74b3931086f93dfb8defe76bec",
+    ),
     components: 0xA0,
 }];
 
@@ -50,7 +64,13 @@ pub fn verify(memory: &impl Memory, base: u64) -> Result<&'static Layout, String
         .iter()
         .find(|l| l.game.timestamp == timestamp)
         .ok_or_else(|| format!("versão desconhecida do jogo (compilação {timestamp:08x})"))?;
-    for (rva, len, sha256) in [layout.mesh, layout.plane, layout.answer] {
+    for (rva, len, sha256) in [
+        layout.mesh,
+        layout.plane,
+        layout.answer,
+        layout.shown,
+        layout.release,
+    ] {
         let found = memory
             .block(base + u64::from(rva), len as usize)
             .map(|b| sha256_hex(&b));

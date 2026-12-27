@@ -104,9 +104,8 @@ fn run(
             let args = [Arg::Held(&action), Arg::Object(player)];
             inside.call(controller, "ExecuteAction", &args)?;
         }
-        // Sem destino = um nível acima.
         Action::Back => {
-            send(&inside.create("RequestBreadCrumbBarUpdateEvent")?)?;
+            back(|name| inside.call(controller, name, &[]).map(drop))?;
         }
         Action::Wake => {
             let event = inside.create("GoToMenuEvent")?;
@@ -153,6 +152,13 @@ fn run(
     Ok(())
 }
 
+/// Um nível acima, como o clique do jogo (`OnReturnCallback`). O evento `RequestBreadCrumbBarUpdateEvent` não serve: ele
+/// apaga todos os níveis.
+fn back(mut call: impl FnMut(&str) -> Result<(), String>) -> Result<(), String> {
+    call("GoUp")?;
+    call("ResolveBreadcrumbLevel")
+}
+
 /// A página da internet em que uma peça está.
 fn page(inside: &Inside, classes: &Classes, widget: u64) -> Result<Option<Held>, String> {
     let mut at = ask(inside, widget, "GetParentWidget")?;
@@ -167,4 +173,39 @@ fn page(inside: &Inside, classes: &Classes, widget: u64) -> Result<Option<Held>,
         at = ask(inside, w, "GetParentWidget")?;
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voltar_sobe_um_nivel_so() {
+        // Um terminal: a lista de aparelhos, um aparelho e uma página dele.
+        let mut levels = vec!["devices", "device", "page"];
+        let mut shown = "page";
+        for expected in ["device", "devices", "", ""] {
+            back(|name| {
+                match name {
+                    "GoUp" => drop(levels.pop()),
+                    "ResolveBreadcrumbLevel" => shown = levels.last().copied().unwrap_or(""),
+                    _ => return Err(format!("o terminal não tem {name}")),
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(shown, expected);
+        }
+    }
+
+    #[test]
+    fn voltar_que_falha_nao_redesenha() {
+        let mut calls = Vec::new();
+        let done = back(|name| {
+            calls.push(name.to_owned());
+            Err("tela desmontada".into())
+        });
+        assert!(done.is_err());
+        assert_eq!(calls, ["GoUp"]);
+    }
 }

@@ -56,6 +56,8 @@ static SCREENS: AtomicU32 = AtomicU32::new(0);
 static PRESSES: AtomicU32 = AtomicU32::new(0);
 static REFUSED: AtomicU32 = AtomicU32::new(0);
 static DRAGS: AtomicU32 = AtomicU32::new(0);
+/// Vezes em que o dedo estava numa tela que o jogo já tinha desmontado.
+static GONE: AtomicU32 = AtomicU32::new(0);
 /// O tempo por quadro desde que ligou: sem tela ao alcance das mãos, com tela, e nos quadros em que o jogo fez a ação de um botão.
 static COST: [Meter; 3] = [const { Meter::new() }; 3];
 static ERROR: Mutex<String> = Mutex::new(String::new());
@@ -93,11 +95,12 @@ pub fn summary() -> String {
         format!("; último problema: {error}")
     };
     format!(
-        "dedo nas telas: {} telas, {} apertos, {} recusados, {} arrastos; por quadro, longe: {}; perto: {}; ao apertar: {}{error}",
+        "dedo nas telas: {} telas, {} apertos, {} recusados, {} arrastos, {} já desmontadas; por quadro, longe: {}; perto: {}; ao apertar: {}{error}",
         SCREENS.load(Relaxed),
         PRESSES.load(Relaxed),
         REFUSED.load(Relaxed),
         DRAGS.load(Relaxed),
+        GONE.load(Relaxed),
         COST[0],
         COST[1],
         COST[2],
@@ -368,8 +371,11 @@ impl State {
             if !s.near || s.tree.is_empty() || far || away.length() > WITHIN {
                 continue;
             }
-            let picker = &mut self.picker;
-            let found = sample(tip, s.normal, |ray| picker.pick(&s.component, ray));
+            let Some(mut face) = self.picker.face(&s.component) else {
+                GONE.fetch_add(1, Relaxed);
+                continue;
+            };
+            let found = sample(tip, s.normal, |ray| face.pick(ray));
             if let Some(found) = found {
                 s.plane = Some(out - found.depth);
             }
