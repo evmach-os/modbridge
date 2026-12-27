@@ -23,7 +23,7 @@ Cada fase termina com algo demonstrável.
 | 8. Skyrim SE (v0.4, [plano](propostas/PLANO-SKYRIM.md)) | entregue | ok no jogo; IA local em parte ([relatório](VERIFICACAO-v0.4.md)) |
 | 9. Baldur's Gate 3 | não iniciada | — |
 | 10. The Witcher 3 | não iniciada | — |
-| 11. Cyberpunk 2077 | não iniciada | — |
+| 11. Cyberpunk 2077 | em andamento: leitura, 3D e controles em VR | em parte no jogo 2.51 |
 | v0.2 — Studio (IDE), runtime/`.exe` e bandeja | entregue | ok |
 | v0.2 — Minecraft multiplayer (protocolo 1.1) | entregue | ok |
 | v0.2 — VRChat via OSC + parâmetros de entidade (protocolo 1.2) | entregue | ok (simulador e VRChat real) |
@@ -175,8 +175,9 @@ Baldur's Gate 3 (`games/bg3`, `bridge/adapters/bg3`):
 ### Fase 11 — Cyberpunk 2077
 
 - [ ] Validar o `mb-media` no Cyberpunk
-- [ ] Localizar o registro de tipos do RTTI da REDengine 4
-- [ ] Ler player e NPCs
+- [x] Localizar o registro de tipos do RTTI da REDengine 4
+- [x] Ler player e NPCs
+- [x] Chamar as funções do jogo
 - [ ] Spawn de NPC e animações
 - [ ] Preencher a tabela de capacidades e o teste de fumaça
 

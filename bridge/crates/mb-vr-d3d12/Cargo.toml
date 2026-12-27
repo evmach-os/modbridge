@@ -1,0 +1,37 @@
+[package]
+name = "mb-vr-d3d12"
+description = "ModBridge: leva a imagem de um jogo D3D12 para uma tela virtual no headset, sem conhecer nenhum jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-loader = { workspace = true }
+mb-vr = { workspace = true }
+toml = { workspace = true, default-features = false, features = ["std", "parse", "serde"] }
+tracing = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Só os testes: o runtime OpenXR falso é o do mb-vr, e o jogo de mentira abre uma janela escondida.
+[target.'cfg(windows)'.dev-dependencies]
+openxr = { workspace = true }

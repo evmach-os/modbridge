@@ -1,0 +1,619 @@
+//! O `vr.toml`. As chaves estão documentadas no README deste crate, o único lugar onde ficam.
+//!
+//! Tolerante de propósito: valor inválido vira o padrão (ou o limite mais próximo) e um aviso, nunca um erro. Só um
+//! arquivo que não é TOML é recusado, e aí quem chama mantém o que já valia.
+
+use mb_vr::Eye;
+use toml::{Table, Value};
+
+use crate::pace::Choice;
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VrConfig {
+    /// Como o jogo começa. Depois, os atalhos mandam até o arquivo mudar.
+    pub enabled: bool,
+    pub mode: Mode,
+    pub keys: KeysConfig,
+    pub screen: ScreenConfig,
+    pub image: ImageConfig,
+    pub stereo: StereoConfig,
+    pub comfort: ComfortConfig,
+    /// Quantos quadros gerar para cada tantos do jogo, com a geração ligada no menu dele.
+    pub frames: Choice,
+}
+
+/// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ComfortConfig {
+    /// Graus por toque do analógico. 0 = giro suave.
+    pub turn_step: f32,
+    pub weapon_hand: Eye,
+    pub seated: bool,
+    /// Multiplicam as medidas de um corpo comum.
+    pub body_height: f32,
+    pub body_width: f32,
+    /// Quanto a ponta do dedo que toca as telas fica além da calculada, em metros.
+    pub finger_ahead: f32,
+    /// Quanto escurecer as bordas quando o jogo gira ou anda. 0 = nada.
+    pub vignette: f32,
+    /// Largar a arma no chão por gesto. É perda de item: só para quem pedir.
+    pub drop_weapon: bool,
+}
+
+impl Default for ComfortConfig {
+    fn default() -> Self {
+        Self {
+            turn_step: 0.0,
+            weapon_hand: Eye::Right,
+            seated: false,
+            body_height: 1.0,
+            body_width: 1.0,
+            finger_ahead: 0.0,
+            vignette: 0.0,
+            drop_weapon: false,
+        }
+    }
+}
+
+/// Como os dois olhos recebem o jogo, no modo VR.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StereoConfig {
+    /// `None` = o padrão do jogo (`Options::default_stereo`).
+    pub mode: Option<StereoMode>,
+    /// O olho que recebe a imagem do jogo no modo `depth`.
+    pub main_eye: Eye,
+    /// Maior imagem por olho, em relação ao tamanho que o headset sugere.
+    pub scale: f32,
+}
+
+impl Default for StereoConfig {
+    fn default() -> Self {
+        Self {
+            mode: None,
+            main_eye: Eye::Right,
+            scale: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StereoMode {
+    /// A mesma imagem nos dois olhos.
+    #[default]
+    Mono,
+    /// O jogo desenha os dois.
+    Full,
+    /// O jogo desenha um, e o outro sai dele e da profundidade.
+    Depth,
+}
+
+impl StereoMode {
+    /// O nome no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Mono => "mono",
+            Self::Full => "full",
+            Self::Depth => "depth",
+        }
+    }
+}
+
+/// O que ligar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// O jogo numa tela parada.
+    Screen,
+    /// A câmera do jogo segue a cabeça.
+    #[default]
+    Vr,
+}
+
+/// Atalhos: segurar `hold` e apertar uma das outras. `None` = sem o atalho.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeysConfig {
+    /// Um toque nela, sozinha, recentraliza.
+    pub hold: Option<Key>,
+    pub screen: Option<Key>,
+    pub vr: Option<Key>,
+    /// Troca o modo de 3D: `full` ou `depth`.
+    pub stereo: Option<Key>,
+    /// O teste do olho principal: começa e alterna; escolhe o que está valendo.
+    pub eye: Option<Key>,
+    pub pick: Option<Key>,
+    /// Passa para a próxima proporção de quadros gerados.
+    pub frames: Option<Key>,
+}
+
+impl Default for KeysConfig {
+    fn default() -> Self {
+        Self {
+            hold: Key::parse("F8"),
+            screen: Key::parse("T"),
+            vr: Key::parse("V"),
+            stereo: Key::parse("D"),
+            eye: Key::parse("O"),
+            pick: Key::parse("P"),
+            frames: Key::parse("G"),
+        }
+    }
+}
+
+/// A tela virtual, em metros.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScreenConfig {
+    pub width: f32,
+    pub distance: f32,
+    /// Centro da tela acima (ou abaixo) da altura dos olhos.
+    pub height: f32,
+    /// 0 = plana; 1 = curva em volta de quem olha.
+    pub curvature: f32,
+    /// Mudar o número recentraliza.
+    pub recenter: i64,
+}
+
+impl Default for ScreenConfig {
+    fn default() -> Self {
+        Self {
+            width: 3.2,
+            distance: 2.4,
+            height: 0.0,
+            curvature: 0.0,
+            recenter: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageConfig {
+    /// Pixels. Acima disto a imagem é reduzida.
+    pub max_width: u32,
+    pub hdr: HdrMode,
+    /// Brilho do jogo em HDR que vira o branco do headset.
+    pub white_nits: f32,
+}
+
+impl Default for ImageConfig {
+    fn default() -> Self {
+        Self {
+            max_width: 3840,
+            hdr: HdrMode::Auto,
+            white_nits: 200.0,
+        }
+    }
+}
+
+/// Como ler a cor do jogo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HdrMode {
+    /// Pelo que o jogo declara; se já declarou antes de entrarmos, pelo formato e pelo monitor.
+    #[default]
+    Auto,
+    Sdr,
+    Hdr10,
+    ScRgb,
+}
+
+/// Tecla de atalho: o código virtual do Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Key(pub u16);
+
+impl Key {
+    /// `A` a `Z`, `F1` a `F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp` ou `PageDown`.
+    pub fn parse(name: &str) -> Option<Self> {
+        let name = name.trim().to_ascii_lowercase();
+        let code = match name.as_str() {
+            "pageup" => 0x21,
+            "pagedown" => 0x22,
+            "end" => 0x23,
+            "home" => 0x24,
+            "insert" => 0x2D,
+            "delete" => 0x2E,
+            l if l.len() == 1 && l.as_bytes()[0].is_ascii_lowercase() => {
+                l.as_bytes()[0].to_ascii_uppercase() as u16
+            }
+            f => match f.strip_prefix('f')?.parse::<u16>().ok()? {
+                n @ 1..=24 => 0x6F + n,
+                _ => return None,
+            },
+        };
+        Some(Self(code))
+    }
+}
+
+/// O arquivo diz qual é o olho principal?
+pub fn has_main_eye(text: &str) -> bool {
+    text.trim_start_matches('\u{feff}')
+        .parse::<Table>()
+        .is_ok_and(|t| t.get("stereo").is_some_and(|s| s.get("main_eye").is_some()))
+}
+
+/// O mesmo texto com `stereo.main_eye` trocado. O resto do arquivo, com os comentários, fica como está.
+pub fn with_main_eye(text: &str, eye: Eye) -> String {
+    let line = format!(
+        "main_eye = \"{}\"",
+        match eye {
+            Eye::Left => "left",
+            Eye::Right => "right",
+        }
+    );
+    let mut lines: Vec<&str> = text.lines().collect();
+    let header = |l: &str| l.trim_start().starts_with('[');
+    let section = lines
+        .iter()
+        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == "[stereo]"));
+    match section {
+        Some(at) => {
+            let end = (at + 1..lines.len())
+                .find(|i| header(lines[*i]))
+                .unwrap_or(lines.len());
+            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == "main_eye");
+            match (at + 1..end).find(|i| key(lines[*i])) {
+                Some(i) => lines[i] = &line,
+                None => lines.insert(at + 1, &line),
+            }
+        }
+        None => lines.extend(["[stereo]", &line]),
+    }
+    lines.join("\n") + "\n"
+}
+
+struct Reader<'a> {
+    table: &'a Table,
+    warnings: Vec<String>,
+}
+
+impl Reader<'_> {
+    fn value(&self, section: &str, key: &str) -> Option<&Value> {
+        match section {
+            "" => self.table.get(key),
+            s => self.table.get(s)?.as_table()?.get(key),
+        }
+    }
+
+    /// Lê com `read`; valor presente mas inválido vira aviso.
+    fn get<T>(&mut self, path: (&str, &str), read: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        let value = self.value(path.0, path.1)?;
+        let found = read(value);
+        if found.is_none() {
+            let warning = format!("{} = {} não vale; usando o padrão", name(path), show(value));
+            self.warnings.push(warning);
+        }
+        found
+    }
+
+    fn number(&mut self, path: (&str, &str), default: f32, min: f32, max: f32) -> f32 {
+        let read = |v: &Value| {
+            v.as_float()
+                .or(v.as_integer().map(|i| i as f64))
+                .filter(|f| f.is_finite())
+        };
+        let Some(n) = self.get(path, read) else {
+            return default;
+        };
+        let n = n as f32;
+        if !(min..=max).contains(&n) {
+            let warning = format!("{} = {n} fica entre {min} e {max}", name(path));
+            self.warnings.push(warning);
+        }
+        n.clamp(min, max)
+    }
+}
+
+fn show(value: &Value) -> String {
+    match value {
+        Value::String(s) => format!("{s:?}"),
+        Value::Integer(i) => i.to_string(),
+        Value::Float(f) => f.to_string(),
+        Value::Boolean(b) => b.to_string(),
+        other => format!("({})", other.type_str()),
+    }
+}
+
+fn name((section, key): (&str, &str)) -> String {
+    if section.is_empty() {
+        key.into()
+    } else {
+        format!("{section}.{key}")
+    }
+}
+
+impl VrConfig {
+    /// Lê o texto do arquivo. Devolve também os avisos. `Err` só se não for TOML.
+    pub fn parse(text: &str) -> Result<(Self, Vec<String>), String> {
+        // O Bloco de Notas pode gravar um BOM.
+        let table: Table = text
+            .trim_start_matches('\u{feff}')
+            .parse()
+            .map_err(|e: toml::de::Error| e.message().to_string())?;
+        let mut r = Reader {
+            table: &table,
+            warnings: Vec::new(),
+        };
+        let key = |v: &Value| match v.as_str()? {
+            "" => Some(None),
+            k => Key::parse(k).map(Some),
+        };
+        let k = KeysConfig::default();
+        let (s, i) = (ScreenConfig::default(), ImageConfig::default());
+        let (stereo, comfort) = (StereoConfig::default(), ComfortConfig::default());
+        let side = |v: &Value| match v.as_str()? {
+            "left" => Some(Eye::Left),
+            "right" => Some(Eye::Right),
+            _ => None,
+        };
+        let config = Self {
+            enabled: r.get(("", "enabled"), Value::as_bool).unwrap_or(false),
+            mode: r
+                .get(("", "mode"), |v| match v.as_str()? {
+                    "screen" => Some(Mode::Screen),
+                    "vr" => Some(Mode::Vr),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            keys: KeysConfig {
+                hold: r.get(("keys", "hold"), key).unwrap_or(k.hold),
+                screen: r.get(("keys", "screen"), key).unwrap_or(k.screen),
+                vr: r.get(("keys", "vr"), key).unwrap_or(k.vr),
+                stereo: r.get(("keys", "stereo"), key).unwrap_or(k.stereo),
+                eye: r.get(("keys", "eye"), key).unwrap_or(k.eye),
+                pick: r.get(("keys", "pick"), key).unwrap_or(k.pick),
+                frames: r.get(("keys", "frames"), key).unwrap_or(k.frames),
+            },
+            screen: ScreenConfig {
+                width: r.number(("screen", "width"), s.width, 0.5, 20.0),
+                distance: r.number(("screen", "distance"), s.distance, 0.5, 20.0),
+                height: r.number(("screen", "height"), s.height, -5.0, 5.0),
+                curvature: r.number(("screen", "curvature"), s.curvature, 0.0, 1.0),
+                recenter: r
+                    .get(("screen", "recenter"), Value::as_integer)
+                    .unwrap_or(s.recenter),
+            },
+            image: ImageConfig {
+                max_width: r.number(("image", "max_width"), i.max_width as f32, 640.0, 7680.0)
+                    as u32,
+                hdr: r
+                    .get(("image", "hdr"), |v| {
+                        Some(match v.as_str()? {
+                            "auto" => HdrMode::Auto,
+                            "sdr" => HdrMode::Sdr,
+                            "hdr10" => HdrMode::Hdr10,
+                            "scrgb" => HdrMode::ScRgb,
+                            _ => return None,
+                        })
+                    })
+                    .unwrap_or(i.hdr),
+                white_nits: r.number(("image", "white_nits"), i.white_nits, 80.0, 1000.0),
+            },
+            stereo: StereoConfig {
+                mode: r.get(("stereo", "mode"), |v| {
+                    let name = v.as_str()?;
+                    [StereoMode::Mono, StereoMode::Full, StereoMode::Depth]
+                        .into_iter()
+                        .find(|m| m.name() == name)
+                }),
+                main_eye: r
+                    .get(("stereo", "main_eye"), |v| match v.as_str()? {
+                        "left" => Some(Eye::Left),
+                        "right" => Some(Eye::Right),
+                        _ => None,
+                    })
+                    .unwrap_or(stereo.main_eye),
+                scale: r.number(("stereo", "scale"), stereo.scale, 0.3, 2.0),
+            },
+            frames: r
+                .get(("frames", "ratio"), |v| {
+                    let name = v.as_str()?;
+                    Choice::ALL.into_iter().find(|c| c.name() == name)
+                })
+                .unwrap_or_default(),
+            comfort: ComfortConfig {
+                turn_step: r.number(("comfort", "turn_step"), comfort.turn_step, 0.0, 90.0),
+                weapon_hand: r
+                    .get(("comfort", "weapon_hand"), side)
+                    .unwrap_or(comfort.weapon_hand),
+                seated: r
+                    .get(("comfort", "posture"), |v| match v.as_str()? {
+                        "standing" => Some(false),
+                        "seated" => Some(true),
+                        _ => None,
+                    })
+                    .unwrap_or(comfort.seated),
+                body_height: r.number(("comfort", "body_height"), comfort.body_height, 0.5, 1.5),
+                body_width: r.number(("comfort", "body_width"), comfort.body_width, 0.5, 1.5),
+                finger_ahead: r.number(
+                    ("comfort", "finger_ahead"),
+                    comfort.finger_ahead,
+                    -0.1,
+                    0.1,
+                ),
+                vignette: r.number(("comfort", "vignette"), comfort.vignette, 0.0, 1.0),
+                drop_weapon: r
+                    .get(("comfort", "drop_weapon"), Value::as_bool)
+                    .unwrap_or(comfort.drop_weapon),
+            },
+        };
+        Ok((config, r.warnings))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vazio_e_desligado() {
+        let (c, avisos) = VrConfig::parse("").unwrap();
+        assert_eq!(c, VrConfig::default());
+        assert!(!c.enabled && avisos.is_empty());
+        // Sem arquivo: destro, em pé e giro suave.
+        assert_eq!(
+            (c.comfort.weapon_hand, c.comfort.seated),
+            (Eye::Right, false)
+        );
+        assert_eq!(c.comfort.turn_step, 0.0);
+        assert!(!c.comfort.drop_weapon);
+    }
+
+    #[test]
+    fn le_tudo() {
+        let (c, avisos) = VrConfig::parse(
+            "\u{feff}enabled = true\nmode = \"screen\"\n[keys]\nhold = \"f9\"\nscreen = \"home\"\n[screen]\nwidth = 5\ndistance = 3.5\nheight = -0.2\ncurvature = 0.5\n\
+             recenter = 7\n[image]\nmax_width = 2560\nhdr = \"hdr10\"\nwhite_nits = 300\n\
+             [stereo]\nmode = \"depth\"\nmain_eye = \"left\"\nscale = 0.8\n",
+        )
+        .unwrap();
+        assert!(avisos.is_empty(), "{avisos:?}");
+        assert!(c.enabled);
+        assert_eq!(c.mode, Mode::Screen);
+        assert_eq!(
+            c.keys,
+            KeysConfig {
+                hold: Some(Key(0x78)),
+                screen: Some(Key(0x24)),
+                vr: Some(Key(0x56)),
+                stereo: Some(Key(0x44)),
+                eye: Some(Key(0x4F)),
+                pick: Some(Key(0x50)),
+                frames: Some(Key(0x47)),
+            }
+        );
+        assert_eq!(
+            c.screen,
+            ScreenConfig {
+                width: 5.0,
+                distance: 3.5,
+                height: -0.2,
+                curvature: 0.5,
+                recenter: 7,
+            }
+        );
+        assert_eq!(
+            c.image,
+            ImageConfig {
+                max_width: 2560,
+                hdr: HdrMode::Hdr10,
+                white_nits: 300.0
+            }
+        );
+        assert_eq!(
+            c.stereo,
+            StereoConfig {
+                mode: Some(StereoMode::Depth),
+                main_eye: Eye::Left,
+                scale: 0.8
+            }
+        );
+    }
+
+    #[test]
+    fn troca_so_o_olho_principal() {
+        for (antes, depois) in [
+            ("", "[stereo]\nmain_eye = \"left\"\n"),
+            (
+                "enabled = true # meu\n[stereo] # 3D\nmode = \"depth\"\nmain_eye = \"right\"\n[image]\nhdr = \"sdr\"\n",
+                "enabled = true # meu\n[stereo] # 3D\nmode = \"depth\"\nmain_eye = \"left\"\n[image]\nhdr = \"sdr\"\n",
+            ),
+            (
+                "[stereo]\nmode = \"depth\"\n[keys]\n",
+                "[stereo]\nmain_eye = \"left\"\nmode = \"depth\"\n[keys]\n",
+            ),
+        ] {
+            let novo = with_main_eye(antes, Eye::Left);
+            assert_eq!(novo, depois);
+            assert_eq!(VrConfig::parse(&novo).unwrap().0.stereo.main_eye, Eye::Left);
+        }
+    }
+
+    #[test]
+    fn valor_ruim_vira_aviso_e_nunca_liga_sozinho() {
+        let (c, avisos) = VrConfig::parse(
+            "enabled = \"sim\"\nfuturo = 1\n[screen]\nwidth = 900\ndistance = nan\n[keys]\nvr = \"\"\n\
+             [image]\nhdr = \"x\"\n[stereo]\nmode = \"3d\"\nmain_eye = \"both\"\n",
+        )
+        .unwrap();
+        assert!(!c.enabled);
+        assert_eq!(c.screen.width, 20.0);
+        assert_eq!(c.screen.distance, 2.4);
+        assert_eq!(c.keys.vr, None);
+        assert_eq!(c.image.hdr, HdrMode::Auto);
+        assert_eq!(c.stereo.mode, None);
+        assert_eq!(avisos.len(), 6, "{avisos:?}");
+        assert!(VrConfig::parse("enabled = ").is_err());
+        assert!(VrConfig::parse("screen = 3").unwrap().1.is_empty());
+    }
+
+    #[test]
+    fn teclas() {
+        assert_eq!(Key::parse("t"), Some(Key(0x54)));
+        assert_eq!(Key::parse("F1"), Some(Key(0x70)));
+        assert_eq!(Key::parse(" f12 "), Some(Key(0x7B)));
+        for ruim in ["F0", "F25", "Ctrl", "é", "1", ""] {
+            assert_eq!(Key::parse(ruim), None, "{ruim}");
+        }
+    }
+
+    #[test]
+    fn conforto() {
+        let ler = |t: &str| {
+            let (c, avisos) = VrConfig::parse(t).unwrap();
+            (c.comfort, avisos.len())
+        };
+        let c = ComfortConfig {
+            turn_step: 45.0,
+            weapon_hand: Eye::Left,
+            seated: true,
+            body_height: 0.9,
+            body_width: 1.2,
+            finger_ahead: -0.02,
+            vignette: 0.6,
+            drop_weapon: true,
+        };
+        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nposture = \"seated\"\n\
+                     body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
+                     drop_weapon = true\n";
+        assert_eq!(ler(texto), (c, 0));
+        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nposture = 1\n";
+        let limite = ComfortConfig {
+            turn_step: 90.0,
+            ..Default::default()
+        };
+        assert_eq!(ler(ruim), (limite, 3));
+    }
+
+    /// O exemplo do README é o que o usuário copia: tem de ser válido e igual aos padrões.
+    #[test]
+    fn exemplo_do_readme_e_o_padrao() {
+        let readme = include_str!("../README.md").replace("\r\n", "\n");
+        let (_, resto) = readme.split_once("```toml\n").unwrap();
+        let (exemplo, _) = resto.split_once("```").unwrap();
+        let (c, avisos) = VrConfig::parse(exemplo).unwrap();
+        assert!(avisos.is_empty(), "{avisos:?}");
+        assert_eq!(c, VrConfig::default());
+        for chave in [
+            "enabled",
+            "width",
+            "distance",
+            "height",
+            "curvature",
+            "recenter",
+            "mode",
+            "hold",
+            "screen",
+            "vr",
+            "max_width",
+            "hdr",
+            "white_nits",
+            "scale",
+            "main_eye",
+            "turn_step",
+            "weapon_hand",
+            "posture",
+            "body_height",
+            "body_width",
+            "drop_weapon",
+            "finger_ahead",
+        ] {
+            assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");
+        }
+    }
+}

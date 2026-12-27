@@ -90,7 +90,10 @@ protobuf com prefixo de tamanho com uma dependência mínima.
 | `mb-gamelink` | Servidor TCP do Game Link: framing varint, handshake `Hello`/`HelloAck`, heartbeat, filas de entrada e saída por conexão. |
 | `mb-server` | Servidor gRPC do Control API (named pipe + TCP). Converte `ResultCode` e erros internos em status gRPC. |
 | `mb-media` | Input virtual (SendInput, ViGEmBus), captura de tela (Windows Graphics Capture) e de áudio (WASAPI loopback) para memória compartilhada; fluxo de consentimento do ViGEmBus. |
-| `mb-loader` | Fase 8: pattern scan, hooks e leitura do PE, comuns aos jogos nativos (Skyrim primeiro, depois BG3, Witcher 3 e Cyberpunk). |
+| `mb-loader` | Pattern scan, hooks e leitura do PE, comuns aos jogos nativos (usado no Cyberpunk; depois BG3 e Witcher 3). |
+| `mb-gesture` | Poses do VR no tempo → gestos (apontar, acenar, chamar, parar, oferecer, pegar). Puro e sem dependências; o `mb-shim` o usa dentro do jogo. |
+| `mb-vr-rules` | Regras de gestos do VR por projeto: lugares do corpo, gatilhos, ações, conflitos e a leitura por quadro, sem alocar. Serve ao `mb-core` (confere) e ao mod do jogo (reconhece). |
+| `mb-coop-pose` | Cabeça e mãos do co-op: compactar, conferir e deslizar entre as poses. Puro e sem dependências; serve ao `mb-peer` e ao mod de cada jogo. |
 | `adapters/*` | Um `GameAdapter` por jogo: `mock`, `minecraft` (v0.1), `bg3`, `witcher3`, `cyberpunk` (stubs com zero capacidades). |
 | `bridge-app` | Binários `modbridge-bridge` (sidecar) e `modbridge` (CLI: `status`, `setup gamepad`, `bridge`). |
 
@@ -264,7 +267,7 @@ percepção ficam no **servidor** (no single-player, o servidor integrado, no me
 - **Checagem antes de rotear:** comando cuja capacidade a sessão não declarou → `UNIMPLEMENTED`,
   sem chegar ao jogo. Scripts consultam `GetCapabilities` antes de usar algo opcional; é isso
   que permite o mesmo script rodar em jogos diferentes.
-- **Adaptadores stub** (BG3, Witcher 3, Cyberpunk) declaram zero capacidades até a fase deles.
+- **Adaptadores stub** (BG3, Witcher 3) declaram zero capacidades até a fase deles.
 
 ## 10. Adaptador `mock`
 
@@ -278,6 +281,7 @@ O `mock` é um jogo simulado dentro do processo do bridge, sem rede e sem Minecr
 - Serve para três coisas: testes de integração do host (`ModBridge.IntegrationTests`), escrever
   scripts sem abrir o jogo e provar que o núcleo não depende do Minecraft. Se algo só funciona
   com o Minecraft, provavelmente vazou um conceito do Minecraft para o núcleo.
+- Tem também um jogador de VR simulado, para testar gestos e botões sem headset (CONTRACTS §27.5).
 
 ## 11. Caminho da mídia (input virtual e captura)
 
@@ -308,7 +312,7 @@ flowchart LR
   `Hello`), ou um `process_id`, título de janela ou monitor.
 - O controle (ligar, desligar, status) passa pelo gRPC; os dados nunca passam pelo gRPC.
 
-Layouts byte a byte: [CONTRACTS.md §8](CONTRACTS.md#8-memória-compartilhada-mb-media-escreve-modbridgesdk-lê)
+Layouts byte a byte: [CONTRACTS.md §8](CONTRACTS.md#8-memória-compartilhada-mb-media-e-os-jogos-escrevem-modbridgesdk-lê)
 e [PROTOCOL.md §10](PROTOCOL.md#10-memória-compartilhada).
 
 ## 12. Hot reload dos scripts

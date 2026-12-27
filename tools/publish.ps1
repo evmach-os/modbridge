@@ -7,6 +7,8 @@
       1. bridge em release: cargo build --release -p modbridge-bridge-app -p mb-script (modbridge-bridge.exe + modbridge.exe + mb_script.dll)
       2. mod do Minecraft: games/minecraft/gradlew.bat build (JDK 25 detectado sozinho)
       3. pasta de montagem: host/obj/publish/bundle/{bridge/*.exe, mods/minecraft/<jar>, mods/skyrim/**}
+         Cyberpunk: hid.dll (mb_proxy.dll) e modbridge_cyberpunk.dll → mods/cyberpunk/bin/x64/. Vêm de bridge/target/release
+         (compiladas na etapa 1) ou, se faltarem lá, de games/cyberpunk/dist. Sem as duas, o pacote sai sem elas, com um aviso.
          Skyrim: fora por padrão, porque a licença do SKSE não autoriza expressamente redistribuir. Com -ComSkyrim (só
          para uso próprio; nunca falha): games/skyrim/dist/** (DLL, toml, pex, esp, avatares; gerado pelo build do
          plugin) → mods/skyrim/, e o SKSE compilado do código-fonte oficial (games/skyrim/plugin/.deps/skse-dist,
@@ -74,10 +76,12 @@ $PortableCmd = Join-Path $PSScriptRoot 'ModBridge-portatil.cmd'
 $GamepadSetupRs = Join-Path $BridgeDir 'crates\mb-media\src\gamepad_setup.rs'
 $CacheDir = Join-Path $PSScriptRoot '.cache'
 $SkyrimDist = Join-Path $RepoRoot 'games\skyrim\dist'
+$CyberpunkDist = Join-Path $RepoRoot 'games\cyberpunk\dist\bin\x64'
 $SkyrimSkseDist = Join-Path $RepoRoot 'games\skyrim\plugin\.deps\skse-dist'
 
 $script:Timings = New-Object System.Collections.Generic.List[object]
 $script:ModJar = $null
+$script:CyberpunkFailed = $false
 $TotalWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 # ---------------------------------------------------------------------------
@@ -265,6 +269,12 @@ Invoke-Step 'Bridge (cargo build --release)' {
         Push-Location -LiteralPath $BridgeDir
         try {
             Invoke-Native 'cargo build --release -p modbridge-bridge-app -p mb-script' { & cargo build --release -p modbridge-bridge-app -p mb-script }
+            # À parte: sem as DLLs do Cyberpunk, o resto do pacote sai igual.
+            try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll } }
+            catch {
+                Write-Warning "DLLs do Cyberpunk: $_"
+                $script:CyberpunkFailed = $true
+            }
         }
         finally {
             Pop-Location
@@ -344,6 +354,22 @@ Invoke-Step 'Montagem (bridge + mods)' {
     $sileroLicense = Join-Path $RepoRoot 'bridge\crates\mb-media\assets\silero-vad\LICENSE'
     if (Test-Path -LiteralPath $sileroLicense) {
         Copy-Item -LiteralPath $sileroLicense -Destination (Join-Path $BundleDir 'bridge\LICENCA-silero-vad.txt') -Force
+    }
+
+    # Cyberpunk: as duas DLLs do mesmo lugar, ou nenhuma. As que não compilaram agora são de antes: não valem.
+    $cyberpunkSources = @(
+        @{ 'hid.dll' = (Join-Path $BridgeRelease 'mb_proxy.dll'); 'modbridge_cyberpunk.dll' = (Join-Path $BridgeRelease 'modbridge_cyberpunk.dll') },
+        @{ 'hid.dll' = (Join-Path $CyberpunkDist 'hid.dll'); 'modbridge_cyberpunk.dll' = (Join-Path $CyberpunkDist 'modbridge_cyberpunk.dll') }
+    )
+    $cyberpunk = $cyberpunkSources | Where-Object { -not $script:CyberpunkFailed -and -not ($_.Values | Where-Object { -not (Test-Path -LiteralPath $_) }) } |
+        Select-Object -First 1
+    if ($cyberpunk) {
+        $bundleCyberpunk = Join-Path $BundleDir 'mods\cyberpunk\bin\x64'
+        New-Item -ItemType Directory -Force -Path $bundleCyberpunk | Out-Null
+        foreach ($name in $cyberpunk.Keys) { Copy-Item -LiteralPath $cyberpunk[$name] -Destination (Join-Path $bundleCyberpunk $name) -Force }
+    }
+    else {
+        Write-Warning 'O pacote sai sem as DLLs do Cyberpunk (cargo build --release -p mb-proxy -p mb-cyberpunk-dll).'
     }
 
     # Skyrim: só com -ComSkyrim. Entra o que já existir; nada aqui faz a publicação falhar.

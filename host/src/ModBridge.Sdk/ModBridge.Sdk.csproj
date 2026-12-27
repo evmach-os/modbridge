@@ -17,7 +17,7 @@
   <ItemGroup>
     <!-- Fonte da verdade: proto/modbridge/v1/*.proto (namespace C# ModBridge.Protocol.V1). -->
     <!-- Só os protos genéricos: mcrelay.proto é exclusivo do mod do Minecraft (nenhum nome de jogo no SDK). -->
-    <Protobuf Include="..\..\..\proto\modbridge\v1\common.proto;..\..\..\proto\modbridge\v1\control.proto;..\..\..\proto\modbridge\v1\coop.proto;..\..\..\proto\modbridge\v1\gamelink.proto" ProtoRoot="..\..\..\proto" GrpcServices="Client" />
+    <Protobuf Include="..\..\..\proto\modbridge\v1\common.proto;..\..\..\proto\modbridge\v1\control.proto;..\..\..\proto\modbridge\v1\coop.proto;..\..\..\proto\modbridge\v1\vr.proto;..\..\..\proto\modbridge\v1\gamelink.proto" ProtoRoot="..\..\..\proto" GrpcServices="Client" />
   </ItemGroup>
 
 </Project>

@@ -111,6 +111,19 @@ pub mod names {
     pub const COOP_PUPPET: &str = "coop.puppet";
     /// Command.coop: vida imposta, dano local suspenso e loot (`life`, `guard`, `loot_*`; protocolo 1.11)
     pub const COOP_COMBAT: &str = "coop.combat";
+    /// Vr.GetStatus (protocolo 1.13)
+    pub const VR_STATUS: &str = "vr.status";
+    /// Vr.GetFrame, Vr.Watch: cabeça e mãos (protocolo 1.13)
+    pub const VR_POSE: &str = "vr.pose";
+    /// Vr.GetFrame, Vr.Watch: botões, gatilhos e analógicos (protocolo 1.13)
+    pub const VR_INPUT: &str = "vr.input";
+    /// Vr.Haptics (protocolo 1.13)
+    pub const VR_HAPTICS: &str = "vr.haptics";
+    /// Evento vr.gesture (protocolo 1.13)
+    pub const VR_GESTURE: &str = "vr.gesture";
+    /// Vr.SetRules, ClearRules, GetRules e o evento vr.rule (protocolo 1.14; params: `actions` = lista, `gestures` = mapa
+    /// do gesto padrão para a ação dele)
+    pub const VR_RULES: &str = "vr.rules";
     /// Perception.GetPerception (seen), SetPerceptionParams
     pub const PERCEPTION_VISION: &str = "perception.vision";
     /// Perception.GetPerception (heard)
@@ -188,6 +201,12 @@ pub const GAME_CAPABILITIES: &[&str] = &[
     names::COOP_POSE,
     names::COOP_PUPPET,
     names::COOP_COMBAT,
+    names::VR_STATUS,
+    names::VR_POSE,
+    names::VR_INPUT,
+    names::VR_HAPTICS,
+    names::VR_GESTURE,
+    names::VR_RULES,
     names::PERCEPTION_VISION,
     names::PERCEPTION_HEARING,
     names::EVENTS_ENTITY,
@@ -296,6 +315,8 @@ pub fn op_name(op: &Op) -> &'static str {
         Op::GetPerception(_) => "get_perception",
         Op::SetPerceptionParams(_) => "set_perception_params",
         Op::Coop(_) => "coop",
+        Op::VrHaptics(_) => "vr_haptics",
+        Op::VrRules(_) => "vr_rules",
     }
 }
 
@@ -380,10 +401,14 @@ pub fn requirement(op: &Op) -> Requirement {
                 | CoopAction::Guard(_)
                 | CoopAction::LootRead(_)
                 | CoopAction::LootTake(_)
-                | CoopAction::LootLock(_),
+                | CoopAction::LootLock(_)
+                | CoopAction::LootRemove(_)
+                | CoopAction::Experience(_),
             ) => Requirement::One(COOP_COMBAT),
             _ => Requirement::One(COOP_POSE),
         },
+        Op::VrHaptics(_) => Requirement::One(VR_HAPTICS),
+        Op::VrRules(_) => Requirement::One(VR_RULES),
     }
 }
 
@@ -1032,6 +1057,6 @@ mod tests {
         for c in GAME_CAPABILITIES {
             assert!(!c.starts_with("input.") && !c.starts_with("media."));
         }
-        assert_eq!(GAME_CAPABILITIES.len(), 49);
+        assert_eq!(GAME_CAPABILITIES.len(), 55);
     }
 }

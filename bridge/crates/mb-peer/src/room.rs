@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use mb_proto::v1::coop_update::Update;
-use mb_proto::v1::{CoopClosed, CoopJoinAsked, CoopMessage, CoopPeer, CoopPoseFrame, CoopRole, CoopRoom, CoopUpdate};
+use mb_proto::v1::{CoopClosed, CoopInviteInfo, CoopJoinAsked, CoopMessage, CoopPeer, CoopPoseFrame, CoopRole, CoopRoom, CoopUpdate};
 use parking_lot::Mutex;
 use quinn::{Connection, Endpoint};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -15,10 +15,11 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::{debug, info, warn};
 
 use crate::wire::{self, Body};
-use crate::{DEFAULT_PORT, Invite, MAX_MESSAGE, PeerError, pose, tls};
+use crate::{DEFAULT_PORT, Invite, MAX_MESSAGE, MAX_PLAYERS, MAX_RULES, PeerError, pose, tls};
 
 const HOST_ID: u32 = 1;
-const MAX_PLAYERS: u32 = 4;
+/// Quando o host não escolhe.
+const DEFAULT_PLAYERS: u32 = 4;
 const APPROVAL: Duration = Duration::from_secs(60);
 const HELLO: Duration = Duration::from_secs(5);
 /// Quanto tempo a vaga de quem caiu fica guardada.
@@ -36,6 +37,16 @@ pub struct HostOptions {
     pub address: String,
     pub max_players: u32,
     pub requirements: HashMap<String, String>,
+    /// Mais rápido que isto (m/s) é salto impossível, segundo o jogo do host (0 = 60; o teto é 150).
+    pub max_speed: f32,
+}
+
+/// Bytes que passaram pela placa de rede com as ligações de agora (com o cabeçalho do QUIC, sem os 28 de IP e UDP).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub sent: u64,
+    pub received: u64,
+    pub datagrams_sent: u64,
 }
 
 /// Entrar numa sala.
@@ -71,9 +82,12 @@ struct Room {
     secret: [u8; 16],
     port: u16,
     max_players: u32,
+    max_speed: f32,
+    rules: Vec<u8>,
     requirements: HashMap<String, String>,
     members: BTreeMap<u32, Member>,
-    asking: HashMap<u32, oneshot::Sender<Result<(), String>>>,
+    /// Quem está entrando. Aprovado (sem `answer`), o número continua reservado até ele estar em `members`.
+    asking: HashMap<u32, Asking>,
     knocking: usize,
     endpoint: Endpoint,
 }
@@ -93,6 +107,13 @@ impl std::fmt::Debug for PeerHub {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PeerHub").finish_non_exhaustive()
     }
+}
+
+/// Onde abrir a porta para falar com `address`: numa sala deste computador para ele mesmo (testes e medição), só nele, sem
+/// expor nada à rede nem gerar o aviso do firewall.
+fn listen_on(address: &str) -> Ipv4Addr {
+    let here = address.eq_ignore_ascii_case("localhost") || address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback());
+    if here { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }
 }
 
 fn random<const N: usize>() -> Result<[u8; N], PeerError> {
@@ -127,6 +148,12 @@ fn difference(host: &HashMap<String, String>, guest: &HashMap<String, String>) -
     (!list.is_empty()).then(|| format!("os dois jogos precisam estar iguais. Diferente: {}", list.join("; ")))
 }
 
+/// Um pedido de entrada.
+struct Asking {
+    who: CoopJoinAsked,
+    answer: Option<oneshot::Sender<Result<(), String>>>,
+}
+
 impl PeerHub {
     /// `sink(sessão, quadro)` entrega poses ao jogo; é chamada nas tarefas de rede e não pode bloquear.
     pub fn new(sink: impl Fn(&str, CoopPoseFrame) + Send + Sync + 'static) -> Arc<Self> {
@@ -141,6 +168,14 @@ impl PeerHub {
     /// Novidades da sala.
     pub fn watch(&self) -> broadcast::Receiver<CoopUpdate> {
         self.updates.subscribe()
+    }
+
+    /// As novidades, e antes delas os pedidos de entrada ainda sem resposta: quem começa a ouvir depois do pedido não o perde.
+    pub fn watch_asks(&self) -> (Vec<CoopUpdate>, broadcast::Receiver<CoopUpdate>) {
+        let room = self.room.lock();
+        let asks = room.iter().flat_map(|r| r.asking.values()).filter(|a| a.answer.is_some());
+        let asks = asks.map(|a| CoopUpdate { update: Some(Update::JoinAsked(a.who.clone())) }).collect();
+        (asks, self.updates.subscribe())
     }
 
     fn publish(&self, update: Update) {
@@ -176,6 +211,7 @@ impl PeerHub {
             addresses,
             port: u32::from(room.port),
             self_peer: room.self_id,
+            max_players: room.max_players,
         }
     }
 
@@ -186,14 +222,14 @@ impl PeerHub {
         }
         let port = if o.port == 0 { DEFAULT_PORT } else { o.port };
         let (config, fingerprint) = tls::server()?;
-        let endpoint = Endpoint::server(config, SocketAddr::from((Ipv4Addr::UNSPECIFIED, port)))
-            .map_err(|e| PeerError::Port(port, e.to_string()))?;
-        let port = endpoint.local_addr().map_or(port, |a| a.port());
         let address = if o.address.trim().is_empty() {
             crate::addresses().into_iter().next().map_or_else(|| "127.0.0.1".into(), |(_, a)| a)
         } else {
             o.address.trim().to_string()
         };
+        let endpoint = Endpoint::server(config, SocketAddr::from((listen_on(&address), port)))
+            .map_err(|e| PeerError::Port(port, e.to_string()))?;
+        let port = endpoint.local_addr().map_or(port, |a| a.port());
         let secret = random::<16>()?;
         let invite = Invite { address, port, secret, fingerprint }.encode();
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
@@ -211,7 +247,9 @@ impl PeerHub {
                 invite,
                 secret,
                 port,
-                max_players: if o.max_players == 0 { MAX_PLAYERS } else { o.max_players.clamp(2, MAX_PLAYERS) },
+                max_players: if o.max_players == 0 { DEFAULT_PLAYERS } else { o.max_players.clamp(2, MAX_PLAYERS) },
+                max_speed: o.max_speed,
+                rules: Vec::new(),
                 requirements: o.requirements,
                 members: BTreeMap::from([(HOST_ID, Member::present(clean_name(&o.name), Vec::new(), None))]),
                 asking: HashMap::new(),
@@ -273,16 +311,14 @@ impl PeerHub {
         let (connection, mut out, input, join) =
             tokio::time::timeout(HELLO, hello).await.map_err(|_| PeerError::Lost("demorou a se apresentar".into()))??;
 
+        if join.peek {
+            return Err(self.show(&connection, &mut out, &join, generation).await);
+        }
         let name = clean_name(&join.name);
         // (id, resposta da aprovação); sem a segunda parte, está voltando de uma queda.
         let decision = self
             .with(generation, |r| -> Result<(u32, Option<oneshot::Receiver<Result<(), String>>>), String> {
-                if !same(&join.secret, &r.secret) {
-                    return Err("este convite não é desta sala: peça um novo".into());
-                }
-                if join.protocol_minor != mb_proto::PROTOCOL_MINOR {
-                    return Err("os dois precisam da mesma versão do ModBridge".into());
-                }
+                invited(r, &join)?;
                 if let Some((id, _)) = r
                     .members
                     .iter()
@@ -296,7 +332,10 @@ impl PeerHub {
                 let taken = |id: &u32| r.members.contains_key(id) || r.asking.contains_key(id);
                 let id = (2..=r.max_players).find(|id| !taken(id)).ok_or("a sala está cheia")?;
                 let (tx, rx) = oneshot::channel();
-                r.asking.insert(id, tx);
+                let who = CoopJoinAsked { peer: id, name: name.clone(), address: connection.remote_address().ip().to_string() };
+                // Com a sala trancada: ou quem ouve recebe agora, ou o acha em `watch_asks`.
+                self.publish(Update::JoinAsked(who.clone()));
+                r.asking.insert(id, Asking { who, answer: Some(tx) });
                 Ok((id, Some(rx)))
             })
             .ok_or(PeerError::NoRoom)?;
@@ -305,11 +344,6 @@ impl PeerHub {
             Err(text) => return Err(refuse(&connection, &mut out, text).await),
         };
         if let Some(answer) = answer {
-            self.publish(Update::JoinAsked(CoopJoinAsked {
-                peer: id,
-                name: name.clone(),
-                address: connection.remote_address().ip().to_string(),
-            }));
             let verdict = tokio::select! {
                 v = tokio::time::timeout(APPROVAL, answer) => match v {
                     Ok(Ok(v)) => v,
@@ -318,18 +352,23 @@ impl PeerHub {
                 },
                 _ = connection.closed() => Err("desistiu".into()),
             };
-            self.with(generation, |r| r.asking.remove(&id));
             if let Err(text) = verdict {
+                self.with(generation, |r| r.asking.remove(&id));
                 return Err(refuse(&connection, &mut out, text).await);
             }
         }
 
         let resume = random::<16>()?.to_vec();
-        wire::write(&mut out, Body::Welcome(wire::Welcome { peer: id, resume: resume.clone() })).await?;
+        let welcome = wire::write(&mut out, Body::Welcome(wire::Welcome { peer: id, resume: resume.clone() })).await;
+        if let Err(e) = welcome {
+            self.with(generation, |r| r.asking.remove(&id));
+            return Err(e);
+        }
         let (tx, rx) = mpsc::channel(OUT_QUEUE);
         let link = Link { connection: connection.clone(), out: tx };
         let old = self
             .with(generation, |r| {
+                r.asking.remove(&id);
                 r.members.insert(id, Member::present(name.clone(), resume, Some(link))).and_then(|m| m.link)
             })
             .ok_or(PeerError::NoRoom)?;
@@ -343,6 +382,26 @@ impl PeerHub {
         Ok((id, connection, input))
     }
 
+    /// Host: mostra a sala a quem tem o convite e ainda não quer entrar.
+    async fn show(&self, connection: &Connection, out: &mut quinn::SendStream, join: &wire::Join, generation: u64) -> PeerError {
+        let card = self.with(generation, |r| {
+            invited(r, join).map(|()| wire::Card {
+                host_name: r.members.get(&HOST_ID).map(|m| m.name.clone()).unwrap_or_default(),
+                players: r.members.len() as u32,
+                max_players: r.max_players,
+                rules: r.rules.clone(),
+            })
+        });
+        match card {
+            None => PeerError::NoRoom,
+            Some(Err(text)) => refuse(connection, out, text).await,
+            Some(Ok(card)) => {
+                last_word(connection, out, Body::Card(card)).await;
+                PeerError::Refused("só olhou a sala".into())
+            }
+        }
+    }
+
     /// Host: lê um convidado até ele cair.
     async fn serve(
         self: Arc<Self>,
@@ -353,8 +412,9 @@ impl PeerHub {
     ) {
         let poses = {
             let (hub, connection) = (self.clone(), connection.clone());
+            let max_speed = self.with(generation, |r| r.max_speed).unwrap_or_default();
             tokio::spawn(async move {
-                let mut motion = pose::Motion::default();
+                let mut motion = pose::Motion::new(max_speed);
                 while let Ok(raw) = connection.read_datagram().await {
                     let Some(mut frame) = pose::accept(&raw, id) else { continue };
                     motion.check(&mut frame, Instant::now());
@@ -410,7 +470,7 @@ impl PeerHub {
             return Err(PeerError::Busy);
         }
         let invite = Invite::decode(&o.invite)?;
-        let mut endpoint = Endpoint::client(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))
+        let mut endpoint = Endpoint::client(SocketAddr::from((listen_on(&invite.address), 0)))
             .map_err(|e| PeerError::Port(0, e.to_string()))?;
         endpoint.set_default_client_config(tls::client(invite.fingerprint)?);
         let mut hello = wire::Join {
@@ -419,6 +479,7 @@ impl PeerHub {
             requirements: o.requirements,
             resume: Vec::new(),
             protocol_minor: mb_proto::PROTOCOL_MINOR,
+            peek: false,
         };
         let entered = match knock(&endpoint, &invite, hello.clone(), APPROVAL + HELLO).await {
             Ok(e) => e,
@@ -444,7 +505,9 @@ impl PeerHub {
                 invite: String::new(),
                 secret: [0; 16],
                 port: 0,
-                max_players: MAX_PLAYERS,
+                max_players: 0,
+                max_speed: 0.0,
+                rules: Vec::new(),
                 requirements: HashMap::new(),
                 members: BTreeMap::from([
                     (HOST_ID, Member::present("Host".into(), Vec::new(), Some(entered.link.clone()))),
@@ -459,6 +522,58 @@ impl PeerHub {
         tokio::spawn(self.clone().housekeeping(generation));
         self.publish_room();
         Ok(self.state())
+    }
+
+    /// Olha a sala de um convite sem entrar nela e sem avisar o host.
+    pub async fn peek(&self, invite: &str) -> Result<CoopInviteInfo, PeerError> {
+        let invite = Invite::decode(invite)?;
+        let mut endpoint = Endpoint::client(SocketAddr::from((listen_on(&invite.address), 0)))
+            .map_err(|e| PeerError::Port(0, e.to_string()))?;
+        endpoint.set_default_client_config(tls::client(invite.fingerprint)?);
+        let ask = wire::Join {
+            secret: invite.secret.to_vec(),
+            protocol_minor: mb_proto::PROTOCOL_MINOR,
+            peek: true,
+            ..Default::default()
+        };
+        let answer = tokio::time::timeout(HELLO, talk(&endpoint, &invite, ask, HELLO)).await;
+        endpoint.close(0u8.into(), b"");
+        match answer.map_err(|_| PeerError::Unreachable(format!("{}:{}", invite.address, invite.port)))??.1 {
+            Body::Card(c) if c.rules.len() <= MAX_RULES => Ok(CoopInviteInfo {
+                host_name: clean_name(&c.host_name),
+                players: c.players,
+                max_players: c.max_players,
+                rules: c.rules,
+            }),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// Host: o que [`Self::peek`] mostra das regras.
+    pub fn describe(&self, rules: Vec<u8>) -> Result<CoopRoom, PeerError> {
+        if rules.len() > MAX_RULES {
+            return Err(PeerError::TooBig);
+        }
+        {
+            let mut guard = self.room.lock();
+            let room = guard.as_mut().ok_or(PeerError::NoRoom)?;
+            if room.role != CoopRole::Host {
+                return Err(PeerError::NotHost);
+            }
+            room.rules = rules;
+        }
+        Ok(self.state())
+    }
+
+    /// Quanto a sala gastou de rede até agora.
+    pub fn traffic(&self) -> Traffic {
+        let guard = self.room.lock();
+        let links = guard.iter().flat_map(|r| r.members.values()).filter_map(|m| m.link.as_ref());
+        links.map(|l| l.connection.stats()).fold(Traffic::default(), |t, s| Traffic {
+            sent: t.sent + s.udp_tx.bytes,
+            received: t.received + s.udp_rx.bytes,
+            datagrams_sent: t.datagrams_sent + s.udp_tx.datagrams,
+        })
     }
 
     /// Convidado: lê o host; se cair, tenta voltar por alguns segundos.
@@ -580,7 +695,7 @@ impl PeerHub {
             if room.role != CoopRole::Host {
                 return Err(PeerError::NotHost);
             }
-            room.asking.remove(&peer).ok_or(PeerError::UnknownPeer(peer))?
+            room.asking.get_mut(&peer).and_then(|a| a.answer.take()).ok_or(PeerError::UnknownPeer(peer))?
         };
         let reason = if reason.trim().is_empty() { "o host não aceitou a entrada" } else { reason };
         let _ = answer.send(if accept { Ok(()) } else { Err(reason.to_string()) });
@@ -699,6 +814,7 @@ impl PeerHub {
     fn broadcast_roster(&self, generation: u64) {
         let _ = self.with(generation, |r| {
             let roster = wire::Roster {
+                max_players: r.max_players,
                 members: r
                     .members
                     .iter()
@@ -732,6 +848,7 @@ impl Room {
     /// Convidado: a lista que o host mandou, sem perder a ligação com ele.
     fn apply(&mut self, roster: wire::Roster) {
         let mut link = self.members.get_mut(&HOST_ID).and_then(|m| m.link.take());
+        self.max_players = roster.max_players.min(MAX_PLAYERS);
         let rtt = self.members.get(&HOST_ID).map_or((0, 0.0), |m| (m.rtt_ms, m.loss));
         self.members = roster
             .members
@@ -758,7 +875,28 @@ struct Entered {
     input: quinn::RecvStream,
 }
 
-async fn knock(endpoint: &Endpoint, invite: &Invite, hello: wire::Join, wait: Duration) -> Result<Entered, PeerError> {
+/// O que o convite e a versão precisam ter, para entrar ou só olhar.
+fn invited(room: &Room, join: &wire::Join) -> Result<(), String> {
+    if !same(&join.secret, &room.secret) {
+        return Err("este convite não é desta sala: peça um novo".into());
+    }
+    if join.protocol_minor != mb_proto::PROTOCOL_MINOR {
+        return Err("os dois precisam da mesma versão do ModBridge".into());
+    }
+    Ok(())
+}
+
+fn unexpected() -> PeerError {
+    PeerError::Lost("resposta inesperada do host".into())
+}
+
+/// Liga para o host do convite, faz o pedido e espera a primeira resposta.
+async fn talk(
+    endpoint: &Endpoint,
+    invite: &Invite,
+    hello: wire::Join,
+    wait: Duration,
+) -> Result<(Connection, Body, quinn::SendStream, quinn::RecvStream), PeerError> {
     let place = format!("{}:{}", invite.address, invite.port);
     let unreachable = || PeerError::Unreachable(place.clone());
     let address = tokio::net::lookup_host(&place)
@@ -773,14 +911,22 @@ async fn knock(endpoint: &Endpoint, invite: &Invite, hello: wire::Join, wait: Du
         let (mut out, mut input) = connection.open_bi().await.map_err(|e| PeerError::Lost(e.to_string()))?;
         wire::write(&mut out, Body::Join(hello)).await?;
         match wire::read(&mut input).await? {
-            Body::Welcome(welcome) if (2..=MAX_PLAYERS).contains(&welcome.peer) => Ok((welcome, out, input)),
             Body::Bye(reason) => Err(PeerError::Refused(reason)),
-            _ => Err(PeerError::Lost("resposta inesperada do host".into())),
+            body => Ok((body, out, input)),
         }
     };
-    let (welcome, out, input) = tokio::time::timeout(wait, talk)
+    let (body, out, input) = tokio::time::timeout(wait, talk)
         .await
         .map_err(|_| PeerError::Refused("o host não respondeu ao pedido".into()))??;
+    Ok((connection, body, out, input))
+}
+
+async fn knock(endpoint: &Endpoint, invite: &Invite, hello: wire::Join, wait: Duration) -> Result<Entered, PeerError> {
+    let (connection, body, out, input) = talk(endpoint, invite, hello, wait).await?;
+    let Body::Welcome(welcome) = body else { return Err(unexpected()) };
+    if !(2..=MAX_PLAYERS).contains(&welcome.peer) {
+        return Err(unexpected());
+    }
     let (tx, rx) = mpsc::channel(OUT_QUEUE);
     tokio::spawn(writer(out, rx));
     Ok(Entered { welcome, link: Link { connection, out: tx }, input })
@@ -797,12 +943,16 @@ async fn writer(mut out: quinn::SendStream, mut queue: mpsc::Receiver<Body>) {
 }
 
 async fn refuse(connection: &Connection, out: &mut quinn::SendStream, reason: String) -> PeerError {
-    let _ = wire::write(out, Body::Bye(reason.clone())).await;
+    last_word(connection, out, Body::Bye(reason.clone())).await;
+    PeerError::Refused(reason)
+}
+
+async fn last_word(connection: &Connection, out: &mut quinn::SendStream, body: Body) {
+    let _ = wire::write(out, body).await;
     let _ = out.finish();
     // Espera ele ler e fechar; se não fechar, fecha daqui.
     let _ = tokio::time::timeout(Duration::from_secs(1), connection.closed()).await;
-    connection.close(0u8.into(), b"recusado");
-    PeerError::Refused(reason)
+    connection.close(0u8.into(), b"fim");
 }
 
 fn goodbye(link: Link, reason: &str) {
@@ -826,6 +976,9 @@ fn send_poses(links: &[Link], frame: &CoopPoseFrame) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// O tipo de bytes que o quinn usa, sem dependência direta.
 mod bytes_of {

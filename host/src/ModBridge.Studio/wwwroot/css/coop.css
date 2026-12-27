@@ -11,6 +11,11 @@
 .coop-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .coop-lag { color: #e3b341; }
 .coop-bad { color: #f85149; }
+.coop-more > summary { cursor: pointer; color: var(--link); }
+.coop-more > .coop-options { margin-top: 8px; }
+.coop-start .coop-options { grid-template-columns: 1fr; }
+.coop ul.muted { margin: 0; padding-left: 18px; line-height: 1.5; }
+.coop-card { padding: 8px 10px; background: var(--bg-input); display: flex; flex-direction: column; gap: 4px; }
 .coop-chat { max-height: 180px; overflow: auto; padding: 8px; background: var(--bg-input); display: flex; flex-direction: column; gap: 3px; }
 .coop-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
 @media (max-width: 720px) { .coop-start, .coop-options { grid-template-columns: 1fr; } }

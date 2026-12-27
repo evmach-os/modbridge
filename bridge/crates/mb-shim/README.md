@@ -20,6 +20,9 @@ O comportamento copia o shim de referência (Minecraft, `GameLinkConnection.java
 - **Eventos** (`mb_shim_emit_event`): saem no próximo snapshot ou, sem snapshot em 50 ms, num `TickSnapshot` só com
   eventos (`gameTimeMs` = o do último snapshot). Logo depois de conectar, esperam até 1 s pelo snapshot completo
   (um delta antes do completo faria o bridge pedir resync à toa).
+- **VR** (`mb_shim_send_vr_frame`, CONTRACTS §27): chame a cada quadro. Todos vão para a memória compartilhada; ao bridge vão até 30
+  por segundo, mais os que mudam botão ou estado. O último é repetido ao reconectar. `mb_shim_set_vr_gestures` liga o
+  reconhecedor (`mb-gesture`), que manda `vr.gesture`.
 - **Comandos vencidos** na fila (passaram do `timeoutMs`, padrão 2000 ms) não chegam ao jogo: o mb-shim responde
   `RESULT_CODE_TIMEOUT`. Resultados de comandos de uma conexão anterior (ou duplicados) são descartados.
 

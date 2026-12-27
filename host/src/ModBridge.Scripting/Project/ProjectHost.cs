@@ -151,6 +151,9 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
     private ProjectBuildResult? _lastBuild;
     private PendingChange? _pending;
     private FileSystemWatcher? _watcher;
+    /// <summary>Prazo para tirar do jogo o que o projeto criou; os pedidos já enviados continuam no jogo.</summary>
+    private static readonly TimeSpan s_despawnLimit = TimeSpan.FromSeconds(3);
+    private readonly SpawnedEntities _spawned;
     private GameSession _session;
     private string? _lastAttemptHash;
     private int _versionCounter;
@@ -175,11 +178,12 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         }
 
         Client = client;
-        _session = session;
         _options = options;
         _run = new ProjectRunMarker(options.ProjectDirectory, options.RunOwner);
         _log = _run.Wrap(options.Log ?? new ConsoleLog("projeto"));
         Project = ScriptProject.Load(options.ProjectDirectory, options.NativesDirectory, options.NativesDataDirectory);
+        _spawned = new SpawnedEntities { Owner = Project.Manifest.Name };
+        _session = _spawned.Watch(session);
         Coop = new ScriptCoop(client.Coop, Project.NativeRef ?? Project.Manifest.Name, options.Log?.ForCategory("co-op"), DispatchEvent, () => Session.Id);
         _compiler = new ScriptCompiler(options.AdditionalReferences);
         _ai = new ScriptAi(client, Project.Manifest.Ai, _log.ForCategory("ia"));
@@ -201,7 +205,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
     public GameSession Session
     {
         get => Volatile.Read(ref _session);
-        set => Volatile.Write(ref _session, value ?? throw new ArgumentNullException(nameof(value)));
+        set => Volatile.Write(ref _session, _spawned.Watch(value));
     }
 
     /// <summary>O projeto (manifesto relido a cada compilação).</summary>
@@ -357,7 +361,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
 
     /// <summary>
     /// Entrega um evento: principais recebem todos; handlers, os que casam com algum <c>[OnEvent]</c>. Eventos de
-    /// outra sessão são ignorados (exceto <c>session.*</c>). <c>session.closed</c> da sessão atual chama
+    /// outra sessão, e gestos de outro projeto, são ignorados (exceto <c>session.*</c>). <c>session.closed</c> da sessão atual chama
     /// OnDisconnectedAsync das conexões; <c>session.opened</c> depois disso troca a sessão e reinicia o projeto.
     /// </summary>
     public void DispatchEvent(GameEvent e)
@@ -365,7 +369,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         ArgumentNullException.ThrowIfNull(e);
         var current = Session.Id;
         var isSessionEvent = e.Is("session.*");
-        if (string.IsNullOrEmpty(e.Session) || e.Session == current || isSessionEvent)
+        if ((string.IsNullOrEmpty(e.Session) || e.Session == current || isSessionEvent) && _spawned.Accepts(e))
         {
             // Memória de eventos da IA primeiro: um cérebro acordado por este evento já o vê no contexto.
             _ai.Record(e);
@@ -1469,6 +1473,8 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
             component.Start();
         }
 
+        _ = DespawnIfAllFailedAsync([.. components]);
+
         // Cérebros começam depois de OnStart/OnConnectedAsync dos outros componentes.
         if (brains.Count > 0)
         {
@@ -1512,7 +1518,38 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
             }
         }
 
+        // A versão nova manda as dela em OnStart.
+        await _spawned.ClearVrRulesAsync(s_despawnLimit, close: reason == ScriptStopReason.Shutdown).ConfigureAwait(false);
+        // Numa recarga fica o que o projeto guardou em ctx.State: a versão nova vai procurar.
+        await DespawnCreatedAsync(reason == ScriptStopReason.Reload
+            ? id => states.Any(s => s.Json?.Contains($"\"{id}\"", StringComparison.Ordinal) == true)
+            : null).ConfigureAwait(false);
         UnloadVersion(version);
+    }
+
+    /// <summary>Tira do jogo o que o projeto criou com <c>world.spawn</c>. Nunca lança.</summary>
+    private async Task DespawnCreatedAsync(Func<string, bool>? keep)
+    {
+        var (removed, left) = await _spawned.DespawnAsync(s_despawnLimit, keep).ConfigureAwait(false);
+        if (removed > 0)
+        {
+            _log.Info($"{removed} criação(ões) do projeto removida(s) do jogo.");
+        }
+
+        if (left > 0)
+        {
+            _log.Warn($"o jogo não confirmou a remoção de {left} criação(ões) do projeto.");
+        }
+    }
+
+    /// <summary>Se nada do projeto começou, ninguém cuida do que ele chegou a criar.</summary>
+    private async Task DespawnIfAllFailedAsync(ProjectComponent[] components)
+    {
+        await Task.WhenAll(components.Select(c => c.StartCompleted)).ConfigureAwait(false);
+        if (components.All(c => c.StartFailed))
+        {
+            await DespawnCreatedAsync(null).ConfigureAwait(false);
+        }
     }
 
     private async Task<(string Key, string? Json)> StopComponentAsync(ProjectComponent component, ScriptStopReason reason, string disconnectReason)

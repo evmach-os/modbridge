@@ -1,0 +1,253 @@
+// Desenha a imagem do jogo na imagem do headset, convertendo a cor para sRGB linear.
+// A saída é sempre linear: quem codifica em sRGB é o formato do alvo.
+//
+// Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta):
+//   fxc /nologo /O3 /Qstrip_debug /T vs_5_1 /E vs /Fo tela_vs.cso tela.hlsl
+//   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo tela_ps.cso tela.hlsl
+
+#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL)," \
+           "RootConstants(num32BitConstants=32, b0, visibility=SHADER_VISIBILITY_PIXEL)," \
+           "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
+           "addressV=TEXTURE_ADDRESS_CLAMP, visibility=SHADER_VISIBILITY_PIXEL)"
+
+Texture2D<float4> jogo : register(t0);
+Texture2D<float4> camada : register(t1); // cor já multiplicada pelo alfa
+SamplerState filtro : register(s0);
+
+cbuffer Cor : register(b0)
+{
+    uint modo;    // InputColor, em color.rs
+    float branco; // nits que viram o branco do headset
+    float2 vago;
+    // Over, em painter.rs. Direções em tangentes: x para a direita, y para cima.
+    float4 lente; // esquerda, cima, e quanto anda por ponto
+    float3 alvo;  // x, y, e se existe
+    float vinheta;
+    float3 ponta;
+    float metade; // da camada: 0 = toda, 1 = a de cima, 2 = a de baixo
+    float4 painel; // da direção para a camada: canto, e quanto anda por tangente. Zeros = sem camada
+    float4 vidro;  // da luneta: x, y, metade da largura e zoom. Zoom 0 = sem luneta
+    float3 mirado; // x, y, e quanto a ampliação aparece
+    float achatado; // a altura do vidro pela largura
+    float curva;    // quanto os lados do vidro descem. 0 = elipse
+    float ponto;    // quanto a marca do tiro aparece
+    float2 sobra;
+};
+
+struct Ponto
+{
+    float4 posicao : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+
+[RootSignature(RS)]
+Ponto vs(uint i : SV_VertexID)
+{
+    Ponto p;
+    p.uv = float2((i << 1) & 2, i & 2);
+    p.posicao = float4(p.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return p;
+}
+
+float3 de_srgb(float3 c)
+{
+    return c <= 0.04045 ? c / 12.92 : pow(abs(c + 0.055) / 1.055, 2.4);
+}
+
+// SMPTE ST 2084 → nits.
+float3 de_pq(float3 c)
+{
+    float3 p = pow(saturate(c), 1.0 / 78.84375);
+    return 10000.0 * pow(max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p), 1.0 / 0.1593017578125);
+}
+
+static const float3x3 bt2020_para_709 = {
+     1.660491, -0.587641, -0.072850,
+    -0.124550,  1.132900, -0.008349,
+    -0.018151, -0.100579,  1.118730,
+};
+
+// Até 80% do branco nada muda; daí em diante o brilho se acomoda sem estourar nem trocar a cor.
+float3 acomodar(float3 c)
+{
+    c = max(c, 0);
+    float m = max(c.r, max(c.g, c.b));
+    if (m > 0.8)
+        c *= (0.8 + 0.2 * (1 - exp((0.8 - m) / 0.2))) / m;
+    return c;
+}
+
+// Um anel claro com contorno escuro, visível em qualquer fundo. `dentro` = 0 faz um disco.
+float3 marcar(float3 c, float2 onde, float3 marca, float dentro, float fora)
+{
+    float d = distance(onde, marca.xy);
+    float borda = 1.5 * abs(lente.z);
+    float contorno = 0.004;
+    float escuro = smoothstep(dentro - contorno - borda, dentro - contorno, d)
+                 * (1 - smoothstep(fora + contorno, fora + contorno + borda, d));
+    float claro = smoothstep(dentro - borda, dentro, d) * (1 - smoothstep(fora, fora + borda, d));
+    return lerp(lerp(c, 0, escuro * marca.z), 0.8, claro * marca.z);
+}
+
+// O alfa e a cor da camada num ponto; zero fora da parte que vale.
+float4 da_camada(float2 uv, float altura)
+{
+    float2 vale = metade == 0 ? float2(0, 1) : metade == 1 ? float2(0, 0.5) : float2(0.5, 1);
+    float dentro = uv.x >= 0 && uv.x <= 1 && uv.y >= vale.x && uv.y <= vale.y;
+    // Sem misturar com a primeira linha da outra metade.
+    uv.y = clamp(uv.y, vale.x + 0.5 / altura, vale.y - 0.5 / altura);
+    return camada.SampleLevel(filtro, uv, 0) * dentro;
+}
+
+// Fora do painel, um fundo que chega à beira continua: o escurecido do celular cobre a vista toda, e não um retângulo.
+// Vale o menor alfa de quatro pontos ao longo da beira, para um marcador encostado nela não virar um risco.
+float4 alem_da_beira(float2 uv, float2 tamanho)
+{
+    float2 vale = metade == 0 ? float2(0, 1) : metade == 1 ? float2(0, 0.5) : float2(0.5, 1);
+    float2 meio = 0.5 / tamanho;
+    float2 de = float2(0, vale.x) + meio;
+    float2 ate = float2(1, vale.y) - meio;
+    float2 eixo = uv.x < 0 || uv.x > 1 ? float2(0, vale.y - vale.x) : float2(1, 0);
+    float2 beira = clamp(uv, de, ate);
+    float4 menor = float4(0, 0, 0, 2);
+    [unroll] for (int i = 0; i < 4; i++)
+    {
+        float4 aqui = camada.SampleLevel(filtro, clamp(beira + eixo * (i - 1.5) * 0.06, de, ate), 0);
+        if (aqui.a < menor.a)
+            menor = aqui;
+    }
+    return float4(pow(abs(menor.rgb), 1 / 2.2), menor.a);
+}
+
+// Num painel a camada tem mais pontos que a imagem do olho: quatro amostras por ponto, para letra fina não sumir. Ponto a
+// ponto, uma só: mais do que isso borra. A cor sai na escala em que foi gravada.
+float4 ler_camada(float2 onde)
+{
+    float2 tamanho;
+    camada.GetDimensions(tamanho.x, tamanho.y);
+    float2 centro = painel.xy + onde * painel.zw;
+    float cima = metade == 2 ? 0.5 : 0;
+    float baixo = metade == 1 ? 0.5 : 1;
+    float4 soma = 0;
+    [branch] if (centro.x < 0 || centro.x > 1 || centro.y < cima || centro.y > baixo)
+    {
+        soma = alem_da_beira(centro, tamanho);
+    }
+    else
+    {
+        float2 passo = abs(lente.zw * painel.zw) * tamanho;
+        float abre = max(passo.x, passo.y) > 1.05 ? 0.5 : 0;
+        [unroll] for (int i = 0; i < 4; i++)
+        {
+            float2 canto = (float2(i & 1, i >> 1) - 0.5) * abre;
+            float4 aqui = da_camada(centro + canto * lente.zw * painel.zw, tamanho.y);
+            soma += float4(pow(abs(aqui.rgb), 1 / 2.2), aqui.a) / 4;
+        }
+    }
+    return soma;
+}
+
+// Mistura como os jogos fazem, na escala em que o olho vê: em luz linear, letra meio transparente some num fundo claro.
+float3 cobrir(float3 c, float4 cima)
+{
+    return pow(saturate(pow(abs(c), 1 / 2.2) * (1 - cima.a) + cima.rgb), 2.2);
+}
+
+// Escurece só em volta das letras e dos traços, para eles aparecerem em qualquer fundo.
+float sombra(float2 onde, float aqui)
+{
+    float a = 0;
+    float2 tamanho;
+    camada.GetDimensions(tamanho.x, tamanho.y);
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        float2 lado;
+        sincos(i * 0.785398, lado.y, lado.x);
+        float2 uv = painel.xy + (onde + lado * (i & 1 ? 0.0012 : 0.0026)) * painel.zw;
+        a += da_camada(uv, tamanho.y).a / 8;
+    }
+    return saturate(2 * (a - aqui));
+}
+
+// Cinco amostras no lugar de uma: ampliada, a imagem fica mais nítida que com a média simples dos vizinhos.
+float3 ler_ampliado(float2 uv)
+{
+    float2 tamanho;
+    jogo.GetDimensions(tamanho.x, tamanho.y);
+    float2 ponto = uv * tamanho;
+    float2 meio = floor(ponto - 0.5) + 0.5;
+    float2 f = ponto - meio;
+    float2 w0 = f * (-0.5 + f * (1 - 0.5 * f));
+    float2 w1 = 1 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 a = (meio - 1) / tamanho, b = (meio + w2 / w12) / tamanho, d = (meio + 2) / tamanho;
+    float4 soma = float4(jogo.SampleLevel(filtro, b, 0).rgb, 1) * w12.x * w12.y;
+    soma += float4(jogo.SampleLevel(filtro, float2(b.x, a.y), 0).rgb, 1) * w12.x * w0.y;
+    soma += float4(jogo.SampleLevel(filtro, float2(a.x, b.y), 0).rgb, 1) * w0.x * w12.y;
+    soma += float4(jogo.SampleLevel(filtro, float2(d.x, b.y), 0).rgb, 1) * w3.x * w12.y;
+    soma += float4(jogo.SampleLevel(filtro, float2(b.x, d.y), 0).rgb, 1) * w12.x * w3.y;
+    return max(soma.rgb / soma.a, 0);
+}
+
+// Quanto falta deste ponto até a beira do vidro. Negativo = fora. A mesma conta de `Scope::reach`, em scope.rs.
+float dentro_do_vidro(float2 onde)
+{
+    float baixo = vidro.z * max(achatado, 0.1);
+    float2 p = (onde - vidro.xy) / float2(vidro.z, baixo);
+    p.y += curva * p.x * p.x;
+    float2 q = p * p;
+    float longe = sqrt(q.x + q.y);
+    if (curva > 0)
+        longe = sqrt(sqrt(q.x * q.x + q.y * q.y));
+    return baixo * (1 - longe);
+}
+
+// Dentro do vidro, cada ponto mostra o que está mais perto do ponto mirado, que não sai do lugar.
+float3 pela_luneta(float3 c, float2 uv, float2 por_ponto, float2 onde)
+{
+    float borda = dentro_do_vidro(onde);
+    float2 anda = (mirado.xy - onde) * (1 - 1 / vidro.w) / lente.zw;
+    float3 perto = ler_ampliado(uv + anda * por_ponto);
+    // Um aro fino e escuro separa as duas escalas.
+    float aro = saturate(borda / (0.03 * vidro.z));
+    return lerp(c, perto * aro, mirado.z * saturate(borda / abs(lente.z)));
+}
+
+float4 ps(Ponto p) : SV_Target
+{
+    float3 c = jogo.Sample(filtro, p.uv).rgb;
+    float2 onde = lente.xy + p.posicao.xy * lente.zw;
+    float2 por_ponto = float2(ddx(p.uv.x), ddy(p.uv.y));
+    [branch] if (vidro.w > 1 && dentro_do_vidro(onde) > 0)
+        c = pela_luneta(c, p.uv, por_ponto, onde);
+    if (modo == 1)
+        c = de_srgb(c);
+    else if (modo == 2)
+        c = acomodar(mul(bt2020_para_709, de_pq(c)) / branco);
+    else if (modo == 3)
+        c = acomodar(c * 80 / branco);
+    // Onde o tiro cai: um ponto vermelho com contorno escuro, por dentro do vidro.
+    [branch] if (ponto > 0)
+    {
+        float d = distance(onde, mirado.xy);
+        float fino = abs(lente.z);
+        c = lerp(c, 0, 0.7 * ponto * (1 - smoothstep(0.003, 0.003 + fino, d)));
+        c = lerp(c, float3(1, 0.05, 0.02), ponto * (1 - smoothstep(0.0018, 0.0018 + fino, d)));
+    }
+    if (vinheta > 0)
+    {
+        // Pelo ângulo, e não pela imagem: a borda fica no mesmo lugar para os dois olhos.
+        float comeco = lerp(1.3, 0.45, vinheta);
+        c *= 1 - saturate(vinheta * 1.5) * smoothstep(comeco, comeco + 0.4, length(onde));
+    }
+    if (painel.z != 0)
+    {
+        float4 cima = ler_camada(onde);
+        c = cobrir(c * (1 - 0.85 * sombra(onde, cima.a)), cima);
+    }
+    c = marcar(c, onde, alvo, 0.022, 0.028);
+    c = marcar(c, onde, ponta, -1, 0.009);
+    return float4(c, 1);
+}

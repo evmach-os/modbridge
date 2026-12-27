@@ -16,6 +16,8 @@ doctest = false
 # Dependências enxutas de propósito: tudo entra na staticlib. Nada de tokio/tonic/mb-proto (que puxa tonic);
 # as mensagens são geradas aqui mesmo (prost + pbjson) a partir de proto/modbridge/v1.
 [dependencies]
+mb-gesture.workspace = true
+mb-vr-rules.workspace = true
 prost.workspace = true
 pbjson.workspace = true
 serde.workspace = true

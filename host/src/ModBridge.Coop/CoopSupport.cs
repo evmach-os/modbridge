@@ -1,0 +1,68 @@
+using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
+
+namespace ModBridge.Coop;
+
+/// <summary>
+/// O que o jogo do host declara em <c>params</c> da capacidade <c>coop.combat</c>. Só entram na tela as regras que têm efeito nele.
+/// </summary>
+/// <param name="SingleLoot"><c>loot_remove</c>: sabe tirar do corpo ou baú o que outro pegou. Sem isto não há "quem pegar primeiro" nem sorteio.</param>
+/// <param name="Experience"><c>experience</c>: deixa a experiência com a sala.</param>
+/// <param name="GuestQuestItems"><c>guest_quest_items</c>: o convidado recebe os itens de missão do próprio save. Falso = a história é só a do host.</param>
+public sealed record CoopSupport(bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true)
+{
+    /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
+    public static CoopSupport Of(CapabilitySet capabilities)
+    {
+        ArgumentNullException.ThrowIfNull(capabilities);
+        bool Flag(string name, bool missing) =>
+            capabilities.GetParam(CapabilityNames.CoopCombat, name) is { KindCase: Value.KindOneofCase.BoolValue } v ? v.BoolValue : missing;
+        return new CoopSupport(Flag("loot_remove", false), Flag("experience", false), Flag("guest_quest_items", true));
+    }
+
+    /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>
+    public CoopOptions Fit(CoopOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var clean = options.Clean();
+        return clean with
+        {
+            Loot = SingleLoot ? clean.Loot : LootShare.Each,
+            Money = SingleLoot || clean.Money != MoneyShare.First ? clean.Money : MoneyShare.Each,
+            Xp = Experience ? clean.Xp : XpShare.Fighters,
+        };
+    }
+}
+
+/// <summary>O jogo do host, para quem olha o convite.</summary>
+/// <param name="Game">O nome dele no ModBridge.</param>
+/// <param name="GameVersion">A versão do jogo.</param>
+/// <param name="ModBridge">A versão do ModBridge.</param>
+/// <param name="Support">Que regras valem nele.</param>
+public sealed record CoopAbout(string Game, string GameVersion, string ModBridge, CoopSupport Support)
+{
+    /// <summary>
+    /// O que impede <paramref name="mine"/> de entrar na sala deste host, em frases para a tela. Os mods só são conferidos ao entrar.
+    /// </summary>
+    public IReadOnlyList<string> Differences(CoopAbout mine)
+    {
+        ArgumentNullException.ThrowIfNull(mine);
+        if (!string.Equals(Game, mine.Game, StringComparison.OrdinalIgnoreCase))
+        {
+            return ["O jogo aberto aqui é outro."];
+        }
+
+        List<string> list = [];
+        if (GameVersion != mine.GameVersion)
+        {
+            list.Add($"A versão do jogo é outra: a sua é {mine.GameVersion}.");
+        }
+
+        if (ModBridge != mine.ModBridge)
+        {
+            list.Add($"A versão do ModBridge é outra: a sua é {mine.ModBridge}.");
+        }
+
+        return list;
+    }
+}

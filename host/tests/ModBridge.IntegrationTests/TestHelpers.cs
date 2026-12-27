@@ -111,6 +111,8 @@ internal static class TestUtil
         "geral/06-GuardaPatrulha",
         "geral/07-AssistenteDeColeta",
         "geral/08-ArenaDeOndas",
+        "geral/09-GestosNoVr",
+        "geral/10-RegrasNoVr",
         "linguagens/01-OlaMundo-Lua",
         "linguagens/01-OlaMundo-TypeScript",
         "linguagens/02-DiaENoite-Lua",
@@ -133,6 +135,12 @@ internal static class TestUtil
         "linguagens/10-MemoriaDaNina-TypeScript",
         "linguagens/11-RecadosEntreAmigos-Lua",
         "linguagens/11-RecadosEntreAmigos-TypeScript",
+        "linguagens/12-GestosNoVr-Lua",
+        "linguagens/12-GestosNoVr-TypeScript",
+        "linguagens/13-RegrasNoVr-Lua",
+        "linguagens/13-RegrasNoVr-TypeScript",
+        "cyberpunk/01-ParceiraDeRua",
+        "cyberpunk/02-MeusGestosNoVr",
         "minecraft/01-Movimentacao",
         "minecraft/02-NpcGuarda",
         "minecraft/03-PensarEReagir",
@@ -169,7 +177,7 @@ internal static class TestUtil
     public static IReadOnlyList<string> NonGameExampleGroups { get; } = ["geral", "linguagens", "midia"];
 
     /// <summary>Grupos de jogo que ainda só têm o <c>LEIAME.md</c> (shim por fazer).</summary>
-    public static IReadOnlyList<string> PlaceholderExampleGroups { get; } = ["bg3", "witcher3", "cyberpunk"];
+    public static IReadOnlyList<string> PlaceholderExampleGroups { get; } = ["bg3", "witcher3"];
 
     /// <summary>
     /// Projetos encontrados nos grupos de <paramref name="groups"/> (padrão: <see cref="ExampleGroups"/>) dentro de

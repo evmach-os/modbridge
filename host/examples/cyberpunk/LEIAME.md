@@ -1,31 +1,25 @@
 # Exemplos — Cyberpunk 2077
 
-**Situação: planejado – fase 11.** Ainda não há shim: o adaptador `cyberpunk` do bridge é um stub sem
-capacidades, então o jogo não abre sessão e os comandos de jogo não existem para ele. Hoje só funcionam o input
-virtual e a captura do bridge (`input.*`, `media.*`). Detalhes: [docs/jogos/cyberpunk/README.md](../../../docs/jogos/cyberpunk/README.md).
+O mod lê o jogador e os NPCs, e os scripts já criam e comandam personagens. O que cada capacidade faz:
+[games/cyberpunk/README.md](../../../games/cyberpunk/README.md#capacidades).
 
-## Exemplos de `geral/` que devem funcionar com o shim
-
-Previsto para o Cyberpunk: `world.time` e `world.weather` viáveis, `world.block` de fora, eixo vertical **Z**
-(`up_axis = "z"`); companheiro a partir de um registro de personagem existente (TweakDB).
-
-| Exemplo | Expectativa |
+| Exemplo | O que mostra |
 | --- | --- |
-| `01-OlaMundo` | Sim (sem chat de jogador, a saudação fica só no log). |
-| `02-DiaENoite` | Sim (hora e clima). |
-| `03-OuvirSons` | Sim, se o shim declarar `perception.hearing`. |
-| `04-CompanheiroAmigo` | Sim (NPC de um registro existente como companheiro). |
-| `05-ContadorDeQuedas` | Sim (`entity.died`). |
-| `06-GuardaPatrulha` | Sim (ronda no plano X/Y, pelo `up_axis`). |
-| `07-AssistenteDeColeta` | Provável — depende de `pick_up`/`give` do companheiro. |
-| `08-ArenaDeOndas` | Sim, com um tipo de inimigo do Cyberpunk (ex.: membros de gangue). |
+| [`01-ParceiraDeRua`](01-ParceiraDeRua) | A Judy aparece, cumprimenta e segue o jogador |
+| [`02-MeusGestosNoVr`](02-MeusGestosNoVr) | No VR: desliga um gesto do jogo, troca a ação de outro e cria lugares no corpo |
 
-Dos exemplos do Minecraft, `01-Movimentacao`, `03-PensarEReagir` e `05-AcaoReacao` usam o `up_axis` e só a API
-genérica: são candidatos diretos, com os números ajustados (alcance de tiro em vez de golpe corpo a corpo).
+## Exemplos de `geral/`
 
-## Ideias de exemplos específicos (quando o shim existir)
+| Exemplo | No Cyberpunk |
+| --- | --- |
+| `01-OlaMundo` | Sim |
+| `06-GuardaPatrulha` | Sim, com um tipo do Cyberpunk (`Character.Judy`) |
+| `08-ArenaDeOndas` | Em parte: cria e manda atacar, com um tipo que luta (ex.: `Character.tyger_claws_gangster1_ranged1_nue_wa`); sem `events.entity`, não sabe quem morreu |
+| `09-GestosNoVr` | Sim, com o VR ligado |
+| `10-RegrasNoVr` | Sim, com o VR ligado: o gesto sai no log; sem `companion.*`, não há a quem chamar |
+| `02-DiaENoite`, `03-OuvirSons`, `04-CompanheiroAmigo`, `05-ContadorDeQuedas`, `07-AssistenteDeColeta` | Ainda não: faltam `world.time`, `perception.hearing`, `companion.*` e `events.entity` |
 
-- **Netrunner parceiro** — companheiro que segue, se protege e reage a tiroteios (`sound.played`).
-- **Reação a tiroteio** — o protagonista procura cobertura ao ouvir tiros perto e encara a origem.
-- **Patrulha da NCPD** — NPCs que patrulham uma quadra e notam o jogador armado (`perception.vision`).
-- **Noite em Night City** — clima e hora mudando por horário, com eventos diferentes de dia e de noite.
+## Ideias
+
+- **Netrunner parceiro**: companheiro que segue e reage a tiroteios.
+- **Patrulha**: personagens que andam por uma quadra e notam o jogador.

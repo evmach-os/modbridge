@@ -1,20 +1,35 @@
-//! Hooks próprios: localizar funções do jogo por assinatura e desviar a execução.
+//! Ganchos próprios: localizar funções do jogo por assinatura e desviar a execução.
 //!
-//! Fluxo planejado (x86-64):
-//! 1. [`HookSpec`] descreve a função alvo por assinatura (pattern) + deslocamento, nunca
-//!    por endereço fixo;
-//! 2. [`resolve`] encontra o endereço na seção `.text` do módulo do jogo (aqui já é
-//!    real: usa o [`Pattern`](crate::pattern_scan::Pattern));
-//! 3. um [`Hook`] instala um desvio inline (salva os bytes originais, escreve um `jmp`
-//!    para o nosso código e monta um trampolim com as instruções copiadas).
+//! - [`HookSpec`] + [`resolve`]: acham a função pela assinatura, nunca por endereço fixo.
+//! - [`InlineHook`]: troca o começo da função por um salto (x86-64).
+//! - [`VtableHook`]: troca um ponteiro numa tabela virtual (objetos COM do D3D12 e do DXGI).
 //!
-//! TODO(fase-8, comum): implementar o hook inline x86-64 (decodificador de tamanho de
-//! instrução, trampolim, `VirtualProtect`/`FlushInstructionCache`, suspensão das
-//! outras threads durante a escrita) e o desinstalar seguro.
+//! ## Gancho inline
+//!
+//! ```text
+//!  função do jogo             página do gancho (a menos de 2 GB)
+//!  ┌──────────────┐           ┌───────────────────────────────┐
+//!  │ jmp rel32 ───┼─────────► │ jmp [detour] ─────────────────┼──► nossa função
+//!  │ resto...  ◄──┼────────── │ trampolim: começo copiado, jmp │ ◄── ela chama a original por aqui
+//!  └──────────────┘           └───────────────────────────────┘
+//! ```
+//!
+//! Sem espaço livre por perto, o salto passa a ser absoluto (14 bytes) e a página fica em qualquer lugar.
+//!
+//! - [`InlineHook::new`] analisa e monta o trampolim **sem tocar na função**. O que não puder ser copiado com
+//!   segurança é recusado ali.
+//! - Na troca, as outras threads ficam suspensas, e quem estava no meio do trecho segue na cópia.
+//! - A página do trampolim nunca é liberada: mesmo depois de remover, uma thread pode estar nela ou voltar para ela.
+//!   São 4 KB por gancho, e reinstalar o mesmo gancho reaproveita a página.
+//! - O trampolim não tem dados de exceção: uma exceção que atravesse uma chamada **copiada** do começo da função não
+//!   é tratada. Chamadas no resto da função não são afetadas.
+//!
+//! A DLL que contém os desvios não pode ser descarregada enquanto o processo existir.
 
 use std::fmt;
 
 use crate::pattern_scan::{Pattern, PatternError, ScanError, resolve_rip_relative};
+use crate::reloc::RelocError;
 
 /// Descrição de uma função a enganchar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,8 +58,20 @@ pub enum HookError {
     Ambiguous(String, usize),
     /// Endereço resolvido fora do módulo.
     OutOfRange(String),
-    /// Ainda não implementado nesta plataforma/fase.
-    Unsupported(String),
+    /// O endereço não é código executável.
+    NotCode,
+    /// O começo da função não pode ser copiado com segurança. Nada foi escrito.
+    Prologue(RelocError),
+    /// Sem memória para o trampolim.
+    NoMemory,
+    /// Falha ao trocar a proteção da memória (código do Windows).
+    Memory(u32),
+    /// Falha ao suspender as threads (código do Windows).
+    Threads(u32),
+    /// A thread indicada está num ponto em que a troca não é segura. Passageiro.
+    Busy(u32),
+    /// Os bytes (ou o ponteiro) não são os esperados: outro programa mexeu na mesma função.
+    Changed,
 }
 
 impl fmt::Display for HookError {
@@ -54,7 +81,13 @@ impl fmt::Display for HookError {
             HookError::NotFound(n) => write!(f, "assinatura de {n} não encontrada"),
             HookError::Ambiguous(n, c) => write!(f, "assinatura de {n} ambígua ({c} ocorrências)"),
             HookError::OutOfRange(n) => write!(f, "endereço de {n} fora do módulo"),
-            HookError::Unsupported(m) => write!(f, "não suportado: {m}"),
+            HookError::NotCode => write!(f, "o endereço não é código executável"),
+            HookError::Prologue(e) => write!(f, "o começo da função não pode ser copiado: {e}"),
+            HookError::NoMemory => write!(f, "sem memória para o trampolim"),
+            HookError::Memory(c) => write!(f, "falha ao trocar a proteção da memória (erro {c})"),
+            HookError::Threads(c) => write!(f, "falha ao suspender as threads (erro {c})"),
+            HookError::Busy(t) => write!(f, "a thread {t} está no meio da função; tente de novo"),
+            HookError::Changed => write!(f, "outro programa alterou a mesma função"),
         }
     }
 }
@@ -64,6 +97,12 @@ impl std::error::Error for HookError {}
 impl From<PatternError> for HookError {
     fn from(e: PatternError) -> Self {
         HookError::BadPattern(e.to_string())
+    }
+}
+
+impl From<RelocError> for HookError {
+    fn from(e: RelocError) -> Self {
+        HookError::Prologue(e)
     }
 }
 
@@ -90,77 +129,346 @@ pub fn resolve(spec: &HookSpec, text_base: usize, text: &[u8]) -> Result<usize, 
         .ok_or_else(|| HookError::OutOfRange(spec.name.to_string()))
 }
 
-/// Um desvio instalável.
-pub trait Hook {
-    /// Descrição do alvo.
-    fn spec(&self) -> &HookSpec;
-    /// Instala o desvio no endereço resolvido.
-    fn install(&mut self, target: usize) -> Result<(), HookError>;
-    /// Remove o desvio e restaura os bytes originais.
-    fn uninstall(&mut self) -> Result<(), HookError>;
-    /// Está instalado?
-    fn is_installed(&self) -> bool;
-}
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use install::{InlineHook, Reach, VtableHook};
 
-/// Hook inline x86-64 (esqueleto).
-#[derive(Debug, Clone)]
-pub struct InlineHook {
-    spec: HookSpec,
-    /// Endereço da nossa função (destino do desvio).
-    detour: usize,
-    target: Option<usize>,
-    original: Vec<u8>,
-}
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod install {
+    use std::ffi::c_void;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-impl InlineHook {
-    /// Cria o hook (ainda não instalado).
-    pub fn new(spec: HookSpec, detour: usize) -> Self {
-        Self {
-            spec,
-            detour,
-            target: None,
-            original: Vec::new(),
+    use super::HookError;
+    use crate::reloc::Prologue;
+    use crate::win::{self, FreezeError, Frozen};
+
+    /// `jmp rel32`.
+    const NEAR_JUMP: usize = 5;
+    /// `jmp [rip+0]` seguido do endereço de 64 bits.
+    const FAR_JUMP: usize = 14;
+    /// Onde o trampolim começa na página; antes dele fica o salto para o desvio.
+    const TRAMPOLINE_OFFSET: usize = 16;
+    /// Bytes da função olhados na análise, quando o tamanho não é conhecido.
+    const MAX_FUNCTION: usize = 0x10_0000;
+
+    /// Uma troca por vez: duas ao mesmo tempo suspenderiam uma à outra ou restaurariam a proteção errada.
+    static PATCHING: Mutex<()> = Mutex::new(());
+
+    fn patching() -> MutexGuard<'static, ()> {
+        PATCHING.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn far_jump(to: usize) -> [u8; FAR_JUMP] {
+        let mut code = [0xFF, 0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        code[6..].copy_from_slice(&(to as u64).to_le_bytes());
+        code
+    }
+
+    impl From<FreezeError> for HookError {
+        fn from(e: FreezeError) -> Self {
+            match e {
+                FreezeError::Os(code) => HookError::Threads(code),
+                FreezeError::TooMany => HookError::Threads(0),
+                FreezeError::Busy(thread) => HookError::Busy(thread),
+            }
         }
     }
 
-    /// Endereço do desvio.
-    pub fn detour(&self) -> usize {
-        self.detour
+    /// Onde a página do gancho pode ficar.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub enum Reach {
+        /// Perto da função; se não houver espaço, em qualquer lugar.
+        #[default]
+        Auto,
+        /// Sempre com salto absoluto (testes e diagnóstico).
+        Far,
     }
 
-    /// Bytes originais salvos (vazio enquanto não instalado).
-    pub fn original_bytes(&self) -> &[u8] {
-        &self.original
-    }
-}
-
-impl Hook for InlineHook {
-    fn spec(&self) -> &HookSpec {
-        &self.spec
-    }
-
-    fn install(&mut self, target: usize) -> Result<(), HookError> {
-        // TODO(fase-8, comum): copiar as instruções inteiras que cobrem 14 bytes (jmp
-        // absoluto), montar o trampolim, trocar a proteção da página e escrever o jmp.
-        let _ = target;
-        Err(HookError::Unsupported(format!(
-            "hook inline de {} ainda não implementado (fase 8)",
-            self.spec.name
-        )))
+    /// Gancho inline x86-64. Ver a documentação do módulo.
+    ///
+    /// O `drop` remove o gancho; guarde-o enquanto ele deve valer.
+    #[derive(Debug)]
+    pub struct InlineHook {
+        target: usize,
+        detour: usize,
+        trampoline: usize,
+        /// Início de cada instrução copiada: `(na função, no trampolim)`.
+        map: Vec<(usize, usize)>,
+        inner_returns: Vec<usize>,
+        original: Vec<u8>,
+        patch: Vec<u8>,
+        installed: bool,
     }
 
-    fn uninstall(&mut self) -> Result<(), HookError> {
-        // TODO(fase-8, comum): restaurar `self.original` em `self.target`.
-        if self.target.is_none() {
-            return Ok(());
+    impl InlineHook {
+        /// Analisa a função em `target` e monta o trampolim. Não altera a função.
+        ///
+        /// Guarde [`InlineHook::trampoline`] onde o desvio possa ler **antes** de instalar.
+        ///
+        /// # Safety
+        /// `target` é o início de uma função de um módulo que não será descarregado, e `detour` é uma função com a
+        /// mesma assinatura e convenção de chamada.
+        pub unsafe fn new(target: usize, detour: usize) -> Result<Self, HookError> {
+            // SAFETY: mesmo contrato.
+            unsafe { Self::with_reach(target, detour, Reach::Auto) }
         }
-        Err(HookError::Unsupported(
-            "desinstalar hook inline ainda não implementado (fase 8)".to_string(),
-        ))
+
+        /// Como [`InlineHook::new`], escolhendo o alcance.
+        ///
+        /// # Safety
+        /// O mesmo de [`InlineHook::new`].
+        pub unsafe fn with_reach(
+            target: usize,
+            detour: usize,
+            reach: Reach,
+        ) -> Result<Self, HookError> {
+            let function_len = win::function_len(target);
+            let readable = win::executable_len(target, function_len.unwrap_or(0).max(MAX_FUNCTION))
+                .ok_or(HookError::NotCode)?;
+            // SAFETY: `readable` bytes de código confirmados a partir de `target`; o módulo continua carregado.
+            let code = unsafe { std::slice::from_raw_parts(target as *const u8, readable) };
+
+            let near = match reach {
+                Reach::Auto => win::alloc_near(target),
+                Reach::Far => None,
+            };
+            let (page, jump) = match near {
+                Some(page) => (page, NEAR_JUMP),
+                None => (win::alloc(0).ok_or(HookError::NoMemory)?, FAR_JUMP),
+            };
+            let built = Self::build(target, detour, code, function_len, page, jump);
+            if built.is_err() {
+                // SAFETY: a página ainda não foi mostrada a ninguém.
+                unsafe { win::free(page) };
+            }
+            built
+        }
+
+        fn build(
+            target: usize,
+            detour: usize,
+            code: &[u8],
+            function_len: Option<usize>,
+            page: usize,
+            jump: usize,
+        ) -> Result<Self, HookError> {
+            let prologue = Prologue::analyze(code, target as u64, jump, function_len)?;
+            let trampoline = page + TRAMPOLINE_OFFSET;
+            let copy = prologue.relocate(trampoline as u64)?;
+
+            let mut content = vec![0xCC; TRAMPOLINE_OFFSET];
+            content[..FAR_JUMP].copy_from_slice(&far_jump(detour));
+            content.extend_from_slice(&copy.bytes);
+            // SAFETY: página nova de `alloc`; o conteúdo tem poucas dezenas de bytes.
+            unsafe { win::seal_code(page, &content) }.map_err(HookError::Memory)?;
+
+            let mut patch = if jump == NEAR_JUMP {
+                let distance = (page as i64) - (target + NEAR_JUMP) as i64;
+                let distance = i32::try_from(distance).map_err(|_| HookError::NoMemory)?;
+                let mut p = vec![0xE9];
+                p.extend_from_slice(&distance.to_le_bytes());
+                p
+            } else {
+                far_jump(detour).to_vec()
+            };
+            // O que sobra da última instrução vira `int3`: se algo cair ali, para na hora em vez de seguir errado.
+            patch.resize(prologue.len().max(jump), 0xCC);
+            Ok(Self {
+                target,
+                detour,
+                trampoline,
+                map: copy.map,
+                inner_returns: prologue.inner_return_offsets(patch.len()),
+                original: code[..patch.len()].to_vec(),
+                patch,
+                installed: false,
+            })
+        }
+
+        /// Endereço para chamar a função original. Vale antes, durante e depois da instalação.
+        pub fn trampoline(&self) -> usize {
+            self.trampoline
+        }
+
+        /// Endereço da função enganchada.
+        pub fn target(&self) -> usize {
+            self.target
+        }
+
+        /// Endereço do desvio.
+        pub fn detour(&self) -> usize {
+            self.detour
+        }
+
+        /// Bytes da função antes do gancho.
+        pub fn original_bytes(&self) -> &[u8] {
+            &self.original
+        }
+
+        /// O gancho está instalado?
+        pub fn is_installed(&self) -> bool {
+            self.installed
+        }
+
+        fn current_is(&self, expected: &[u8]) -> bool {
+            // SAFETY: mesmos bytes conferidos em `new`; o módulo continua carregado.
+            let now =
+                unsafe { std::slice::from_raw_parts(self.target as *const u8, expected.len()) };
+            now == expected
+        }
+
+        /// Instala o gancho. Em erro, a função continua como estava.
+        ///
+        /// [`HookError::Busy`] é passageiro: tente de novo depois de alguns milissegundos.
+        ///
+        /// # Safety
+        /// O contrato de [`InlineHook::new`] continua valendo, e o desvio já consegue ler o trampolim.
+        pub unsafe fn install(&mut self) -> Result<(), HookError> {
+            if self.installed {
+                return Ok(());
+            }
+            let _one = patching();
+            let frozen = Frozen::new()?;
+            // Daqui até `frozen` sair de cena, nada pode alocar.
+            if !self.current_is(&self.original) {
+                return Err(HookError::Changed);
+            }
+            frozen.move_out(
+                self.target,
+                self.patch.len(),
+                self.trampoline,
+                &self.map,
+                &self.inner_returns,
+            )?;
+            // SAFETY: bytes de um módulo carregado, com as outras threads suspensas e fora do trecho.
+            unsafe { win::write_protected(self.target, &self.patch) }.map_err(HookError::Memory)?;
+            self.installed = true;
+            Ok(())
+        }
+
+        /// Remove o gancho e devolve os bytes originais.
+        ///
+        /// Se outro programa enganchou a mesma função por cima, recusa com [`HookError::Changed`]: devolver os bytes
+        /// apagaria o gancho dele. O nosso continua instalado.
+        ///
+        /// # Safety
+        /// O módulo da função continua carregado.
+        pub unsafe fn uninstall(&mut self) -> Result<(), HookError> {
+            if !self.installed {
+                return Ok(());
+            }
+            let _one = patching();
+            // Ninguém pode estar no meio do trecho (o salto é uma instrução só): basta parar todos durante a escrita.
+            let _frozen = Frozen::new()?;
+            if !self.current_is(&self.patch) {
+                return Err(HookError::Changed);
+            }
+            // SAFETY: como em `install`.
+            unsafe { win::write_protected(self.target, &self.original) }
+                .map_err(HookError::Memory)?;
+            self.installed = false;
+            Ok(())
+        }
     }
 
-    fn is_installed(&self) -> bool {
-        self.target.is_some()
+    impl Drop for InlineHook {
+        fn drop(&mut self) {
+            // SAFETY: contrato de `new`. Se falhar, o gancho fica: a página do trampolim nunca é liberada.
+            let _ = unsafe { self.uninstall() };
+        }
+    }
+
+    /// Gancho numa posição de tabela virtual.
+    ///
+    /// Vale para todos os objetos que usam a mesma tabela. O `drop` remove o gancho.
+    #[derive(Debug)]
+    pub struct VtableHook {
+        entry: usize,
+        original: usize,
+        detour: usize,
+        installed: bool,
+    }
+
+    impl VtableHook {
+        /// Prepara o gancho da posição `index` da tabela de `object`. Não altera a tabela.
+        ///
+        /// # Safety
+        /// `object` é um objeto vivo cuja primeira palavra aponta para uma tabela com mais de `index` funções, num
+        /// módulo que não será descarregado. `detour` tem a mesma assinatura e convenção da função trocada.
+        pub unsafe fn new(
+            object: *mut c_void,
+            index: usize,
+            detour: usize,
+        ) -> Result<Self, HookError> {
+            if object.is_null() {
+                return Err(HookError::NotCode);
+            }
+            // SAFETY: garantido por quem chama.
+            let (entry, original) = unsafe {
+                let entry = (*object.cast::<*mut usize>()).add(index);
+                (entry as usize, entry.read_volatile())
+            };
+            if win::executable_len(original, 1).is_none() {
+                return Err(HookError::NotCode);
+            }
+            Ok(Self {
+                entry,
+                original,
+                detour,
+                installed: false,
+            })
+        }
+
+        /// Função que estava na tabela. Guarde onde o desvio possa ler **antes** de instalar.
+        pub fn original(&self) -> usize {
+            self.original
+        }
+
+        /// O gancho está instalado?
+        pub fn is_installed(&self) -> bool {
+            self.installed
+        }
+
+        fn swap(&self, from: usize, to: usize) -> Result<(), HookError> {
+            let _one = patching();
+            // SAFETY: posição válida da tabela (contrato de `new`).
+            if unsafe { (self.entry as *const usize).read_volatile() } != from {
+                return Err(HookError::Changed);
+            }
+            // SAFETY: a troca de um ponteiro alinhado é atômica; não precisa suspender ninguém.
+            unsafe { win::write_protected(self.entry, &to.to_ne_bytes()) }
+                .map_err(HookError::Memory)
+        }
+
+        /// Instala o gancho.
+        ///
+        /// # Safety
+        /// O contrato de [`VtableHook::new`] continua valendo, e o desvio já consegue ler a função original.
+        pub unsafe fn install(&mut self) -> Result<(), HookError> {
+            if !self.installed {
+                self.swap(self.original, self.detour)?;
+                self.installed = true;
+            }
+            Ok(())
+        }
+
+        /// Remove o gancho. Recusa com [`HookError::Changed`] se outro programa trocou a posição depois de nós.
+        ///
+        /// # Safety
+        /// A tabela continua carregada.
+        pub unsafe fn uninstall(&mut self) -> Result<(), HookError> {
+            if self.installed {
+                self.swap(self.detour, self.original)?;
+                self.installed = false;
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for VtableHook {
+        fn drop(&mut self) {
+            // SAFETY: contrato de `new`.
+            let _ = unsafe { self.uninstall() };
+        }
     }
 }
 
@@ -183,7 +491,10 @@ mod tests {
         let shifted = HookSpec { offset: -2, ..SPEC };
         assert_eq!(resolve(&shifted, 0x1000, &text), Ok(0x1000));
         let before_start = HookSpec { offset: -3, ..SPEC };
-        assert!(matches!(resolve(&before_start, 0x1000, &text), Err(HookError::OutOfRange(_))));
+        assert!(matches!(
+            resolve(&before_start, 0x1000, &text),
+            Err(HookError::OutOfRange(_))
+        ));
     }
 
     #[test]
@@ -201,12 +512,17 @@ mod tests {
     #[test]
     fn errors_are_reported() {
         let text = [0x00u8; 16];
-        assert!(matches!(resolve(&SPEC, 0, &text), Err(HookError::NotFound(_))));
-        let bad = HookSpec { pattern: "zz", ..SPEC };
-        assert!(matches!(resolve(&bad, 0, &text), Err(HookError::BadPattern(_))));
-        let mut hook = InlineHook::new(SPEC, 0xDEAD);
-        assert!(matches!(hook.install(0x1000), Err(HookError::Unsupported(_))));
-        assert!(!hook.is_installed());
-        assert!(hook.uninstall().is_ok());
+        assert!(matches!(
+            resolve(&SPEC, 0, &text),
+            Err(HookError::NotFound(_))
+        ));
+        let bad = HookSpec {
+            pattern: "zz",
+            ..SPEC
+        };
+        assert!(matches!(
+            resolve(&bad, 0, &text),
+            Err(HookError::BadPattern(_))
+        ));
     }
 }

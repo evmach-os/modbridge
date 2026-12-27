@@ -1,0 +1,199 @@
+//! Um histórico do DLSS para cada olho no modo "full" (`mb_framegen::per_eye`). Desligado até ser pedido.
+
+#[cfg(debug_assertions)]
+use mb_cyberpunk_stereo::depth;
+use mb_framegen::per_eye::{self, Lens};
+#[cfg(debug_assertions)]
+use std::ffi::c_void;
+
+use crate::both_eyes::Lenses;
+
+/// Só para comparar em testes: a geração de quadros do jogo continua com o VR ligado.
+#[cfg(debug_assertions)]
+static NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn keeps_game_frames() -> bool {
+    #[cfg(debug_assertions)]
+    return NATIVE.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(debug_assertions))]
+    false
+}
+
+/// O jogo entrega a imagem sem HUD ao gerador dele: a mesma, ponto a ponto, prova qual das apresentadas é a de verdade.
+///
+/// # Safety
+/// Argumentos do jogo para `slSetTag`.
+#[cfg(debug_assertions)]
+unsafe fn record_clean(
+    viewport: *const c_void,
+    tags: *const c_void,
+    count: u32,
+    commands: *mut c_void,
+) {
+    // SAFETY: contrato desta função.
+    unsafe {
+        per_eye::note_tags(viewport, tags, count, commands);
+        if mb_vr_d3d12::tape::is_armed() && !commands.is_null() {
+            per_eye::each_tag(tags, count, |kind, resource, state, area| {
+                // 7 = a cor dos materiais, sem luz: não tem ruído.
+                let what = match kind {
+                    2 => "semhud",
+                    7 => "material",
+                    _ => return,
+                };
+                let text = format!("{area:?}");
+                mb_vr_d3d12::tape::input(what, commands, resource, state, 0, text);
+            });
+        }
+    }
+}
+
+/// Os olhos que o jogo desenha agora. `None` = um só.
+pub fn set(eyes: Option<&Lenses>) {
+    per_eye::set_eyes(eyes.map(|e| {
+        e.map(|(pose, f)| Lens {
+            aside: pose.position.x,
+            tangents: [f.left, f.right, f.up, f.down].map(f32::tan),
+        })
+    }));
+}
+
+#[cfg(debug_assertions)]
+pub fn turn_on(log: impl Fn(&str) + Send + 'static) -> Result<(), String> {
+    per_eye::turn_on(log)?;
+    depth::intercept(Some((per_eye::note_tags, per_eye::evaluate)));
+    Ok(())
+}
+
+#[cfg(debug_assertions)]
+pub fn turn_off() {
+    per_eye::turn_off();
+    depth::intercept(None);
+}
+
+/// `vr9 ...`, só para testes.
+#[cfg(debug_assertions)]
+pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let number = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok());
+    match words[..] {
+        ["estado"] => {
+            let watching = per_eye::observe();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            format!("{watching:?} {}\n{}", per_eye::summary(), per_eye::describe())
+        }
+        ["olhos", "sim"] => {
+            let log = log.clone();
+            match turn_on(move |text| log.line(text)) {
+                Ok(()) => "um DLSS por olho".into(),
+                Err(e) => format!("ERRO {e}"),
+            }
+        }
+        ["olhos", "nao"] => {
+            let text = per_eye::summary();
+            turn_off();
+            text
+        }
+        // O da avaliação do jogo e o da de cada olho.
+        ["tremor", ..] => match (number(1), number(2)) {
+            (Some(whole), Some(eye)) => {
+                per_eye::set_jitter(whole, eye);
+                format!("tremor horizontal x{whole}; por olho x{eye}")
+            }
+            _ => "ERRO vr9 tremor INTEIRA OLHO".into(),
+        },
+        ["quadros", which] => {
+            crate::wish::force(match which {
+                "sim" => Some(true),
+                "nao" => Some(false),
+                _ => None,
+            });
+            format!("quadros intermediários: {}", crate::buffers::more_frames())
+        }
+        // Imagens do headset desde a última pergunta.
+        ["imagens"] => {
+            static LAST: std::sync::Mutex<Option<(std::time::Instant, u64)>> =
+                std::sync::Mutex::new(None);
+            let count = mb_vr_d3d12::pace::IMAGES.load(std::sync::atomic::Ordering::Relaxed);
+            let now = (std::time::Instant::now(), count);
+            let old = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(now);
+            old.map_or("contando".into(), |(at, n)| {
+                let seconds = at.elapsed().as_secs_f64();
+                format!("{:.1} imagens por segundo", (count - n) as f64 / seconds)
+            })
+        }
+        ["ritmo"] => format!(
+            "{:?}\n{:?}, {} chamadas\n{}",
+            mb_vr_d3d12::pace::PACE.ratio(),
+            mb_vr_d3d12::pace::PACE.take_seen(),
+            mb_vr_d3d12::pace::PACE.calls(),
+            mb_framegen::reflex::summary()
+        ),
+        // Antes de ligar o VR.
+        ["nativo", which] => {
+            NATIVE.store(which == "sim", std::sync::atomic::Ordering::Release);
+            format!("a geração do jogo continua com o VR: {which}")
+        }
+        // `vr9 fita IMAGENS TIPOS PASTA`: as próximas apresentadas, com fundo, vetores e, com a geração do jogo, a sem HUD.
+        ["fita", count, kinds, ..] => {
+            let dir = line.splitn(4, ' ').nth(3).unwrap_or_default();
+            let (count, kinds) = (count.parse().unwrap_or(20), kinds.parse().unwrap_or(3));
+            if let Err(e) = crate::buffers::listen() {
+                return format!("ERRO {e}");
+            }
+            depth::intercept(Some((record_clean, per_eye::evaluate)));
+            let _ = per_eye::observe();
+            mb_vr_d3d12::tape::name_with(|| mb_framegen::presenting_frame().unwrap_or(0));
+            let patience = std::time::Duration::from_secs(8);
+            match mb_vr_d3d12::tape::record(dir.into(), count, kinds, patience) {
+                Ok(text) => format!("gravado: {text}"),
+                Err(e) => format!("ERRO {e}"),
+            }
+        }
+        // A geração do jogo: um gerado por real, e o que ela diz de si em 1 s.
+        ["dlssg", ref which @ ..] => {
+            if let [one] = which {
+                mb_framegen::probe::ONE.store(*one == "um", std::sync::atomic::Ordering::Release);
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
+            mb_framegen::probe::watch(std::time::Duration::from_secs(1))
+        }
+        // `vr9 travada mostrar|desenho MS DAQUI_A`: uma vez, na thread do jogo.
+        ["travada", place, _, _] => {
+            let [ms, wait] = [2, 3].map(|i| number(i).unwrap_or(0.0) as u64);
+            let place = place.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                crate::pairing::set_stall(&place, ms);
+            });
+            crate::pairing::summary()
+        }
+        ["partes"] => crate::pairing::summary(),
+        ["alcance", _] => match number(1) {
+            Some(reach) => {
+                mb_vr_d3d12::pace::set_reach(reach);
+                format!("movimento levado até {reach}")
+            }
+            None => "ERRO vr9 alcance 0..1".into(),
+        },
+        ["segura", which] => {
+            let wait: fn() = || mb_vr_d3d12::pace::PACE.wait();
+            mb_framegen::reflex::also_wait((which == "sim").then_some(wait));
+            format!("espera junto do Reflex: {which}")
+        }
+        ["limite", _] => match number(1) {
+            Some(us) => {
+                mb_framegen::reflex::set_limit(us as u32);
+                format!("limite do Reflex: {us} us")
+            }
+            None => "ERRO vr9 limite MICROSSEGUNDOS".into(),
+        },
+        // Sem tocar nas opções do jogo: `vr9 reflex 0|1|2|jogo`.
+        ["reflex", _] => {
+            let mode = number(1).map(|m| m as u32);
+            mb_framegen::reflex::force_mode(mode);
+            format!("Reflex: {mode:?} (vazio = o do jogo)")
+        }
+        _ => "ERRO vr9 ritmo | alcance N | segura sim|nao | limite US | estado | olhos sim|nao | tremor INTEIRA OLHO | quadros sim|nao|menu".into(),
+    }
+}

@@ -68,15 +68,24 @@ pub async fn run_status(control: Option<String>) -> anyhow::Result<()> {
             })
             .await?
             .into_inner();
-        println!("  capacidades do bridge: {}", capability_names(&caps.capabilities));
+        println!(
+            "  capacidades do bridge: {}",
+            capability_names(&caps.capabilities)
+        );
     } else {
         println!("  sessões: {}", sessions.len());
     }
     for info in &sessions {
         println!();
-        println!("  [{}] jogo={} versão={}", info.id, info.game, info.game_version);
+        println!(
+            "  [{}] jogo={} versão={}",
+            info.id, info.game, info.game_version
+        );
         println!("    lados: {}", side_names(&info.sides));
-        println!("    instância: {}  pid: {}", info.instance_id, info.process_id);
+        println!(
+            "    instância: {}  pid: {}",
+            info.instance_id, info.process_id
+        );
         let caps = session
             .get_capabilities(GetCapabilitiesRequest {
                 session: info.id.clone(),
@@ -92,7 +101,10 @@ pub async fn run_status(control: Option<String>) -> anyhow::Result<()> {
             })
             .await
         {
-            Ok(p) => println!("    ping (bridge ↔ jogo): {} µs", p.into_inner().link_rtt_us),
+            Ok(p) => println!(
+                "    ping (bridge ↔ jogo): {} µs",
+                p.into_inner().link_rtt_us
+            ),
             Err(e) => println!("    ping (bridge ↔ jogo): falhou ({})", e.message()),
         }
     }

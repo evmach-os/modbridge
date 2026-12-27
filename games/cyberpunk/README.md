@@ -3,8 +3,8 @@
 > Veja também: [guia de uso do Cyberpunk](../../docs/jogos/cyberpunk/README.md) (o que já funciona e
 > como rodar) e o [guia geral](../../docs/COMO-RODAR.md).
 
-**Status:** preparado, só notas. O adaptador `bridge/adapters/cyberpunk` (`mb-adapter-cyberpunk`)
-é um stub que declara **zero capacidades**. Não há arquivos de conteúdo nesta pasta porque, sem
+**Status:** a DLL carrega no jogo 2.51, lê jogador e NPCs e mostra o jogo em VR. Os scripts criam e comandam personagens e
+agem com o jogador ([capacidades](#capacidades)). As partes estão no [README do adaptador](../../bridge/adapters/cyberpunk/README.md). Não há arquivos de conteúdo nesta pasta porque, sem
 redscript, o Cyberpunk não tem uma linguagem de script nativa que um mod próprio possa usar: tudo
 passa pela DLL e pelo RTTI do motor. As notas de engenharia reversa ficam em
 [docs/rtti-notes.md](docs/rtti-notes.md).
@@ -22,7 +22,7 @@ O Cyberpunk é o último jogo porque é o que mais exige engenharia reversa.
 
 ```
  Cyberpunk2077.exe
-   └─ importa <proxy>.dll ── nossa DLL Rust ── repassa ──► System32\<proxy>.dll
+   └─ importa hid.dll ── nossa proxy (mb-proxy) ── repassa ──► System32\hid.dll
         ├─ mb-loader ─────── versão do executável, pattern scan, hooks                 (fase 8, comum)
         ├─ acesso ao RTTI ── registro de tipos → classes, propriedades e funções por nome
         ├─ shim Cyberpunk ── hook no laço do jogo: drena comandos, aplica, monta snapshot
@@ -50,10 +50,98 @@ O Cyberpunk é o último jogo porque é o que mais exige engenharia reversa.
 | Item | Valor |
 | --- | --- |
 | Executável | `<jogo>\bin\x64\Cyberpunk2077.exe` |
-| Proxy | DLL de sistema importada pelo executável. Candidatas: `version.dll`, `winmm.dll`, `dxgi.dll`. Carregadores populares de terceiros já usam alguns desses nomes; escolher outro ou encadear (`chain` no `modbridge.toml`) para conviver com eles |
+| Proxy | `hid.dll` ([mb-proxy](../../bridge/crates/mb-proxy/README.md)). O executável 2.51 a importa, o Windows a procura primeiro na pasta do jogo, e nenhum carregador conhecido usa esse nome (`version.dll`: Ultimate ASI Loader; `winmm.dll`: RED4ext; `dxgi.dll`: ReShade) |
+| DLL do jogo | `<jogo>\bin\x64\modbridge_cyberpunk.dll` (`bridge/adapters/cyberpunk/dll`). Só liga na versão 2.51 (arquivo 3.0.88.65183); em outra, só escreve no log |
 | Config | `<jogo>\bin\x64\modbridge.toml` (mesmo formato de `games/witcher3/modbridge.toml`) |
+| Jogar com amigos | Desligado. Ligar: `%LOCALAPPDATA%\ModBridge\cyberpunk\coop.toml` ([mb-cyberpunk-coop](../../bridge/adapters/cyberpunk-coop/README.md)) |
 | Log | `<jogo>\bin\x64\modbridge.log` |
 | Conteúdo | Nenhum (sem scripts próprios, sem `.archive`) |
+
+### Instalar
+
+Pelo Studio, em **Jogos e mods** ([guia](../../docs/STUDIO.md#cyberpunk-2077-botão-jogos-e-mods)). Em desenvolvimento, o Studio usa as DLLs de
+`games/cyberpunk/dist/`. O `scripts/deploy-dev.ps1` recusa uma pasta que o Studio instalou.
+
+### Testar o carregador no jogo
+
+Feche o jogo, o RED launcher e desligue as atualizações automáticas na Steam. Em `bridge\`:
+
+```powershell
+cargo build --release -p mb-proxy -p mb-cyberpunk-dll
+$x64 = "<jogo>\bin\x64"
+cargo run -p mb-loader --example inspecionar -- "$x64\Cyberpunk2077.exe"   # HID.DLL tem de estar LIVRE
+Copy-Item target\release\mb_proxy.dll "$x64\hid.dll"
+Copy-Item target\release\modbridge_cyberpunk.dll $x64
+```
+
+1. Abra o jogo pela Steam e carregue um save.
+2. `<jogo>\bin\x64\modbridge.log` deve ter três linhas: `proxy carregada`, `Cyberpunk 2077 2.51: versão conhecida` e
+   `modbridge_cyberpunk.dll ligada`. Sem o arquivo, a proxy não foi carregada.
+3. Jogue 30 minutos: controle, teclado, sair e carregar outro save, viagem rápida.
+4. Feche, apague só a `modbridge_cyberpunk.dll` e abra de novo: o jogo abre normal e o log diz que ela não está na pasta.
+
+Para remover: apague `hid.dll`, `modbridge_cyberpunk.dll` e `modbridge.log`. Nenhum arquivo do jogo é trocado.
+
+### Testar a tela virtual e o VR
+
+Para jogar, veja o [guia do VR](../../docs/jogos/cyberpunk/VR.md). Aqui é o roteiro de quem testa.
+
+Vem **desligado**: até usar um atalho, nada muda no jogo. Com o jogo em foco:
+
+| Teclas | O que faz |
+| --- | --- |
+| **F8 + T** | liga ou desliga a **tela** virtual |
+| **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
+| **F8** (um toque) | recentraliza |
+
+As teclas e o resto da configuração estão no
+[README do mb-vr-d3d12](../../bridge/crates/mb-vr-d3d12/README.md#atalhos).
+
+1. No Virtual Desktop Streamer, escolha VDXR como runtime OpenXR e conecte o headset ao PC.
+2. Abra o jogo pela Steam, carregue um save na tela normal e aperte **F8 + T**.
+3. `modbridge.log` deve mostrar, em ordem: `VR ligado`, `imagem do jogo: LxA`, `sessão aberta` e `a imagem do jogo está no
+   headset`.
+4. Confira: cores e brilho iguais ao monitor, tela parada ao mexer a cabeça, menus, carregamento, viagem rápida, alt-tab,
+   trocar a resolução, tirar e pôr o headset, e desligar e ligar algumas vezes.
+5. Jogue 30 minutos. O log ganha uma linha por minuto com os fps do jogo e do headset.
+
+### Testar a câmera pela cabeça
+
+Comece parado, num lugar vazio, com um save de teste. Se enjoar, F8 + V desliga.
+
+1. Antes do VR, com o jogo aberto num save: `cargo run -p mb-cyberpunk-camera --example camera -- jogo PID 60`. Parado,
+   `imagem-jogo` deve ficar perto de zero.
+2. Sentado, olhe para a frente, aperte **F8 + V** e depois **F8**. A câmera fica igual à do jogo normal.
+3. Vire a cabeça para os lados, para cima e para baixo e deite-a: a imagem vai para o mesmo lado, na mesma medida.
+4. Incline-se para a frente, para os lados e para baixo, também virado para outro lado com o mouse e olhando para o chão.
+5. Atire com a cabeça virada: a bala vai para onde o **mouse** aponta. A mira no centro da imagem não vale nesse caso.
+6. Ande com a cabeça virada: a direção é a do mouse. Vire-se rápido: prédios e plantas não somem nas bordas.
+7. Carro em 1ª e 3ª pessoa, conversa, cena, câmera de vigilância e modo foto. Em cenas, só a posição segue a cabeça.
+8. Em pé: recentralize, agache e levante.
+9. Ligue e desligue dez vezes, tire e ponha o headset, carregue outro save. Desligado, a câmera volta ao normal.
+
+### Pegar e usar com a mão
+
+Com o VR ligado e a mão vazia, feche o lateral perto da coisa. Só acontece o que o jogo oferece ali:
+
+- **item, porta, aparelho:** uma mão usa ou pega; de longe, apontar e fechar também vale. As duas mãos num item bebem, comem ou
+  equipam na hora;
+- **corpo caído:** uma mão pega os itens; as duas o põem no ombro. Para largar, feche a mão esquerda no ombro esquerdo e puxe;
+- **pessoa:** encoste, pare a mão e feche para falar; por trás, isso agarra. Passar a mão fechando não faz nada. Mão aberta e rápida contra ela é um empurrão;
+- **botões do jogo:** continuam funcionando em tudo.
+
+O que já foi visto no jogo e o que falta: [notas, §13](docs/rtti-notes.md).
+
+### Responder diálogos com a mão
+
+Com o VR ligado e respostas na tela, erga uma mão e aponte para a frente:
+
+- subir ou descer a mão troca a resposta marcada, uma a cada 4 graus; o analógico esquerdo também troca;
+- o **gatilho** dessa mão confirma. Enquanto ela responde, e até ser solto, ele não atira nem acelera;
+- fechar o lateral não confirma nada. Com a mão abaixo do peito, nada acontece;
+- dirigindo, tire a mão do volante e erga-a, aberta, até a altura dos olhos.
+
+Anote o que falhar, com o `modbridge.log`. O que foi achado e o que ainda é hipótese: [notas, §8](docs/rtti-notes.md).
 
 ### Mapeamento previsto (genérico → Cyberpunk)
 
@@ -84,34 +172,46 @@ hoje, sem nenhuma DLL. É a primeira coisa a testar:
 4. `Input.SendKeys { focus_window: "Cyberpunk 2077", ... }`, `Input.SendMouse` e, com o driver
    ViGEmBus, `Input.SendGamepad` (o jogo tem suporte nativo a controle Xbox).
 
-## Capacidades (a preencher)
+## Capacidades
 
-Todas `não` até a fase 11. `input.*` e `media.*` vêm do bridge.
+`input.*` e `media.*` vêm do bridge. "Sim" = visto no jogo 2.51.
+
+- **Só personagem criado por script recebe ordens.** Mexer num personagem de missão pode estragar a missão. `npc.say` vale para
+  qualquer um.
+- **Até 8 por vez.** Eles trazem `extra["spawned_by"] = "modbridge"` e `extra["spawned_as"]`, e somem quando o script remove,
+  quando o projeto para, quando a conexão com o bridge acaba e quando outro save é carregado.
+- **O jogo recusa** com o motivo: sem partida, menu aberto, cena, veículo (teleportar o jogador e trocar de arma), zona segura (sacar arma em casa e nas lojas).
+- **Nada é trocado no jogo** até chegar o primeiro pedido de ação.
 
 | Capacidade | Suporte | Ideia de implementação |
 | --- | --- | --- |
-| `player.query` | não | Posição, orientação e vida do `PlayerPuppet` pelo RTTI |
+| `player.query` | sim | Posição, orientação, vida e armas do jogador |
 | `player.movement` | não | Input do jogo; avaliar |
 | `player.look` | não | Câmera/orientação do jogador |
-| `player.jump` | não | Avaliar |
-| `player.teleport` | não | Teleporte do próprio jogo |
-| `player.use_item` | não | Avaliar |
+| `player.jump` | não | TODO(fase-11, cyberpunk): é entrada do jogador; hoje, `input.keyboard` |
+| `player.teleport` | sim | O jogador, a pé, ou um personagem criado por script |
+| `player.use_item` | não | TODO(fase-11, cyberpunk): falta um caminho seguro que não gaste item à toa |
+| `player.inventory` | sim | Tudo o que o jogador carrega; a barra são os 3 espaços de arma |
+| `player.equip` | sim | `SelectSlot` de 0 a 2 = armas 1 a 3. `SwapHands` não existe: V segura uma arma só |
 | `player.attack` | não | Avaliar |
 | `player.chat` | não | Sem chat; mensagem na HUD |
 | `world.query` | não | Hora, clima |
 | `world.time` | não | Sistema de tempo do jogo |
 | `world.weather` | não | Sistema de clima do jogo |
 | `world.block` | não | — |
-| `world.spawn` | não | Sistema de spawn de entidades por registro do TweakDB |
-| `world.despawn` | não | Remoção pelo mesmo sistema |
-| `npc.query` | não | `NPCPuppet` próximos |
+| `world.spawn` | sim | Só personagens, pelo registro (`Character.Judy`), até 100 m. Aparecem no ponto pedido em 1 a 2 s; sem `position`, 2 m à frente |
+| `world.despawn` | sim | Só os criados por script |
+| `npc.query` | sim | Até 200 NPCs num raio de 100 m |
+| `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | sim | Com o VR ligado. As posições no mundo do jogo e a mão ocupada só foram vistas em teste, não no jogo |
+| `vr.gesture` | sim | Ainda sem dizer para quem o gesto foi |
+| `vr.rules` | sim | A pé, com o VR ligado. Gestos e ações: `host/examples/cyberpunk/02-MeusGestosNoVr`. `scan`, `guard` e `support` só podem ser desligados |
 | `npc.goals` | não | Estado de IA; avaliar |
-| `npc.move_to` | não | Comando de IA de mover |
-| `npc.follow` | não | Comando de IA de seguir |
-| `npc.attack` | não | Comando de IA de combate/alvo |
-| `npc.look_at` | não | Avaliar |
-| `npc.animation` | não | Workspots/animações do jogo |
-| `npc.say` | não | Avaliar |
+| `npc.move_to` | sim | `speed`: até 1,5 anda; até 2,5 corre; daí em diante, corre muito |
+| `npc.follow` | sim | No passo do alvo; `speed` a partir de 1,5 força a corrida. Para a cerca de `min_distance_m`, também com o alvo parado. Sem caminho até ele, fica onde está. `max_distance_m` não é usado |
+| `npc.attack` | sim | Só quem sabe lutar (gangues, polícia). Judy e Panam não entram em combate, e a resposta diz isso |
+| `npc.look_at` | sim | Vira o corpo e para de andar |
+| `npc.animation` | não | TODO(fase-11, cyberpunk): as animações são por cenário e por esqueleto, sem um nome que sirva a todos |
+| `npc.say` | sim | Legenda do jogo, com o nome do personagem, se o jogador estiver no raio. A voz é a do ModBridge |
 | `companion.spawn` | não | Spawn de registro existente |
 | `companion.control` | não | Mesmo caminho dos NPCs |
 | `perception.vision` | não | Cálculo nosso ou sistema de percepção do jogo, se acessível |
@@ -120,23 +220,16 @@ Todas `não` até a fase 11. `input.*` e `media.*` vêm do bridge.
 | `events.perception` | não | Depende de `perception.*` |
 | `events.companion` | não | Interação com o companheiro → `companion.interact` |
 
-## Teste de fumaça (a escrever)
+## Teste de fumaça
 
-Igual nos três jogos: **conecta, faz `Hello`, lista o player.**
+Conecta, faz `Hello` e lista o jogador. Fica fora do CI, porque exige o jogo aberto, com a DLL e um save carregado. Com o
+Studio fechado, em `bridge\`:
 
-1. Bridge rodando; jogo aberto com a DLL; um save carregado.
-2. Esperar a sessão `cyberpunk-1` em `ListSessions` (timeout de 60 s).
-3. `GetCapabilities` contém `player.query`.
-4. `GetPlayers` devolve o jogador com posição diferente de (0, 0, 0) e vida > 0.
-
-Fica fora do CI (exige o jogo): teste opt-in, ligado por variável de ambiente.
+```powershell
+$env:MODBRIDGE_AO_VIVO = "cyberpunk"      # "cyberpunk-npc" também cria e comanda personagens; "cyberpunk-vr" pede o VR ligado
+cargo test -p modbridge-bridge-app --test cyberpunk_ao_vivo -- --nocapture
+```
 
 ## TODOs
 
-- TODO(fase-8, comum): crate `bridge/crates/mb-loader` com proxy DLL, pattern scan e hooks em Rust, compartilhado por BG3, Witcher 3 e Cyberpunk; a DLL do Cyberpunk reaproveita tudo.
-- TODO(fase-11, cyberpunk): localizar o registro de tipos do RTTI (ver docs/rtti-notes.md).
-- TODO(fase-11, cyberpunk): ler player e NPCs.
-- TODO(fase-11, cyberpunk): spawn de NPC e animações.
-- TODO(fase-11, cyberpunk): escolher o nome da proxy DLL pela tabela de imports do `Cyberpunk2077.exe`.
-- TODO(fase-11, cyberpunk): preencher a tabela de capacidades e a constante do adaptador `mb-adapter-cyberpunk`.
-- TODO(fase-11, cyberpunk): escrever o teste de fumaça (conecta, `Hello`, lista o player).
+- TODO(fase-11, cyberpunk): animações (`npc.animation`), usar item, pular e andar com o jogador.

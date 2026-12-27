@@ -71,6 +71,9 @@ public sealed class Andarilho : IModScript          // ou herde de ModScript (m�
   aviso.
 - `ctx.StopReason` diz por que está parando: `Reload`, `Removed` ou `Shutdown`.
 - Campos da classe e estáticos se perdem a cada recarga. O que precisa durar vai em `ctx.State`.
+- O que o projeto cria com `SpawnEntityAsync` sai do jogo quando ele para ou falha ao iniciar. Numa recarga sai também, menos
+  aquilo cujo ID está em `ctx.State`: a versão nova o reencontra. Companheiros não entram nisso, nem o que for criado por
+  `ctx.Client.Raw`. Nos scripts avulsos (fora de um projeto), só ao parar tudo.
 
 ## 3. `ScriptContext`
 
@@ -1118,3 +1121,71 @@ if (ctx.Coop.IsConnected) await ctx.Coop.SendAsync("placar", new { pontos = 3 })
 
 Do outro lado chega o evento `coop.message` (`name`, `value`, `peer`, `player`). O mod não abre sala, não aceita ninguém e não vê
 endereços. Limites: 16 KiB por mensagem e 20 por segundo. O conteúdo vem do computador de outra pessoa: trate como dado e confira.
+
+## 15. Realidade virtual (`session.Vr`)
+
+Nas três linguagens, em jogos que declaram as capacidades `vr.*` (contrato: [CONTRACTS §27](CONTRACTS.md#27-realidade-virtual-protocolo-113)).
+
+```csharp
+// A cada tique: lê da memória, sem esperar o jogo. Nulo = sem VR.
+if (ctx.Session.Vr.Read() is { } vr && vr.Right.Input.Trigger > 0.5)
+    await ctx.Session.Vr.HapticsAsync(VrHand.Right, 0.4, TimeSpan.FromMilliseconds(60), ct);
+```
+
+```lua
+local vr = ctx.session.vr.read()
+if vr and vr.right.input.trigger > 0.5 then ctx.session.vr.haptics("right", 0.4, 60) end
+```
+
+```ts
+const vr = await ctx.session.vr.read();
+if (vr && vr.right.input.trigger > 0.5) await ctx.session.vr.haptics("right", 0.4, 60);
+```
+
+- **Gestos**: evento `vr.gesture`, com `gesture` (`point`, `wave`, `beckon`, `stop`, `offer`, `grab`), `hand` (`left`, `right`) e, se o
+  jogo souber, o alvo em target.
+- **Gestos do projeto**: `SetRulesAsync`, logo abaixo.
+- **Por que não ligou**: `GetStatusAsync` diz em `Failure`. As outras funções falham com `ModBridgeUnavailableException` e o mesmo motivo.
+- **Vibração**: força de 0 a 1 (0 = parar) e até 5 segundos.
+- **Sem headset**: no jogo simulado, mande no chat `/mb vr beckon`, `/mb vr press trigger left`, `/mb vr off`.
+
+### Criar e mudar gestos
+
+Mande a lista uma vez, em `OnStart`; o jogo reconhece sozinho. Quando o projeto para ou recarrega, voltam os gestos do jogo.
+
+```csharp
+await ctx.Session.Vr.SetRulesAsync(
+[
+    new VrRule { Name = "chamar", Place = VrPlaces.Back },  // mão nas costas + lateral: evento vr.rule
+    new VrRule { Gesture = "draw", Action = "none" },       // desliga um gesto do jogo
+    new VrRule { Name = "pular", Place = VrPlaces.Chest, Button = VrButton.Trigger, Action = "jump" }, // o jogo faz na hora
+]);
+```
+
+```lua
+ctx.session.vr.setRules({
+  { name = "chamar", place = "back" },
+  { gesture = "draw", action = "none" },
+  { name = "pular", place = "chest", button = "trigger", action = "jump" },
+})
+```
+
+```ts
+await ctx.session.vr.setRules([
+  { name: "chamar", place: "back" },
+  { gesture: "draw", action: "none" },
+  { name: "pular", place: "chest", button: "trigger", action: "jump" },
+]);
+```
+
+- Sem `Action`, o projeto recebe o evento `vr.rule`, com `rule` (o nome) e `hand`. Os outros projetos não recebem.
+- As ações, os gestos e os lugares mudam de jogo para jogo: `GetRulesAsync` mostra os deste. Os exemplos acima são do jogo simulado; os do
+  Cyberpunk estão em `host/examples/cyberpunk/02-MeusGestosNoVr`.
+- Gestos que duram, como manter a mira com as duas mãos, só podem ser desligados (`none`).
+- A lista nova troca a anterior inteira. Lista vazia ou `ClearRulesAsync` tira tudo.
+- `When` escolhe apertar, segurar, soltar ou levar a mão. Para um lugar seu, use `At` no lugar de `Place`. Campos e limites:
+  [CONTRACTS §27.6](CONTRACTS.md#276-regras-de-gestos-protocolo-114).
+- `Button`: lateral (padrão), gatilho ou o analógico apertado. A, B, X, Y e menu são sempre do jogador, e em menus e veículos as
+  regras não valem.
+- Dois projetos no mesmo gesto: ganha a `Priority` maior; no empate, o que começou primeiro. `BlockedBy` diz quem ganhou.
+- Sem headset: `/mb vr at back`, `/mb vr at chest left hold`.

@@ -80,10 +80,15 @@ pub const PROTOCOL_MAJOR: u32 = 1;
 /// 1.11 (aditivo, CONTRACTS §26): co-op — `Command.coop` (`CoopRequest`), poses sem resposta
 /// (`ShimMessage.coop_poses` / `BridgeMessage.coop_poses`), serviço `Coop` (a sala entre computadores),
 /// capacidades `coop.pose`, `coop.puppet` e `coop.combat`; `CompanionVoiceChunk.mouth` / `emotion`.
+/// 1.12 (aditivo, CONTRACTS §8.3): hora da captura no `TickSnapshot` e o estado do jogo em memória compartilhada.
+/// 1.13 (aditivo, CONTRACTS §27): realidade virtual — `ShimMessage.vr_frame`, `Command.vr_haptics`, serviço `Vr`, evento
+/// `vr.gesture` e as capacidades `vr.status`, `vr.pose`, `vr.input`, `vr.haptics` e `vr.gesture`.
+/// 1.14 (aditivo, CONTRACTS §27.6): regras de gestos do VR por projeto — `Vr.SetRules` / `ClearRules` / `GetRules`,
+/// `Command.vr_rules`, evento `vr.rule` e a capacidade `vr.rules`.
 ///
-/// O bridge aceita shims de qualquer `minor` com o mesmo `major` (1.0–1.11; um shim antigo só
+/// O bridge aceita shims de qualquer `minor` com o mesmo `major` (1.0–1.14; um shim antigo só
 /// não usa as novidades).
-pub const PROTOCOL_MINOR: u32 = 11;
+pub const PROTOCOL_MINOR: u32 = 14;
 
 /// Versão dos componentes Rust do ModBridge: a da tag, que chega por `MODBRIDGE_VERSAO` (docs/VERSOES.md).
 pub const BRIDGE_VERSION: &str = match option_env!("MODBRIDGE_VERSAO") {

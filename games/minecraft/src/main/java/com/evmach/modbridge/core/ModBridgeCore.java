@@ -40,10 +40,11 @@ public final class ModBridgeCore {
      * aposentadoria das macros (mine, explore, obtain, staircase, scan, construção de caminho); 1.9 (§22):
      * companheiro wait, interact e appearance, jogador activate, eventos companion.downed/recovered/lost e
      * control_released/restored (regra de controle); 1.10 (§25): voz da companheira pelo jogo (ação voice);
-     * 1.11: boca, emoção e volume na hora na voz (mouth, emotion, set_volume). O relé cliente↔servidor só
-     * compara o major, então mods 1.2 a 1.11 continuam se entendendo no multiplayer.
+     * 1.11: boca, emoção e volume na hora na voz (mouth, emotion, set_volume); 1.12: estado em memória compartilhada
+     * (§8.3); 1.13 e 1.14: realidade virtual, que o Minecraft não declara. O relé cliente↔servidor só
+     * compara o major, então mods 1.2 a 1.14 continuam se entendendo no multiplayer.
      */
-    public static final int PROTOCOL_MINOR = 11;
+    public static final int PROTOCOL_MINOR = 14;
     public static final String FALLBACK_GAME_VERSION = "26.4.1";
 
     /** Um UUID por JVM: o bridge junta os lados cliente e servidor numa sessão só. */

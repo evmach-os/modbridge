@@ -580,11 +580,14 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 }
 .game-target-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .game-target-name { font-weight: 600; font-size: 12px; }
+.consent, .modal-message { overflow-wrap: anywhere; }
+.game-mode { align-items: flex-start; }
+.game-mode > span { display: flex; flex-direction: column; gap: 2px; }
 .badge.link-scriptsRunning { background: rgba(63, 185, 80, 0.28); color: var(--success); font-weight: 600; }
 .badge.link-connected { background: rgba(63, 185, 80, 0.18); color: var(--success); }
 .badge.link-modInstalled { background: rgba(55, 148, 255, 0.18); color: var(--info); }
 .badge.install-installed { background: rgba(63, 185, 80, 0.18); color: var(--success); }
-.badge.install-outdated, .badge.install-loaderMissing { background: rgba(204, 167, 0, 0.18); color: var(--warning); }
+.badge.install-outdated, .badge.install-loaderMissing, .badge.install-unsupportedVersion { background: rgba(204, 167, 0, 0.18); color: var(--warning); }
 .badge.install-notDetected { background: rgba(241, 76, 76, 0.14); color: var(--error); }
 
 .consent-list { margin: 0 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }

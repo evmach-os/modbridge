@@ -4,8 +4,8 @@ namespace ModBridge.Installers;
 public static class GameInstallers
 {
     /// <summary>
-    /// Minecraft, VRChat (sem mod: OSC), Skyrim SE (fase 8, em implementação) e os três jogos "em breve" (BG3 na fase 9,
-    /// Witcher 3 na 10, Cyberpunk na 11).
+    /// Minecraft, VRChat (sem mod: OSC), Skyrim SE (fase 8, em implementação), Cyberpunk 2077 (VR) e os jogos "em
+    /// breve" (BG3 na fase 9, Witcher 3 na 10).
     /// </summary>
     public static IReadOnlyList<IGameModInstaller> All { get; } =
     [
@@ -14,7 +14,7 @@ public static class GameInstallers
         new SkyrimInstaller(),
         new ComingSoonInstaller("bg3", "Baldur's Gate 3", 9),
         new ComingSoonInstaller("witcher3", "The Witcher 3", 10),
-        new ComingSoonInstaller("cyberpunk", "Cyberpunk 2077", 11),
+        new CyberpunkInstaller(),
     ];
 
     /// <summary>Instalador de um jogo pelo id (sem diferenciar maiúsculas), ou nulo.</summary>
@@ -25,7 +25,8 @@ public static class GameInstallers
     /// Arquivo do mod que vem no pacote: <c>&lt;base&gt;/mods/&lt;jogo&gt;/</c> (no Minecraft, o
     /// <c>modbridge-*.jar</c> mais novo). Em desenvolvimento (sem a pasta), procura o jar compilado em
     /// <c>&lt;repo&gt;/games/&lt;jogo&gt;/build/libs/</c>. No Skyrim é uma <b>pasta</b>: <c>&lt;base&gt;/mods/skyrim/</c> no pacote
-    /// ou <c>&lt;repo&gt;/games/skyrim/dist/</c> no desenvolvimento (layout em <see cref="SkyrimPayload"/>). Nulo se não achar.
+    /// ou <c>&lt;repo&gt;/games/skyrim/dist/</c> no desenvolvimento (layout em <see cref="SkyrimPayload"/>), e no
+    /// Cyberpunk também (<c>mods/cyberpunk/</c> ou <c>games/cyberpunk/dist/</c>, com <c>bin\x64\*.dll</c>). Nulo se não achar.
     /// </summary>
     public static string? FindBundledMod(string gameId) =>
         FindBundledMod(gameId, AppContext.BaseDirectory, searchDevelopmentBuild: true);
@@ -40,8 +41,14 @@ public static class GameInstallers
 
         if (string.Equals(gameId, SkyrimInstaller.Id, StringComparison.OrdinalIgnoreCase))
         {
-            return FindSkyrimFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "skyrim"), Path.Combine("games", "skyrim", "dist"),
+            return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "skyrim"), Path.Combine("games", "skyrim", "dist"),
                 dir => SkyrimPayload.Plan(dir).Count > 0);
+        }
+
+        if (string.Equals(gameId, CyberpunkInstaller.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "cyberpunk"), Path.Combine("games", "cyberpunk", "dist"),
+                dir => CyberpunkInstaller.Plan(dir).Count > 0);
         }
 
         var bundled = PickModFile(Path.Combine(baseDirectory, "mods", gameId), gameId);
@@ -63,11 +70,11 @@ public static class GameInstallers
 
     /// <summary>Versão testável de <see cref="FindBundledSkse()"/> com a pasta base explícita.</summary>
     internal static string? FindBundledSkse(string baseDirectory, bool searchDevelopmentBuild) =>
-        FindSkyrimFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "skyrim", "skse"),
+        FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "skyrim", "skse"),
             Path.Combine("games", "skyrim", "plugin", ".deps", "skse-dist"),
             dir => File.Exists(Path.Combine(dir, SkyrimInstaller.SkseLoader)));
 
-    private static string? FindSkyrimFolder(
+    private static string? FindModFolder(
         string baseDirectory,
         bool searchDevelopmentBuild,
         string bundledRelative,
@@ -125,7 +132,7 @@ public static class GameInstallers
                 .FirstOrDefault();
         }
 
-        // Outros jogos (fases 9–11): o primeiro arquivo que não seja auxiliar.
+        // Outros jogos (fases 9 e 10): o primeiro arquivo que não seja auxiliar.
         return files
             .Where(f => !ModJar.IsAuxiliaryJar(Path.GetFileName(f)))
             .OrderByDescending(f => File.GetLastWriteTimeUtc(f))

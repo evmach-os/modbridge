@@ -178,6 +178,11 @@ impl InProcessLink {
         self.send(shim_message(ShimMsg::Snapshot(snapshot)))
     }
 
+    /// Protocolo 1.13: manda o quadro de VR.
+    pub fn send_vr_frame(&mut self, frame: mb_proto::v1::VrFrame) -> bool {
+        self.send(shim_message(ShimMsg::VrFrame(frame)))
+    }
+
     /// Responde um `LinkPing` do bridge.
     pub fn send_pong(&mut self, nonce: u64, sent_us: i64) -> bool {
         self.send(shim_message(ShimMsg::Pong(LinkPong { nonce, sent_us })))

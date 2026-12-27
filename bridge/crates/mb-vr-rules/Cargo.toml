@@ -1,0 +1,12 @@
+[package]
+name = "mb-vr-rules"
+description = "ModBridge: regras de gestos do VR por projeto (lugares do corpo, gatilhos, ações, conflitos)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Só o mb-gesture, que também não tem dependências: entra na DLL dos jogos.
+[dependencies]
+mb-gesture.workspace = true

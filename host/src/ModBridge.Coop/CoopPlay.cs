@@ -70,7 +70,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
     /// <param name="clock">O relógio.</param>
     public CoopPlay(ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null)
     {
-        (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, options.Clean(), ledgerPath, clock ?? TimeProvider.System);
+        (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, game.About.Support.Fit(options), ledgerPath, clock ?? TimeProvider.System);
         IsHost = room.Role == CoopRole.Host;
         Self = room.SelfPeer;
         _ledger = LootLedger.Load(IsHost && ledgerPath is not null && File.Exists(ledgerPath) ? File.ReadAllText(ledgerPath) : null);
@@ -102,6 +102,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
     /// <summary>Começa.</summary>
     public void Start()
     {
+        if (IsHost)
+        {
+            Post(DescribeAsync);
+        }
+
         _worker = Task.Run(WorkAsync);
         _running = Task.WhenAll(
             _worker, Task.Run(WatchRoomAsync), Task.Run(WatchGameAsync), Task.Run(TickAsync), Task.Run(VoiceAsync));
@@ -173,11 +178,15 @@ public sealed partial class CoopPlay : IAsyncDisposable
     {
         if (IsHost)
         {
-            _options = options.Clean();
+            _options = _game.About.Support.Fit(options);
+            await DescribeAsync(ct).ConfigureAwait(false);
             await ToAllAsync(new RulesNote(_options), ct).ConfigureAwait(false);
             Refresh();
         }
     });
+
+    // Quem ainda não entrou vê as regras pelo convite.
+    private Task DescribeAsync(CancellationToken ct) => TryAsync("regras no convite", () => _link.DescribeAsync(CoopRoomCard.Write(_options, _game.About), ct));
 
     /// <summary>
     /// Um pedaço da voz da companheira daqui, para os amigos. Nunca espera. Devolve quantos vão ouvir.
@@ -502,12 +511,14 @@ public sealed partial class CoopPlay : IAsyncDisposable
     // Quem saiu, quem voltou.
     private async Task RoomAsync(CoopRoom room, CancellationToken ct)
     {
+        var before = _room;
         _room = room;
         var here = room.Peers.Select(p => p.Id).ToHashSet();
         foreach (var gone in _arrived.Where(p => !here.Contains(p)).ToList())
         {
             _arrived.Remove(gone);
             await ForgetAsync(gone, ct).ConfigureAwait(false);
+            await SayAsync($"{before.Peers.FirstOrDefault(p => p.Id == gone)?.Name ?? "Um jogador"} saiu da sala.", ct).ConfigureAwait(false);
         }
 
         var hostBack = !IsHost && room.Peers.Any(p => p.Id == CoopKeys.Host && p.Ready);
@@ -521,6 +532,12 @@ public sealed partial class CoopPlay : IAsyncDisposable
             if (!IsHost && peer.Id == CoopKeys.Host)
             {
                 await ResyncAsync(ct).ConfigureAwait(false);
+            }
+
+            // O host avisa quando o convidado se apresenta.
+            if (!IsHost && peer.Id != Self)
+            {
+                await SayAsync($"{NameOf(peer.Id)} está na sala.", ct).ConfigureAwait(false);
             }
         }
     }
@@ -719,10 +736,12 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         var profile = new ProfileNote(
-            _me.Name, _me.Avatar, companion is null ? null : new CompanionInfo(companion.Name, companion.Type, Text(companion.Extra, "appearance")));
+            _me.Name, _me.Avatar, companion is null ? null : new CompanionInfo(companion.Name, companion.Type, Text(companion.Extra, "appearance")),
+            await _game.HasHandsAsync(ct).ConfigureAwait(false));
         if (profile != _sentProfile)
         {
             _sentProfile = profile;
+            _profiles[Self] = profile with { From = Self }; // o host não devolve a cada um o que é dele
             await ToAllAsync(profile, ct).ConfigureAwait(false);
         }
     }
@@ -883,10 +902,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
             var at = _where.GetValueOrDefault(p.Id);
             return new CoopPlayerView(
                 p.Id, p.Name, p.Self, p.Id == CoopKeys.Host, p.Ready, p.RttMs, p.Loss, at?.Health ?? 1, _down.ContainsKey(p.Id),
-                p.Id == CoopKeys.Host || RegionRules.Inside(host, at, true), at?.World ?? "", _profiles.GetValueOrDefault(p.Id)?.Companion?.Name ?? "");
+                p.Id == CoopKeys.Host || RegionRules.Inside(host, at, true), at?.World ?? "", _profiles.GetValueOrDefault(p.Id)?.Companion?.Name ?? "",
+                _profiles.GetValueOrDefault(p.Id)?.Hands == true);
         }).ToList();
         return new CoopView(
             IsHost, _room.Invite, _room.Port, players, _options, [.. _joinAsks.Values], [.. _visitAsks.Values], [.. _offers.Values], [.. _lines], _near,
-            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem);
+            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem, _room.MaxPlayers);
     }
 }

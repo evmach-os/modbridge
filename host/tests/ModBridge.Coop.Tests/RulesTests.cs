@@ -1,5 +1,6 @@
 using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
 using Xunit;
 
 namespace ModBridge.Coop.Tests;
@@ -13,7 +14,7 @@ public sealed class RulesTests
     public void Loot_EachPlayerTakesTheirCopyOnce_EvenAfterReload()
     {
         var ledger = new LootLedger();
-        ledger.Record("0x1", "Baú", [new("espada", "Espada", 1), new("ouro", "Ouro", 100, Money: true), new("carta", "Carta", 1, Quest: true)], "host", 2, false, false, 5);
+        ledger.Record("0x1", "Baú", [new("espada", "Espada", 1), new("ouro", "Ouro", 100, Money: true), new("carta", "Carta", 1, Quest: true)], "host", 2, new(), false, 5);
 
         Assert.Equal(3, ledger.Left("0x1", "host").Count);
         Assert.Equal(2, ledger.Left("0x1", "ana").Count); // o item de missão do host não vai para ela
@@ -22,7 +23,7 @@ public sealed class RulesTests
         Assert.Null(ledger.Take("0x1", "ana", Chest));
 
         ledger = LootLedger.Load(ledger.Save());
-        ledger.Record("0x1", "Baú", [new("outra", "Outra", 1)], "host", 2, false, false, 6);
+        ledger.Record("0x1", "Baú", [new("outra", "Outra", 1)], "host", 2, new(), false, 6);
         Assert.Empty(ledger.Left("0x1", "ana"));
         Assert.Equal(3, ledger.Left("0x1", "host").Count);
         Assert.Equal(grant.Id, Assert.Single(ledger.Pending("ana")).Id);
@@ -36,7 +37,7 @@ public sealed class RulesTests
     public void Loot_PartialTake_NeverGivesMoreThanLeft()
     {
         var ledger = new LootLedger();
-        ledger.Record("0x1", "", [new("flecha", "Flecha", 10)], "host", 2, false, true, 0);
+        ledger.Record("0x1", "", [new("flecha", "Flecha", 10)], "host", 2, new(), true, 0);
         ledger.Left("0x1", "ana");
         Assert.Equal(4, ledger.Take("0x1", "ana", Chest, [new("flecha", "", 4)])!.Items[0].Count);
         Assert.Equal(6, ledger.Take("0x1", "ana", Chest, [new("flecha", "", 99)])!.Items[0].Count);
@@ -48,7 +49,7 @@ public sealed class RulesTests
     public void Loot_QuestItemsComeFromTheOwnSave_AndMoneyCanBeSplit()
     {
         var ledger = new LootLedger();
-        ledger.Record("0x1", "", [new("ouro", "Ouro", 101, Money: true)], "host", 3, true, false, 0);
+        ledger.Record("0x1", "", [new("ouro", "Ouro", 101, Money: true)], "host", 3, new() { Money = MoneyShare.Split }, false, 0);
         var ana = ledger.Left("0x1", "ana", [new("chave", "Chave", 1, Quest: true), new("falso", "Falso", 99)]);
         Assert.Equal([("ouro", 34), ("chave", 1)], ana.Select(i => (i.Id, i.Count)));
     }
@@ -57,9 +58,149 @@ public sealed class RulesTests
     public void Loot_ARefilledChestIsNew()
     {
         var ledger = new LootLedger();
-        ledger.Record("0x1", "", [new("a", "A", 1)], "host", 1, false, false, 0);
+        ledger.Record("0x1", "", [new("a", "A", 1)], "host", 1, new(), false, 0);
         Assert.True(ledger.Knows("0x1", 29));
         Assert.False(ledger.Knows("0x1", 31));
+    }
+
+    [Fact]
+    public void Loot_First_IsOneForAll_AndTheQuestItemStaysWithTheHost()
+    {
+        var ledger = new LootLedger();
+        CoopOptions rules = new() { Loot = LootShare.First, Money = MoneyShare.First };
+        ledger.Record("0x1", "", [new("rifle", "Rifle", 1), new("bala", "Bala", 30), new("ouro", "Ouro", 50, Money: true), new("chip", "Chip", 1, Quest: true)], "host", 3, rules, false, 0);
+        Assert.Equal(["rifle", "bala", "ouro"], ledger.Left("0x1", "ana").Select(i => i.Id));
+        Assert.Contains("chip", ledger.Left("0x1", "host").Select(i => i.Id));
+        ledger.Left("0x1", "bia");
+
+        var ana = ledger.Take("0x1", "ana", Chest, [new("rifle", "", 1), new("bala", "", 10)])!;
+        Assert.Equal(ana.Items, ana.Single);
+        Assert.Null(ledger.Take("0x1", "bia", Chest, [new("rifle", "", 1)]));
+
+        ledger = LootLedger.Load(ledger.Save());
+        Assert.Equal([("bala", 20), ("ouro", 50)], ledger.Take("0x1", "bia", Chest)!.Items.Select(i => (i.Id, i.Count)));
+        Assert.Empty(ledger.Left("0x1", "ana"));
+        var host = ledger.Take("0x1", "host", Chest)!;
+        Assert.Equal("chip", Assert.Single(host.Items).Id);
+        Assert.Empty(host.Single!);
+    }
+
+    [Fact]
+    public void Loot_Raffle_GoesToWhoFought_AndPassesOnWhenTheWinnerLeaves()
+    {
+        var ledger = new LootLedger(new Random(1));
+        var items = Enumerable.Range(0, 40).Select(n => new LootItem($"i{n}", "", 2)).ToList();
+        ledger.Record("0x1", "", items, "host", 4, new() { Loot = LootShare.Raffle }, false, 0);
+        Assert.Empty(ledger.Left("0x1", "ana")); // ainda sem sorteio
+
+        string[] all = ["host", "ana", "bia", "caio"];
+        var drawn = ledger.Draw("0x1", ["ana", "bia"], all);
+        Assert.Equal(40, drawn.Count);
+        Assert.Equal(["ana", "bia"], drawn.Select(d => d.Player).Distinct().Order());
+        Assert.Empty(ledger.Draw("0x1", ["ana", "bia"], all)); // sorteia uma vez só
+        Assert.Empty(ledger.Left("0x1", "caio"));
+
+        // Ana caiu antes de pegar: o que era dela vai para quem ficou, mesmo depois de reabrir a sala.
+        ledger = LootLedger.Load(ledger.Save());
+        Assert.All(ledger.Draw("0x1", ["ana", "bia"], ["host", "bia"]), d => Assert.Equal("bia", d.Player));
+        Assert.Equal(40, ledger.Left("0x1", "bia").Count);
+        Assert.Equal(40, ledger.Take("0x1", "bia", Chest)!.Single!.Count);
+
+        // Todos os que lutaram saíram: concorre quem está.
+        ledger.Record("0x2", "", items, "host", 4, new() { Loot = LootShare.Raffle }, false, 0);
+        Assert.All(ledger.Draw("0x2", ["ana"], ["host"]), d => Assert.Equal("host", d.Player));
+    }
+
+    [Fact]
+    public void Loot_AChangeOfRules_IsOnlyForTheNext()
+    {
+        var ledger = new LootLedger();
+        ledger.Record("0x1", "", [new("a", "A", 1)], "host", 2, new(), false, 0);
+        ledger.Record("0x1", "", [new("a", "A", 1)], "host", 2, new() { Loot = LootShare.First }, false, 0);
+        ledger.Left("0x1", "ana");
+        Assert.NotNull(ledger.Take("0x1", "ana", Chest));
+        Assert.Single(ledger.Left("0x1", "bia"));
+    }
+
+    [Fact]
+    public void Loot_ABookFromBefore_StillOpens()
+    {
+        var ledger = LootLedger.Load("""{"Objects":{"0x1":{"Name":"Baú","Items":[{"Id":"a","Name":"A","Count":1,"Quest":false,"Money":false}],"Day":0,"Left":{}}},"Grants":[]}""");
+        Assert.Single(ledger.Left("0x1", "ana"));
+        Assert.Empty(ledger.Draw("0x1", ["ana"], ["ana"]));
+    }
+
+    [Fact]
+    public void Options_OldAndNewNamesOfTheMoneyRule()
+    {
+        static CoopOptions Read(string json) => ((RulesNote)CoopWire.Read("rules", System.Text.Encoding.UTF8.GetBytes($$"""{"options":{{json}}}"""))!).Options.Clean();
+
+        Assert.Equal(new CoopOptions(), Read("{}"));
+        Assert.Equal(MoneyShare.Split, Read("""{"splitMoney":true}""").Money);
+        Assert.Equal(MoneyShare.Each, Read("""{"splitMoney":false}""").Money);
+        Assert.Equal(MoneyShare.Split, Read("""{"money":"Split","splitMoney":false}""").Money);
+        Assert.DoesNotContain("splitMoney", System.Text.Encoding.UTF8.GetString(CoopRoomCard.Write(new() { Money = MoneyShare.Split })), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(MoneyShare.First, Read("""{"money":"first"}""").Money);
+        Assert.Equal((LootShare.Raffle, XpShare.Killer), Read("""{"loot":"Raffle","xp":"Killer"}""") is var o ? (o.Loot, o.Xp) : default);
+        Assert.Equal(LootShare.Each, Read("""{"loot":77}""").Loot);
+        foreach (var money in Enum.GetValues<MoneyShare>())
+        {
+            var options = new CoopOptions { Money = money, Loot = LootShare.First };
+            Assert.Equal(options, ((RulesNote)CoopWire.Read("rules", CoopRoomCard.Write(options))!).Options);
+        }
+    }
+
+    [Fact]
+    public void RoomSize_GoesInSteps()
+    {
+        Assert.Equal([4u, 2, 2, 4, 4, 8, 8, 8], new uint[] { 0, 1, 2, 3, 4, 5, 8, 99 }.Select(CoopRoomSizes.Clean));
+    }
+
+    [Fact]
+    public void Card_ShowsTheRules_AndSurvivesNonsense()
+    {
+        var info = new CoopInviteInfo { HostName = "Ana", Players = 3, MaxPlayers = 8, Rules = Google.Protobuf.ByteString.CopyFrom(CoopRoomCard.Write(new() { Loot = LootShare.Raffle })) };
+        var card = CoopRoomCard.Read(info);
+        Assert.Equal(("Ana", 3u, 8u, LootShare.Raffle), (card.HostName, card.Players, card.MaxPlayers, card.Options!.Loot));
+        foreach (var bad in new[] { "", "{", "{}", "[1]", """{"options":null}""" })
+        {
+            Assert.Null(CoopRoomCard.Read(new CoopInviteInfo { Rules = Google.Protobuf.ByteString.CopyFromUtf8(bad) }).Options);
+        }
+    }
+
+    [Fact]
+    public void Support_IsWhatTheGameDeclares()
+    {
+        static CoopSupport Of(params (string Name, object Value)[] given)
+        {
+            var capability = new Capability { Name = CapabilityNames.CoopCombat };
+            foreach (var (name, value) in given)
+            {
+                capability.Params[name] = Value.From(value);
+            }
+
+            return CoopSupport.Of(new CapabilitySet([capability]));
+        }
+
+        Assert.Equal(new CoopSupport(false, false, true), Of());
+        Assert.Equal(new CoopSupport(false, false, true), CoopSupport.Of(new CapabilitySet([])));
+        Assert.Equal(new CoopSupport(true, true, false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
+        Assert.Equal(new CoopSupport(false, false, true), Of(("loot_remove", "sim"), ("experience", 1.0), ("guest_quest_items", "não")));
+    }
+
+    [Fact]
+    public void Invite_SaysWhatDiffers()
+    {
+        var host = new CoopAbout("jogo", "2.5", "1.2", new());
+        Assert.Empty(host.Differences(host with { Game = "Jogo", Support = new(true) }));
+        Assert.Single(host.Differences(new("outro", "9", "9", new())));
+        Assert.Equal(2, host.Differences(host with { GameVersion = "2.4", ModBridge = "1.1" }).Count);
+
+        var sent = CoopRoomCard.Read(new CoopInviteInfo { Rules = Google.Protobuf.ByteString.CopyFrom(CoopRoomCard.Write(new(), host with { GameVersion = "2\n" + new string('9', 500) })) });
+        Assert.Equal(64, sent.About!.GameVersion.Length);
+        Assert.DoesNotContain('\n', sent.About.GameVersion);
+        var bare = CoopRoomCard.Read(new CoopInviteInfo { Rules = Google.Protobuf.ByteString.CopyFromUtf8("""{"options":{},"about":{}}""") });
+        Assert.Equal(new CoopAbout("", "", "", new()), bare.About);
     }
 
     [Fact]

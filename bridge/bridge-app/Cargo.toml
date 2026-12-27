@@ -49,3 +49,9 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diag
 futures.workspace = true
 tokio-util = { workspace = true, features = ["codec"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+
+# O jogo de mentira do co-op do Cyberpunk.
+[target.'cfg(windows)'.dev-dependencies]
+mb-cyberpunk-coop.workspace = true
+mb-cyberpunk-rtti.workspace = true
+mb-shim.workspace = true

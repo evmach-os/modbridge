@@ -1,0 +1,270 @@
+// ModBridge — realidade virtual (protocolo 1.13; regras de gestos, 1.14; CONTRACTS §27). Nada aqui é de um jogo só.
+//
+// O jogo publica um VrFrame por quadro na memória compartilhada (CONTRACTS §8.3) e até 30 por segundo pelo Game Link
+// (ShimMessage.vr_frame, sem resposta). A vibração é um comando (Command.vr_haptics). Gestos são o evento vr.gesture.
+//
+// Espaço do VR: metros, X para a direita, Y para cima e -Z para onde o jogador olhava ao recentralizar (o do OpenXR). Os
+// campos world_* são o mesmo ponto nas coordenadas do jogo; ficam ausentes se o jogo não souber.
+syntax = "proto3";
+
+package modbridge.v1;
+
+import "modbridge/v1/common.proto";
+import "modbridge/v1/control.proto";
+
+option csharp_namespace = "ModBridge.Protocol.V1";
+option java_package = "com.evmach.modbridge.protocol.v1";
+option java_multiple_files = true;
+
+enum VrPosture {
+  VR_POSTURE_UNSPECIFIED = 0;
+  // Altura zero = os olhos, ao recentralizar.
+  VR_POSTURE_SEATED = 1;
+  // Altura zero = o chão.
+  VR_POSTURE_STANDING = 2;
+}
+
+enum VrHand {
+  VR_HAND_UNSPECIFIED = 0;
+  VR_HAND_LEFT = 1;
+  VR_HAND_RIGHT = 2;
+  VR_HAND_BOTH = 3;
+}
+
+message VrStatus {
+  // O jogo está sendo mostrado no headset.
+  bool active = 1;
+  // Nome do runtime OpenXR.
+  string runtime = 2;
+  string headset = 3;
+  // Quadros por segundo do headset.
+  float refresh_hz = 4;
+  VrPosture posture = 5;
+  // Por que não está ativo. Vazio = ativo, ou desligado por escolha do usuário.
+  string failure = 6;
+}
+
+// Quaternion.
+message VrRotation {
+  float x = 1;
+  float y = 2;
+  float z = 3;
+  float w = 4;
+}
+
+message VrPose {
+  // Falso = o headset não está vendo; o resto não vale.
+  bool tracked = 1;
+  // Metros, no espaço do VR.
+  Vec3 position = 2;
+  VrRotation rotation = 3;
+  // m/s, no espaço do VR. Ausente se o jogo não souber.
+  Vec3 velocity = 4;
+  // A mesma posição nas coordenadas do jogo.
+  Vec3 world_position = 5;
+  // Para onde aponta nas coordenadas do jogo (comprimento 1).
+  Vec3 world_forward = 6;
+}
+
+message VrInput {
+  // Indicador, de 0 a 1.
+  float trigger = 1;
+  // Lateral (dedo médio), de 0 a 1.
+  float grip = 2;
+  // Direita positiva, de -1 a 1.
+  float stick_x = 3;
+  // Para a frente positivo, de -1 a 1.
+  float stick_y = 4;
+  bool stick_click = 5;
+  // X na esquerda, A na direita.
+  bool primary = 6;
+  // Y na esquerda, B na direita.
+  bool secondary = 7;
+  bool menu = 8;
+}
+
+message VrHandState {
+  // Punho: onde a mão segura (grip do OpenXR).
+  VrPose pose = 1;
+  // Raio para apontar; a frente é -Z (aim do OpenXR).
+  VrPose aim = 2;
+  VrInput input = 3;
+  // Segura algo do jogo, como uma arma. Com a mão ocupada, só "offer" é reconhecido.
+  bool holding = 4;
+}
+
+// Tudo do mesmo instante.
+message VrFrame {
+  // Unix epoch, em µs. 0 = o mb-shim preenche.
+  int64 captured_us = 1;
+  VrStatus status = 2;
+  VrPose head = 3;
+  VrHandState left = 4;
+  VrHandState right = 5;
+}
+
+message VrHapticsRequest {
+  string session = 1;
+  VrHand hand = 2;
+  // De 0 a 1. 0 = parar.
+  float strength = 3;
+  // De 1 a 5000 ms (ignorado ao parar).
+  uint32 duration_ms = 4;
+}
+
+message VrStatusRequest {
+  string session = 1;
+}
+
+message VrFrameRequest {
+  string session = 1;
+}
+
+message VrWatchRequest {
+  string session = 1;
+  // Quadros por segundo, de 1 a 30 (0 = 20).
+  uint32 max_hz = 2;
+}
+
+// ---------------------------------------------------------------- regras de gestos (1.14, CONTRACTS §27.6)
+//
+// Um projeto manda a tabela uma vez, e de novo só quando ela muda. O jogo reconhece sozinho, sem consultar ninguém a cada
+// quadro. Nos enums daqui, zero é o padrão.
+
+enum VrRuleHand {
+  VR_RULE_HAND_ANY = 0;
+  VR_RULE_HAND_LEFT = 1;
+  VR_RULE_HAND_RIGHT = 2;
+  // A direita; a esquerda no modo canhoto.
+  VR_RULE_HAND_MAIN = 3;
+  VR_RULE_HAND_OTHER = 4;
+}
+
+// Os botões do polegar (A, B, X, Y) e o de menu não estão aqui de propósito: com eles o jogador confirma, volta, pausa e sai do
+// carro, e nenhuma regra pode tirar isso dele.
+enum VrButton {
+  // Lateral, do dedo médio.
+  VR_BUTTON_GRIP = 0;
+  // Indicador.
+  VR_BUTTON_TRIGGER = 1;
+  // Apertar o analógico.
+  VR_BUTTON_STICK = 2;
+}
+
+enum VrWhen {
+  // Apertou no lugar.
+  VR_WHEN_PRESS = 0;
+  // Segurou no lugar por `hold_ms`.
+  VR_WHEN_HOLD = 1;
+  // Soltou no lugar, sem que um HOLD ou MOVE dali tenha saído neste aperto.
+  VR_WHEN_RELEASE = 2;
+  // Apertou no lugar e, sem soltar, levou a mão a `distance` metros dali.
+  VR_WHEN_MOVE = 3;
+}
+
+enum VrAnchor {
+  // Os olhos, virado para onde o corpo está. Olhar para o lado não move o lugar.
+  VR_ANCHOR_BODY = 0;
+  // Gira com a cabeça.
+  VR_ANCHOR_HEAD = 1;
+  // O punho da outra mão.
+  VR_ANCHOR_OTHER_HAND = 2;
+}
+
+// Muda um gesto do jogo (`gesture`) ou cria um gesto num lugar do corpo (`place` ou `at`).
+message VrRule {
+  // Vai no evento vr.rule. Obrigatório num gesto novo; vazio = o nome de `gesture`.
+  string name = 1;
+  // Gesto padrão do jogo a mudar (VrRulesState.gestures). Com ele só valem `name`, `action` e `priority`.
+  string gesture = 2;
+  // Uma ação do jogo (VrRulesState.actions), "none" (não faz nada) ou vazio (evento vr.rule para o projeto).
+  string action = 3;
+  // De -100 a 100. A maior ganha; no empate, a de quem chegou primeiro.
+  int32 priority = 4;
+  VrRuleHand hand = 5;
+  VrButton button = 6;
+  VrWhen when = 7;
+  // Um lugar com nome (VrRulesState.places), como "back" ou "hip".
+  string place = 8;
+  // Lugar próprio: direita, cima e frente, em metros a partir da âncora. No modo canhoto, os lados se invertem.
+  VrAnchor anchor = 9;
+  Vec3 at = 10;
+  // De 0,03 a 0,5 m. 0 = o do lugar com nome, ou 0,15.
+  float radius = 11;
+  // De 100 a 5000 ms. 0 = 500.
+  uint32 hold_ms = 12;
+  // De 0,05 a 1 m. 0 = 0,3.
+  float distance = 13;
+}
+
+message VrRulesRequest {
+  string session = 1;
+  // Id de quem manda, único por projeto em execução. Mandar de novo com o mesmo id troca a tabela inteira.
+  string holder = 2;
+  // Nome para mostrar aos outros.
+  string owner = 3;
+  // Até 32. Todos os projetos juntos: 64.
+  repeated VrRule rules = 4;
+}
+
+message VrRulesClearRequest {
+  string session = 1;
+  string holder = 2;
+}
+
+message VrRulesQuery {
+  string session = 1;
+}
+
+// Um gesto padrão do jogo e o que ele faz sem regra nenhuma.
+message VrDefaultGesture {
+  string name = 1;
+  string action = 2;
+}
+
+message VrRuleState {
+  VrRule rule = 1;
+  // Nome do projeto dono.
+  string owner = 2;
+  // O projeto que ganha dela no mesmo movimento. Vazio = está valendo.
+  string blocked_by = 3;
+}
+
+message VrRulesState {
+  // As ações e os gestos deste jogo, e os lugares com nome.
+  repeated string actions = 1;
+  repeated VrDefaultGesture gestures = 2;
+  repeated string places = 3;
+  // As regras de todos os projetos, na ordem de chegada.
+  repeated VrRuleState rules = 4;
+  // Só no SetRules: o número deste dono, que vem em `owner` no evento vr.rule.
+  uint32 owner_id = 5;
+}
+
+// bridge -> jogo: a tabela inteira de agora. Vazia = os gestos padrão.
+message VrRulesTable {
+  repeated VrOwnedRule rules = 1;
+}
+
+message VrOwnedRule {
+  VrRule rule = 1;
+  uint32 owner_id = 2;
+}
+
+service Vr {
+  // Exige "vr.status". Com o VR desligado responde active = false e o motivo; não é erro.
+  rpc GetStatus(VrStatusRequest) returns (VrStatus);
+  // O último quadro. Exige "vr.pose" ou "vr.input". Com o VR desligado, UNAVAILABLE.
+  rpc GetFrame(VrFrameRequest) returns (VrFrame);
+  // Um quadro a cada mudança, no ritmo pedido; só o mais recente importa. Inclui os de VR desligado.
+  rpc Watch(VrWatchRequest) returns (stream VrFrame);
+  // Exige "vr.haptics".
+  rpc Haptics(VrHapticsRequest) returns (CommandReply);
+  // Protocolo 1.14. Exige "vr.rules". As regras valem enquanto esta chamada estiver aberta: se o projeto parar ou cair, os
+  // gestos padrão voltam. Responde assim que o jogo aceitar, e de novo quando as regras de outro projeto mudarem. Regra
+  // errada = INVALID_ARGUMENT com o motivo, e a tabela anterior continua. Termina se a mesma `holder` mandar outra.
+  rpc SetRules(VrRulesRequest) returns (stream VrRulesState);
+  // Tira as regras de `holder` agora. Sem regras não é erro.
+  rpc ClearRules(VrRulesClearRequest) returns (VrRulesState);
+  rpc GetRules(VrRulesQuery) returns (VrRulesState);
+}

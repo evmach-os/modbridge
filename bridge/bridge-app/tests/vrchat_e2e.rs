@@ -15,8 +15,8 @@ use mb_proto::v1::world_client::WorldClient;
 use mb_proto::v1::{
     ChatRequest, Event, GetCapabilitiesRequest, GetPlayersRequest, JumpRequest, ListNpcsRequest,
     ListSessionsRequest, LookRequest, PlayAnimationRequest, ResultCode, Rotation,
-    SetEntityParametersRequest, SetMovementRequest, Side, SubscribeRequest, TeleportRequest,
-    Value, Vec3, look_request,
+    SetEntityParametersRequest, SetMovementRequest, Side, SubscribeRequest, TeleportRequest, Value,
+    Vec3, look_request,
 };
 use modbridge_bridge_app::{RunningBridge, ServeArgs, start_bridge};
 use tonic::Code;
@@ -130,7 +130,10 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
     .await
     .expect("envio do simulador");
     let opened = next_event(&mut stream, "session.opened").await;
-    assert_eq!(opened.data.get("game").and_then(Value::as_str), Some("vrchat"));
+    assert_eq!(
+        opened.data.get("game").and_then(Value::as_str),
+        Some("vrchat")
+    );
     tokio::time::timeout(WAIT, async {
         loop {
             let ev = next_event(&mut stream, "entity.parameters_changed").await;
@@ -141,7 +144,10 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
                 .and_then(|m| m.get("Wave"))
                 .and_then(Value::as_bool);
             if wave == Some(true) {
-                assert_eq!(ev.source.as_ref().map(|s| s.id.as_str()), Some("vrchat-local"));
+                assert_eq!(
+                    ev.source.as_ref().map(|s| s.id.as_str()),
+                    Some("vrchat-local")
+                );
                 return;
             }
         }
@@ -156,7 +162,10 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         .expect("sessões")
         .into_inner()
         .sessions;
-    let info = sessions.iter().find(|s| s.id == SESSION).expect("vrchat-1 listada");
+    let info = sessions
+        .iter()
+        .find(|s| s.id == SESSION)
+        .expect("vrchat-1 listada");
     assert_eq!(info.game, "vrchat");
     assert_eq!(info.sides, vec![Side::Both as i32]);
     let caps = session
@@ -181,8 +190,14 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         assert!(names.contains(&expected), "falta {expected}: {names:?}");
     }
     assert!(!names.contains(&"world.query") && !names.contains(&"npc.query"));
-    let look = caps.iter().find(|c| c.name == "player.look").expect("player.look");
-    assert_eq!(look.params.get("convention").and_then(Value::as_str), Some("relative-only"));
+    let look = caps
+        .iter()
+        .find(|c| c.name == "player.look")
+        .expect("player.look");
+    assert_eq!(
+        look.params.get("convention").and_then(Value::as_str),
+        Some("relative-only")
+    );
 
     // GetPlayers: o jogador local com parâmetros, velocidade e os de leitura em extra.
     let mut player = PlayerClient::new(channel.clone());
@@ -196,11 +211,20 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         .players;
     assert_eq!(players.len(), 1);
     let me = &players[0];
-    assert_eq!(me.r#ref.as_ref().map(|r| r.id.as_str()), Some("vrchat-local"));
+    assert_eq!(
+        me.r#ref.as_ref().map(|r| r.id.as_str()),
+        Some("vrchat-local")
+    );
     assert_eq!(me.r#ref.as_ref().map(|r| r.session.as_str()), Some(SESSION));
-    assert_eq!(me.parameters.get("Wave").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        me.parameters.get("Wave").and_then(Value::as_bool),
+        Some(true)
+    );
     assert_eq!(me.extra.get("VelocityX").and_then(Value::as_f64), Some(2.0));
-    assert_eq!(me.extra.get("avatar_id").and_then(Value::as_str), Some("avtr_e2e"));
+    assert_eq!(
+        me.extra.get("avatar_id").and_then(Value::as_str),
+        Some("avtr_e2e")
+    );
     assert_eq!(me.velocity.as_ref().map(|v| v.x), Some(2.0));
 
     // Movimento → /input/Vertical 1 e, depois da duração, 0.
@@ -215,8 +239,16 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         .expect("movimento")
         .into_inner();
     assert_eq!(reply.code, ResultCode::Ok as i32);
-    assert!(sim.expect_value("/input/Vertical", &OscType::Float(1.0), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Vertical", &OscType::Float(0.0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/Vertical", &OscType::Float(1.0), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Vertical", &OscType::Float(0.0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Pulo → /input/Jump 1 → 0.
     player
@@ -226,8 +258,16 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         })
         .await
         .expect("pulo");
-    assert!(sim.expect_value("/input/Jump", &OscType::Int(1), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Jump", &OscType::Int(0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/Jump", &OscType::Int(1), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Jump", &OscType::Int(0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Chat → chatbox.
     player
@@ -238,10 +278,17 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         })
         .await
         .expect("chat");
-    let m = sim.expect("/chatbox/input", WAIT).await.expect("/chatbox/input");
+    let m = sim
+        .expect("/chatbox/input", WAIT)
+        .await
+        .expect("/chatbox/input");
     assert_eq!(
         m.args,
-        vec![OscType::String("oi VRChat".into()), OscType::Bool(true), OscType::Bool(false)]
+        vec![
+            OscType::String("oi VRChat".into()),
+            OscType::Bool(true),
+            OscType::Bool(false)
+        ]
     );
 
     // Parâmetros do avatar (protocolo 1.2).
@@ -272,7 +319,9 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         .set_entity_parameters(SetEntityParametersRequest {
             session: SESSION.into(),
             entity_id: String::new(),
-            parameters: [("VelocityX".to_string(), Value::double(1.0))].into_iter().collect(),
+            parameters: [("VelocityX".to_string(), Value::double(1.0))]
+                .into_iter()
+                .collect(),
         })
         .await
         .expect_err("parâmetro só de leitura");
@@ -288,10 +337,11 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
     })
     .await
     .expect("emote");
-    assert!(sim
-        .expect_value("/avatar/parameters/VRCEmote", &OscType::Int(2), WAIT)
-        .await
-        .is_some());
+    assert!(
+        sim.expect_value("/avatar/parameters/VRCEmote", &OscType::Int(2), WAIT)
+            .await
+            .is_some()
+    );
 
     // Olhar absoluto → INVALID_ARGUMENT; sem capacidade → UNIMPLEMENTED.
     let err = player
@@ -338,9 +388,18 @@ async fn vrchat_session_from_simulated_traffic_end_to_end() {
         .into_inner()
         .sessions;
     let info = sessions.iter().find(|s| s.id == SESSION).expect("vrchat-1");
-    assert_eq!(info.extra.get("avatar_id").and_then(Value::as_str), Some("avtr_e2e"));
-    assert_eq!(info.extra.get("osc_active").and_then(Value::as_bool), Some(true));
-    assert_eq!(info.extra.get("oscquery").and_then(Value::as_bool), Some(false));
+    assert_eq!(
+        info.extra.get("avatar_id").and_then(Value::as_str),
+        Some("avtr_e2e")
+    );
+    assert_eq!(
+        info.extra.get("osc_active").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        info.extra.get("oscquery").and_then(Value::as_bool),
+        Some(false)
+    );
 
     bridge.shutdown("fim do teste").await;
 }

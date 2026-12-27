@@ -6,8 +6,8 @@
 //! `MODBRIDGE_READY`.
 
 pub mod cli;
-pub mod crash;
 pub mod client;
+pub mod crash;
 pub mod home;
 pub mod status;
 

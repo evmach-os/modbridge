@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Meus gestos no VR",
+  "description": "Desliga um gesto do jogo, troca a ação de outro e cria lugares novos no corpo: a arma sai do cinto.",
+  "sdkVersion": "0.1",
+  "tickMs": 100,
+  "session": ""
+}

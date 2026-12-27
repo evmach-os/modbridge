@@ -9,7 +9,7 @@ do código. Mudou algo aqui? Atualize todos os lados.
 
 ```
 modbridge/
-├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto
+├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto · coop.proto · vr.proto
 ├── proto/motorllm/v1/         motorllm.proto — cópia EXATA do contrato do motor-llm (pacote motorllm.v1; IA-CONTRACTS §1)
 ├── bridge/                    workspace Rust (Cargo.toml na raiz de bridge/)
 │   ├── crates/
@@ -18,7 +18,10 @@ modbridge/
 │   │   ├── mb-gamelink/       servidor TCP do Game Link (protobuf delimitado por varint)
 │   │   ├── mb-server/         servidor gRPC do Control API (named pipe + TCP)
 │   │   ├── mb-media/          input virtual (SendInput, ViGEmBus), captura de tela (WGC) e áudio (WASAPI)
-│   │   └── mb-loader/         TODO(fase-8, comum): proxy DLL, pattern scan e hooks dos 3 jogos
+│   │   ├── mb-coop-pose/      cabeça e mãos do co-op: compactar, conferir e deslizar entre poses (1.13, §26.7); sem dependências
+│   │   ├── mb-gesture/        poses do VR no tempo → gestos (1.13, §27); sem dependências
+│   │   ├── mb-vr-rules/       regras de gestos por projeto: lugares do corpo, gatilhos, conflitos (1.14, §27.6)
+│   │   └── mb-loader/         pattern scan, ganchos e base da proxy DLL (o `mb-proxy` é a DLL)
 │   ├── adapters/
 │   │   ├── mock/              jogo simulado em processo, usado em testes (sem Minecraft)
 │   │   ├── minecraft/         adaptador do Minecraft (v0.1): junta lado cliente + servidor
@@ -188,6 +191,9 @@ O core rejeita com `UNIMPLEMENTED` um comando cuja capacidade a sessão não dec
 | `companion.craft` | As ações `craft` e `place` do ControlCompanion (1.6, §19) |
 | `companion.voice` | A ação `voice` do ControlCompanion (1.10, §25) |
 | `coop.pose` · `coop.puppet` · `coop.combat` | Coop.Control: poses, bonecos e portas, vida e loot (1.11, §26) |
+| `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | Vr.*: estado, cabeça e mãos, botões, vibração (1.13, §27) |
+| `vr.gesture` | evento vr.gesture (1.13, §27) |
+| `vr.rules` | Vr.SetRules, ClearRules e GetRules; evento vr.rule (1.14, §27.6). `params`: `actions` (lista) e `gestures` (mapa do gesto padrão para a ação dele) |
 | `companion.mine` | **Aposentada no 1.8** (não é mais declarada; era a ação `mine`, 1.4, §17) |
 | `companion.explore` | **Aposentada no 1.8** (não é mais declarada; eram `explore`, `obtain` e `staircase`, 1.6, §19) |
 | `perception.vision` | Perception.GetPerception (seen), SetPerceptionParams |
@@ -242,7 +248,7 @@ Capacidade exigida × sessão:
 | `player.task_finished` | shim | (1.7) source = jogador; data: `action`, `success`, `reason` (na falha) e os dados da ação (§20.5) |
 | `host.work_finished` / `host.work_progress` | **host** (sintético, não passa pelo bridge) | (1.8) trabalhos de `ModBridge.Voxels`: `action`, `success`, `reason`, `message`, `count`, `elapsed_ms`, `cancelled` / `action`, `detail`, `progress` (§21.7) |
 
-Eventos `coop.*` (1.11, só com a sala aberta): §26.4.
+Eventos `coop.*` (1.11, só com a sala aberta): §26.4. Evento `vr.gesture` (1.13): §27.4. Evento `vr.rule` (1.14): §27.6.
 
 `timestamp_ms` é Unix epoch em ms. O filtro de `Subscribe` aceita prefixo com `*` (`entity.*`).
 
@@ -301,7 +307,7 @@ normais.
 Sessão inexistente → `NOT_FOUND`; `session` vazio com 0 ou 2+ sessões → `FAILED_PRECONDITION`;
 capacidade não declarada → `UNIMPLEMENTED`.
 
-## 8. Memória compartilhada (mb-media escreve, ModBridge.Sdk lê)
+## 8. Memória compartilhada (mb-media e os jogos escrevem, ModBridge.Sdk lê)
 
 Todos os inteiros são little-endian. Os mapeamentos são criados pelo bridge com
 `CreateFileMappingW(INVALID_HANDLE_VALUE, ...)` e abertos pelo SDK com
@@ -365,6 +371,48 @@ Escrita: copia os bytes e depois publica `write_pos` (release). Leitura: o leito
 `read_pos`; se `write_pos - read_pos > capacity`, houve overrun e ele pula para
 `write_pos - capacity`. Escritas sempre em múltiplos do tamanho de um quadro de áudio
 (`channels * bytes_por_amostra`).
+
+### 8.3 Estado do jogo — `Local\ModBridge.State.<instance_id>` (protocolo 1.12)
+
+Quem escreve é o shim, dentro do jogo (`mb-shim`, `state_shm.rs`; no Minecraft, `StateMemory.java`, com o mesmo formato); quem lê é o
+SDK (`session.Live`). Um mapeamento por sessão,
+criado no primeiro estado completo, com a permissão padrão de `Local\`. Eventos **não** passam por aqui. Sem mapeamento (shim
+antigo, jogo em outro PC, estado maior que o slot), `Live.Read()` devolve nulo e o script usa `session.Player`/`session.Npcs`.
+
+| Offset | Tipo | Campo |
+| --- | --- | --- |
+| 0 | u32 | magic `0x5453424D` ("MBST"), gravado por último na criação |
+| 4 | u32 | versão do layout = 1 |
+| 8 | u32 | slot_count (3) |
+| 12 | u32 | slot_size (1 MiB) |
+| 16 | u64 | write_seq (último estado publicado; 0 = nenhum) |
+| 24 | u32 | latest_slot |
+| 28 | u32 | pid do jogo |
+| 32 | i64 | valid_us: última vez que o jogo conferiu o estado (Unix epoch, µs); 0 = não vale (conexão caiu ou jogo fechou) |
+| 40 | u32 | vr_offset (1.13): onde começa a área do VR; 0 = o jogo não publica VR |
+| 44 | 20 bytes | reservado |
+
+Cabeçalhos de slot (64 bytes cada, a partir do offset 64):
+
+| Offset no slot | Tipo | Campo |
+| --- | --- | --- |
+| 0 | u64 | seq (0 = sendo escrito) |
+| 8 | i64 | captured_us |
+| 16 | i64 | published_us |
+| 24 | u32 | data_len |
+| 28 | u32 | capture_cost_us |
+| 32 | 32 bytes | reservado |
+
+Dados do slot `i` em `64 + slot_count*64 + i*slot_size`: um `TickSnapshot` em protobuf, sempre `full` e sem eventos, com os deltas
+já juntados. A escrita segue a ordem de §8.1, com o slot `seq % slot_count`. Leitura: copia o `latest_slot` e confere que o `seq`
+dele não mudou; se mudou, tenta de novo. O jogo nunca espera pelo leitor. O SDK recusa estado com `valid_us` de mais de 1 s.
+
+Quando o jogo confere o estado e nada mudou, só `valid_us` anda (`mb_shim_state_unchanged`).
+
+**Área do VR** (1.13), depois do estado, no mesmo mapeamento: outro cabeçalho e outros três slots com o mesmo formato, em posições
+contadas a partir de `vr_offset`, com `slot_size` de 4096 e um `VrFrame` (§27) no lugar do `TickSnapshot`. O layout do estado não
+mudou: quem não conhece o VR ignora o resto. As duas áreas são escritas de forma independente: o quadro de VR nunca espera a
+gravação do estado. Se o VR começar antes do primeiro estado, o mapeamento nasce com `write_seq` 0 no estado. Quem lê: `session.Vr`.
 
 ## 9. ViGEmBus (controle virtual)
 
@@ -2105,8 +2153,8 @@ modo autônomo só abre um baú com `owned = false`.
 
 ## 26. Co-op entre computadores (protocolo 1.11)
 
-De 2 a 4 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo sem multiplayer próprio
-que declare as três capacidades (hoje, só o Skyrim). O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
+De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo sem multiplayer próprio
+que declare as três capacidades (hoje, o Skyrim e, se o jogador ligar, o Cyberpunk). O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
 
 ### 26.1 Três caminhos
 
@@ -2117,12 +2165,21 @@ que declare as três capacidades (hoje, só o Skyrim). O jogo oferece primitivas
 | Primitivas | resposta do jogo | `Coop.Control` → `Command.coop` |
 
 - **Porta** UDP 47810 (QUIC, criptografado), aberta só enquanto existir sala. Control API e Game Link seguem só em `127.0.0.1`.
+- **Tamanho**: o host escolhe 2, 4 (padrão) ou 8 ao abrir (`CoopRoomSizes`). Oito pedem uns 6 Mbit/s de envio do host
+  ([medição](benchmarks/2026-12-26-coop-8-pessoas.md)).
 - **Convite**: endereço, porta, segredo e identidade do host; vale para uma sala. O host ainda aprova cada entrada (60 s).
+- **Antes de entrar**: `Coop.Peek` mostra, só a quem tem o convite, quem abriu, quantos estão, quantos cabem, o jogo, as versões e as
+  regras. Não entra nem avisa o host. Jogo, versões e regras são o que o host C# escreveu com `Coop.Describe`; `CoopRoomCard` lê e
+  escreve.
+- **Convite para `127.0.0.1`** (testes): os dois lados abrem a porta só neste computador.
 - **Entrada**: jogo, versões do jogo, do ModBridge e do protocolo, e a lista de plugins na ordem (`Hello.extra["plugins"]`)
   precisam ser iguais; a recusa diz o que difere.
 - **Queda**: a vaga espera 10 s. O host saiu ou o jogo fechou (`session.closed`): a sala acaba.
-- O bridge do host só aceita de um convidado poses das chaves dele e descarta salto impossível (mais de 60 m/s mais 8 m), salvo
+- O bridge do host só aceita de um convidado poses das chaves dele e descarta salto impossível, salvo
   outro mundo ou `TELEPORTED`, no máximo a cada 2 s. Insistindo 1 s no lugar novo, vale: o aviso pode ter se perdido.
+- **Salto impossível**: mais de 60 m/s, mais 8 m de folga. O jogo do host troca os 60 pelo parâmetro `max_speed_mps` da capacidade
+  `coop.pose` (a maior velocidade que algo alcança nele, veículos inclusive); vale de 10 a 150. O do convidado não conta.
+- **Envio**: 1% de perda, comum no Wi-Fi, não freia as poses: cada ligação sempre pode ter 24 KiB a caminho.
 
 ### 26.2 Chaves
 
@@ -2135,7 +2192,7 @@ que declare as três capacidades (hoje, só o Skyrim). O jogo oferece primitivas
 | --- | --- |
 | `stream` | Liga o envio de poses do que foi compartilhado; com `unpaused_menus`, menus não pausam o mundo |
 | `share` · `unshare` | Põe (ou tira) uma entidade local nas poses. `every` = 1 a cada N quadros. Repetir a chave atualiza |
-| `puppet_spawn` | Cria um boneco sem IA, fora do save, que não causa dano. Base de item = objeto parado no chão. Responde `data.entity_id` |
+| `puppet_spawn` | Cria um boneco sem IA, fora do save, que não causa dano. Base de item = objeto parado no chão. Responde `data.entity_id`, em até 8 s |
 | `puppet_bind` | Uma entidade daqui passa a seguir as poses da chave, sem IA e sem causar dano |
 | `puppet_remove` | O criado some; o ligado volta a ser do jogo |
 | `puppet_equip` · `puppet_action` | Equipamento visível inteiro; um gesto |
@@ -2145,6 +2202,8 @@ que declare as três capacidades (hoje, só o Skyrim). O jogo oferece primitivas
 | `loot_read` | Responde `data.items`: lista de mapas `id`, `name`, `count`, `quest`, `money`. Não muda nada |
 | `loot_take` | Dá os itens ao jogador. `quest` = move o item verdadeiro do corpo, não cria outro. `effect` diz o que sai do corpo ou baú |
 | `loot_lock` | Ativar vira `coop.loot_requested`, sem menu; a companheira também não mexe nele |
+| `loot_remove` | Tira estes itens do corpo ou baú deste jogo, sem dar a ninguém: outro jogador ficou com eles |
+| `experience` | Dá ao jogador `amount` de experiência por um inimigo derrotado (`entity_id`; vazio = ele não está neste jogo). Ver §26.5 |
 | `reset` | Fim da sala: poses, bonecos, `guard`, travas e jogador caído voltam ao normal. Sempre seguro repetir |
 
 Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro mundo ficam escondidos. Sem pose nova por 1 s, param.
@@ -2167,10 +2226,25 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 
 - `Hello.extra["plugins"]`: lista de nomes, na ordem de carga.
 - `EntityState.extra`: `dynamic` (criada na partida, o id não vale em outro computador), `in_combat`, e `appearance` (o avatar da companheira).
-- `WorldObject.extra`: `owned` (tem dono), `storage` (de guardar coisas: não repõe ou é do jogador) e `dynamic`. **Sem `owned` e
-  `storage`, o baú não é dividido**: cada um usa o do próprio save.
+- `EntityState.extra["record"]`: a forma que cria outro igual (`CoopPuppetSpawn.base`), quando o `type` é só a classe. Sem ele, vale o
+  `type`. Com `dynamic`, o host e o convidado só ligam o personagem de um ao do outro se o id e o `record` forem iguais e os dois
+  estiverem a menos de 30 m; senão, nasce uma cópia.
+- `WorldObject.extra`: `owned` (tem dono), `storage` (de guardar coisas: não repõe ou é do jogador), `dynamic` e `quest` (de missão:
+  só o host abre). **Sem `owned` e `storage`, o baú não é dividido**: cada um usa o do próprio save.
 - `WorldState.extra`: `interior`, `cell_form` (aceito pelo `Teleport.world`) e `weather_form` (aceito pelo `SetWeather`).
 - `companion.voice` aceita o id de um boneco.
+- `EntityState.extra["experience"]`: quanto vale derrotar este inimigo. Quem informa deixa a experiência com a sala: enquanto ela
+  estiver aberta, o jogo não a dá sozinho e espera o `experience`. **Sem o campo**, cada jogo cuida da própria e a opção não vale.
+- `entity.damaged` e `entity.died`, com o jogador (ou a companheira dele) em `target`: é como o host sabe que ele lutou.
+
+**Parâmetros da capacidade `coop.combat`** (`CoopSupport`): dizem que regras têm efeito neste jogo. A tela só mostra essas, e a que
+não vale volta ao padrão. Todos são booleanos.
+
+| Parâmetro | Sem ele | Quer dizer |
+| --- | --- | --- |
+| `loot_remove` | falso | Sabe fazer `loot_remove`: libera `First` e `Raffle` |
+| `experience` | falso | Informa `extra["experience"]` e sabe fazer `experience`: libera `xp` |
+| `guest_quest_items` | verdadeiro | O convidado recebe da sala os itens de missão do próprio save. Falso: a história é só a do host, e o item de missão do convidado fica no corpo ou baú dele |
 
 ### 26.6 As regras (`ModBridge.Coop`)
 
@@ -2181,7 +2255,19 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 - **Queda**: 60 s para um amigo ativar o caído e ficar 4 s ao lado; volta com 30% da vida. Todos caídos, ou o tempo acabou: morre.
 - **Loot**: o host anota o conteúdo na morte ou na primeira abertura. Cada jogador (código aleatório por computador) recebe a sua
   cópia, uma vez só; a entrega se repete até ser confirmada e vale uma vez. O livro fica em `coop/loot-<save>.json` por 30 dias de
-  jogo. Item de missão só sai do próprio save. Dinheiro pode ser dividido.
+  jogo. Item de missão só sai do próprio save: o do host fica sempre com ele, e o do convidado segue `guest_quest_items` (§26.5).
+- **Opções do host** (`CoopOptions`). Mudar com a sala aberta vale só para o que vier depois: um corpo ou baú já aberto segue a regra
+  da primeira abertura.
+
+  | Opção | Valores (padrão em negrito) |
+  | --- | --- |
+  | `loot` | **`Each`** uma cópia para cada um · `First` quem pegar primeiro leva · `Raffle` sorteio entre quem participou |
+  | `money` | **`Each`** o valor inteiro para cada um · `Split` dividido · `First` quem pegar primeiro leva |
+  | `xp` | **`Fighters`** todos que participaram do combate · `Killer` só quem deu o último golpe |
+
+  - Participou: acertou o inimigo, ou estava em combate na região do host quando ele morreu. Num baú, quem está na região.
+  - O sorteio é feito quando alguém abre. O que era de quem saiu da sala é sorteado de novo na próxima abertura.
+  - O que é um só sai também do corpo dos outros jogos (`loot_remove`). Jogo que não souber fazer isso não oferece `First` nem `Raffle`.
 - **Item largado**: um só; o primeiro pedido que chega ao host leva.
 - **Região do host**: mesmo mundo, a até 60 m (sai a 72 m). Fora dela, combate e loot são do jogo de cada um.
 - **Hora e clima** do host, conferidos a cada 1 s (tolerância de 1 minuto do jogo).
@@ -2189,5 +2275,135 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 - **Conversa** pela tela ou `!sala texto` no chat do jogo.
 - **Ritmo**: jogadores, companheiras e inimigos em combate ou a até 20 m de alguém a cada 30 ms; os outros a cada 90 ms; até 40.
 
+- **Mãos**: cada um diz se está em VR (`vr.status` ativo), e a tela de todos mostra. Nada depende disso: sem VR, vai só o corpo.
+
+### 26.7 Cabeça e mãos (`CoopPose.body`)
+
+Opcional: só quem tem mãos (VR) manda. Ausente, o boneco usa as animações normais do jogo. Os dois tipos convivem na mesma sala.
+
+- **Espaço do corpo**: a partir do ponto da pose, girado só pelo `yaw`; metros; X para a direita, Y para cima, -Z para a frente. É
+  igual em todos os jogos: cada um converte do seu.
+- `head` é obrigatória no bloco; `left` e `right` são os punhos, ausentes quando o headset não os vê. Posição em milímetros, giro em
+  32 bits e cinco dedos em 5 bits cada. São uns 60 bytes por pessoa; o pacote continua com até 1.100.
+- **Conferência**: cabeça a mais de 3 m do ponto da pose, mão a mais de 1,5 m da cabeça, giro ou dedos impossíveis, ou pacote grande
+  demais: a pose é descartada, e a sala segue.
+- **Versão**: quem não conhece o bloco o ignora. De todo modo a sala só aceita a mesma versão do protocolo e diz isso a quem difere.
+- **No jogo**, o crate `mb-coop-pose` (sem dependências) faz os dois lados: `Body::pack` e `unpack`, e `Clock` e `Track` para deslizar
+  entre as poses, corpo e mãos juntos, com os mesmos 75 ms. Faltou um quadro: o corpo segue por até 150 ms e as mãos esperam.
+
 Limites: um inimigo que nasce só no jogo do convidado fica só nele; o inimigo comum pode ter outra aparência em cada jogo; quem
 carrega um save anterior não recebe de novo o loot que já retirou; NPCs pacíficos, missões e diálogos não são compartilhados.
+
+## 27. Realidade virtual (protocolo 1.13)
+
+O que qualquer jogo em VR expõe, igual em todos. Mostrar o jogo no headset não é daqui: é de cada jogo.
+
+### 27.1 Mensagens (`vr.proto`)
+
+| Mensagem | Sentido | O que é |
+| --- | --- | --- |
+| `ShimMessage.vr_frame` (`VrFrame`) | jogo → bridge | Estado, cabeça, mãos e botões do mesmo instante. Sem resposta |
+| `Command.vr_haptics` (`VrHapticsRequest`) | bridge → jogo | Vibração: `hand`, `strength`, `duration_ms`. Responde `CommandReply` |
+| `Vr.GetStatus` | host → bridge | `VrStatus`: `active`, `runtime`, `headset`, `refresh_hz`, `posture`, `failure` |
+| `Vr.GetFrame` · `Vr.Watch` | host → bridge | O último `VrFrame`; ou um a cada mudança, até `max_hz` (1 a 30; 0 = 20) |
+| `Vr.Haptics` | host → bridge | Confere os limites e manda ao jogo |
+
+- **Espaço**: metros, X para a direita, Y para cima, -Z para onde o jogador olhava ao recentralizar. Altura zero = os olhos
+  (`SEATED`) ou o chão (`STANDING`). `world_position` e `world_forward` são o mesmo ponto nas coordenadas do jogo.
+- **Mão**: `pose` é o punho e `aim` o raio de apontar (*grip* e *aim* do OpenXR). `tracked = false`: o headset não a está vendo.
+- **`holding`**: a mão segura algo do jogo. Só o gesto de oferecer vale com a mão ocupada.
+
+### 27.2 O que o jogo faz
+
+- Com o VR ligado, manda um `VrFrame` por quadro ao `mb-shim`. Ele grava todos na memória compartilhada (§8.3) e manda ao bridge até
+  30 por segundo, mais os que mudam botão, mão visível ou estado: um aperto curto não se perde.
+- Quando o VR desliga ou falha, manda um com `status.active = false` e o motivo em `failure`. O `mb-shim` repete o último quadro
+  ao reconectar.
+- Declara só as capacidades que cumpre.
+
+### 27.3 Limites e erros
+
+- `strength` de 0 a 1 (0 = parar); `duration_ms` de 1 a 5000; `hand` obrigatória. Fora disso, `INVALID_ARGUMENT`.
+- Jogo sem a capacidade: `UNIMPLEMENTED`, como as outras. `GetFrame` e `Watch` aceitam `vr.pose` ou `vr.input`.
+- VR desligado: `GetStatus` responde normalmente, com o motivo; `GetFrame` e `Haptics` dão `UNAVAILABLE` com o mesmo motivo. O `Watch`
+  continua aberto e mostra o desligamento; se o jogo fechar, termina com `UNAVAILABLE`.
+- Ligado, mas sem quadro há mais de 1 s: conta como desligado.
+
+### 27.4 Evento `vr.gesture`
+
+source = jogador; target = para quem, se o jogo souber (o apontado); data: `gesture`, `hand` (`left` ou `right`) e, se o jogo souber,
+`position` e `direction` da mão no mundo. Sai uma vez, quando o gesto é reconhecido; para sair de novo, a mão precisa desfazê-lo.
+
+| `gesture` | O que a pessoa faz |
+| --- | --- |
+| `point` | Estica o braço e aponta parado por 0,35 s: lateral do controle apertado, indicador solto |
+| `wave` | Mão erguida, dedos para cima, de um lado para o outro (três idas ou voltas) |
+| `beckon` | Mão aberta à frente, puxando para si (três idas ou voltas), palma para cima ou para baixo |
+| `stop` | Palma para a frente, dedos para cima, parada por 0,4 s |
+| `offer` | Mão à frente com a palma para cima, parada por 0,6 s |
+| `grab` | Com o braço à frente, a mão aberta fecha rápido: lateral e indicador juntos |
+
+O reconhecedor é o crate `mb-gesture`, que só conhece poses. O jogo pode ligá-lo no `mb-shim` (`mb_shim_set_vr_gestures`), que manda o
+evento sozinho e sem target, ou usar o crate direto e preencher o target. Os limites vêm de movimentos sintéticos:
+`TODO(fase-7, comum)`: conferir com pessoas de verdade no headset.
+
+### 27.5 SDK e mock
+
+- `session.Vr` (C#) e `session.vr` (Lua e TypeScript): `Read` (memória, nunca espera; nulo sem VR), `GetStatusAsync`, `GetFrameAsync`,
+  `WatchAsync` e `HapticsAsync`. Exemplos: `geral/09-GestosNoVr` e `linguagens/12-GestosNoVr-*`.
+- O `mock` tem um jogador de VR simulado, com os braços soltos. No chat dele: `/mb vr <gesto> [left|right]`,
+  `/mb vr press <trigger|grip|primary|secondary|stick_click|menu> [left|right]`, `/mb vr off [motivo]` e `/mb vr on`. Os gestos passam
+  pelo reconhecedor de verdade.
+
+### 27.6 Regras de gestos (protocolo 1.14)
+
+Um projeto muda os gestos do jogo e cria os dele. Ele manda a tabela inteira uma vez, e de novo só quando ela muda; o mod a guarda e
+reconhece sozinho, sem consultar o host a cada quadro. Sem projeto, valem os gestos padrão do jogo.
+
+| Mensagem | Sentido | O que é |
+| --- | --- | --- |
+| `Vr.SetRules` | host → bridge | A tabela de um projeto (`holder`), no lugar da anterior dele. Responde com `VrRulesState` quando o jogo aceita e fica aberta |
+| `Vr.ClearRules` · `Vr.GetRules` | host → bridge | Tira as de um projeto; lê o que o jogo oferece e as regras de todos |
+| `Command.vr_rules` (`VrRulesTable`) | bridge → jogo | A soma de todos os projetos, inteira. Vazia = os gestos padrão |
+
+**Uma regra (`VrRule`)** faz uma destas coisas:
+
+- **Muda um gesto do jogo**: `gesture` (um dos de `VrRulesState.gestures`). Aceita só `name`, `action` e `priority`.
+  Um gesto que dura enquanto a mão está ali (mirar com as duas mãos, bloquear) só aceita `action = none`: uma ação acontece uma vez.
+  São os que têm em `gestures` uma ação que não está em `actions`.
+- **Cria um gesto**: `name` e um lugar do corpo.
+
+| Campo | Vale |
+| --- | --- |
+| `action` | Vazio = evento `vr.rule` para o projeto · uma de `VrRulesState.actions` = o jogo faz na hora · `none` = nada |
+| `place` | `temple` (os dois lados), `neck`, `shoulder`, `other_shoulder`, `chest`, `other_chest`, `hip`, `other_hip`, `back`. "other" é o lado contrário ao da mão principal |
+| `at` + `anchor` | Lugar próprio: direita, cima e frente, em metros, até 1,5, a partir do corpo (**`BODY`**: os olhos, virado para onde o corpo está), da cabeça (`HEAD`) ou da outra mão (`OTHER_HAND`). No modo canhoto, corpo e cabeça se espelham |
+| `radius` | 0,03 a 0,5 m. Sem ele, o do lugar com nome, ou 0,15 |
+| `hand` | **`ANY`**, `LEFT`, `RIGHT`, `MAIN`, `OTHER` |
+| `button` | **`GRIP`**, `TRIGGER`, `STICK` (apertar o analógico) |
+| `when` | **`PRESS`** ao apertar · `HOLD` após `hold_ms` (100 a 5000; 500) · `RELEASE` ao soltar, se nenhum `HOLD` ou `MOVE` dali já saiu · `MOVE` ao levar a mão a `distance` (0,05 a 1 m; 0,3) sem soltar |
+| `priority` | -100 a 100 |
+
+- **Conflito**: no mesmo movimento ganha a `priority` maior; no empate, o projeto que chegou primeiro. Perder não é erro: a regra
+  aparece com `blocked_by` e passa a valer quando a outra sai. Dentro de um projeto vale a prioridade e depois a ordem da lista. Uma
+  regra num lugar ganha do gesto padrão: o botão é dela até soltar.
+- **O jogador nunca fica preso**: os botões do polegar e o de menu não existem para as regras; um gesto padrão cuja ação é `menu`,
+  `pause`, `back`, `vehicle.exit`, `recenter` ou `vr.off` não pode ser mudado nem desligado; e em menu, pausa, cena, conversa ou veículo
+  nenhuma regra sai nem toma botão. Os atalhos do teclado nem passam por aqui.
+- **Validade**: as regras duram enquanto o `SetRules` estiver aberto. Projeto parado, recarregado ou caído, bridge fechado, jogo sem a
+  capacidade ou conexão perdida: voltam os padrões.
+- **Erros**: regra errada é `INVALID_ARGUMENT` com a regra e o motivo, e a tabela anterior continua. Limites: 32 regras por projeto, 64
+  no total, nome de até 64 letras. Sem `vr.rules`: `UNIMPLEMENTED`.
+- **Evento `vr.rule`**: source = jogador; data: `rule` (nome), `hand`, `owner` (o `VrRulesState.owner_id` do dono) e, se o jogo souber,
+  `position` e `direction`. O host entrega só ao projeto dono.
+
+**No jogo**: declare `vr.rules` com `mb_shim::vr_rules::capability(ações, gestos)`. O `mb-shim` confere, guarda e responde sozinho; na
+thread do quadro, `mb_vr_rules::Follow` pega a tabela sem esperar e `Reader::step` diz o que saiu e que botões as regras pegaram
+(`Out::taken`), que os gestos padrão devem ignorar. `Out::wants` diz os botões que uma regra espera no lugar onde a mão está: enquanto
+isso o gatilho não deve chegar ao jogo nem pela metade, e o aperto que começou ali só volta a ser do jogo depois de solto. `Frame::playing`
+só é verdadeiro com o jogador a pé e no comando. `Rules::gesture` diz se um gesto padrão mudou. O quadro não aloca.
+
+**SDK e mock**: `SetRulesAsync`, `ClearRulesAsync` e `GetRulesAsync` em `session.Vr` (`setRules`, `clearRules` e `getRules` em Lua e
+TypeScript). Exemplos: `geral/10-RegrasNoVr`, `linguagens/13-RegrasNoVr-*` e `cyberpunk/02-MeusGestosNoVr`. No `mock`, o gesto padrão é `draw` (lateral no quadril saca
+e guarda a arma) e as ações são `weapon.draw` e `jump`; `/mb vr at <lugar> [left|right] [press|hold|move]` leva a mão a um lugar e
+aperta o lateral. `TODO(fase-7, comum)`: conferir o lugar `back` com pessoas no headset.

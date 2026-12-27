@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Parceira de rua",
+  "description": "A Judy aparece ao lado do jogador, cumprimenta, segue pela cidade e vai embora quando o projeto para.",
+  "sdkVersion": "0.1",
+  "tickMs": 100,
+  "session": ""
+}

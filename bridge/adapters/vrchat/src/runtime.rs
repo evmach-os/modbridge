@@ -764,6 +764,7 @@ impl Runtime {
             world: None,
             events,
             side: Side::Both as i32,
+            ..Default::default()
         };
         let sent = match self.link.as_mut() {
             Some(link) => link.send_snapshot(snapshot),

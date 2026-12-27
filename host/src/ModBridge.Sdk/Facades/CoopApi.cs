@@ -35,6 +35,14 @@ public sealed class CoopApi
         }
     }
 
+    /// <summary>Olha uma sala pelo convite, sem entrar e sem avisar o host: quem abriu, quantos estão e as regras.</summary>
+    public Task<CoopInviteInfo> PeekAsync(string invite, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.PeekAsync(new CoopPeekRequest { Invite = invite }, o), ct: ct);
+
+    /// <summary>O que <see cref="PeekAsync"/> mostra das regras (só o host; até 4 KiB, que o bridge não lê).</summary>
+    public Task<CoopRoom> DescribeAsync(ReadOnlyMemory<byte> rules, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.DescribeAsync(new CoopDescribeRequest { Rules = ByteString.CopyFrom(rules.Span) }, o), ct: ct);
+
     /// <summary>Responde a quem quer entrar (só o host).</summary>
     public Task<CoopRoom> ApproveAsync(uint peer, bool accept, string reason = "", CancellationToken ct = default) =>
         _client.InvokeAsync(o => _client.Raw.Coop.ApproveAsync(new CoopApproveRequest { Peer = peer, Accept = accept, Reason = reason }, o), ct: ct);
@@ -107,7 +115,8 @@ public sealed class CoopGameApi : SessionApi
                 or CoopRequest.ActionOneofCase.PuppetRemove or CoopRequest.ActionOneofCase.PuppetEquip
                 or CoopRequest.ActionOneofCase.PuppetAction or CoopRequest.ActionOneofCase.Door => CapabilityNames.CoopPuppet,
             CoopRequest.ActionOneofCase.Life or CoopRequest.ActionOneofCase.Guard or CoopRequest.ActionOneofCase.LootRead
-                or CoopRequest.ActionOneofCase.LootTake or CoopRequest.ActionOneofCase.LootLock => CapabilityNames.CoopCombat,
+                or CoopRequest.ActionOneofCase.LootTake or CoopRequest.ActionOneofCase.LootLock
+                or CoopRequest.ActionOneofCase.LootRemove or CoopRequest.ActionOneofCase.Experience => CapabilityNames.CoopCombat,
             _ => CapabilityNames.CoopPose,
         };
     }

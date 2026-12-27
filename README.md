@@ -22,7 +22,7 @@ its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The int
 | Skyrim Special Edition (Steam) | **implementado** (v0.4 a v0.6): SKSE64 + plugin próprio; o Studio instala o SKSE (com aceite) e o ModBridge, abre pelo SKSE e remove. **Não vai nos pacotes prontos:** [compile o plugin](games/skyrim/README.md) | [docs/jogos/skyrim](docs/jogos/skyrim/README.md) |
 | Baldur's Gate 3 | planejado – fase 9 (hoje: só input virtual e captura, sem shim) | [docs/jogos/bg3](docs/jogos/bg3/README.md) |
 | The Witcher 3 | planejado – fase 10 (idem) | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) |
-| Cyberpunk 2077 | planejado – fase 11 (idem) | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) |
+| Cyberpunk 2077 (só a versão 2.51) | **em desenvolvimento**: DLL própria, sem outros mods. Funciona no jogo real: ler o jogador e os NPCs; criar personagens, mandar andar, seguir, olhar, atacar e falar (legenda); teleportar, ler o inventário e sacar arma. O VR ainda está em teste | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) |
 | ModBridge Studio (IDE) + `ModBridge.exe` | **v0.2.0 verificado**: IDE com Monaco e Roslyn, bandeja, bridge supervisionado, "Jogos e mods", mídia (prints, clipes, replay) | [docs/STUDIO.md](docs/STUDIO.md) |
 | IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
 
@@ -123,10 +123,10 @@ Documentação técnica dos shims (para quem implementa): [games/README.md](game
 
 ```
 modbridge/
-├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto · coop.proto (fonte da verdade)
+├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto · coop.proto · vr.proto (fonte da verdade)
 ├── proto/motorllm/v1/         motorllm.proto (cópia exata do contrato do motor-llm, a IA local)
 ├── bridge/                    workspace Rust
-│   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer
+│   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer · mb-gesture · mb-vr-rules
 │   ├── adapters/              mock · minecraft · bg3 · witcher3 · cyberpunk
 │   └── bridge-app/            binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)
 ├── games/                     shims que rodam dentro de cada jogo (ver games/README.md)

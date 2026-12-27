@@ -23,6 +23,22 @@ pub struct Join {
     pub resume: Vec<u8>,
     #[prost(uint32, tag = "5")]
     pub protocol_minor: u32,
+    /// Só quer ver a sala: a resposta é um `Card` e a ligação acaba. Dentro do pedido de entrada para que uma versão antiga
+    /// responda com o motivo da recusa.
+    #[prost(bool, tag = "6")]
+    pub peek: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct Card {
+    #[prost(string, tag = "1")]
+    pub host_name: String,
+    #[prost(uint32, tag = "2")]
+    pub players: u32,
+    #[prost(uint32, tag = "3")]
+    pub max_players: u32,
+    #[prost(bytes = "vec", tag = "4")]
+    pub rules: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -51,6 +67,8 @@ pub struct Member {
 pub struct Roster {
     #[prost(message, repeated, tag = "1")]
     pub members: Vec<Member>,
+    #[prost(uint32, tag = "2")]
+    pub max_players: u32,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -63,7 +81,7 @@ pub struct Payload {
 
 #[derive(Clone, PartialEq, Message)]
 pub struct Envelope {
-    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5")]
+    #[prost(oneof = "Body", tags = "1, 2, 3, 4, 5, 6")]
     pub body: Option<Body>,
 }
 
@@ -80,6 +98,8 @@ pub enum Body {
     /// Recusado, expulso ou sala encerrada: o motivo, para mostrar.
     #[prost(string, tag = "5")]
     Bye(String),
+    #[prost(message, tag = "6")]
+    Card(Card),
 }
 
 pub async fn write(out: &mut quinn::SendStream, body: Body) -> Result<(), PeerError> {

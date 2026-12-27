@@ -1,0 +1,417 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using Google.Protobuf;
+using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
+using Xunit;
+
+namespace ModBridge.Coop.Tests;
+
+/// <summary>Uma partida inteira com jogos e sala de mentira: host (1), Bia (2) e Caio (3).</summary>
+public sealed class PlayTests
+{
+    [Fact]
+    public async Task First_TheOthersLoseTheItem_AndTheQuestItemStaysWithTheHost()
+    {
+        await using var party = await Party.OpenAsync(new() { Loot = LootShare.First });
+        party.Loot("arca", new("rifle", "Rifle", 1), new("ouro", "Ouro", 90, Money: true), new("chip", "Chip", 1, Quest: true));
+        await party.Until(() => party[2].Did(r => r.LootLock?.EntityId == "arca"), "a arca travada");
+
+        party[2].Open("arca");
+        await party.Until(() => party[2].Got("rifle") == 1, "Bia com o rifle");
+        await party.Until(() => party[1].Removed("rifle") && party[3].Removed("rifle"), "o rifle fora dos outros jogos");
+        Assert.False(party[2].Removed("rifle"));
+        Assert.Equal(90, party[2].Got("ouro"));
+
+        party[3].Open("arca");
+        party[1].Open("arca");
+        await party.Until(() => party[3].Got("ouro") == 90 && party[1].Got("ouro") == 90, "o dinheiro de cada um");
+        Assert.Equal((0, 0), (party[3].Got("rifle"), party[1].Got("rifle")));
+        Assert.Equal((1, 0, 0), (party[1].Got("chip"), party[2].Got("chip"), party[3].Got("chip")));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task GuestQuestItem_FollowsWhatTheGameDeclares(bool declared, int received)
+    {
+        await using var party = await Party.OpenAsync(new(), new(SingleLoot: true, Experience: true, GuestQuestItems: declared));
+        party.Loot("arca", new LootItem("rifle", "Rifle", 1), new LootItem("chip", "Chip", 1, Quest: true));
+        party[2].Contents["arca"] = [new("rifle", "Rifle", 1), new("carta", "Carta", 1, Quest: true)];
+        await party.Until(() => party[2].Did(r => r.LootLock?.EntityId == "arca"), "a arca travada");
+
+        party[2].Open("arca");
+        await party.Until(() => party[2].Got("rifle") == 1, "Bia com o rifle");
+        Assert.Equal((received, 0), (party[2].Got("carta"), party[2].Got("chip")));
+        party[1].Open("arca");
+        await party.Until(() => party[1].Got("chip") == 1, "o item de missão do host");
+    }
+
+    [Fact]
+    public async Task QuestChest_IsOnlyTheHosts()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party.Loot("arca", new LootItem("rifle", "Rifle", 1));
+        foreach (var game in party.Games)
+        {
+            game.Objects.Single().Extra["quest"] = Value.From(true);
+        }
+
+        await party.Until(() => party[2].Did(r => r.LootLock is { EntityId: "arca", Enabled: true }), "a arca travada na Bia");
+        await party.Until(() => party[2].Notices.Any(t => t == "J1 está na sala."), "quem está na sala");
+        party[2].Open("arca");
+        await party.Until(() => party[2].Notices.Any(t => t.StartsWith("Isto é de uma missão", StringComparison.Ordinal)), "o aviso");
+        Assert.Equal(0, party[2].Got("rifle"));
+        Assert.False(party[2].Did(r => r.LootLock is { EntityId: "arca", Enabled: false }));
+        Assert.False(party[1].Did(r => r.LootLock?.EntityId == "arca"), "no host, a missão segue como sempre");
+    }
+
+    [Fact]
+    public async Task RuleTheGameCannotKeep_GoesBackToTheDefault()
+    {
+        await using var party = await Party.OpenAsync(new() { Loot = LootShare.Raffle, Money = MoneyShare.First, Xp = XpShare.Killer }, new());
+        await party.Until(() => party.Card?.About is not null, "o convite");
+        Assert.Equal((new CoopOptions(), "jogo", "2.5", "1.2.3"), (party.Card!.Options, party.Card.About!.Game, party.Card.About.GameVersion, party.Card.About.ModBridge));
+        party.Plays[0].SetOptions(new() { Loot = LootShare.First, Money = MoneyShare.Split });
+        await party.Until(() => party.Plays.All(p => p.View.Options == new CoopOptions { Money = MoneyShare.Split }), "só a regra que vale");
+    }
+
+    [Fact]
+    public async Task Raffle_EachItemGoesToOnePerson()
+    {
+        await using var party = await Party.OpenAsync(new() { Loot = LootShare.Raffle });
+        party.Loot("arca", [.. Enumerable.Range(0, 12).Select(n => new LootItem($"item{n}", $"Item {n}", 1))]);
+        foreach (var peer in new uint[] { 1, 2, 3 })
+        {
+            await party.Until(() => party[peer].Did(r => r.LootLock?.EntityId == "arca"), "a arca travada");
+            party[peer].Open("arca");
+        }
+
+        await party.Until(() => Enumerable.Range(0, 12).All(n => party.Games.Sum(g => g.Got($"item{n}")) == 1), "tudo entregue uma vez");
+        await party.Until(() => party[3].Notices.Any(t => t.StartsWith("Sorteio em Arca", StringComparison.Ordinal)), "o aviso do sorteio");
+    }
+
+    [Theory]
+    [InlineData(XpShare.Fighters)]
+    [InlineData(XpShare.Killer)]
+    public async Task Xp_GoesToWhoTheRuleSays(XpShare rule)
+    {
+        await using var party = await Party.OpenAsync(new() { Xp = rule });
+        var enemy = party.Enemy("lobo", experience: 120);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o inimigo ligado na Bia");
+
+        // O host bate, a Bia dá o último golpe e o Caio só olha.
+        party[1].Emit(EventTypes.EntityDamaged, "lobo", "jogador");
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        party[2].Emit(EventTypes.CoopHit, "lobo", "jogador", ("amount", 25.0), ("cause", "attack"));
+        await party.Until(() => party[1].Did(r => r.Life?.EntityId == "lobo" && r.Life.Damage > 0), "o golpe da Bia no host");
+        (enemy.Alive, enemy.Health) = (false, 0);
+
+        await party.Until(() => party[2].Did(r => r.Experience?.Amount == 120), "a experiência da Bia");
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal(rule == XpShare.Fighters, party[1].Did(r => r.Experience is not null));
+        Assert.False(party[3].Did(r => r.Experience is not null));
+        Assert.Equal(1, party[2].Requests.Count(r => r.Experience is not null));
+        Assert.Equal("lobo", party[2].Requests.First(r => r.Experience is not null).Experience.EntityId);
+    }
+
+    [Theory]
+    [InlineData("0x01", "0x01")]
+    [InlineData("", "lobo")]
+    public async Task EnemyTheGuestLacks_IsMadeFromItsRecord_OrItsType(string record, string made)
+    {
+        await using var party = await Party.OpenAsync(new());
+        var enemy = party.Enemy("lobo", experience: 0, guests: false);
+        enemy.Extra["record"] = Value.From(record);
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Base == made), "a cópia do inimigo");
+    }
+
+    [Theory]
+    [InlineData("0x01", 0, true)]
+    [InlineData("0x02", 0, false)]
+    [InlineData("0x01", 100, false)]
+    public async Task EnemyMadeInTheGame_IsTheSameOnlyWithTheSameRecord_AndNear(string record, double awayM, bool same)
+    {
+        await using var party = await Party.OpenAsync(new());
+        party.Enemy("lobo", experience: 0, set: (e, isHost) =>
+        {
+            e.Extra["dynamic"] = Value.From(true);
+            e.Extra["record"] = Value.From(isHost ? "0x01" : record);
+            e.Position = new Vec3(e.Position.X + (isHost ? 0 : awayM), e.Position.Y, e.Position.Z);
+        });
+        await party.Until(() => party[2].Did(r => r.PuppetBind is not null || r.PuppetSpawn?.Base == "0x01"), "o inimigo na Bia");
+        Assert.Equal(same, party[2].Did(r => r.PuppetBind?.EntityId == "lobo"));
+    }
+
+    [Fact]
+    public async Task Xp_IsLeftToTheGame_WhenItDoesNotInform()
+    {
+        await using var party = await Party.OpenAsync(new());
+        var enemy = party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "o inimigo na sala");
+        party[1].Emit(EventTypes.EntityDamaged, "lobo", "jogador");
+        (enemy.Alive, enemy.Health) = (false, 0);
+        await party.Until(() => party[1].Did(r => r.LootRead?.EntityId == "lobo"), "a morte vista");
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(party.Games, g => g.Did(r => r.Experience is not null));
+    }
+
+    [Fact]
+    public async Task Rules_AreInTheInvite_AndAChangeReachesEveryone()
+    {
+        await using var party = await Party.OpenAsync(new() { Loot = LootShare.Raffle });
+        await party.Until(() => party.Card?.Options?.Loot == LootShare.Raffle, "as regras no convite");
+        await party.Until(() => party.Plays.All(p => p.View.Options.Loot == LootShare.Raffle), "as regras em todos");
+        Assert.DoesNotContain(party[2].Notices, t => t.Contains("mudou as regras", StringComparison.Ordinal));
+
+        party.Plays[1].SetOptions(new() { FriendlyFire = true }); // convidado não manda
+        party.Plays[0].SetOptions(new() { Loot = LootShare.First, Xp = XpShare.Killer });
+        await party.Until(() => party.Card?.Options is { Loot: LootShare.First, Xp: XpShare.Killer }, "as regras novas no convite");
+        await party.Until(() => party.Plays.All(p => p.View.Options is { Loot: LootShare.First, FriendlyFire: false }), "as regras novas em todos");
+        await party.Until(() => party[2].Notices.Any(t => t.Contains("mudou as regras", StringComparison.Ordinal)), "o aviso");
+    }
+
+    [Fact]
+    public async Task Hands_AreToldToEveryone_AndDoNotRemakeThePuppet()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party[2].Hands = true;
+        await party.Until(() => party.Plays.All(p => p.View.Players.Single(x => x.Id == 2).Hands), "todos sabem que a Bia tem mãos");
+        Assert.All(party.Plays, p => Assert.False(p.View.Players.Single(x => x.Id == 3).Hands));
+        await party.Until(() => party[1].Did(r => r.PuppetSpawn?.Key == CoopKeys.Player(2)), "o boneco da Bia");
+        var spawned = party[1].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Player(2));
+
+        party[2].Hands = false; // tirou o headset
+        await party.Until(() => party.Plays.All(p => !p.View.Players.Single(x => x.Id == 2).Hands), "todos sabem que não tem mais");
+        Assert.Equal(spawned, party[1].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Player(2)));
+    }
+
+    private sealed class Party : IAsyncDisposable
+    {
+        private readonly List<Channel<CoopUpdate>> _inbox = [];
+        private readonly Dictionary<string, EntityState> _enemies = [];
+
+        public List<Game> Games { get; } = [];
+
+        public List<CoopPlay> Plays { get; } = [];
+
+        public CoopRoomCard? Card { get; private set; }
+
+        public Game this[uint peer] => Games[(int)peer - 1];
+
+        public static async Task<Party> OpenAsync(CoopOptions options, CoopSupport? support = null)
+        {
+            var party = new Party();
+            for (uint peer = 1; peer <= 3; peer++)
+            {
+                party.Games.Add(new Game { About = new("jogo", "2.5", "1.2.3", support ?? new(true, true)) });
+                party._inbox.Add(Channel.CreateUnbounded<CoopUpdate>());
+                var me = new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" };
+                party.Plays.Add(new CoopPlay(party[peer], new Link(party, peer), Room(peer), me, options));
+                party._inbox[^1].Writer.TryWrite(new CoopUpdate { Room = Room(peer) });
+            }
+
+            party.Plays.ForEach(p => p.Start());
+            await party.Until(() => party.Plays.All(p => p.View.InRegion || p.IsHost), "todos na região do host");
+            return party;
+        }
+
+        public void Loot(string id, params LootItem[] items)
+        {
+            foreach (var game in Games)
+            {
+                // Item de missão é do save de cada um: aqui só o host tem.
+                game.Contents[id] = game == Games[0] ? items : [.. items.Where(i => !i.Quest)];
+                var chest = new WorldObject { Id = id, Kind = ObjectKinds.Container, Name = "Arca", Position = new Vec3(2, 0, 0) };
+                chest.Extra["owned"] = Value.From(false);
+                chest.Extra["storage"] = Value.From(false);
+                game.Objects.Add(chest);
+            }
+        }
+
+        public EntityState Enemy(string id, double experience, bool guests = true, Action<EntityState, bool>? set = null)
+        {
+            EntityState? host = null;
+            foreach (var game in guests ? Games : Games.Take(1))
+            {
+                var e = new EntityState { Ref = new EntityRef { Id = id }, Type = "lobo", Name = "Lobo", Position = new Vec3(3, 0, 0), Health = 100, MaxHealth = 100, Alive = true, World = "mapa" };
+                e.Tags.Add("hostile");
+                if (experience > 0)
+                {
+                    e.Extra["experience"] = Value.From(experience);
+                }
+
+                set?.Invoke(e, host is null);
+                host ??= e;
+                game.Npcs.Add(e);
+            }
+
+            return host!;
+        }
+
+        public async Task Until(Func<bool> done, string what)
+        {
+            for (var i = 0; i < 1000; i++)
+            {
+                if (done())
+                {
+                    return;
+                }
+
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Fail($"não aconteceu: {what}. {string.Join(" | ", Plays.Select(p => p.View.Problem))}");
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var play in Plays)
+            {
+                await play.DisposeAsync();
+            }
+        }
+
+        private static CoopRoom Room(uint self)
+        {
+            var room = new CoopRoom { Role = self == 1 ? CoopRole.Host : CoopRole.Guest, SelfPeer = self, MaxPlayers = 8 };
+            room.Peers.AddRange(Enumerable.Range(1, 3).Select(n => new CoopPeer { Id = (uint)n, Name = $"J{n}", Self = n == self, Ready = true }));
+            return room;
+        }
+
+        private sealed class Link(Party party, uint self) : ICoopLink
+        {
+            public Task SendAsync(uint peer, string topic, ReadOnlyMemory<byte> data, CancellationToken ct)
+            {
+                Assert.True(self == 1 || peer == 1, "convidado só fala com o host");
+                foreach (var to in Enumerable.Range(1, 3).Where(n => n != self && (peer == 0 || n == peer)))
+                {
+                    party._inbox[to - 1].Writer.TryWrite(new CoopUpdate { Message = new CoopMessage { Peer = self, Topic = topic, Data = ByteString.CopyFrom(data.Span) } });
+                }
+
+                return Task.CompletedTask;
+            }
+
+            public IAsyncEnumerable<CoopUpdate> WatchAsync(CancellationToken ct) => party._inbox[(int)self - 1].Reader.ReadAllAsync(ct);
+
+            public Task DescribeAsync(ReadOnlyMemory<byte> rules, CancellationToken ct)
+            {
+                Assert.Equal(1u, self);
+                party.Card = CoopRoomCard.Read(new CoopInviteInfo { Rules = ByteString.CopyFrom(rules.Span) });
+                return Task.CompletedTask;
+            }
+
+            public Task ApproveAsync(uint peer, bool accept, CancellationToken ct) => Task.CompletedTask;
+
+            public Task KickAsync(uint peer, CancellationToken ct) => Task.CompletedTask;
+
+            public Task LeaveAsync(CancellationToken ct) => Task.CompletedTask;
+        }
+    }
+
+    private sealed class Game : ICoopGame
+    {
+        public required CoopAbout About { get; init; }
+
+        private readonly Channel<GameEvent> _events = Channel.CreateUnbounded<GameEvent>();
+
+        public ConcurrentQueue<CoopRequest> Requests { get; } = [];
+
+        public ConcurrentQueue<string> Notices { get; } = [];
+
+        public ConcurrentBag<EntityState> Npcs { get; } = [];
+
+        public ConcurrentBag<WorldObject> Objects { get; } = [];
+
+        public ConcurrentDictionary<string, LootItem[]> Contents { get; } = [];
+
+        public volatile bool Hands;
+
+        public bool Did(Func<CoopRequest, bool> what) => Requests.Any(what);
+
+        public int Got(string item) => Requests.Where(r => r.LootTake is not null).SelectMany(r => r.LootTake.Items).Where(i => i.Id == item).Sum(i => i.Count);
+
+        public bool Removed(string item) => Did(r => r.LootRemove?.Items.Any(i => i.Id == item) == true);
+
+        public void Open(string id) => Emit(EventTypes.CoopLootRequested, "jogador", id);
+
+        public void Emit(string type, string source, string target, params (string Key, object Value)[] data)
+        {
+            var e = new Event { Type = type, Source = new EntityRef { Id = source }, Target = new EntityRef { Id = target } };
+            foreach (var (key, value) in data)
+            {
+                e.Data[key] = Value.From(value);
+            }
+
+            _events.Writer.TryWrite(new GameEvent(e));
+        }
+
+        public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct)
+        {
+            Requests.Enqueue(request.Clone());
+            var reply = new CommandReply();
+            if (request.PuppetSpawn is { } spawn)
+            {
+                reply.Data["entity_id"] = Value.From($"boneco-{spawn.Key}");
+            }
+            else if (request.LootRead is { } read)
+            {
+                var list = new ValueList();
+                foreach (var item in Contents.GetValueOrDefault(read.EntityId) ?? [])
+                {
+                    var map = new ValueMap();
+                    map.Fields["id"] = Value.From(item.Id);
+                    map.Fields["name"] = Value.From(item.Name);
+                    map.Fields["count"] = Value.From(item.Count);
+                    map.Fields["quest"] = Value.From(item.Quest);
+                    map.Fields["money"] = Value.From(item.Money);
+                    list.Values.Add(new Value { MapValue = map });
+                }
+
+                reply.Data["items"] = new Value { ListValue = list };
+            }
+
+            return Task.FromResult(reply);
+        }
+
+        public Task<EntityState> PlayerAsync(CancellationToken ct) => Task.FromResult(new EntityState
+        {
+            Ref = new EntityRef { Id = "jogador" }, Position = new Vec3(0, 0, 0), World = "mapa", Health = 100, MaxHealth = 100, Alive = true,
+        });
+
+        public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([.. Npcs]);
+
+        public Task<IReadOnlyList<EntityState>> CompanionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([]);
+
+        public Task<IReadOnlyList<WorldObject>> LootablesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<WorldObject>>([.. Objects]);
+
+        public Task<WorldState> WorldAsync(CancellationToken ct) => Task.FromResult(new WorldState { World = "mapa", DayLengthMs = 86_400_000 });
+
+        public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) => Task.CompletedTask;
+
+        public Task SetWeatherAsync(string weather, CancellationToken ct) => Task.CompletedTask;
+
+        public Task TeleportAsync(string? entityId, Vec3 position, float yaw, string world, CancellationToken ct) => Task.CompletedTask;
+
+        public Task DespawnAsync(string entityId, CancellationToken ct) => Task.CompletedTask;
+
+        public Task NoticeAsync(string text, CancellationToken ct)
+        {
+            Notices.Enqueue(text);
+            return Task.CompletedTask;
+        }
+
+        public Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<bool> HasHandsAsync(CancellationToken ct) => Task.FromResult(Hands);
+
+        public async IAsyncEnumerable<GameEvent> EventsAsync([EnumeratorCancellation] CancellationToken ct)
+        {
+            await foreach (var e in _events.Reader.ReadAllAsync(ct))
+            {
+                yield return e;
+            }
+        }
+    }
+}

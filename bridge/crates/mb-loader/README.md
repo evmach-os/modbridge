@@ -1,55 +1,59 @@
 # mb-loader — carregador próprio (BG3, Witcher 3, Cyberpunk)
 
-Estado: **esqueleto** (fase 0). `TODO(fase-8, comum)`.
-
-Nos três jogos sem mod loader oficial para código nativo, o ModBridge entra no processo com
-**código 100 % próprio**. Não usamos Script Extender, RED4ext, red4ext-rs, redscript, Cyber
-Engine Tweaks nem qualquer outro extender ou biblioteca de modding de terceiros. Este crate
-reúne o que os três jogos têm em comum.
-
-## Como funciona
+Nos jogos sem mod loader oficial para código nativo, o ModBridge entra no processo com **código 100 % próprio**. Não
+usamos Script Extender, RED4ext, red4ext-rs, redscript, Cyber Engine Tweaks nem qualquer outro extender ou biblioteca de
+modding de terceiros. Este crate reúne o que os jogos têm em comum e não conhece nenhum deles.
 
 ```
-jogo.exe ──carrega──▶ version.dll (nossa proxy) ──repassa──▶ C:\Windows\System32\version.dll
+jogo.exe ──carrega──▶ hid.dll (nossa proxy, mb-proxy) ──repassa──▶ System32\hid.dll
                               │
-                              └─ thread própria ──▶ modbridge_<jogo>.dll (shim + adaptador)
-                                                        ├─ pattern scan (assinaturas)
-                                                        ├─ hooks próprios (tick, eventos)
+                              └─ thread própria ──▶ modbridge_<jogo>.dll
+                                                        ├─ busca por assinaturas
+                                                        ├─ ganchos próprios
                                                         └─ Game Link ──▶ bridge
 ```
 
-1. **Proxy DLL própria** (`proxy`): uma DLL com o nome de uma DLL do sistema que o jogo
-   carrega da própria pasta — `version.dll`, `dxgi.dll` ou `winmm.dll`. Ela carrega a DLL
-   verdadeira de `System32`, repassa todas as exportações (exportações encaminhadas no
-   `.def`, geradas por `ProxyTarget::forwarding_def`) e, fora do loader lock, inicia uma
-   thread que carrega a DLL do ModBridge.
-2. **Assinaturas em vez de offsets fixos** (`pattern_scan`): funções e estruturas do jogo
-   são localizadas por sequências de bytes com curingas (`"48 8B 05 ?? ?? ?? ?? 48 85 C0"`)
-   na seção de código, com resolução de endereços relativos a RIP. Atualizações pequenas
-   do jogo mudam endereços, mas raramente mudam essas sequências. **Já implementado e
-   testado.**
-3. **Hooks próprios** (`hooks`): desvio inline x86-64 escrito por nós (bytes originais
-   salvos, `jmp` para o nosso código, trampolim com as instruções copiadas) para entrar no
-   laço de atualização do jogo (aplicar comandos no tick, coletar snapshots) e em funções
-   de evento. A resolução do endereço por assinatura já funciona; a instalação é
-   `TODO(fase-8, comum)`.
+| Módulo | O que faz | Estado |
+| --- | --- | --- |
+| `pattern_scan` | Acha funções por sequência de bytes com curingas | pronto |
+| `hooks` | Gancho inline x86-64 e gancho de tabela virtual (D3D12/DXGI) | pronto, testado fora do jogo |
+| `reloc` | Copia o começo de uma função para outro endereço (decodificador `iced-x86`, MIT) | pronto |
+| `pe` | Exports, imports e versão de um executável ou DLL | pronto |
+| `proxy` | Dados da proxy ([mb-proxy](../mb-proxy/README.md)) e aviso de proxies de outros mods | pronto |
+| `filelog` | `modbridge.log` ao lado do jogo | pronto |
 
-## Uso por jogo
+## Ganchos
 
-| Jogo | O que a DLL faz depois de carregada |
-| --- | --- |
-| Baldur's Gate 3 | conecta ao Osiris e às estruturas de entidade (`TODO(fase-9, bg3)`) |
-| The Witcher 3 | expõe funções nativas ao nosso WitcherScript (`TODO(fase-10, witcher3)`) |
-| Cyberpunk 2077 | localiza o registro de tipos do RTTI da REDengine 4 (`TODO(fase-11, cyberpunk)`) |
+```rust
+static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
-Os adaptadores Rust desses jogos (`bridge/adapters/bg3`, `witcher3`, `cyberpunk`) serão
-compilados **dentro** dessa DLL: lá ela é ao mesmo tempo o shim e o adaptador.
+let mut hook = unsafe { InlineHook::new(alvo, desvio as *const () as usize)? }; // analisa, não altera nada
+ORIGINAL.store(hook.trampoline(), SeqCst);                                       // antes de instalar
+unsafe { hook.install()? };                                                      // `drop` ou `uninstall` remove
+```
+
+- **Recusa em vez de arriscar.** Função curta demais, salto para o meio do trecho trocado, instrução inválida ou dado
+  fora do alcance: erro na análise, sem escrever nada.
+- **`HookError::Busy` é passageiro:** alguma thread voltaria para o meio do trecho. Tentar de novo em alguns ms.
+- **Outro mod na mesma função:** instalar por cima funciona; remover fora de ordem é recusado (`HookError::Changed`).
+- **A DLL dos desvios nunca pode ser descarregada.** A página do trampolim (4 KB por gancho) também fica para sempre.
+- **Limites conhecidos:** exceções que atravessem uma chamada copiada do começo da função não são tratadas; saltos vindos
+  de *outra* função para o meio do trecho não são detectados.
+
+## Escolher a proxy de um jogo
+
+Só lê a pasta; não altera nada:
+
+```powershell
+cargo run -p mb-loader --example inspecionar -- "<pasta do jogo>\Jogo.exe"
+```
+
+Mostra a versão, as proxies de outros mods e quais DLLs importadas estão livres.
+
+## Testes
+
+`cargo test -p mb-loader -- --nocapture`. Inclui instalar e remover 1.000 vezes com 8 threads chamando a função.
 
 ## TODOs
 
-- `TODO(fase-8, comum)`: crate `cdylib` da proxy (exportações repassadas + thread de
-  inicialização + verificação da DLL do ModBridge).
-- `TODO(fase-8, comum)`: hook inline x86-64 (decodificador de tamanho de instrução,
-  trampolim, `VirtualProtect`, `FlushInstructionCache`, threads suspensas durante a escrita).
-- `TODO(fase-8, comum)`: leitura da seção `.text` do módulo carregado (cabeçalhos PE) para
-  alimentar o pattern scan em memória.
+- `TODO(fase-8, comum)`: leitura da seção `.text` do módulo carregado para alimentar a busca em memória.

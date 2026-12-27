@@ -9,6 +9,7 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | --- | --- | --- |
 | Silero VAD (`bridge/crates/mb-media/assets/silero-vad`) | <https://github.com/snakers4/silero-vad> | MIT ([texto](bridge/crates/mb-media/assets/silero-vad/LICENSE)) |
 | Fala de teste (`bridge/crates/mb-media/assets/teste-fala`) | FLEURS pt_br, Google: <https://huggingface.co/datasets/google/fleurs>. Convertida para PCM de 16 bits. Só nos testes | CC BY 4.0 |
+| Loader OpenXR 1.1.65 (`bridge/crates/mb-vr/vendor/openxr-loader`), com o JsonCpp | <https://github.com/KhronosGroup/OpenXR-SDK> | Apache-2.0 ou MIT ([textos](bridge/crates/mb-vr/vendor/openxr-loader/LICENSES)); JsonCpp: domínio público ou MIT |
 | Gradle Wrapper (`games/minecraft/gradle/wrapper`) | <https://gradle.org> | Apache-2.0 |
 
 ## No programa distribuído
@@ -25,6 +26,9 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | gRPC para .NET e Protocol Buffers (Google e autores do gRPC) | comunicação | Apache-2.0 e BSD de 3 cláusulas |
 | protobuf-java (Google) | mod do Minecraft | BSD de 3 cláusulas |
 | ViGEmBus (Nefarius Software Solutions) | driver do controle virtual, instalado só com o seu aceite | BSD de 3 cláusulas |
+| Loader OpenXR (Khronos) e JsonCpp | VR | Apache-2.0 ou MIT; domínio público ou MIT |
+| [Streamline](https://github.com/NVIDIA-RTX/Streamline), (c) 2022-2023 NVIDIA, e [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), (c) 2026 AMD | VR: formatos usados para pausar a geração de quadros; nenhum código nem DLL deles vai junto | MIT |
+| [cyberpunk-vr-port](https://github.com/dariulone/cyberpunk-vr-port), (c) 2026 dariulone | VR do Cyberpunk: onde ficam pontos do motor e como chamar funções dele; o código é nosso | MIT |
 | Bibliotecas Rust | bridge | [LICENCAS-DEPENDENCIAS.txt](LICENCAS-DEPENDENCIAS.txt) |
 
 O pacote completo inclui também o [motor-llm](https://github.com/evmach-os/motor-llm), com os avisos dele.

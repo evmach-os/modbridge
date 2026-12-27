@@ -120,6 +120,7 @@ void Tick(bool full)
 {
 	Runtime& rt = Runtime::Get();
 	if (!game::InWorld()) return;
+	const int64_t startedUs = EpochUs();
 	if (full) Reset();
 
 	PlayerCharacter* player = game::Player();
@@ -198,7 +199,10 @@ void Tick(bool full)
 		g_lastHour = hour;
 	}
 
-	if (!full && entities.empty() && removed.empty() && worldJson.is_null()) return;
+	if (!full && entities.empty() && removed.empty() && worldJson.is_null()) {
+		rt.shim.StateUnchanged(startedUs);
+		return;
+	}
 
 	double days = game::GlobalValue(game::kGlobal_GameDaysPassed);
 	json snap = {
@@ -209,7 +213,13 @@ void Tick(bool full)
 		{"side", "SIDE_BOTH"},
 	};
 	if (!worldJson.is_null()) snap["world"] = worldJson;
+	// O envio também roda na thread do jogo, mas só se sabe quanto custou depois: entra o do estado anterior.
+	static int64_t s_lastSendUs = 0;
+	const int64_t sendUs = EpochUs();
+	snap["capturedUs"] = std::to_string(startedUs);
+	snap["captureCostUs"] = std::max<int64_t>(0, sendUs - startedUs + s_lastSendUs);
 	rt.shim.SendSnapshot(snap);
+	s_lastSendUs = EpochUs() - sendUs;
 }
 
 }  // namespace mb::snapshot
