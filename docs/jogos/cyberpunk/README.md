@@ -58,8 +58,7 @@ Guias gerais (valem aqui):
 
 ## Como a DLL funciona
 
-- **Proxy DLL própria** em `bin\x64\` (candidatas `version.dll`, `winmm.dll`, `dxgi.dll`, ou
-  encadeada com outros carregadores), com o `mb-loader` comum da fase 8.
+- **Proxy DLL própria** (`hid.dll`) em `bin\x64\`, que carrega a `modbridge_cyberpunk.dll`.
 - **Só a DLL, via RTTI da REDengine 4:** achando o registro de tipos, classes, propriedades e
   funções são resolvidas **por nome**. A lógica dos scripts oficiais do jogo é chamada pelo RTTI;
   nenhum script novo é compilado e não há arquivos de conteúdo.
@@ -70,7 +69,7 @@ Guias gerais (valem aqui):
 
 Detalhes e tabela de capacidades: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md)
 e [games/cyberpunk/docs/rtti-notes.md](../../../games/cyberpunk/docs/rtti-notes.md). Fase e
-critérios: [ROADMAP.md](../../ROADMAP.md#fase-10--cyberpunk-2077).
+critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
 
 ## O que testar primeiro
 
@@ -87,7 +86,7 @@ critérios: [ROADMAP.md](../../ROADMAP.md#fase-10--cyberpunk-2077).
 
 ## Exemplos
 
-`01-ParceiraDeRua` chama a Judy para andar com você. Ele e os exemplos gerais que servem aqui estão em
+`01-ParceiraDeRua` chama a Judy para andar com você. `02-MeusGestosNoVr` desliga, troca e cria gestos das mãos no VR. Eles e os exemplos gerais que servem aqui estão em
 [`host/examples/cyberpunk/LEIAME.md`](../../../host/examples/cyberpunk/LEIAME.md).
 
 ## Problemas comuns

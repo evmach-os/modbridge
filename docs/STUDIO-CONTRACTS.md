@@ -501,7 +501,7 @@ Organizados por grupo (`host/examples/<grupo>/<exemplo>`; id na galeria = `"<gru
   (movimentação, NPC, pensamento/reação) + 2 complexos (segundo player/companheiro; ação-reação do
   player principal)**, usando IDs e regras do jogo mas só pelo SDK; também rodam contra o mock sem
   lançar erros; o `LEIAME.md` termina com "Compatível com outros jogos: sim/não (motivo)". Hoje:
-  `minecraft/` e `vrchat/`; `bg3/`, `witcher3/`, `cyberpunk/` só com o LEIAME até existirem os shims.
+  `minecraft/`, `vrchat/` e `cyberpunk/`; `bg3/` e `witcher3/` só com o LEIAME até existirem os shims.
 - `midia/` — ferramentas de mídia (§15 do CONTRACTS): `01-Prints`, `02-ClipesDeAudio`,
   `03-ReplayDeMomentos`.
 - `ia/` — **IA local** (motor-llm; galeria "IA local", depois de Mídia; guia em [IA.md](IA.md), contrato em

@@ -36,7 +36,7 @@ O que precisa estar coberto:
 
 | Área | Casos mínimos |
 | --- | --- |
-| Roteamento | O adaptador `minecraft` manda `set_movement`, `look`, `jump`, `use_item`, `attack`, `chat` para o link cliente e o resto para o servidor; lado ausente → `UNAVAILABLE`; stubs (`bg3`, `witcher3`, `cyberpunk`) com zero capacidades |
+| Roteamento | O adaptador `minecraft` manda `set_movement`, `look`, `jump`, `use_item`, `attack`, `chat` para o link cliente e o resto para o servidor; lado ausente → `UNAVAILABLE`; stubs (`bg3`, `witcher3`) com zero capacidades |
 | Capacidades | União das capacidades dos links + `input.*`/`media.*` do bridge; comando sem capacidade → `UNIMPLEMENTED` sem chegar ao link; `GetPerception` aceita `perception.vision` **ou** `perception.hearing`; capacidades somem quando o link cai |
 | Sessões | (`game`, `instance_id`) iguais → mesma sessão, novo link; IDs `"<game>-<n>"`; `session` vazio com 0 ou 2+ sessões → `FAILED_PRECONDITION`; sessão inexistente → `NOT_FOUND`; sessão fecha com o último link |
 | Correlação de `request_id` | Resultados fora de ordem chegam à requisição certa; timeout → `DEADLINE_EXCEEDED`; resultado atrasado é descartado; link caído com pendências → `UNAVAILABLE` |

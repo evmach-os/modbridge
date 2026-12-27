@@ -554,7 +554,8 @@ A galeria de exemplos abre uma **cópia** do exemplo numa pasta que você escolh
 | `host/examples/vrchat/` | Específicos do VRChat (OSC): ver [docs/jogos/vrchat](jogos/vrchat/README.md#exemplos). |
 | `host/examples/midia/` | Ferramentas de mídia do bridge (prints, clipes, replay): ver [MIDIA.md](MIDIA.md). |
 | `host/examples/ia/` | **IA local** (motor-llm): visão, NPC que conversa, decisões tipadas e cérebros; rodam com e sem o motor. Ver [IA.md](IA.md#13-exemplos). |
-| `host/examples/bg3/`, `witcher3/`, `cyberpunk/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
+| `host/examples/cyberpunk/` | Parceira de rua e gestos das mãos no VR. |
+| `host/examples/bg3/`, `witcher3/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
 
 Cada exemplo de jogo termina o `LEIAME.md` com `Compatível com outros jogos: sim/não (motivo)`.
 
@@ -665,7 +666,7 @@ Para voltar ao padrão, feche o Studio e apague o `studio.json`.
 | Build falha com mensagem sobre o Monaco | Sem internet no primeiro build ou hash diferente | Tente de novo com rede; o pacote fica em cache em `obj/` |
 | Cyberpunk: "O jogo foi atualizado" | O ModBridge só conhece a versão 2.51 | O jogo abre normal, sem ModBridge nem VR. Espere uma versão nova do ModBridge |
 | Cyberpunk: um arquivo com o nome do nosso já está na pasta | Outro mod usa `hid.dll` | Remova o outro mod primeiro; o ModBridge não troca arquivo dos outros |
-| Cyberpunk: "Ligou sem o VR" | Headset desligado ou programa de VR fechado | O motivo está ao lado. Ligue o headset e abra o jogo de novo |
+| Cyberpunk: "Ligou sem o VR" | Headset desligado ou programa de VR fechado | O motivo está ao lado. Ligue o headset: o VR tenta de novo sozinho. Se não ligar, aperte **F8 + V** no jogo |
 | "Bridge indisponível" | Bridge fechado ou em outro endereço | Abra o bridge; confira o endereço nas configurações ([COMO-RODAR.md §16](COMO-RODAR.md#16-solução-de-problemas)) |
 | Nenhuma sessão na lista | Jogo não conectou (ou o bridge está sem `--mock`) | `modbridge status`; para testar sem jogo, bridge com `--mock` |
 | Comando falha com `UNIMPLEMENTED` | O jogo da sessão não tem a capacidade | Confira as capacidades da sessão e use `Capabilities.Has(...)` |

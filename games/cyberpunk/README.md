@@ -52,7 +52,7 @@ O Cyberpunk é o último jogo porque é o que mais exige engenharia reversa.
 | Executável | `<jogo>\bin\x64\Cyberpunk2077.exe` |
 | Proxy | `hid.dll` ([mb-proxy](../../bridge/crates/mb-proxy/README.md)). O executável 2.51 a importa, o Windows a procura primeiro na pasta do jogo, e nenhum carregador conhecido usa esse nome (`version.dll`: Ultimate ASI Loader; `winmm.dll`: RED4ext; `dxgi.dll`: ReShade) |
 | DLL do jogo | `<jogo>\bin\x64\modbridge_cyberpunk.dll` (`bridge/adapters/cyberpunk/dll`). Só liga na versão 2.51 (arquivo 3.0.88.65183); em outra, só escreve no log |
-| Config | `<jogo>\bin\x64\modbridge.toml` (mesmo formato de `games/witcher3/modbridge.toml`) |
+| Config | `%LOCALAPPDATA%\ModBridge\cyberpunk\modbridge.toml`, opcional (mesmo formato de `games/witcher3/modbridge.toml`) |
 | Jogar com amigos | Desligado. Ligar: `%LOCALAPPDATA%\ModBridge\cyberpunk\coop.toml` ([mb-cyberpunk-coop](../../bridge/adapters/cyberpunk-coop/README.md)) |
 | Log | `<jogo>\bin\x64\modbridge.log` |
 | Conteúdo | Nenhum (sem scripts próprios, sem `.archive`) |
@@ -75,7 +75,7 @@ Copy-Item target\release\modbridge_cyberpunk.dll $x64
 ```
 
 1. Abra o jogo pela Steam e carregue um save.
-2. `<jogo>\bin\x64\modbridge.log` deve ter três linhas: `proxy carregada`, `Cyberpunk 2077 2.51: versão conhecida` e
+2. `<jogo>\bin\x64\modbridge.log` deve ter, entre outras, estas linhas: `proxy carregada`, `Cyberpunk 2077 2.51: versão conhecida` e
    `modbridge_cyberpunk.dll ligada`. Sem o arquivo, a proxy não foi carregada.
 3. Jogue 30 minutos: controle, teclado, sair e carregar outro save, viagem rápida.
 4. Feche, apague só a `modbridge_cyberpunk.dll` e abra de novo: o jogo abre normal e o log diz que ela não está na pasta.
@@ -86,7 +86,7 @@ Para remover: apague `hid.dll`, `modbridge_cyberpunk.dll` e `modbridge.log`. Nen
 
 Para jogar, veja o [guia do VR](../../docs/jogos/cyberpunk/VR.md). Aqui é o roteiro de quem testa.
 
-Vem **desligado**: até usar um atalho, nada muda no jogo. Com o jogo em foco:
+Vem **desligado**: a imagem e os controles só mudam ao ligar, pelo atalho, pelo Studio ou pelo `vr.toml`. Com o jogo em foco:
 
 | Teclas | O que faz |
 | --- | --- |
@@ -194,8 +194,8 @@ hoje, sem nenhuma DLL. É a primeira coisa a testar:
 | `player.inventory` | sim | Tudo o que o jogador carrega; a barra são os 3 espaços de arma |
 | `player.equip` | sim | `SelectSlot` de 0 a 2 = armas 1 a 3. `SwapHands` não existe: V segura uma arma só |
 | `player.attack` | não | Avaliar |
-| `player.chat` | não | Sem chat; mensagem na HUD |
-| `world.query` | não | Hora, clima |
+| `player.chat` | co-op | Só com o co-op ligado (`coop.toml`): mensagem na HUD |
+| `world.query` · `world.objects` · `coop.*` | co-op | Só com o co-op ligado (`coop.toml`) |
 | `world.time` | não | Sistema de tempo do jogo |
 | `world.weather` | não | Sistema de clima do jogo |
 | `world.block` | não | — |

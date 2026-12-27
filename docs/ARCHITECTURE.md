@@ -94,7 +94,7 @@ protobuf com prefixo de tamanho com uma dependência mínima.
 | `mb-gesture` | Poses do VR no tempo → gestos (apontar, acenar, chamar, parar, oferecer, pegar). Puro e sem dependências; o `mb-shim` o usa dentro do jogo. |
 | `mb-vr-rules` | Regras de gestos do VR por projeto: lugares do corpo, gatilhos, ações, conflitos e a leitura por quadro, sem alocar. Serve ao `mb-core` (confere) e ao mod do jogo (reconhece). |
 | `mb-coop-pose` | Cabeça e mãos do co-op: compactar, conferir e deslizar entre as poses. Puro e sem dependências; serve ao `mb-peer` e ao mod de cada jogo. |
-| `adapters/*` | Um `GameAdapter` por jogo: `mock`, `minecraft` (v0.1), `bg3`, `witcher3`, `cyberpunk` (stubs com zero capacidades). |
+| `adapters/*` | Um `GameAdapter` por jogo: `mock`, `minecraft` (v0.1), `cyberpunk` (as capacidades que a DLL anuncia), `bg3`, `witcher3` (stubs com zero capacidades), entre outros. |
 | `bridge-app` | Binários `modbridge-bridge` (sidecar) e `modbridge` (CLI: `status`, `setup gamepad`, `bridge`). |
 
 O `GameAdapter` concentra tudo o que muda de um jogo para outro do lado do bridge: o nome do

@@ -162,6 +162,8 @@ O que o jogo liga:
 | `Options::notice` | mostrar na tela do jogo o que um atalho mudou, sem esperar (opcional) |
 | `Options::on_stereo` | receber o modo de 3D pedido, e recusar o que não tem |
 | `Options::image_head` | sem `image_shot`: o olhar com que a imagem única foi feita |
+| `Options::image_read` | dizer quando o jogo leu esse olhar; sem isto, vale a hora do `Present` (opcional) |
+| `Options::image_scope` | dizer por que luneta a pessoa mira, e com que zoom (opcional) |
 
 - Junte as partes por um número que não se repete. Um endereço que o jogo reaproveita dá imagem dupla depois de uma travada. O log conta
   os recusados a cada minuto.

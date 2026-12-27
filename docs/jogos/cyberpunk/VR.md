@@ -1,7 +1,7 @@
 # Cyberpunk 2077 em VR
 
-**Situação: em desenvolvimento, só na versão 2.51.** Vem desligado: até usar um atalho, nada muda no jogo. A maior parte foi
-testada com um headset simulado; distâncias e forças ainda vão ser ajustadas com pessoas no headset.
+**Situação: em desenvolvimento, só na versão 2.51.** Vem desligado: a imagem e os controles só mudam quando você liga.
+A maior parte foi testada com um headset simulado; distâncias e forças ainda vão ser ajustadas com pessoas no headset.
 
 ## Começar
 
@@ -15,6 +15,7 @@ testada com um headset simulado; distâncias e forças ainda vão ser ajustadas 
 | **F8 + V** | liga ou desliga o VR |
 | **F8 + T** | liga ou desliga só uma tela grande à sua frente |
 | **F8 + D** | troca o 3D: qualidade ou desempenho |
+| **F8 + G** | com a geração de quadros ligada, troca a proporção: 1:1, 2:3, 1:2, 1:3 ou automática |
 | **F8** | centraliza |
 
 Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
@@ -30,6 +31,8 @@ qual, e **F8 + P** fica com a que você viu melhor.
 
 **Mais imagens por segundo:** ligue a geração de quadros no menu de vídeo do jogo. Com o VR ligado, quem faz os quadros é o
 ModBridge, com a posição atual da cabeça, nos dois modos. Vale na hora, mesmo que o jogo peça para reiniciar.
+Começa em 1:1: uma imagem gerada para cada uma do jogo. **F8 + G** troca; se o jogo não alcançar o ritmo da proporção, volte à
+1:1 ou use a automática.
 
 ## As mãos
 
@@ -75,7 +78,7 @@ Se enjoar, pare: **F8 + V** desliga na hora. Comece por sessões curtas, parado 
 
 | Sintoma | O que fazer |
 | --- | --- |
-| Som de erro ao ligar | O motivo está em `%LOCALAPPDATA%\ModBridge\cyberpunk\modbridge-cyberpunk.log` |
+| Som de erro ao ligar | O motivo está em `<jogo>\bin\x64\modbridge.log`, nas linhas com `VR:` (se a pasta do jogo não aceitar escrita, em `%LOCALAPPDATA%\ModBridge\modbridge.log`) |
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
 | Imagem torta ou fora do centro | Olhe para a frente e dê um toque em **F8** |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
@@ -87,4 +90,6 @@ Se enjoar, pare: **F8 + V** desliga na hora. Comece por sessões curtas, parado 
 
 - A pé, só primeira pessoa. Em cenas, o jogo controla a câmera e só a posição segue a cabeça.
 - Armas que lançam projétil não seguem a mão.
+- A luneta só amplia no modo qualidade, e por enquanto só a do rifle Grad.
+- Abaixar o corpo desce a vista, mas V não agacha: use o botão.
 - Guardar a arma presa ao veículo é pelo botão (B duas vezes).

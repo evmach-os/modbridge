@@ -178,8 +178,9 @@ Baldur's Gate 3 (`games/bg3`, `bridge/adapters/bg3`):
 - [x] Localizar o registro de tipos do RTTI da REDengine 4
 - [x] Ler player e NPCs
 - [x] Chamar as funções do jogo
-- [ ] Spawn de NPC e animações
-- [ ] Preencher a tabela de capacidades e o teste de fumaça
+- [x] Spawn de NPC
+- [ ] Animações
+- [x] Preencher a tabela de capacidades e o teste de fumaça
 
 ## v0.3 — IA local (motor-llm) + cérebros
 

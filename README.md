@@ -115,7 +115,7 @@ Edite e salve um arquivo de `host/scripts/`: o host recarrega em menos de 1 s. P
 | [docs/jogos/skyrim](docs/jogos/skyrim/README.md) | Requisitos (Steam 1.7.104 + SKSE 2.3.1), instalar pelo Studio, abrir pelo SKSE, desligar pelo poder "ModBridge", desinstalar, versão desconhecida, limitações |
 | [docs/jogos/bg3](docs/jogos/bg3/README.md) | Situação, input e captura sem shim, plano do shim, o que testar primeiro |
 | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) | Idem |
-| [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) | Idem |
+| [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) | Situação, uso com e sem a DLL, VR |
 
 Documentação técnica dos shims (para quem implementa): [games/README.md](games/README.md).
 
@@ -126,8 +126,8 @@ modbridge/
 ├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto · coop.proto · vr.proto (fonte da verdade)
 ├── proto/motorllm/v1/         motorllm.proto (cópia exata do contrato do motor-llm, a IA local)
 ├── bridge/                    workspace Rust
-│   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer · mb-gesture · mb-vr-rules
-│   ├── adapters/              mock · minecraft · bg3 · witcher3 · cyberpunk
+│   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer · mb-gesture · mb-vr* · mb-framegen · …
+│   ├── adapters/              mock · minecraft · skyrim · vrchat · cyberpunk* · bg3 · witcher3
 │   └── bridge-app/            binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)
 ├── games/                     shims que rodam dentro de cada jogo (ver games/README.md)
 │   ├── minecraft/             mod Fabric (Java 25, Minecraft 26.4.1, nomes oficiais Mojang)
