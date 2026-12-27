@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "IA 03 — Reação ao perigo",
   "description": "Quando o jogador leva dano, a IA local decide (DecideAsync<Reacao>) entre fugir, lutar ou ignorar, com o contexto do jogo; sem o motor, vale uma regra simples.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

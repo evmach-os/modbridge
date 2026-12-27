@@ -401,7 +401,7 @@ internal sealed class ModCreationService : IAsyncDisposable
         var session = await _bridge.EnsureSessionAsync(_projects.Current!.Manifest.Session, ct);
         if (!session.Game.Equals(mod.Card.Game, StringComparison.OrdinalIgnoreCase))
         {
-            throw new AuthoringException($"Este mod é do {mod.Card.GameTitle}, mas o jogo conectado é {session.Game}. Abra o {mod.Card.GameTitle} ou escolha a sessão dele no painel Sessão.");
+            throw new AuthoringException($"Este mod é do {mod.Card.GameTitle}, mas o jogo conectado é {session.Game}. Abra o {mod.Card.GameTitle} ou escolha a sessão dele no painel Execução.");
         }
 
         await StopRunAsync(directory);

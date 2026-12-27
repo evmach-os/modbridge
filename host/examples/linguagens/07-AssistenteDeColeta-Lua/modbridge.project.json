@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Assistente de coleta (Lua)",
   "description": "Em Lua: um companheiro cata itens e entrega ao jogador.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

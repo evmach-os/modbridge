@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Recados entre amigos (TypeScript)",
   "description": "Em TypeScript: manda uma mensagem do mod para quem está na mesma sala de co-op.",
+  "games": ["skyrim", "cyberpunk"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

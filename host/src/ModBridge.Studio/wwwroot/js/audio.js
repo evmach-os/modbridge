@@ -313,13 +313,14 @@ function sourceCard(source, change) {
     }),
     statusText,
     bar.el,
-    gain.el,
-    trigger.el,
-    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Sensibilidade da fala' }), sensitivity),
-    silence.el,
     isMic ? h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Dispositivo' }), device, deviceHint) : null,
     isMic ? h('div', { class: 'audio-talk' }, h('label', { class: 'check' }, talk, h('span', { text: 'Apertar para falar, com a tecla' })), key) : null,
-    isMic ? h('label', { class: 'check' }, echo, h('span', { text: 'Descontar do microfone o que sai pela caixa de som (Windows 11)' })) : null,
+    h('details', { class: 'more' }, h('summary', { text: 'Ajuste fino' }),
+      gain.el,
+      trigger.el,
+      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Sensibilidade da fala' }), sensitivity),
+      silence.el,
+      isMic ? h('label', { class: 'check' }, echo, h('span', { text: 'Descontar do microfone o que sai pela caixa de som (Windows 11)' })) : null),
     h('div', { class: 'audio-test' }, test));
 
   return {

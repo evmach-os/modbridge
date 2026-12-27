@@ -65,7 +65,8 @@ internal sealed class ExamplesService
             card.GroupName,
             card.GroupOrder,
             main.RequiresAi,
-            versions);
+            versions,
+            card.Games);
     }
 
     /// <summary>Pasta do exemplo <paramref name="id"/> (dentro da raiz) e a categoria dele (<c>geral</c> no layout antigo).</summary>

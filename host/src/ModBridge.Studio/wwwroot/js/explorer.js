@@ -48,7 +48,7 @@ export function initExplorer(container) {
   root = container;
   clear(root);
   titleEl = h('span', { class: 'side-title-text', text: 'Explorador' });
-  optionsBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Opções do projeto (sem código)', html: icons.options, hidden: true, onclick: () => natives.openOptions() });
+  optionsBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Opções do projeto', html: icons.options, hidden: true, onclick: () => natives.openOptions() });
   root.appendChild(h('div', { class: 'side-header' },
     titleEl,
     h('div', { class: 'side-actions' },
@@ -112,15 +112,14 @@ function renderNow() {
   if (!treeEl) return;
   clear(treeEl);
   const p = state.project;
-  if (optionsBtn) optionsBtn.hidden = !(p && p.optionCount);
+  if (optionsBtn) optionsBtn.hidden = !p;
   if (!p) {
     titleEl.textContent = 'Explorador';
     treeEl.appendChild(h('div', { class: 'tree-empty' },
       h('p', { text: 'Nenhum projeto aberto.' }),
       h('button', { type: 'button', class: 'btn primary block', text: 'Novo projeto…', onclick: () => project.newProject() }),
       h('button', { type: 'button', class: 'btn block', text: 'Abrir projeto…', onclick: () => project.openProjectDialog() }),
-      h('button', { type: 'button', class: 'btn block', text: 'Exemplos…', onclick: () => project.openExamples() }),
-      h('button', { type: 'button', class: 'btn block', text: 'Nativos…', onclick: () => natives.openNatives() })));
+      h('p', { class: 'muted small', text: 'Projetos prontos e exemplos: na tela ao lado ou no menu Projeto.' })));
     return;
   }
 
@@ -203,7 +202,7 @@ function nativeBanner(p) {
     }),
     h('div', { class: 'native-banner-actions' },
       native.error ? null : h('button', { type: 'button', class: 'btn small', text: 'Tornar seu…', title: 'Copia o código e a memória para o projeto (deixa de atualizar sozinho)', onclick: () => natives.askToOwn() }),
-      p.optionCount ? h('button', { type: 'button', class: 'btn small', text: 'Opções…', onclick: () => natives.openOptions() }) : null,
+      h('button', { type: 'button', class: 'btn small', text: 'Opções…', onclick: () => natives.openOptions() }),
       h('button', { type: 'button', class: 'link-btn small', text: 'Trocar…', title: 'Usar outro nativo', onclick: () => natives.openNatives() }),
       h('button', { type: 'button', class: 'link-btn small', text: 'Deixar de usar', onclick: () => natives.unlinkNative() })));
 }
@@ -408,7 +407,7 @@ function fileMenu(event, f) {
       { label: 'Abrir (só leitura)', icon: icons.file, onClick: () => editor.openFile(f.path) },
       '-',
       { label: 'Tornar o projeto seu…', icon: icons.rename, onClick: () => natives.askToOwn() },
-      { label: 'Opções…', icon: icons.options, disabled: !(state.project && state.project.optionCount), onClick: () => natives.openOptions() },
+      { label: 'Opções…', icon: icons.options, onClick: () => natives.openOptions() },
       '-',
       { label: 'Revelar no Explorer do Windows', icon: icons.reveal, onClick: () => rpc.request('app/revealInExplorer', { path: f.path }) },
     ]);

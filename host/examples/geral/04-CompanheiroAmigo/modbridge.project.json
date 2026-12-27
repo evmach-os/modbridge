@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Companheiro amigo",
   "description": "Chama um companheiro que segue o jogador e conversa quando o jogador interage com ele.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": ""

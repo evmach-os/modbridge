@@ -16,6 +16,7 @@ namespace ModBridge.Studio.Services;
 /// <param name="FileCount">Quantidade de arquivos <c>.cs</c> do exemplo.</param>
 /// <param name="Number">Número no início da pasta (<c>06-...</c> → 6); nulo sem número.</param>
 /// <param name="RequiresAi">Usa a IA local: categoria <c>ia</c> ou <c>"requiresAi": true</c> no manifesto.</param>
+/// <param name="Games">Jogos em que funciona: o do grupo, ou <c>"games"</c> do manifesto; vazio = qualquer jogo.</param>
 internal sealed record ExampleProject(
     string Id,
     string Group,
@@ -26,7 +27,8 @@ internal sealed record ExampleProject(
     string Summary,
     int FileCount,
     int? Number,
-    bool RequiresAi);
+    bool RequiresAi,
+    IReadOnlyList<string> Games);
 
 /// <summary>Uma versão de um cartão da galeria (ex.: "sem IA" / "com IA").</summary>
 internal sealed record ExampleVersion(ExampleProject Project, string Label);
@@ -40,6 +42,11 @@ internal sealed record ExampleCard(string Group, string GroupName, int GroupOrde
 {
     /// <summary>Versão padrão do cartão (a primeira).</summary>
     public ExampleVersion Default => Versions[0];
+
+    /// <summary>Jogos em que alguma das versões funciona; vazio = qualquer jogo.</summary>
+    public IReadOnlyList<string> Games => Versions.Any(v => v.Project.Games.Count == 0)
+        ? []
+        : Versions.SelectMany(v => v.Project.Games).Distinct(StringComparer.Ordinal).ToList();
 }
 
 /// <summary>
@@ -59,6 +66,7 @@ internal static class ExampleCatalog
     public const string WithoutAiLabel = "sem IA";
 
     private const string RequiresAiProperty = "requiresAi";
+    private const string GamesProperty = "games";
 
     private static readonly JsonDocumentOptions s_manifestRead = new()
     {
@@ -154,35 +162,60 @@ internal static class ExampleCatalog
     public static bool IsAiGroup(string? group) => string.Equals(group, AiGroup, StringComparison.OrdinalIgnoreCase);
 
     /// <summary><c>"requiresAi": true</c> no manifesto da pasta (manifesto ausente ou inválido = falso).</summary>
-    public static bool ReadRequiresAi(string directory)
+    public static bool ReadRequiresAi(string directory) =>
+        ReadManifest(directory, RequiresAiProperty, value => value.ValueKind == JsonValueKind.True, false);
+
+    /// <summary>
+    /// Jogos em que o exemplo funciona: numa categoria de jogo, o próprio jogo; nas outras, <c>"games"</c> do manifesto
+    /// (ids em minúsculas). Vazio = qualquer jogo.
+    /// </summary>
+    public static IReadOnlyList<string> GamesOf(string group, string directory) =>
+        IsSharedGroup(group)
+            ? ReadManifest<IReadOnlyList<string>>(directory, GamesProperty, ReadGames, [])
+            : [group.ToLowerInvariant()];
+
+    /// <summary>A categoria não é de um jogo (<c>geral</c>, <c>linguagens</c>, <c>midia</c>, <c>ia</c>)?</summary>
+    public static bool IsSharedGroup(string group) => group.ToLowerInvariant() is "geral" or "linguagens" or "midia" or AiGroup;
+
+    private static IReadOnlyList<string> ReadGames(JsonElement value) =>
+        value.ValueKind != JsonValueKind.Array
+            ? []
+            : value.EnumerateArray()
+                .Where(g => g.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(g.GetString()))
+                .Select(g => g.GetString()!.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+    /// <summary>Uma chave do manifesto da pasta; <paramref name="missing"/> se ela ou o manifesto faltar ou for inválido.</summary>
+    private static T ReadManifest<T>(string directory, string key, Func<JsonElement, T> read, T missing)
     {
         try
         {
             var path = Path.Combine(directory, ScriptProject.ManifestFileName);
             if (!File.Exists(path))
             {
-                return false;
+                return missing;
             }
 
             using var document = JsonDocument.Parse(File.ReadAllText(path), s_manifestRead);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return false;
+                return missing;
             }
 
             foreach (var property in document.RootElement.EnumerateObject())
             {
-                if (string.Equals(property.Name, RequiresAiProperty, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(property.Name, key, StringComparison.OrdinalIgnoreCase))
                 {
-                    return property.Value.ValueKind == JsonValueKind.True;
+                    return read(property.Value);
                 }
             }
 
-            return false;
+            return missing;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
         {
-            return false;
+            return missing;
         }
     }
 
@@ -196,9 +229,10 @@ internal static class ExampleCatalog
     /// <summary>Nome e ordem de exibição de uma categoria.</summary>
     public static (string Name, int Order) GroupInfo(string group) => group.ToLowerInvariant() switch
     {
-        "geral" => ("Geral (qualquer jogo)", 0),
+        "geral" => ("Geral", 0),
         "linguagens" => ("Lua e TypeScript", 5),
         "minecraft" => ("Minecraft", 10),
+        "skyrim" => ("Skyrim", 15),
         "vrchat" => ("VRChat", 20),
         "bg3" => ("Baldur's Gate 3", 30),
         "witcher3" => ("The Witcher 3", 40),
@@ -265,7 +299,8 @@ internal static class ExampleCatalog
             ReadSummary(dir),
             fileCount,
             LeadingNumber(folder),
-            RequiresAi(group, dir));
+            RequiresAi(group, dir),
+            GamesOf(group, dir));
     }
 
     /// <summary>Chave das versões: categoria (a parte do id antes da pasta) + número; sem número, o próprio id.</summary>

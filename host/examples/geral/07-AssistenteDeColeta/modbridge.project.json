@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Assistente de coleta",
   "description": "Um companheiro que coleta itens e entrega ao jogador; a interação alterna entre seguir e coletar.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": ""

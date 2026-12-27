@@ -625,8 +625,8 @@ dotnet run --project host/src/ModBridge.Host -- --project host/examples/ia/01-OQ
 ```
 
 No Studio, o item **IA** da barra de status mostra o motor e o modelo; o painel **IA** mostra cada chamada (system,
-contexto, prompt, print, resposta) e os cérebros; o diálogo **IA e modelos** carrega/descarrega modelos e edita os
-perfis ([STUDIO.md](STUDIO.md)).
+contexto, prompt, print, resposta) e os cérebros; o diálogo **IA e modelos** escolhe a IA padrão e carrega/descarrega
+modelos ([STUDIO.md](STUDIO.md)).
 
 Endereço do motor, nesta ordem: `ai.address` do projeto → `MOTORLLM_ENDERECO` (`pipe://nome` ou
 `tcp://host:porta`) → pipe `motor-llm` → TCP `127.0.0.1:47950`.

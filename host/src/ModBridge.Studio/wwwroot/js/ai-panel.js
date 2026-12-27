@@ -143,7 +143,7 @@ export function buildAiPanel(panelHooks) {
   const dialogBtn = h('button', {
     type: 'button',
     class: 'btn small',
-    title: 'Motor, placas, modelos, perfis e teste',
+    title: 'Ligar a IA, escolher a padrão e testar',
     onclick: () => openAiDialog(),
   }, h('span', { class: 'btn-icon', html: icons.ai }), 'IA e modelos…');
 
@@ -295,7 +295,7 @@ const renderCalls = rafThrottle(() => {
       class: 'empty',
       text: calls.length
         ? 'Nenhuma chamada com esse filtro.'
-        : 'Nenhuma chamada à IA ainda. Elas aparecem aqui quando um script, um cérebro ou "Testar perfil" usa a IA local (rastro ligado no perfil do projeto).',
+        : 'Nenhuma chamada à IA ainda. Elas aparecem aqui quando um script, um cérebro ou um teste usa a IA (com o rastro ligado no projeto).',
     }));
   }
 
@@ -437,7 +437,7 @@ function openImage(src) {
   });
 }
 
-/** Mostra uma chamada (ex.: "Ver no painel IA" do Testar perfil). */
+/** Mostra uma chamada (ex.: "Ver no painel IA" de um teste). */
 function showCall(id) {
   if (!id) return;
   hooks.show();

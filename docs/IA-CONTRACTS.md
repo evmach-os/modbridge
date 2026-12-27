@@ -939,18 +939,17 @@ Notificações .NET → front-end: `ai/status` (`AiStatusDto`, só quando muda),
 `ai/trace {calls: AiCallDto[]}` (lotes a cada 250 ms), `run/brainCycle` (`BrainCycleInfo` em camelCase, `thinkMs`, `actMs`).
 
 Interface:
-- barra de status: item **IA** (ponto colorido + modelo ou "fechado"; clique abre o painel IA);
+- barra de status: item **IA** (ponto colorido + modelo ou "fechado"; clique abre IA e modelos);
 - painel inferior novo **IA** (ao lado de Console/Problemas/Eventos) com duas vistas: **Chamadas** (lista: hora, origem,
   perfil → modelo, resultado, ms, tokens; ao expandir: system, contexto, prompt, miniatura do print, resposta,
   ferramentas) e **Cérebros** (lista com iniciar/parar/acordar/"só registrar" e a última decisão);
-- diálogo **IA e modelos** (menu e bandeja): status do motor, **modelo de IA padrão do ModBridge** (lista dos modelos do
-  motor ou "Outro…"; grava `aiDefaultModel` por `settings/update`), **Modelos online** (estado do aceite, "Ler e
-  aceitar…"/"Revogar", provedores com/sem chave e os recomendados como "usar como padrão"), placas (VRAM livre), modelos
-  com Carregar (placa: gpu:0, gpu:1, cpu)/Descarregar — os online com selo do provedor, "dados saem do computador" e
-  "Usar como padrão" —, editor de perfis (adicionar/remover/salvar no manifesto; modelo online com selo), **Testar
-  perfil** (botão do aceite quando `consentRequired`);
-- **aceite dos modelos online** (o motor é a fonte da verdade): escolher um modelo online (padrão do ModBridge, campo
-  Modelo do perfil, "Usar como padrão") sem o aceite abre o diálogo com `title`/`text` de `ai/online` **sem mudar uma
+- diálogo **IA e modelos** (barras e bandeja): ligar a IA, **IA padrão** (uma lista só, com os do computador, os online e
+  "Outro…"; grava `aiDefaultModel` por `settings/update`), teste da padrão (botão do aceite quando `consentRequired`),
+  **Modelos online** (estado do aceite, "Ler e permitir…"/"Revogar", provedores com/sem chave), modelos com Carregar (placa:
+  gpu:0, gpu:1, cpu)/Descarregar e, em Avançado, placas e caminho do motor;
+- **Opções**: "IA deste projeto" (`project/ai`, `project/saveAi`) e, em Avançado, o editor dos perfis (seção `ai`), com teste;
+- **aceite dos modelos online** (o motor é a fonte da verdade): escolher um modelo online (IA padrão, IA do
+  projeto, campo Modelo do perfil) sem o aceite abre o diálogo com `title`/`text` de `ai/online` **sem mudar uma
   palavra**; "Aceitar" chama `ai/acceptOnline` com a `textVersion` mostrada; recusar desfaz a escolha. Revogar
   (`ai/revokeOnline`) também volta `aiDefaultModel` online para o padrão do motor;
 - explorador: grupo **Cérebros** com ícone próprio; "Novo arquivo" oferece **Cérebro** (`fs/newFile` kind `brain`);

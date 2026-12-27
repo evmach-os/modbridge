@@ -7,7 +7,7 @@ import * as editor from './editor.js';
 import * as commands from './commands.js';
 import { bestGame, bridgeLabel } from './games.js';
 import { shortStatus } from './ai.js';
-import * as panels from './panels.js';
+import { toggleSidePanel } from './session.js';
 import { audioIndicator } from './audio.js';
 
 let el = {};
@@ -16,16 +16,16 @@ export function initStatusbar(container) {
   clear(container);
   el.project = h('span', { class: 'sb-item' });
   el.run = h('span', { class: 'sb-item' });
-  el.bridge = h('span', { class: 'sb-item' });
+  el.bridge = h('button', { type: 'button', class: 'sb-item sb-button', onclick: () => toggleSidePanel(true) });
   el.game = h('button', { type: 'button', class: 'sb-item sb-button', onclick: () => commands.openGames() });
-  el.agent = h('span', { class: 'sb-item' });
-  el.ai = h('button', { type: 'button', class: 'sb-item sb-button sb-ai', onclick: () => panels.showPanel('ai') });
+  el.agent = h('button', { type: 'button', class: 'sb-item sb-button', onclick: () => toggleSidePanel(true) });
+  el.ai = h('button', { type: 'button', class: 'sb-item sb-button sb-ai', onclick: () => commands.openAi() });
   el.dirty = h('span', { class: 'sb-item' });
   el.cursor = h('span', { class: 'sb-item' });
   el.lang = h('span', { class: 'sb-item' });
   el.completion = h('button', { type: 'button', class: 'sb-item sb-button', title: 'Ligar/desligar o autocomplete', onclick: () => commands.toggleAutocomplete() });
   el.formatOnSave = h('span', { class: 'sb-item' });
-  el.diagnostics = h('button', { type: 'button', class: 'sb-item sb-button', text: 'Diagnosticar', title: 'Confere tudo com 1 clique e mostra o que consertar', onclick: () => commands.openDiagnostics() });
+  el.diagnostics = h('button', { type: 'button', class: 'sb-item sb-button', text: 'Diagnóstico', title: 'Confere tudo com 1 clique e mostra o que consertar', onclick: () => commands.openDiagnostics() });
   el.theme = h('button', { type: 'button', class: 'sb-item sb-button', title: 'Alternar tema claro/escuro', onclick: () => commands.toggleTheme() });
 
   container.append(
@@ -50,14 +50,14 @@ export function initStatusbar(container) {
   renderCursor(null);
 }
 
-/** IA local: ponto colorido + modelo pronto (ou "fechado"/"desligada"); clique abre o painel IA. */
+/** IA local: ponto colorido + modelo pronto (ou "fechado"/"desligada"); clique abre "IA e modelos". */
 function renderAi() {
   const status = state.ai;
   const short = shortStatus(status);
   clear(el.ai);
   el.ai.append(h('span', { class: `sb-dot ${short.kind}` }), document.createTextNode(`IA: ${short.text}`));
   el.ai.className = `sb-item sb-button sb-ai ai-${short.kind}`;
-  el.ai.title = `${status ? status.summary : 'IA: …'}\nClique para abrir o painel IA (chamadas e cérebros).`;
+  el.ai.title = `${status ? status.summary : 'IA: …'}\nClique para abrir "IA e modelos".`;
 }
 
 const RUN_LABEL = { stopped: 'Parado', starting: 'Iniciando…', running: 'Executando', stopping: 'Parando…' };
@@ -73,11 +73,11 @@ function renderLeft() {
   el.run.title = r.message || '';
 
   const b = state.bridge || {};
-  el.bridge.className = `sb-item bridge-${b.state || 'disconnected'}`;
+  el.bridge.className = `sb-item sb-button bridge-${b.state || 'disconnected'}`;
   el.bridge.textContent = b.state === 'connected'
     ? `Bridge: conectado${state.session ? ` · ${state.session.id}` : ''}`
     : b.state === 'connecting' ? 'Bridge: conectando…' : 'Bridge: desconectado';
-  el.bridge.title = b.error || b.address || '';
+  el.bridge.title = `${b.error || b.address || ''}\nClique para abrir o painel Execução.`.trim();
 
   renderGame();
   renderAgent();
@@ -132,9 +132,10 @@ function renderAgent() {
   el.agent.hidden = false;
   const name = rt.activeProjectName || basename(rt.activeProject);
   el.agent.textContent = `Ativo: ${name} · ${AGENT_LABEL[rt.agentState] || rt.agentState}`;
-  el.agent.className = `sb-item agent-${rt.agentState}`;
+  el.agent.className = `sb-item sb-button agent-${rt.agentState}`;
   el.agent.title = `Projeto ativo (roda sozinho em segundo plano): ${rt.activeProject}`
-    + (rt.autoRun ? '' : '\nRodar automaticamente: desligado (Configurações).');
+    + (rt.autoRun ? '' : '\nRodar automaticamente: desligado.')
+    + '\nClique para abrir o painel Execução.';
 }
 
 function renderRight() {

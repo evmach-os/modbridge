@@ -30,6 +30,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\..\src\ModBridge.Studio\Services\ExampleCatalog.cs" Link="Studio\ExampleCatalog.cs" />
+    <Compile Include="..\..\src\ModBridge.Studio\Services\AiManifest.cs" Link="Studio\AiManifest.cs" />
     <Compile Include="..\..\src\ModBridge.Studio\Services\MemoryBrowser.cs" Link="Studio\MemoryBrowser.cs" />
     <Compile Include="..\..\src\ModBridge.Studio\Settings\StudioSettings.cs" Link="Studio\StudioSettings.cs" />
     <Compile Include="..\..\src\ModBridge.Studio\StudioDiagnostics.cs" Link="Studio\StudioDiagnostics.cs" />

@@ -203,7 +203,7 @@ internal sealed class BridgeService : IAsyncDisposable
     public async Task<GameSession> EnsureSessionAsync(string? manifestSession, CancellationToken ct)
     {
         var client = Client ?? throw new StudioException(
-            "Sem conexão com o bridge. Abra o jogo com o mod ModBridge e clique em Conectar no painel Sessão.");
+            "Sem conexão com o bridge. Abra o jogo com o mod ModBridge e clique em Conectar no painel Execução (Avançado).");
         var current = Session;
         if (current is not null)
         {
@@ -224,8 +224,8 @@ internal sealed class BridgeService : IAsyncDisposable
         if (sessions.Count > 1)
         {
             var front = FrontGame.Of(sessions)
-                        ?? throw new StudioException("Há vários jogos conectados e nenhum com janela aberta: escolha um no painel Sessão.");
-            _console.Info("bridge", $"{sessions.Count} jogos conectados: uso {front.Game} ({front.Id}), o que está na frente. Para outro, escolha no painel Sessão.");
+                        ?? throw new StudioException("Há vários jogos conectados e nenhum com janela aberta: escolha um no painel Execução.");
+            _console.Info("bridge", $"{sessions.Count} jogos conectados: uso {front.Game} ({front.Id}), o que está na frente. Para outro, escolha no painel Execução.");
             return await SelectSessionCoreAsync(front.Id, ct);
         }
 

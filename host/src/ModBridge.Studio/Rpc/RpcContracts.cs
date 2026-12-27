@@ -188,6 +188,7 @@ internal sealed record TemplateKindDto(string Kind, string Label, string Folder,
 /// só abre com a IA ativa.</param>
 /// <param name="Versions">Versões do mesmo exemplo (mesmo número na mesma categoria; ex.: "sem IA" / "com IA"); sempre ao
 /// menos uma (a própria).</param>
+/// <param name="Games">Jogos em que funciona (o filtro da galeria); vazio = qualquer jogo.</param>
 internal sealed record ExampleDto(
     string Id,
     string Name,
@@ -199,7 +200,8 @@ internal sealed record ExampleDto(
     string GroupName,
     int GroupOrder,
     bool RequiresAi,
-    IReadOnlyList<ExampleVersionDto> Versions);
+    IReadOnlyList<ExampleVersionDto> Versions,
+    IReadOnlyList<string> Games);
 
 /// <summary>Uma versão de um cartão da galeria (<c>id</c> é o que vai em <c>examples/copy</c>).</summary>
 /// <param name="Label"><c>sem IA</c> | <c>com IA</c> (ou o nome da pasta sem o número, se duas versões tiverem o mesmo).</param>

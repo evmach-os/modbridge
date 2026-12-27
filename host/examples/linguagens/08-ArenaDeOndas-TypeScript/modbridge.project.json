@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Arena de ondas (TypeScript)",
   "description": "Em TypeScript: três ondas de inimigos, com placar e recorde.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

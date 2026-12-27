@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Memória da Nina (Lua)",
   "description": "Em Lua: guarda o que você diz e lembra depois, mesmo após reiniciar.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": "",

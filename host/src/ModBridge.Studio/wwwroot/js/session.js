@@ -1,4 +1,5 @@
-// Painel Sessão (direita): conexão com o bridge, escolha da sessão, execução, "Executar ação" e capacidades.
+// Painel Execução (direita): o jogo, o projeto ativo, "Executar ação" e, em Avançado, o bridge e as capacidades. Começa fechado; o que a
+// pessoa escolher fica lembrado (mb.sidePanel). Sozinho, só abre quando há mais de um jogo conectado e falta escolher um.
 
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
@@ -7,10 +8,30 @@ import { h, clear, errorMessage, storageGet, storageSet, formatTime, basename, s
 import * as dialogs from './dialogs.js';
 import * as panels from './panels.js';
 import * as commands from './commands.js';
-import { bridgeLabel, bestGame } from './games.js';
+import { bridgeLabel } from './games.js';
+import { sidePanelOpens } from './ai-choice.js';
 
 let el = {};
 let actionRunning = false;
+const PANEL_KEY = 'mb.sidePanel';
+let panelOpen = false;
+
+function showSidePanel(open) {
+  panelOpen = open;
+  document.getElementById('workbench').classList.toggle('no-session', !open);
+  emit('sidePanel', open);
+}
+
+/** Abre ou fecha a pedido da pessoa: fica lembrado. */
+export function toggleSidePanel(open = !panelOpen) {
+  storageSet(PANEL_KEY, open ? 'open' : 'closed');
+  showSidePanel(open);
+}
+
+function autoOpen() {
+  const sessions = ((state.bridge && state.bridge.sessions) || []).length;
+  if (!panelOpen && sidePanelOpens(storageGet(PANEL_KEY, null), { sessions, selected: !!state.session })) showSidePanel(true);
+}
 
 export function initSession(container) {
   clear(container);
@@ -27,12 +48,6 @@ export function initSession(container) {
 
   el.runState = h('div', { class: 'run-state' });
   el.runMessage = h('div', { class: 'muted small' });
-  el.runBtn = h('button', { type: 'button', class: 'btn small primary', title: 'Executar (F5)', onclick: () => commands.run() },
-    h('span', { class: 'btn-icon', html: icons.run }), 'Executar');
-  el.stopBtn = h('button', { type: 'button', class: 'btn small', title: 'Parar (Shift+F5)', onclick: () => commands.stop() },
-    h('span', { class: 'btn-icon', html: icons.stop }), 'Parar');
-  el.reloadBtn = h('button', { type: 'button', class: 'btn small', title: 'Recarregar (Ctrl+Shift+F5)', onclick: () => commands.reload() },
-    h('span', { class: 'btn-icon', html: icons.reload }), 'Recarregar');
 
   el.actionSelect = h('select', { class: 'input', onchange: () => updateActionHint() });
   el.actionHint = h('div', { class: 'muted small' });
@@ -66,44 +81,37 @@ export function initSession(container) {
     type: 'checkbox',
     onchange: () => commands.updateSettings({ autoRunActiveProject: el.rtAutoRun.checked }),
   });
-  el.rtGame = h('div', { class: 'muted small' });
-  el.rtGames = h('button', { type: 'button', class: 'btn small', onclick: () => commands.openGames() },
-    h('span', { class: 'btn-icon', html: icons.gamepad }), 'Jogos e mods…');
-  el.rtAi = h('button', { type: 'button', class: 'btn small', title: 'Motor-llm, placas, modelos, perfis do projeto e teste', onclick: () => commands.openAi() },
-    h('span', { class: 'btn-icon', html: icons.ai }), 'IA e modelos…');
 
   container.append(
-    h('div', { class: 'side-header' }, h('span', { class: 'side-title-text', text: 'Sessão' })),
+    h('div', { class: 'side-header' },
+      h('span', { class: 'side-title-text', text: 'Execução' }),
+      h('button', { type: 'button', class: 'icon-btn', title: 'Fechar o painel', html: icons.close, onclick: () => toggleSidePanel(false) })),
     h('div', { class: 'side-scroll' },
-      section('Segundo plano',
-        el.rtBridge,
+      section('Jogo',
+        el.sessionSelect,
+        el.sessionInfo,
         el.rtBridgeMessage,
-        h('div', { class: 'row gap' }, el.rtRestart),
+        h('div', { class: 'row gap' }, el.rtRestart)),
+      section('Projeto aberto',
+        el.runState,
+        el.runMessage),
+      section('Projeto ativo (roda sozinho)',
         el.rtProject,
         el.rtAgent,
         h('div', { class: 'row gap wrap' }, el.rtStart, el.rtStop, el.rtMakeActive),
-        h('label', { class: 'check inline' }, el.rtAutoRun, h('span', { text: 'Rodar automaticamente quando um jogo conectar' })),
-        el.rtGame,
-        h('div', { class: 'row gap wrap' }, el.rtGames, el.rtAi)),
-      section('Conexão com o bridge',
-        h('div', { class: 'status-line' }, el.statusDot, el.statusText),
-        el.address,
-        el.error,
-        h('div', { class: 'row gap' }, el.connectBtn, el.disconnectBtn)),
-      section('Sessão do jogo',
-        el.sessionSelect,
-        el.sessionInfo),
-      section('Execução do projeto',
-        el.runState,
-        el.runMessage,
-        h('div', { class: 'row gap wrap' }, el.runBtn, el.stopBtn, el.reloadBtn)),
+        h('label', { class: 'check inline' }, el.rtAutoRun, h('span', { text: 'Rodar quando um jogo conectar' }))),
       section('Executar ação',
         el.actionSelect,
         el.actionHint,
         h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Argumentos (JSON)' }), el.actionArgs),
         h('div', { class: 'row gap' }, el.actionBtn),
         el.actionResult),
-      section('Capacidades',
+      h('details', { class: 'side-section more' }, h('summary', { text: 'Avançado: bridge e capacidades' }),
+        el.rtBridge,
+        h('div', { class: 'status-line' }, el.statusDot, el.statusText),
+        el.address,
+        el.error,
+        h('div', { class: 'row gap wrap' }, el.connectBtn, el.disconnectBtn),
         el.capFilter,
         el.caps)));
 
@@ -113,8 +121,11 @@ export function initSession(container) {
   on('actions', renderActions);
   on('project', () => { renderRun(); renderRuntime(); refreshActions(); });
   on('runtime', renderRuntime);
-  on('games', renderRuntime);
   on('settings', renderRuntime);
+
+  on('bridge', autoOpen);
+  on('session', autoOpen);
+  showSidePanel(storageGet(PANEL_KEY, null) === 'open');
 
   renderBridge();
   renderRun();
@@ -176,11 +187,6 @@ function renderRuntime() {
   el.rtStop.disabled = !agentActive && !manualOnActive;
   el.rtMakeActive.hidden = !state.project || (rt.activeProject && samePath(rt.activeProject, state.project.directory));
   el.rtAutoRun.checked = rt.autoRun;
-
-  const best = bestGame(state.games);
-  el.rtGame.textContent = best && (best.state === 'connected' || best.state === 'scriptsRunning')
-    ? best.summary
-    : 'Nenhum jogo conectado.';
 }
 
 function section(title, ...children) {
@@ -245,13 +251,13 @@ function renderBridge() {
   el.error.textContent = !connected && b.error ? b.error : '';
   clear(el.connectBtn);
   el.connectBtn.appendChild(h('span', { class: 'btn-icon', html: icons.plug }));
-  el.connectBtn.appendChild(document.createTextNode(connected ? 'Reconectar' : 'Conectar / tentar de novo'));
+  el.connectBtn.appendChild(document.createTextNode(connected ? 'Reconectar' : 'Conectar'));
   el.connectBtn.disabled = b.state === 'connecting';
   el.disconnectBtn.hidden = !connected && !b.autoRetry;
 
   clear(el.sessionSelect);
   const sessions = b.sessions || [];
-  el.sessionSelect.appendChild(h('option', { value: '', text: sessions.length ? '(escolha uma sessão)' : connected ? '(nenhuma sessão: abra um mundo no jogo)' : '(sem conexão)' }));
+  el.sessionSelect.appendChild(h('option', { value: '', text: sessions.length ? '(escolha um jogo)' : connected ? '(nenhum: abra um mundo no jogo)' : '(sem conexão)' }));
   for (const s of sessions) {
     el.sessionSelect.appendChild(h('option', { value: s.id, text: `${s.id} — ${s.game} ${s.gameVersion}` }));
   }
@@ -264,7 +270,7 @@ function renderBridge() {
     el.sessionInfo.textContent = `${session.game} ${session.gameVersion} · ${session.capabilities.length} capacidade(s)`
       + (since && since.connectedAtMs ? ` · conectada às ${formatTime(since.connectedAtMs).slice(0, 8)}` : '');
   } else {
-    el.sessionInfo.textContent = connected ? 'Nenhuma sessão escolhida.' : '';
+    el.sessionInfo.textContent = connected ? '' : '';
   }
 }
 
@@ -272,7 +278,7 @@ function renderCapabilities() {
   clear(el.caps);
   const session = state.session;
   if (!session) {
-    el.caps.appendChild(h('div', { class: 'muted small', text: 'Conecte e escolha uma sessão para ver as capacidades.' }));
+    el.caps.appendChild(h('div', { class: 'muted small', text: 'Escolha um jogo para ver o que ele sabe fazer.' }));
     return;
   }
 
@@ -302,7 +308,6 @@ const RUN_LABEL = {
 function renderRun() {
   const r = state.run || {};
   const running = r.state === 'running';
-  const busy = r.state === 'starting' || r.state === 'stopping';
   clear(el.runState);
   // append() converte null em texto "null": só os itens que existem.
   el.runState.append(...[
@@ -311,10 +316,7 @@ function renderRun() {
     running && r.version ? h('span', { class: 'muted', text: ` · versão ${r.version}` }) : null,
     running && r.sessionId ? h('span', { class: 'muted', text: ` · ${r.sessionId}` }) : null,
   ].filter(Boolean));
-  el.runMessage.textContent = r.message || (state.project ? '' : 'Abra um projeto para executar.');
-  el.runBtn.disabled = running || busy || !state.project;
-  el.stopBtn.disabled = !running || busy;
-  el.reloadBtn.disabled = !running || busy;
+  el.runMessage.textContent = r.message || (state.project ? '' : 'Nenhum projeto aberto.');
   el.actionBtn.disabled = !running || actionRunning;
 }
 

@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "name": "Arena de ondas",
   "description": "Ondas de inimigos ao redor do jogador, clima e hora que mudam a cada onda, placar, recorde e fim de partida.",
+  "games": ["minecraft", "skyrim"],
   "sdkVersion": "0.1",
   "tickMs": 50,
   "session": ""

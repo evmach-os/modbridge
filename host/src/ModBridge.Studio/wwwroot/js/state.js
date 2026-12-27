@@ -17,7 +17,10 @@
 //   games      (gameStatus[])    status por jogo (mod instalado → conectado → scripts rodando)
 //   ai         (aiStatus)        IA local: motor-llm, modelos, placas (notificação ai/status)
 //   aiLoad     ({model, stage, progress, done, error}) progresso de carregamento de modelo
-//   aiShowCall (traceId)         mostrar uma chamada no painel IA (ex.: depois de "Testar perfil")
+//   projectAi  (projectAi|null) a IA do projeto aberto, ou a dos painéis de criar, mudou (project-ai.js)
+//   openAiDialog ()              abrir "IA e modelos" (de um diálogo que não importa o ai.js)
+//   sidePanel  (aberto)          painel Execução aberto ou fechado (session.js)
+//   aiShowCall (traceId)         mostrar uma chamada no painel IA (ex.: depois de um teste)
 //   nativeEditAttempt ({path, key}) tentou editar uma aba do nativo (só leitura): natives.js pergunta "Tornar seu?"
 //   nativeOwnRequest ()          "Tornar este projeto seu…" pedido num menu (natives.js)
 

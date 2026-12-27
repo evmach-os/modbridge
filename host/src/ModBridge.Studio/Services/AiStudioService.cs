@@ -23,19 +23,6 @@ internal sealed class AiStudioService : IDisposable
     private const int DefaultTraceCount = 100;
     private const int MaxTraceCount = 200;
 
-    private static readonly JsonDocumentOptions s_manifestRead = new()
-    {
-        AllowTrailingCommas = true,
-        CommentHandling = JsonCommentHandling.Skip,
-    };
-
-    private static readonly JsonWriterOptions s_manifestWrite = new()
-    {
-        Indented = true,
-        // Mantém acentos legíveis no manifesto (system prompts em pt-BR).
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     private readonly JsonRpcHost _rpc;
     private readonly AiService _ai;
     private readonly ProjectService _projects;
@@ -129,9 +116,9 @@ internal sealed class AiStudioService : IDisposable
         var settings = ToSettings(dto);
         try
         {
-            WriteAiSection(project.ManifestPath, settings);
+            AiManifest.WriteAiSection(project.ManifestPath, settings);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             throw new StudioException($"Não foi possível salvar o {ScriptProject.ManifestFileName}: {ex.Message}");
         }
@@ -339,107 +326,10 @@ internal sealed class AiStudioService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Troca (ou acrescenta) a propriedade <c>ai</c> do manifesto, mantendo as outras propriedades na ordem em que
-    /// estavam (inclusive as que o Studio não conhece). Comentários do JSON se perdem.
-    /// </summary>
-    internal static void WriteAiSection(string manifestPath, AiSettings settings)
-    {
-        var original = File.ReadAllBytes(manifestPath);
-        var bom = original.Length >= 3 && original[0] == 0xEF && original[1] == 0xBB && original[2] == 0xBF;
-        var json = bom ? new ReadOnlyMemory<byte>(original, 3, original.Length - 3) : new ReadOnlyMemory<byte>(original);
-        using var manifest = JsonDocument.Parse(json, s_manifestRead);
-        if (manifest.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            throw new StudioException($"O {ScriptProject.ManifestFileName} não é um objeto JSON.");
-        }
-
-        using var ai = JsonDocument.Parse(SerializeAiSection(settings));
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var w = new Utf8JsonWriter(buffer, s_manifestWrite))
-        {
-            w.WriteStartObject();
-            var written = false;
-            foreach (var property in manifest.RootElement.EnumerateObject())
-            {
-                if (string.Equals(property.Name, "ai", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!written)
-                    {
-                        w.WritePropertyName("ai");
-                        ai.RootElement.WriteTo(w);
-                        written = true;
-                    }
-
-                    continue;
-                }
-
-                property.WriteTo(w);
-            }
-
-            if (!written)
-            {
-                w.WritePropertyName("ai");
-                ai.RootElement.WriteTo(w);
-            }
-
-            w.WriteEndObject();
-        }
-
-        var text = Encoding.UTF8.GetString(buffer.WrittenSpan) + Environment.NewLine;
-        var temp = manifestPath + ".tmp";
-        File.WriteAllText(temp, text, new UTF8Encoding(bom));
-        File.Move(temp, manifestPath, overwrite: true);
-    }
-
-    /// <summary>
-    /// O objeto <c>ai</c> escrito por <see cref="AiSettings.WriteTo"/>. Aceita as duas leituras do contrato: o
-    /// <c>WriteTo</c> escreve só o valor (objeto) ou a propriedade inteira (<c>"ai": {...}</c>).
-    /// </summary>
-    private static ReadOnlyMemory<byte> SerializeAiSection(AiSettings settings)
-    {
-        var buffer = new ArrayBufferWriter<byte>();
-        try
-        {
-            using var w = new Utf8JsonWriter(buffer);
-            settings.WriteTo(w);
-            w.Flush();
-        }
-        catch (InvalidOperationException)
-        {
-            // Escreveu o nome da propriedade na raiz: embrulha num objeto e tira o valor de "ai".
-            var wrapped = new ArrayBufferWriter<byte>();
-            using (var w = new Utf8JsonWriter(wrapped))
-            {
-                w.WriteStartObject();
-                settings.WriteTo(w);
-                w.WriteEndObject();
-            }
-
-            using var doc = JsonDocument.Parse(wrapped.WrittenMemory);
-            return Encoding.UTF8.GetBytes(doc.RootElement.GetProperty("ai").GetRawText());
-        }
-
-        using (var doc = JsonDocument.Parse(buffer.WrittenMemory))
-        {
-            // Escreveu {"ai": {...}} inteiro: usa só o valor.
-            var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.Object
-                && !root.TryGetProperty("profiles", out _)
-                && root.TryGetProperty("ai", out var inner)
-                && inner.ValueKind == JsonValueKind.Object)
-            {
-                return Encoding.UTF8.GetBytes(inner.GetRawText());
-            }
-        }
-
-        return buffer.WrittenMemory.ToArray();
-    }
-
     // ------------------------------------------------------------------ teste de perfil
 
     /// <summary>
-    /// "Testar perfil": com sessão de jogo, um <see cref="AiEnvironment"/> temporário (reserva, rastro, print e contexto
+    /// O teste de uma IA: com sessão de jogo, um <see cref="AiEnvironment"/> temporário (reserva, rastro, print e contexto
     /// como nos scripts); sem sessão, direto no motor com o modelo/system/parâmetros do perfil (sem print, sem contexto,
     /// sem rastro).
     /// </summary>

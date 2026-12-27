@@ -1,5 +1,5 @@
 // Inicialização do front-end do ModBridge Studio: carrega o Monaco (AMD local), pede o estado ao .NET (app/init),
-// monta a interface (barra de ferramentas, explorador, abas+editor, painel Sessão, painéis de baixo, barra de
+// monta a interface (barra de ferramentas, explorador, abas+editor, painel Execução, painéis de baixo, barra de
 // status), liga as notificações do .NET e os atalhos de teclado.
 
 import * as rpc from './rpc.js';
@@ -17,6 +17,7 @@ import * as dialogs from './dialogs.js';
 import * as audio from './audio.js';
 import * as commands from './commands.js';
 import * as ai from './ai.js';
+import * as projectAi from './project-ai.js';
 import * as aiPanel from './ai-panel.js';
 import * as openWithAi from './open-with-ai.js';
 import { BLENDER_ICON } from './blender-panel.js';
@@ -58,6 +59,9 @@ async function boot() {
   statusbar.initStatusbar($('#statusbar'));
   editor.initEditor(monaco, $('#editor-container'), $('#tabs'), $('#welcome'), init.legend, init.settings);
   buildWelcome();
+  projectAi.initProjectAi();
+  openWithAi.wireAutoOpen();
+  on('openAiDialog', () => commands.openAi());
   wireNotifications();
   audio.initAudio();
   wireShortcuts();
@@ -213,7 +217,7 @@ function buildToolbar() {
   const runBtn = toolButton(icons.run, 'Executar', 'Executar o projeto (F5)', () => commands.run(), 'run');
   const stopBtn = toolButton(icons.stop, 'Parar', 'Parar (Shift+F5)', () => commands.stop(), 'stop');
   const reloadBtn = toolButton(icons.reload, 'Recarregar', 'Recompilar agora (Ctrl+Shift+F5)', () => commands.reload());
-  const optionsBtn = toolButton(icons.options, 'Opções', 'Opções do projeto (sem código): as do nativo ou as de "options" do manifesto', () => commands.openOptions());
+  const optionsBtn = toolButton(icons.options, 'Opções', 'Opções do projeto: a IA dele e os ajustes sem código', () => commands.openOptions());
   const menuButton = (icon, label, title, items) => {
     const button = toolButton(icon, label, title, () => {
       const rect = button.getBoundingClientRect();
@@ -223,7 +227,13 @@ function buildToolbar() {
     button.appendChild(h('span', { class: 'tool-icon tool-more', html: icons.chevronDown }));
     return button;
   };
-  const modButton = toolButton(icons.character, 'Criar mod', 'Criar mod conversando (painel Criar mod): descreva o que quer; a IA monta, ensaia no jogo simulado e corrige', () => panels.showModCreation());
+  const sideBtn = toolButton(SIDE_ICON, null, 'Painel Execução: jogo, projeto ativo e ações (Ctrl+Alt+B)', () => session.toggleSidePanel());
+  const showSide = (open) => {
+    sideBtn.classList.toggle('active', open);
+    sideBtn.setAttribute('aria-pressed', String(open));
+  };
+  on('sidePanel', showSide);
+  showSide(false);
 
   bar.append(
     h('div', { class: 'brand', title: 'ModBridge Studio' }, h('span', { class: 'brand-mark', text: 'MB' }), h('span', { class: 'brand-name', text: 'Studio' })),
@@ -232,14 +242,11 @@ function buildToolbar() {
     h('div', { class: 'tool-sep' }),
     h('div', { class: 'tool-group' }, runBtn, stopBtn, reloadBtn, optionsBtn),
     h('div', { class: 'tool-sep' }),
-    h('div', { class: 'tool-group compact' },
-      modButton,
-      toolButton(icons.ai, 'Programar', 'Programar com a IA do motor-llm (painel Programar): ela edita os scripts, compila e corrige; você revisa o diff', () => panels.showCoding()),
-      toolButton(BLENDER_ICON, 'Blender', 'Modelar com a IA no Blender e enviar o personagem para o Skyrim (painel Blender)', () => panels.showBlender()),
-      openWithAi.toolbarButton(toolButton)),
+    h('div', { class: 'tool-group' },
+      menuButton(icons.character, 'Criar com IA', 'Criar um mod, programar ou modelar com a IA', createMenuItems)),
     h('div', { class: 'tool-sep' }),
-    h('div', { class: 'tool-group compact' },
-      toolButton(icons.newFile, 'Novo arquivo', 'Novo arquivo por tipo (Ctrl+N)', () => commands.newFile()),
+    h('div', { class: 'tool-group' },
+      toolButton(icons.newFile, null, 'Novo arquivo por tipo (Ctrl+N)', () => commands.newFile()),
       toolButton(icons.save, null, 'Salvar (Ctrl+S)', () => commands.save()),
       menuButton(icons.saveAll, null, 'Mais do arquivo: salvar tudo e formatar', () => [
         { label: 'Salvar tudo', shortcut: 'Ctrl+Shift+S', icon: icons.saveAll, onClick: () => commands.saveAll() },
@@ -247,12 +254,13 @@ function buildToolbar() {
       ])),
     h('div', { class: 'tool-spacer' }),
     h('div', { class: 'tool-group' },
-      toolButton(icons.gamepad, 'Jogos e mods', 'Jogos e mods: status de cada jogo, instalar o mod, controle virtual', () => commands.openGames())),
-    h('div', { class: 'tool-group compact' },
-      toolButton(icons.friends, 'Amigos', 'Jogar com amigos: abrir uma sala ou entrar com um convite', () => commands.openCoop()),
-      toolButton(icons.microphone, 'Áudio', 'Áudio: a IA ouve o microfone e o som do jogo (desligado até você ligar)', () => commands.openAudio()),
-      toolButton(icons.chip, 'Modelos de IA', 'IA e modelos: motor-llm, placas, modelos, perfis do projeto e teste', () => commands.openAi()),
-      toolButton(icons.theme, null, 'Alternar tema claro/escuro', () => commands.toggleTheme()),
+      toolButton(icons.gamepad, 'Jogos e mods', 'Instalar o mod em cada jogo e ver a conexão', () => commands.openGames()),
+      toolButton(icons.chip, 'IA e modelos', 'Ligar a IA, escolher a padrão e testar', () => commands.openAi()),
+      toolButton(icons.microphone, 'Áudio', 'A IA ouve o microfone e o som do jogo (desligado até você ligar)', () => commands.openAudio()),
+      toolButton(icons.friends, 'Amigos', 'Jogar com amigos: abrir uma sala ou entrar com um convite', () => commands.openCoop())),
+    h('div', { class: 'tool-sep' }),
+    h('div', { class: 'tool-group' },
+      sideBtn,
       toolButton(icons.settings, null, 'Configurações', () => commands.openSettings())));
 
   const update = () => {
@@ -260,16 +268,28 @@ function buildToolbar() {
     const running = r.state === 'running';
     const busy = r.state === 'starting' || r.state === 'stopping';
     runBtn.disabled = !state.project || running || busy;
-    optionsBtn.disabled = !(state.project && state.project.optionCount);
+    optionsBtn.disabled = !state.project;
     stopBtn.disabled = !running || busy;
     reloadBtn.disabled = !running || busy;
   };
-  const showMod = () => { modButton.hidden = state.settings.modCreationEnabled === false; };
-  on('settings', showMod);
-  showMod();
   on('run', update);
   on('project', update);
   update();
+}
+
+const SIDE_ICON = '<svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">'
+  + '<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M10 3v10"/></svg>';
+
+/** O menu "Criar com IA". */
+function createMenuItems() {
+  return [
+    ...(state.settings.modCreationEnabled === false ? []
+      : [{ label: 'Criar mod…', shortcut: 'conversando, do pedido ao jogo', icon: icons.character, onClick: () => panels.showModCreation() }]),
+    { label: 'Programar…', shortcut: 'muda os scripts deste projeto', icon: icons.ai, onClick: () => panels.showCoding() },
+    { label: 'Blender…', shortcut: 'modela e envia ao Skyrim', icon: BLENDER_ICON, onClick: () => panels.showBlender() },
+    '-',
+    { label: 'Abrir com IA…', shortcut: 'Claude Code, Cursor e outros', icon: openWithAi.icon, disabled: !state.project, onClick: () => openWithAi.openWithAiDialog() },
+  ];
 }
 
 /** O menu Projeto: criar e abrir, os prontos, os recentes e fechar. */
@@ -306,7 +326,7 @@ function buildWelcome() {
     const p = state.project;
     welcome.appendChild(h('div', { class: 'welcome-box' },
       h('div', { class: 'welcome-title' }, h('span', { class: 'brand-mark big', text: 'MB' }), h('span', { text: 'ModBridge Studio' })),
-      h('p', { class: 'muted', text: 'Escreva, valide e execute as interações do ModBridge em C#.' }),
+      h('p', { class: 'muted', text: 'Crie mods e personagens com IA para os seus jogos.' }),
       h('div', { class: 'welcome-cols' },
         h('div', null,
           h('h3', { text: p ? p.name : 'Começar' }),
@@ -314,8 +334,8 @@ function buildWelcome() {
             ? h('div', { class: 'welcome-actions' },
               h('button', { type: 'button', class: 'link-btn', text: 'Novo arquivo…  (Ctrl+N)', onclick: () => commands.newFile() }),
               h('button', { type: 'button', class: 'link-btn', text: 'Executar o projeto  (F5)', onclick: () => commands.run() }),
-              p.isEmpty ? h('button', { type: 'button', class: 'link-btn', text: 'Usar um nativo…  (projeto pronto do ModBridge)', onclick: () => commands.openNatives() }) : null,
-              p.optionCount ? h('button', { type: 'button', class: 'link-btn', text: 'Opções…', onclick: () => commands.openOptions() }) : null,
+              p.isEmpty ? h('button', { type: 'button', class: 'link-btn', text: 'Usar um nativo…  (projeto pronto)', onclick: () => commands.openNatives() }) : null,
+              h('button', { type: 'button', class: 'link-btn', text: 'Opções…  (IA e ajustes)', onclick: () => commands.openOptions() }),
               h('p', { class: 'muted small', text: p.isEmpty ? 'Projeto vazio: crie um arquivo ou use um nativo (lista no Explorador).' : 'Abra um arquivo no Explorador à esquerda.' }),
               characterDataHint())
             : h('div', { class: 'welcome-actions' },
@@ -333,8 +353,9 @@ function buildWelcome() {
               h('button', { type: 'button', class: 'icon-btn small', title: 'Tirar da lista', html: icons.close, onclick: () => project.removeRecent(dir) }))))
             : h('p', { class: 'muted small', text: 'Nenhum projeto recente.' })),
         h('div', null,
-          h('h3', { text: 'Atalhos' }),
-          h('table', { class: 'shortcuts' },
+          h('h3', { text: 'Primeiros passos' }),
+          firstSteps(),
+          h('details', { class: 'more' }, h('summary', { text: 'Atalhos do teclado' }), h('table', { class: 'shortcuts' },
             shortcutRow('Ctrl+S', 'Salvar'),
             shortcutRow('Ctrl+Shift+S', 'Salvar tudo'),
             shortcutRow('Shift+Alt+F', 'Formatar documento'),
@@ -351,12 +372,43 @@ function buildWelcome() {
             shortcutRow('Shift+F12', 'Referências'),
             shortcutRow('Ctrl+F12', 'Ir para implementação'),
             shortcutRow('Ctrl+- / Ctrl+Shift+-', 'Voltar / Avançar (ou Alt+← / Alt+→)'),
-            state.debug ? shortcutRow('Ctrl+Shift+I', 'DevTools (Debug)') : null)))));
+            shortcutRow('Ctrl+Alt+B', 'Painel Execução'),
+            state.debug ? shortcutRow('Ctrl+Shift+I', 'DevTools (Debug)') : null))))));
   };
 
   on('settings', render);
   on('project', render);
+  // Só os passos mudam sozinhos: refazer a tela toda tiraria o foco e fecharia os atalhos.
+  const steps = () => {
+    const old = welcome.querySelector('.first-steps');
+    if (!old) return;
+    const next = firstSteps();
+    if (next.textContent !== old.textContent) old.replaceWith(next);
+  };
+  for (const event of ['games', 'ai', 'runtime']) on(event, steps);
   render();
+}
+
+/** Os três passos para começar, com o estado de cada um. */
+function firstSteps() {
+  const games = state.games || [];
+  const ready = games.filter((g) => g.state && g.state !== 'modNotInstalled');
+  const connected = games.filter((g) => g.connected);
+  const ai = state.ai;
+  const aiReady = !!(ai && ai.enabled && ai.available);
+  const active = state.runtime && state.runtime.activeProject;
+  const step = (done, title, detail, label, onClick) => h('li', { class: done ? 'done' : '' },
+    h('span', { class: 'step-mark', html: done ? icons.check : '', attrs: { role: 'img', 'aria-label': done ? 'Feito' : 'A fazer' } }),
+    h('div', null, h('div', { class: 'step-title', text: title }), h('div', { class: 'muted small', text: detail })),
+    h('button', { type: 'button', class: `btn small${done ? '' : ' primary'}`, text: label, onclick: onClick }));
+  return h('ol', { class: 'first-steps' },
+    step(ready.length > 0, 'Preparar um jogo',
+      connected.length ? `Conectado: ${connected.map((g) => g.displayName).join(', ')}.`
+        : ready.length ? `Pronto: ${ready.map((g) => g.displayName).join(', ')}. Abra o jogo: ele conecta sozinho.` : 'Instale o mod do ModBridge no seu jogo.',
+      'Jogos e mods', () => commands.openGames()),
+    step(aiReady, 'Ligar a IA (opcional)', aiReady ? 'O motor-llm está aberto.' : 'Para personagens que conversam e para criar mods com IA.', 'IA e modelos', () => commands.openAi()),
+    step(!!active, 'Escolher um projeto', active ? `"${state.runtime.activeProjectName || basename(active)}" roda sozinho quando o jogo conecta.` : 'Comece por um pronto; ele roda quando o jogo conecta.',
+      'Projetos prontos', () => commands.openNatives()));
 }
 
 /** Linha curta da tela inicial: onde ficam os Nativos, a Memória e o Aprendizado do personagem. */
@@ -369,7 +421,7 @@ function characterDataHint() {
     link('Memória', 'Painel IA → Memória', () => commands.showMemory()),
     '. O que aprende: ',
     link('Aprendizado', 'Painel Aprendizado (reflexos)', () => commands.showLearning()),
-    '. Também na barra de cima e em "Dados do personagem", no Explorador.');
+    '.');
 }
 
 function shortcutRow(keys, label) {
@@ -399,6 +451,7 @@ function wireShortcuts() {
     else if (ctrl && shift && !alt && code === 'KeyN') commands.newProject();
     else if (ctrl && !shift && !alt && code === 'KeyO') commands.openProject();
     else if (ctrl && !shift && !alt && (code === 'KeyW' || event.key === 'F4')) commands.closeTab();
+    else if (ctrl && alt && !shift && code === 'KeyB') session.toggleSidePanel();
     else if (ctrl && shift && !alt && code === 'KeyI' && state.debug) commands.openDevTools();
     else if (ctrl && !shift && !alt && isMinus(code)) commands.navigateBack();
     else if (ctrl && shift && !alt && isMinus(code)) commands.navigateForward();
