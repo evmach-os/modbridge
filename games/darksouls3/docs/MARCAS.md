@@ -59,22 +59,65 @@ Grupos que existem: 0, 1, 2, 5, 6 e 7.
 
 - Marcas de porta de outros mapas: só `64000260` foi testada. Ela vai para o save: ligada e salva pelo menu do jogo, continuou
   ligada na abertura seguinte. Fechado à força antes de salvar, o jogo a perde.
-- O que a marca de cada chefe entrega: só a do Iudex foi vista (veja abaixo).
-- Uma porta que já está na tela, aberta pela marca de um amigo. A marca é gravada; a porta em si não foi olhada.
+- As recompensas de chefe foram **lidas** nos scripts do jogo; na prática, só as do Iudex e do Vordt foram vistas.
+- Os scripts dos outros mapas só ficam na memória com eles carregados: podem reagir às marcas de outro jeito, além do que está abaixo.
 
 ## O que cada marca entrega (co-op)
 
 A marca só chega a quem **não** derrotou o chefe. Quem lutou junto já a tem, pelo próprio jogo, e nada é escrito de novo: é o que
 evita a recompensa em dobro.
 
-| Marca escrita | O que veio | O que não veio |
-| --- | --- | --- |
-| Iudex Gundyr (`14000800`) | Espada Serpentina, o item que abre o caminho | Almas |
-| Outros chefes | Não conferido | Não conferido |
-| Porta (`64000250`) | Nada | – |
+**Os itens vêm com a marca.** O evento comum `970` espera a marca do chefe ligar e entrega o lote dele, uma vez. Se ela já estava ligada
+ao abrir a partida, ele não faz nada. **As almas não vêm**: são de outra instrução (`2003[12]`), que o evento da luta usa.
 
-**Chefe já na arena**: escrita a marca, o Iudex continuou ajoelhado no lugar. Depois de sair para o menu e continuar, ele não estava
-mais lá e o jogo o lia com vida 0. Descansar numa fogueira deve fazer o mesmo, mas não foi testado.
+| Chefe | Vem com a marca | Só na vitória (almas) |
+| --- | --- | --- |
+| `14000800` Iudex Gundyr | Espada Serpentina | 3.000 |
+| `13000800` Vordt do Vale Boreal | Alma de Vordt do Vale Boreal | 3.000 |
+| `13100800` Grande Madeira Apodrecida | Alma da Grande Madeira Apodrecida, Fornalha de Transposição | 7.000 |
+| `13300850` Sábio de Cristal | Alma de Sábio de Cristal | 8.000 |
+| `13300800` Vigilantes do Abismo | Cinzas de um Lorde, Alma de Sangue de Lobo | 18.000* |
+| `13500800` Diáconos das Profundezas | Boneco Pequeno, Alma dos Diáconos das Profundezas | 13.000 |
+| `13800800` Alto Lorde Wolnir | Alma do Alto Lorde Wolnir | 22.000 |
+| `13800830` Antigo Rei Demônio | Alma do Antigo Rei Demônio | 25.000 |
+| `13700850` Pontífice Sulyvahn | Alma do Pontífice Sulyvahn | 28.000 |
+| `13900800` Yhorm, o Gigante | Cinzas de um Lorde, Alma de Yhorm, o Gigante | 36.000 |
+| `13700800` Aldrich, o Devorador de Deuses | Cinzas de um Lorde, Alma de Aldrich | 50.000 |
+| `13000890` Dançarina do Vale Boreal | Alma do Dançarino | 60.000* |
+| `13010800` Armadura do Matador de Dragões | Alma da Armadura do Matador de Dragões | 64.000 |
+| `13000830` Oceiros, o Rei Decaído | Alma de Oceiros, o Decaído | 58.000 |
+| `14000830` Campeão Gundyr | Alma do Campeão Gundyr | 60.000 |
+| `13410830` Lothric, Príncipe Mais Jovem | Cinzas de um Lorde, Alma dos Príncipes Gêmeos | 85.000 |
+| `13200800` Wyvern Ancião | Pedra da cabeça de dragão | 70.000 |
+| `13200850` Rei Sem Nome | Alma do Rei Sem Nome | 80.000* |
+| `14100800` Alma das Cinzas | Alma dos Lordes | 100.000 |
+| `14500800` Irmã Friede | Alma da Irmã Friede | 72.000 |
+| `14500860` Grande lobo guardião de túmulo | Ossos do campeão, Coração valente (escudo) | 60.000 |
+| `15000800` Príncipe Demônio | Alma do Príncipe Demônio | 100.000* |
+| `15100800` Meialuz, lança da igreja | Placa de titanita, Ornamento da lança de Filianore | 80.000 |
+| `15100850` Midir, o Devorador da Escuridão | Alma de Midir, anel Lanças da Igreja | 150.000 |
+| `15110800` Gael, o Cavaleiro Escravo | Alma de Gael, Sangue da Alma Sombria | 120.000 |
+
+Itens: `ITEMLOT_PARAM_ST`. Almas: `GAME_AREA_PARAM_ST`, linha = marca menos 10.000.000. Com `*`, a linha é a de um número logo acima (1 a
+9). Nomes no idioma do jogo de teste.
+
+**Conquista.** O evento comum `250` também espera as marcas dos 18 chefes do jogo principal (todos menos a Alma das Cinzas e os das
+expansões) e chama a instrução que dá a conquista. Não foi vista uma conquista sair assim: o jogo de teste está sempre offline.
+
+**Porta** (`64000260`): não entrega nada. Escrita a marca com a porta na tela, ela **continuou fechada**, também depois de descansar.
+Ao sair para o menu e continuar, estava aberta.
+
+**Chefe já na arena** (Iudex vivo, marca escrita): ele continua no lugar até uma destas duas.
+
+| O que a pessoa faz | O chefe | Almas e braseiro |
+| --- | --- | --- |
+| Descansa na fogueira | Some | **Vêm**: 3.000 almas e "Braseiro restaurado". Para o jogo, ele caiu agora |
+| Sai para o menu e continua | Some | Não vêm |
+
+## Dois jogos no mesmo computador
+
+Não dá. O jogo cria `Global\DarkSoulsIIIMutex` ao abrir e, se ele já existe, fecha. Visto: a segunda cópia fechou sozinha em menos de 1
+segundo. A trava não foi contornada.
 
 ## Personagens criados (co-op)
 
@@ -93,8 +136,8 @@ mais lá e o jogo o lia com vida 0. Descansar numa fogueira deve fazer o mesmo, 
 
 ## Chefes
 
-O número é o da tabela `GAME_AREA_PARAM` do jogo mais 10.000.000. Só o do Iudex foi visto ligar. Os outros existem nessa
-tabela, mas a ligação de cada número a um nome vem de conhecimento anterior e **falta conferir no jogo**.
+O número é o da tabela `GAME_AREA_PARAM` do jogo mais 10.000.000. Só o do Iudex foi visto ligar numa vitória. Os outros 24 estão no
+evento comum `970`, e o item que cada um entrega (quase sempre a alma com o nome do chefe) confere com o nome da nossa lista.
 
 A lista está em `flags::BOSSES`, com o código do nome de cada um: a DLL mostra o nome no idioma do jogo.
 

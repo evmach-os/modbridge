@@ -60,10 +60,12 @@ servidores do jogo**: não precisa de brasa nem de sinal de invocação, e o jog
 
 - O amigo aparece sempre como um cavaleiro, qualquer que seja o equipamento dele.
 - Cada inimigo enfrenta quem está naquele jogo: ele não escolhe entre você e o amigo, e não fere o corpo do amigo.
-- Se um amigo derrotar um chefe **longe de você**, a derrota passa a valer no seu mundo, mas as almas da luta não vêm. Alguns chefes
-  entregam assim mesmo o item que abre o caminho: o Iudex entrega a Espada Serpentina. Para ter a recompensa inteira, lutem juntos,
-  ou desligue "Dividir chefes e lugares de descanso".
-- Um chefe que já estava na sua tela quando a derrota chegou continua lá até a área recarregar: saia para o menu e continue.
+- Se um amigo derrotar um chefe **longe de você**, a derrota passa a valer no seu mundo. O jogo entrega os itens do chefe (a alma
+  dele e o que abre o caminho, como a Espada Serpentina), mas não as almas da luta. A conquista da Steam desse chefe pode sair
+  também. Se quer vencer cada chefe você mesmo, desligue "Dividir chefes e lugares de descanso" antes.
+- Se esse chefe já estava carregado no seu jogo, **descanse numa fogueira**: ele some, e as almas da vitória vêm.
+- Uma porta que o amigo abriu aparece aberta quando a área recarrega: **saia para o menu e continue**. Descansar não basta.
+- O jogo não abre duas vezes no mesmo computador: cada pessoa precisa do seu.
 - Quem morre volta à própria fogueira e pode ir de novo até os amigos.
 - Dois personagens seus com o mesmo nome e a mesma classe contam como o mesmo save.
 - Baús, elevadores e alavancas não são divididos.
