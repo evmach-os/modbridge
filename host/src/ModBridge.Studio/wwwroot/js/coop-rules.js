@@ -11,6 +11,9 @@ export const SIZES = [
 /** O aviso do tamanho escolhido, ou vazio. */
 export const sizeHint = (size) => (size > 4 ? 'Com mais de 4, quem abre a sala precisa de internet com bom envio (6 Mbit/s) ou rede a cabo.' : '');
 
+/** O jogo divide combate e itens? Os que só dividem o progresso, não. */
+export const dividesCombat = (support) => !support || support.combat !== false;
+
 // `needs`: o que o jogo precisa declarar para a escolha ter efeito.
 const CHOICES = [
   {
@@ -45,6 +48,7 @@ const CHOICES = [
 
 /** As listas de escolha que têm efeito neste jogo. */
 export function choicesFor(support) {
+  if (!dividesCombat(support)) return [];
   const has = (needs) => !needs || Boolean(support && support[needs]);
   return CHOICES.filter((c) => has(c.needs)).map((c) => ({ key: c.key, label: c.label, options: c.options.filter((o) => has(o.needs)) }));
 }
@@ -59,6 +63,8 @@ export function chosen(choice, options) {
 export function describeRules(options, support) {
   if (!options) return [];
   const lines = choicesFor(support).map((c) => `${c.label}: ${c.options.find((o) => o.value === chosen(c, options)).text.toLowerCase()}`);
+  if (support && support.progress) lines.push('Portas, atalhos e chefes: valem no mundo de cada um, que escolhe se quer');
+  if (!dividesCombat(support)) return lines;
   lines.push(options.friendlyFire ? 'Fogo amigo: ligado' : 'Fogo amigo: desligado');
   if (options.playerDamage !== 1) lines.push(`Dano dos convidados: ${times(options.playerDamage)}`);
   if (options.enemyDamage !== 1) lines.push(`Dano dos inimigos nos convidados: ${times(options.enemyDamage)}`);
@@ -66,6 +72,21 @@ export function describeRules(options, support) {
 }
 
 const times = (n) => `${String(n).replace('.', ',')}x`;
+
+const RESULTS = {
+  Sent: 'contado aos amigos',
+  Applied: 'vale no seu mundo também',
+  Already: 'você já tinha',
+  Waiting: 'esperando o jogo',
+  Off: 'não entrou, por escolha sua',
+  Refused: 'o jogo não aceitou',
+};
+
+/** Uma linha do progresso dividido: o nome, quem fez e o que houve no save daqui. */
+export function describeProgress(item) {
+  const step = item.max > 1 ? `, etapa ${item.state} de ${item.max}` : '';
+  return { title: `${item.name}${step}`, who: item.mine ? 'Você' : item.by || 'Um amigo', result: RESULTS[item.result] || '', wrong: item.result === 'Refused' };
+}
 
 /** O resumo de `coop/peek`: título, linhas e avisos. */
 export function describeRoom(peek) {
