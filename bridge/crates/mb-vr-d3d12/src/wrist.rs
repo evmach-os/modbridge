@@ -19,7 +19,7 @@ pub struct Patch {
 pub const PATCHES: usize = 8;
 
 /// O mostrador, em metros.
-const SIZE: [f32; 2] = [0.22, 0.204];
+pub const SIZE: [f32; 2] = [0.2, 0.2];
 /// Do punho do controle ao pulso, e do pulso ao mostrador.
 const BACK: f32 = 0.10;
 const ABOVE: f32 = 0.06;

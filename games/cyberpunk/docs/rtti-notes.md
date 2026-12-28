@@ -496,8 +496,10 @@ lateral sozinho e com gatilho):
 | Lateral no corpo | coldre, granada, injetor | o mesmo, e recarga | o mesmo | como no ar | LB, RB |
 | Gatilho da mão da arma | nada | ataca | nada | acelera; fora do volante e com arma sacada, atira | RT |
 | Gatilho da outra mão | nada | mira ou bloqueia | bloqueia | freia | LT |
-| Lateral + gatilho + botão de baixo, 0,5 s | implante ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
+| Lateral + gatilho nas duas mãos + botão de baixo de uma, 0,5 s | implante ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
 
+- Guardar a arma: soltar o lateral que a sacou, ou parar com ela num coldre (J). A que veio da roda ou de um botão não é guardada ao
+  soltar. Na troca de implante (`UpperBody` 2) os braços continuam com os controles (J).
 - Granada: pegar no peito, do lado oposto ao da arma, e abrir a mão num arremesso para a frente (2 m/s). RB só é apertado ali;
   abrir a mão parada, devagar ou no peito não aperta nada.
 - Ao volante (`inputContexts.xml`): Y saca (`EnterCombatMode`), RB atira ou golpeia, LB mira, RT continua acelerando, e B duas
@@ -999,6 +1001,13 @@ Item solto (`gameItemDropObject`): `GetLootManager().SpawnItemDrop` o cria mesmo
 partida de cada um: a sala não o divide.
 
 **Avisos.** `UIGameData.ShowDialogLine`, a legenda do jogo, com "ModBridge" como quem fala. `OnscreenMessage` só coube no `Variant` depois: ver "Criar objetos e valores".
+
+**Tamanho da imagem em VR.** `0x34E13D0` compara, a cada quadro, a resolução da opção com a aplicada, e `0x34E1D90` aplica. Trocar a
+opção só durante a comparação basta (J). Depois, `0x5F1E30` procura na lista do jogo a opção igual ao tamanho aplicado e a grava; um
+tamanho fora da lista vira o primeiro, 1024 x 768, então ali vai o do jogador. `0x342BFE9` centraliza a imagem na janela.
+
+**Lugar do HUD.** Em 2560 x 1440 e em 4128 x 2208 os pedaços ficam quase nos mesmos lugares da tela (J): ver `WRIST`, em
+`depth_eye.rs`.
 
 ## TODOs
 

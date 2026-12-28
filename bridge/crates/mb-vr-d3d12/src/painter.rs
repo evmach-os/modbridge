@@ -507,6 +507,54 @@ mod tests {
     }
 
     #[test]
+    fn a_janela_do_pulso_vai_ate_o_fim_do_que_mostra() {
+        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let fundo = faixas(&mut gpu, (64, 64), [[1.0; 4]; 2]);
+        let (vermelho, nada) = ([1.0, 0.0, 0.0, 1.0], [0.0; 4]);
+        let tamanho = (200, 200);
+        let mut painter =
+            Painter::new(&gpu.device, &gpu.queue, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB).unwrap();
+        let vista = Over {
+            panel: [0.0; 4],
+            // O mostrador do tamanho da vista.
+            dial: [
+                [0.5, 0.0, 0.5, 1.0],
+                [0.0, -0.5, 0.5, 1.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+            patches: crate::wrist::packed(&[crate::wrist::Patch {
+                from: [0.0, 0.0, 1.0, 1.0],
+                to: [0.1, 0.1, 0.8, 0.8],
+            }]),
+            ..over(tamanho, 0.0)
+        };
+        // Até onde a camada tem algo, e a última linha escurecida pela janela.
+        for (ate, certa) in [(200, 186), (100, 106), (0, 0)] {
+            let camada = recorte(&mut gpu, (200, 200), [vermelho, nada], [0, 0, 200, ate]);
+            let alvo = alvo(&gpu, tamanho);
+            painter
+                .draw(
+                    (&fundo, Part::Whole, Some(&camada)),
+                    &vista,
+                    InputColor::Linear,
+                    200.0,
+                    &alvo,
+                    tamanho,
+                )
+                .unwrap();
+            let rgba = gpu.ler(&alvo, false).unwrap();
+            let escuras = (0..200).filter(|y| rgba[(y * 200 + 10) * 4] < 240).count();
+            let fim = (0..200).rev().find(|y| rgba[(y * 200 + 10) * 4] < 240);
+            assert!(
+                fim.unwrap_or(0).abs_diff(certa) <= 4,
+                "{ate}: {fim:?}, {escuras}"
+            );
+        }
+        drop(painter);
+    }
+
+    #[test]
     fn a_luneta_amplia_so_dentro_do_vidro_e_o_ponto_mirado_fica_parado() {
         let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
         let mut gpu = Gpu::nova(None, false).unwrap();

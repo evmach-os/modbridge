@@ -196,31 +196,32 @@ pub fn image_depth() -> Option<Depth> {
 }
 
 /// O que vai para o pulso. O resto (mira, marcadores, legendas, avisos e dicas de botões) continua na tela.
+/// Medido em 2560 x 1440 e em 4128 x 2208, onde o jogo o põe quase nos mesmos lugares.
 static WRIST: [Patch; 5] = [
     // Vida e reflexos.
     Patch {
-        from: [0.063, 0.080, 0.225, 0.075],
-        to: [0.08, 0.04, 0.84, 0.16],
+        from: [0.034, 0.045, 0.245, 0.068],
+        to: [0.037, 0.02, 0.925, 0.137],
     },
     // Minimapa.
     Patch {
-        from: [0.810, 0.085, 0.125, 0.225],
-        to: [0.04, 0.22, 0.46, 0.48],
+        from: [0.843, 0.052, 0.124, 0.232],
+        to: [0.037, 0.165, 0.505, 0.505],
     },
     // Arma e munição.
     Patch {
-        from: [0.785, 0.845, 0.150, 0.060],
-        to: [0.52, 0.22, 0.45, 0.10],
+        from: [0.780, 0.850, 0.198, 0.110],
+        to: [0.555, 0.165, 0.407, 0.121],
     },
     // Telefone, veículo, itens rápidos.
     Patch {
-        from: [0.063, 0.735, 0.112, 0.170],
-        to: [0.55, 0.34, 0.39, 0.34],
+        from: [0.018, 0.765, 0.125, 0.195],
+        to: [0.555, 0.3, 0.407, 0.34],
     },
     // Missão.
     Patch {
-        from: [0.700, 0.325, 0.235, 0.130],
-        to: [0.08, 0.72, 0.84, 0.25],
+        from: [0.720, 0.318, 0.250, 0.130],
+        to: [0.037, 0.685, 0.925, 0.257],
     },
 ];
 
@@ -252,4 +253,29 @@ pub fn image_overlay() -> Option<Overlay> {
         },
         wrist: &WRIST,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mb_vr_d3d12::wrist::SIZE;
+
+    #[test]
+    fn the_pieces_on_the_wrist_keep_their_shape_and_do_not_overlap() {
+        for (i, p) in WRIST.iter().enumerate() {
+            for [x, y, w, h] in [p.from, p.to] {
+                assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0 && y + h <= 1.0, "{i}");
+            }
+            let shape =
+                |[_, _, w, h]: [f32; 4], [width, height]: [f32; 2]| w * width / (h * height);
+            let stretched = shape(p.to, SIZE) / shape(p.from, [4128.0, 2208.0]);
+            assert!((stretched - 1.0).abs() < 0.06, "{i}: {stretched}");
+            for q in &WRIST[i + 1..] {
+                for (a, b) in [(p.from, q.from), (p.to, q.to)] {
+                    let apart = |k: usize| a[k] + a[k + 2] <= b[k] || b[k] + b[k + 2] <= a[k];
+                    assert!(apart(0) || apart(1), "{a:?} {b:?}");
+                }
+            }
+        }
+    }
 }
