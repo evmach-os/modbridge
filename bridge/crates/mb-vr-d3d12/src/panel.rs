@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, StereoMode, Walk};
+use crate::config::{ComfortConfig, Dlss, StereoMode, Walk};
 use crate::hotkeys::Command;
+use crate::pace::Choice;
 
 /// A combinação segurada por este tempo sai do VR.
 pub const LEAVE: Duration = Duration::from_secs(2);
@@ -55,6 +56,9 @@ pub struct Facts {
     pub flat: bool,
     pub stereo: StereoMode,
     pub comfort: ComfortConfig,
+    pub frames: Choice,
+    /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
+    pub dlss: Option<(bool, Option<Dlss>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +103,7 @@ impl View {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
     Main,
+    Picture,
     Comfort,
 }
 
@@ -143,13 +148,9 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 ));
             } else {
                 all.push(row(
-                    Act::Change(Command::Stereo),
+                    Act::Open(Page::Picture),
                     "Imagem",
-                    match facts.stereo {
-                        StereoMode::Mono => "sem 3D",
-                        StereoMode::Full => "Qualidade",
-                        StereoMode::Depth => "Desempenho",
-                    },
+                    "qualidade, quadros por segundo",
                 ));
                 all.push(row(
                     Act::Do(Command::Screen),
@@ -167,6 +168,47 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 "Sair do VR",
                 "o jogo segue no monitor",
             ));
+            all
+        }
+        Page::Picture => {
+            let mut all = vec![
+                row(
+                    Act::Change(Command::Stereo),
+                    "Modo",
+                    match facts.stereo {
+                        StereoMode::Mono => "sem 3D",
+                        StereoMode::Full => "Qualidade",
+                        StereoMode::Depth => "Desempenho",
+                    },
+                ),
+                row(
+                    Act::Change(Command::Frames),
+                    "Quadros gerados",
+                    &match facts.frames {
+                        Choice::Off => "desligados".to_string(),
+                        Choice::Auto => "automático".to_string(),
+                        Choice::Game => "os do jogo".to_string(),
+                        Choice::Fixed(r) => {
+                            let (made, real) = r.counts();
+                            format!("{made} para cada {real} do jogo")
+                        }
+                    },
+                ),
+            ];
+            if let Some((own, mode)) = facts.dlss {
+                let whose = if own { "do ModBridge" } else { "do jogo" };
+                all.push(row(Act::Change(Command::DlssFrom), "DLSS", whose));
+                let now = match mode {
+                    None => "o do menu do jogo",
+                    Some(Dlss::Dlaa) => "DLAA, sem ampliar",
+                    Some(Dlss::Quality) => "Qualidade",
+                    Some(Dlss::Balanced) => "Equilibrado",
+                    Some(Dlss::Performance) => "Desempenho",
+                    Some(Dlss::Ultra) => "Ultradesempenho",
+                };
+                all.push(row(Act::Change(Command::Dlss), "Modo do DLSS", now));
+            }
+            all.push(row(Act::Open(Page::Main), "Voltar", ""));
             all
         }
         Page::Comfort => vec![
@@ -333,7 +375,7 @@ impl Panel {
                 _ => self.walk(now, &read, all.len()),
             }
             if back {
-                self.show((page == Page::Comfort).then_some(Page::Main));
+                self.show((page != Page::Main).then_some(Page::Main));
             } else if confirm || (shot && pointed.is_some()) {
                 match all[self.row].0 {
                     Act::Open(page) => self.show(Some(page)),
@@ -356,6 +398,7 @@ impl Panel {
             (Some(page), _) => View::Rows {
                 title: match page {
                     Page::Main => "ModBridge",
+                    Page::Picture => "Imagem",
                     Page::Comfort => "Conforto",
                 },
                 rows: rows(page, facts).into_iter().map(|(_, r)| r).collect(),
@@ -524,6 +567,8 @@ mod tests {
             vignette: 0.0,
             drop_weapon: false,
         },
+        frames: Choice::Off,
+        dlss: Some((true, None)),
     };
 
     struct Test {
@@ -642,13 +687,8 @@ mod tests {
     fn escolher_confirmar_e_o_jogo_nao_ver() {
         let mut t = Test::new();
         t.tap(combo());
-        t.tap(down());
-        assert_eq!(t.selected(), Some("Imagem"));
-        t.hold(30, a());
-        assert!(!t.game.hands[1].primary);
-        t.hold(30, InputState::default());
-        assert_eq!(t.selected(), Some("Imagem"), "mudar não fecha");
-        for _ in 0..3 {
+        assert_eq!(t.selected(), Some("Centralizar"));
+        for _ in 0..4 {
             t.tap(down());
         }
         assert_eq!(t.selected(), Some("Sair do VR"));
@@ -661,6 +701,40 @@ mod tests {
         t.hold(20, InputState::default());
         t.hold(20, a());
         assert!(t.game.hands[1].primary);
+    }
+
+    #[test]
+    fn imagem_troca_o_modo_os_quadros_e_o_dlss() {
+        let mut t = Test::new();
+        t.tap(combo());
+        t.tap(down());
+        assert_eq!(t.selected(), Some("Imagem"));
+        assert_eq!(t.tap(a()), None);
+        let all = [
+            Command::Stereo,
+            Command::Frames,
+            Command::DlssFrom,
+            Command::Dlss,
+        ];
+        for command in all {
+            assert_eq!(t.tap(a()), Some(command), "mudar não fecha");
+            assert!(!t.game.hands[1].primary);
+            t.tap(down());
+        }
+        assert_eq!(t.selected(), Some("Voltar"));
+        t.facts.frames = Choice::Fixed(crate::pace::Ratio::TwoThree);
+        t.facts.dlss = Some((false, Some(Dlss::Quality)));
+        let values = |facts: &Facts| {
+            let all = rows(Page::Picture, facts);
+            all.into_iter().map(|(_, r)| r.value).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            values(&t.facts)[1..4],
+            ["2 para cada 3 do jogo", "do jogo", "Qualidade"]
+        );
+        // Um jogo sem DLSS não mostra a linha.
+        t.facts.dlss = None;
+        assert_eq!(values(&t.facts).len(), 3);
     }
 
     #[test]
@@ -703,7 +777,11 @@ mod tests {
         t.hold(30, aim(0.1, 0.0));
         assert_eq!(t.selected(), Some("Imagem"));
         let out = t.hold(30, aim(0.1, 1.0));
-        assert_eq!(out[0].command, Some(Command::Stereo));
+        assert!(out.iter().all(|o| o.command.is_none()));
+        assert_eq!(t.selected(), Some("Modo"), "abriu a página");
+        t.hold(30, aim(0.1, 0.0));
+        let out = t.hold(30, aim(0.1, 1.0));
+        assert_eq!(out[0].command, Some(Command::Frames), "a segunda linha");
         assert_eq!(out.len(), 1);
         // Fora da folha o gatilho não faz nada.
         t.hold(30, aim(0.9, 0.0));

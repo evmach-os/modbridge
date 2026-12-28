@@ -25,6 +25,7 @@ thread_local! {
 /// O arquivo mudou. Só passa a perguntar ao jogo se ele pede o VR: no monitor, nada disto existe.
 pub fn configure(config: &VrConfig, log: &Log) {
     begin::configure(config);
+    crate::wish::configure(config);
     static ONCE: Once = Once::new();
     if !config.enabled {
         return;

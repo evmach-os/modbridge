@@ -27,7 +27,7 @@ static SCREEN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static DEPTHS: DepthCopies = DepthCopies::new();
 static MOTIONS: DepthCopies = DepthCopies::of_motion();
 
-/// Quer quadros entre os do jogo quem os ligou no menu dele.
+/// Quer quadros entre os do jogo quem os ligou no `vr.toml`.
 pub fn more_frames() -> bool {
     ON.load(Acquire) && wish::more_frames()
 }
@@ -44,9 +44,6 @@ pub fn turn_on(always: bool, log: &Log) -> Result<(), String> {
     depth::watch(keep)?;
     if ON.swap(true, SeqCst) {
         return Ok(());
-    }
-    if let Err(e) = wish::watch() {
-        log.line(format!("não li a geração de quadros do menu: {e}"));
     }
     // Criar textura demora: nunca na thread de desenho do jogo.
     let log = log.clone();
@@ -88,7 +85,6 @@ pub fn turn_on(always: bool, log: &Log) -> Result<(), String> {
 
 pub fn turn_off() {
     ON.store(false, SeqCst);
-    wish::stop();
     depth::stop();
 }
 

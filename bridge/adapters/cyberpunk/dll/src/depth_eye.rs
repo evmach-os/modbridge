@@ -202,26 +202,31 @@ static WRIST: [Patch; 5] = [
     Patch {
         from: [0.034, 0.045, 0.245, 0.068],
         to: [0.037, 0.02, 0.925, 0.137],
+        flush: false,
     },
     // Minimapa.
     Patch {
         from: [0.843, 0.052, 0.124, 0.232],
         to: [0.037, 0.165, 0.505, 0.505],
+        flush: false,
     },
     // Arma e munição.
     Patch {
         from: [0.780, 0.850, 0.198, 0.110],
         to: [0.555, 0.165, 0.407, 0.121],
+        flush: false,
     },
     // Telefone, veículo, itens rápidos.
     Patch {
         from: [0.018, 0.765, 0.125, 0.195],
         to: [0.555, 0.3, 0.407, 0.34],
+        flush: false,
     },
     // Missão.
     Patch {
-        from: [0.720, 0.318, 0.250, 0.130],
+        from: [0.720, 0.319, 0.250, 0.130],
         to: [0.037, 0.685, 0.925, 0.257],
+        flush: true,
     },
 ];
 

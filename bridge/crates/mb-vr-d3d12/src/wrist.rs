@@ -13,6 +13,8 @@ use mb_vr::runtime::InputState;
 pub struct Patch {
     pub from: [f32; 4],
     pub to: [f32; 4],
+    /// O que há nele começa na esquerda do lugar, mesmo que o jogo o alinhe à direita. Só o primeiro assim vale.
+    pub flush: bool,
 }
 
 /// Os pedaços que o pintor aceita.
@@ -119,6 +121,12 @@ impl Dial {
         let row = |v: Vec3, last: f32| [v.x, v.y, -v.z, last];
         [row(a, self.shown), row(b, 0.0), row(n, 0.0)]
     }
+}
+
+/// Qual deles começa na esquerda, contando de 1. 0 = nenhum.
+pub(crate) fn flush(patches: &[Patch]) -> f32 {
+    let at = patches.iter().take(PATCHES).position(|p| p.flush);
+    at.map_or(0.0, |i| (i + 1) as f32)
 }
 
 /// Como o pintor os recebe: canto, largura e altura em 8 bits cada, da camada e do mostrador.

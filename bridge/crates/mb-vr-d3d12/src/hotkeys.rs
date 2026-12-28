@@ -49,8 +49,12 @@ pub enum Command {
     Eye,
     /// Fica com a opção que está aparecendo.
     PickEye,
-    /// Passa para a próxima proporção de quadros gerados.
+    /// Passa para a próxima proporção de quadros gerados. Vai para o `vr.toml`.
     Frames,
+    /// O próximo modo do DLSS. Idem.
+    Dlss,
+    /// O DLSS do ModBridge ou o do jogo. Idem.
+    DlssFrom,
     /// Liga o VR, ou deixa como está.
     Enter,
     /// Sai do VR, ou deixa como está.

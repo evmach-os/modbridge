@@ -14,8 +14,11 @@
 | Headset, controles, vibração, distância entre os olhos | `mb-vr` |
 | Imagem no headset, tela grande, painel, conforto, atalhos, centralizar ao entrar no mundo | `mb-vr-d3d12` |
 | Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
-| Quadros gerados pelo ModBridge | `mb-vr-d3d12` (`ahead`, `pace`) |
+| Quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
+| DLSS do ModBridge, com Ray Reconstruction e um histórico por olho, em DirectX 11 e 12 | `mb-dlss` |
 | Controlar a geração de quadros do jogo (DLSS, FSR, XeSS) e histórico do DLSS por olho | `mb-framegen` |
+| Escolher quadros gerados e DLSS em Jogar e no painel do headset, sem o menu do jogo | `mb-vr-d3d12` (`config`, `panel`) |
+| Cada modo do DLSS com o tamanho certo, mesmo com um ajuste por jogo no driver da NVIDIA | `mb-framegen::scale` |
 | Câmera do jogo com a cabeça, sem o balanço da respiração, e com que cabeça cada imagem foi feita | `mb-vr` (`camera`, `history`) |
 | Contas das lentes, painel do HUD e marcadores, e de que quadro é cada HUD | `mb-vr` (`lens`, `hud`, `pairs`) |
 | Trocar entre qualidade e desempenho sem misturar imagens | `mb-vr-d3d12` (`two_eyes`, `one_eye`) |
@@ -32,6 +35,17 @@
 | Headset simulado para os testes | `mb-vr-sim` |
 
 O `mb-vr-d3d12` só atende jogos em **DirectX 12**. Em outra API é preciso primeiro uma captura equivalente.
+
+## DLSS, quadros gerados e Reflex
+
+**Requisito:** os três são nossos e ficam no compartilhado, em DirectX 11 e 12, para servir também a um jogo que não traz nenhum.
+Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e o do jogo. Nunca os dois juntos.
+
+| | DirectX 12 | DirectX 11 | Jogo sem ele |
+| --- | --- | --- | --- |
+| DLSS | pronto | amplia, testado fora de um jogo | falta: movimento, tremor e resolução dados pelo adaptador, e de onde vêm as DLLs da NVIDIA |
+| Quadros gerados | pronto | falta | pronto com profundidade e câmera; melhor com vetores de movimento |
+| Reflex | falta o nosso; vale o do jogo, e com quadros gerados o nosso ritmo (`pace`) | falta | falta |
 
 ## O que cada jogo entrega para usar
 

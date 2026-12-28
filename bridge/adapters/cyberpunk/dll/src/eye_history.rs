@@ -8,17 +8,6 @@ use std::ffi::c_void;
 
 use mb_vr_d3d12::two_eyes::{Lenses, sides};
 
-/// Só para comparar em testes: a geração de quadros do jogo continua com o VR ligado.
-#[cfg(debug_assertions)]
-static NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn keeps_game_frames() -> bool {
-    #[cfg(debug_assertions)]
-    return NATIVE.load(std::sync::atomic::Ordering::Acquire);
-    #[cfg(not(debug_assertions))]
-    false
-}
-
 /// O jogo entrega a imagem sem HUD ao gerador dele: a mesma, ponto a ponto, prova qual das apresentadas é a de verdade.
 ///
 /// # Safety
@@ -124,11 +113,8 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             mb_vr_d3d12::pace::PACE.calls(),
             mb_framegen::reflex::summary()
         ),
-        // Antes de ligar o VR.
-        ["nativo", which] => {
-            NATIVE.store(which == "sim", std::sync::atomic::Ordering::Release);
-            format!("a geração do jogo continua com o VR: {which}")
-        }
+        // Processador, placa e resposta, por quadro.
+        ["tempos"] => mb_framegen::reflex::times::ask(),
         // `vr9 fita IMAGENS TIPOS PASTA`: as próximas apresentadas, com fundo, vetores e, com a geração do jogo, a sem HUD.
         ["fita", count, kinds, ..] => {
             let dir = line.splitn(4, ' ').nth(3).unwrap_or_default();
@@ -162,6 +148,22 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
                 crate::pairing::set_stall(&place, ms);
             });
             crate::pairing::summary()
+        }
+        ["nosso", which] => {
+            crate::wish::own(which == "sim");
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            format!("{} | {}", mb_dlss::service::summary(), per_eye::summary())
+        }
+        ["dlss", _] => {
+            let mode = number(1).filter(|n| *n >= 0.0).map(|n| n as u32);
+            let size = mb_framegen::scale::honor(mode.is_some());
+            let asked = mb_cyberpunk_stereo::resolution::ask_dlss(mode);
+            format!("{size:?} {asked:?} {}", mb_framegen::scale::changed())
+        }
+        ["video"] => {
+            let all = mb_cyberpunk_stereo::resolution::options();
+            let line = |(i, v): (usize, &u32)| format!("{:x}={v:x}", i * 4);
+            all.iter().enumerate().map(line).collect::<Vec<_>>().join(" ")
         }
         ["partes"] => crate::pairing::summary(),
         ["alcance", _] => match number(1) {

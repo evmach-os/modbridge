@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, KeysConfig, Mode, StereoMode, VrConfig, Walk, has_main_eye, with_main_eye,
+    ComfortConfig, Dlss, KeysConfig, Mode, StereoMode, VrConfig, Walk, has_main_eye, with_main_eye,
     with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
@@ -102,6 +102,10 @@ pub struct Options {
     pub image_scope: ImageScope,
     /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
     pub more_frames: MoreFrames,
+    /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
+    pub dlss: bool,
+    /// O jogo tem geração de quadros própria, e quem usa segue [`Choice::Game`].
+    pub game_frames: bool,
     /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
     pub default_stereo: StereoMode,
     /// Escutar o teclado.
@@ -136,6 +140,8 @@ impl Options {
             ground: Arc::new(|| None),
             image_scope: Arc::new(|_| None),
             more_frames: Arc::new(|| false),
+            dlss: false,
+            game_frames: false,
             default_stereo: StereoMode::Mono,
             hotkeys: true,
             sounds: true,
@@ -274,8 +280,6 @@ struct Control {
     chosen: Option<StereoMode>,
     /// Já avisou que o modo pedido está desligado por segurança.
     warned_lock: bool,
-    /// Idem, a proporção de quadros gerados.
-    frames: Option<Choice>,
     /// O que o painel do headset usa: por onde pede, e a pergunta à vista.
     panel: (Sender<Command>, Arc<Mutex<Option<Offer>>>),
     /// A pessoa já entrou na partida, ou pediu o VR sem esperar por ela.
@@ -325,7 +329,6 @@ impl Control {
             trial: None,
             chosen: None,
             warned_lock: false,
-            frames: None,
             panel,
             entered: false,
             said_wait: false,
@@ -442,6 +445,8 @@ impl Control {
             }
             Command::Stereo => return self.other_stereo(),
             Command::Frames => return self.other_frames(),
+            Command::Dlss => return self.other_dlss(),
+            Command::DlssFrom => return self.whose_dlss(),
             Command::Eye => return self.compare(),
             Command::PickEye => return self.pick(),
             Command::Screen => Active::Screen,
@@ -520,24 +525,48 @@ impl Control {
         self.sound(if worked { MB_OK } else { MB_ICONHAND });
     }
 
-    /// A próxima proporção de quadros gerados, com o VR ligado e a geração escolhida no jogo.
+    /// A próxima proporção de quadros gerados.
     fn other_frames(&mut self) {
-        if self.told != Active::Vr || !(self.options.more_frames)() {
-            self.options
-                .log
-                .line("o atalho dos quadros gerados só vale com o VR ligado e a geração de quadros ligada no jogo");
+        let mut next = self.config.frames.next();
+        if next == Choice::Game && !self.options.game_frames {
+            next = next.next();
+        }
+        self.config.frames = next;
+        self.keep("frames", "ratio", next.name());
+        (self.options.notice)(&in_words(next));
+        self.unproven = matches!(next, Choice::Fixed(_)).then_some(next);
+        self.sound(MB_OK);
+    }
+
+    fn other_dlss(&mut self) {
+        if !self.options.dlss {
             return self.sound(MB_ICONHAND);
         }
-        let next = self.frames.unwrap_or(self.config.frames).next();
-        self.frames = Some(next);
-        self.share_config();
-        self.options.log.line(format!(
-            "quadros gerados para cada tantos do jogo: {}",
-            next.name()
-        ));
-        (self.options.notice)(&in_words(next));
-        self.unproven = Some(next);
+        self.config.dlss = Dlss::next(self.config.dlss);
+        let name = self.config.dlss.map_or("game", Dlss::name);
+        self.keep("dlss", "mode", name);
         self.sound(MB_OK);
+    }
+
+    fn whose_dlss(&mut self) {
+        if !self.options.dlss {
+            return self.sound(MB_ICONHAND);
+        }
+        self.config.own_dlss = !self.config.own_dlss;
+        let name = if self.config.own_dlss { "mod" } else { "game" };
+        self.keep("dlss", "from", name);
+        self.sound(MB_OK);
+    }
+
+    /// Faz valer o que já está em `config`, e o grava.
+    fn keep(&mut self, section: &str, key: &str, name: &str) {
+        self.share_config();
+        (self.options.on_config)(&self.config);
+        let saved = self.rewrite(|text| with_value(text, section, key, &format!("\"{name}\"")));
+        self.options.log.line(match saved {
+            Ok(()) => format!("{section}: {name}"),
+            Err(e) => format!("{section}: {name}, mas não gravei no vr.toml: {e}"),
+        });
     }
 
     /// Uns segundos depois da escolha já se sabe se o jogo dá conta.
@@ -750,7 +779,6 @@ impl Control {
 
     fn current_config(&self) -> VrConfig {
         let mut config = self.config.clone();
-        config.frames = self.frames.unwrap_or(config.frames);
         if let Some(t) = self.trial {
             config.stereo.main_eye = t.now;
         }
@@ -887,9 +915,6 @@ impl Control {
         if config.stereo.mode != self.config.stereo.mode {
             self.chosen = None;
         }
-        if config.frames != self.config.frames {
-            self.frames = None;
-        }
         if config.comfort != self.config.comfort {
             (self.options.on_comfort)(config.comfort);
         }
@@ -929,6 +954,7 @@ impl Control {
             ground: self.options.ground.clone(),
             scope: self.options.image_scope.clone(),
             more_frames: self.options.more_frames.clone(),
+            dlss: self.options.dlss,
             capture: Arc::new(Capture::new(
                 self.options.log.clone(),
                 self.options.image_head.clone(),
@@ -1028,8 +1054,11 @@ impl Control {
 
 /// "1 gerado para cada 2 reais".
 fn in_words(choice: Choice) -> String {
-    let Choice::Fixed(ratio) = choice else {
-        return "Quadros gerados: automático".into();
+    let ratio = match choice {
+        Choice::Off => return "Quadros gerados: desligados".into(),
+        Choice::Auto => return "Quadros gerados: automático".into(),
+        Choice::Game => return "Quadros gerados: os do jogo".into(),
+        Choice::Fixed(ratio) => ratio,
     };
     let (made, real) = ratio.counts();
     let s = |n, one, more| if n == 1 { one } else { more };

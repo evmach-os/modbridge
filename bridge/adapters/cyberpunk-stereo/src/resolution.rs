@@ -1,12 +1,14 @@
-//! O tamanho da imagem do jogo em VR.
+//! O tamanho da imagem do jogo em VR, e o modo do DLSS dele.
 //!
 //! Os dois olhos dividem a imagem do jogo: num monitor de 2560 x 1440 sobram 1280 x 1440 para cada um, bem menos do que o
 //! headset mostra. A cada quadro o jogo compara a resolução da opção com a aplicada e, se diferem, aplica o vídeo de novo. Aqui a
 //! opção é trocada só durante essa conferência. Depois de aplicar, o jogo escolhe na lista dele a opção igual ao tamanho
 //! aplicado, e a grava; o nosso não está na lista e viraria o primeiro dela, 1024 x 768, então ali vai o do jogador. A aplicada fica como o jogo a deixou, porque o mundo é desenhado no tamanho dela. A janela passa das
 //! bordas do monitor; nada muda no Windows.
+//!
+//! O modo do DLSS entra na mesma conferência, e do mesmo jeito: a opção do jogador é trocada só enquanto o jogo a compara.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
@@ -47,6 +49,10 @@ const KEEP: Code = Code {
 /// Campos das opções de vídeo.
 const WIDTH: usize = 0x8C;
 const HEIGHT: usize = 0x90;
+/// O modo do DLSS, e o já aplicado.
+const DLSS: usize = 0xD0;
+const DLSS_APPLIED: usize = 0x140;
+/// Um byte: o Ray Reconstruction. O aplicado fica em 0x13C.
 /// A resolução já aplicada.
 const APPLIED: [usize; 2] = [0x18, 0x1C];
 const WINDOW: usize = 0x98;
@@ -57,6 +63,11 @@ const EXCLUSIVE: u8 = 2;
 static WANTED: AtomicU64 = AtomicU64::new(0);
 /// A opção do jogador, no mesmo formato.
 static CHOSEN: AtomicU64 = AtomicU64::new(0);
+/// Nenhum modo pedido.
+const NONE: u32 = u32::MAX;
+static DLSS_WANTED: AtomicU32 = AtomicU32::new(NONE);
+/// Aplicar de novo, mesmo com o modo igual: o tamanho dele pode ter mudado.
+static AGAIN: AtomicBool = AtomicBool::new(false);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_KEEP: AtomicUsize = AtomicUsize::new(0);
 static CHANGED: AtomicU32 = AtomicU32::new(0);
@@ -64,6 +75,22 @@ static INSTALLED: Mutex<Vec<InlineHook>> = Mutex::new(Vec::new());
 
 /// Pede uma imagem de `width` x `height`. Chame antes de o jogo criar o vídeo: ele só olha ao aplicá-lo.
 pub fn ask(width: u32, height: u32) -> Result<(), String> {
+    install()?;
+    WANTED.store(pack([width, height]), SeqCst);
+    Ok(())
+}
+
+/// Pede um modo do DLSS, no número que o jogo usa. `None` = o do jogador. Vale no próximo quadro, e a opção dele não muda.
+pub fn ask_dlss(mode: Option<u32>) -> Result<(), String> {
+    if mode.is_some() {
+        install()?;
+    }
+    DLSS_WANTED.store(mode.unwrap_or(NONE), SeqCst);
+    AGAIN.store(true, SeqCst);
+    Ok(())
+}
+
+fn install() -> Result<(), String> {
     let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
     if installed.is_empty() {
         let base = module_base();
@@ -90,7 +117,6 @@ pub fn ask(width: u32, height: u32) -> Result<(), String> {
         }
         *installed = ready;
     }
-    WANTED.store(pack([width, height]), SeqCst);
     Ok(())
 }
 
@@ -117,9 +143,55 @@ pub fn summary() -> String {
     format!("resolução: tamanho do headset aplicado {changed} vezes")
 }
 
+#[cfg(debug_assertions)]
+static OPTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// As opções de vídeo do jogo, em números de 32 bits a partir do começo. Só para testes.
+#[cfg(debug_assertions)]
+pub fn options() -> Vec<u32> {
+    let at = OPTIONS.load(Acquire) as *const u32;
+    if at.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: o jogo guarda as opções até fechar, e a função dele lê até 0x1A4.
+    (0..0x1A8 / 4)
+        .map(|i| unsafe { at.add(i).read_volatile() })
+        .collect()
+}
+
 extern "system-unwind" fn on_check(options: *mut u8, b: usize, c: usize, d: usize) -> usize {
+    #[cfg(debug_assertions)]
+    OPTIONS.store(options as usize, Release);
     // SAFETY: gravado antes de o gancho existir; é a função original.
     let original = unsafe { std::mem::transmute::<usize, Check>(ORIGINAL.load(Acquire)) };
+    let mode = DLSS_WANTED.load(Acquire);
+    if !options.is_null() && AGAIN.swap(false, AcqRel) {
+        // SAFETY: o campo que o jogo compara com a opção. Diferente dela, o jogo aplica e o escreve de novo.
+        unsafe {
+            options
+                .add(DLSS_APPLIED)
+                .cast::<u32>()
+                .write_unaligned(NONE)
+        };
+    }
+    if options.is_null() || mode == NONE {
+        return check_size(original, options, b, c, d);
+    }
+    // SAFETY: as opções que o jogo passou para a própria função, que lê este mesmo campo.
+    unsafe {
+        let at = options.add(DLSS).cast::<u32>();
+        let chosen = at.read_unaligned();
+        at.write_unaligned(mode);
+        let out = check_size(original, options, b, c, d);
+        // Se o próprio jogo mudou a opção ali dentro, vale a dele.
+        if at.read_unaligned() == mode {
+            at.write_unaligned(chosen);
+        }
+        out
+    }
+}
+
+fn check_size(original: Check, options: *mut u8, b: usize, c: usize, d: usize) -> usize {
     let wanted = WANTED.load(Acquire);
     // SAFETY: as opções que o jogo passou para a própria função, que lê estes mesmos campos.
     if wanted == 0 || options.is_null() || unsafe { options.add(WINDOW).read() } == EXCLUSIVE {

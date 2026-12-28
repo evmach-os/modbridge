@@ -243,7 +243,8 @@ Limites:
   mais do que com um histórico por olho, e errar na emenda (H).
 - Reflexos usam a direção do meio, a 3 cm de cada olho (P).
 - HUD, menus e telas de carga ocupam a imagem inteira, não cada metade (P).
-- O gerador de quadros do jogo não funciona com os dois olhos (P).
+- O gerador de quadros do jogo não serve ao headset: com ele ligado chegam só as imagens de verdade, e elas caem de 58 para 51 por
+  segundo (J).
 - Em 2560x1440 cada olho recebe 1280x1440.
 
 ### Profundidade
@@ -428,6 +429,7 @@ principal não acende `IsInMenu`; ele é reconhecido por não haver jogador.
 | Carregamento (`IsSavingLocked`) | ler custa 72 a 81 µs: perguntamos a cada 100 ms | J |
 | Geração de quadros escolhida | `GetSettingsSystem()`, `GetVar("/graphics/presets", "FrameGeneration")`, `GetIndex()`: `Off`, `DLSS`, `FSR3` | J |
 | ... mudar pede reinício (`NeedsRestartToApply`): começando em `Off`, a biblioteca da DLSS-G nem é carregada | | J |
+| Modo do DLSS (`GetVar("/graphics/presets", "DLSS")`) | `SetIndex` e `ConfirmChanges` mudam só a opção, **não o vídeo**. O que vale é o campo `0xD0` das opções de vídeo (`0x34E13D0`), comparado a cada quadro com o aplicado, `0x140`: 0 automático, 1 DLAA, 2 qualidade, 3 equilibrado, 4 desempenho, 5 ultra | J |
 
 ### O que chega ao headset
 

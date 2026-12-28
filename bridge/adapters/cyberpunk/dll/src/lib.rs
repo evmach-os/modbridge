@@ -25,6 +25,7 @@ mod eye_history;
 mod hud_layer;
 mod menu;
 mod notice;
+mod own_dlss;
 mod pairing;
 mod save;
 mod scope;
@@ -114,9 +115,11 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         .map_err(|e| log.line(format!("geração de quadros: não criei a thread: {e}")))
         .ok();
     options.on_change = Arc::new(move |active| {
+        // Os quadros gerados pelo jogo não chegam ao headset, e deixam os de verdade mais lentos.
         if let Some(f) = &framegen {
-            f.set(active != Active::Off && !eye_history::keeps_game_frames());
+            f.set(active != Active::Off);
         }
+        wish::in_vr(active == Active::Vr, &vr_log);
         let done = if active == Active::Vr {
             if let Err(e) = mb_framegen::watch_cameras() {
                 vr_log.line(format!("a pose de cada imagem será estimada: {e}"));
@@ -227,6 +230,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         }
     });
     options.more_frames = Arc::new(buffers::more_frames);
+    options.dlss = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
     options.image_overlay = Arc::new(depth_eye::image_overlay);

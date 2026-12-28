@@ -146,8 +146,45 @@ pub fn resource(
 /// Uma textura para desenhar, em `COMMON`.
 pub fn target(
     device: &ID3D12Device,
+    size: (u32, u32),
+    format: DXGI_FORMAT,
+) -> Result<ID3D12Resource> {
+    texture(
+        device,
+        size,
+        format,
+        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+    )
+}
+
+/// O cálculo escreve direto neste formato?
+pub fn writable(device: &ID3D12Device, format: DXGI_FORMAT) -> bool {
+    let mut support = D3D12_FEATURE_DATA_FORMAT_SUPPORT {
+        Format: format,
+        ..Default::default()
+    };
+    // SAFETY: device vivo; a estrutura é a desta pergunta, com o tamanho dela.
+    let asked = unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_FORMAT_SUPPORT,
+            std::ptr::from_mut(&mut support).cast(),
+            size_of_val(&support) as u32,
+        )
+    };
+    asked.is_ok()
+        && support
+            .Support1
+            .contains(D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW)
+        && support
+            .Support2
+            .contains(D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)
+}
+
+pub fn texture(
+    device: &ID3D12Device,
     (width, height): (u32, u32),
     format: DXGI_FORMAT,
+    flags: D3D12_RESOURCE_FLAGS,
 ) -> Result<ID3D12Resource> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -157,7 +194,7 @@ pub fn target(
         MipLevels: 1,
         Format: format,
         SampleDesc: ONE_SAMPLE,
-        Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+        Flags: flags,
         ..Default::default()
     };
     let rest = D3D12_RESOURCE_STATE_COMMON;

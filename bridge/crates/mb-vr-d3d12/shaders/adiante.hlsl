@@ -8,9 +8,10 @@
 // Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta):
 //   fxc /nologo /O3 /Qstrip_debug /T vs_5_1 /E vs /Fo adiante_vs.cso adiante.hlsl
 //   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo adiante_ps.cso adiante.hlsl
+//   fxc /nologo /O3 /Qstrip_debug /T cs_5_1 /E cs /Fo adiante_cs.cso adiante.hlsl
 
-#define RS "DescriptorTable(SRV(t0, numDescriptors=3))," \
-           "RootConstants(num32BitConstants=40, b0)," \
+#define RS "DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0, numDescriptors=2))," \
+           "RootConstants(num32BitConstants=44, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP)"
 
@@ -34,6 +35,7 @@ cbuffer Vista : register(b0)
     float2 escala;   // vetor -> parte da janela, desta imagem para a anterior
     float4 fundo;    // a parte da profundidade deste olho, em pontos: canto e tamanho
     float4 vetores;  // e a dos vetores
+    float4 saida;    // e a da imagem nova
 };
 
 static const float NADA = 1e-6;
@@ -152,9 +154,8 @@ float4 pintar(float2 q)
     return max(soma, 0);
 }
 
-Saida ps(Ponto p)
+Saida fazer(float2 q)
 {
-    float2 q = p.uv;
     float w, outro;
     float2 s = q;
     float erro = procurar(q, s, w);
@@ -199,4 +200,25 @@ Saida ps(Ponto p)
     r.cor = pintar(s);
     r.inverso = clamp(w / max(1 + agora.z * w, 0.2), NADA, PERTO);
     return r;
+}
+
+Saida ps(Ponto p)
+{
+    return fazer(p.uv);
+}
+
+RWTexture2D<float4> novaCor : register(u0);
+RWTexture2D<float> novoInverso : register(u1);
+
+// O mesmo na fila de cálculo, que não para o desenho do jogo.
+[RootSignature(RS)]
+[numthreads(8, 8, 1)]
+void cs(uint2 p : SV_DispatchThreadID)
+{
+    if (any(p >= (uint2)saida.zw))
+        return;
+    Saida r = fazer((p + 0.5) / saida.zw);
+    uint2 onde = p + (uint2)saida.xy;
+    novaCor[onde] = r.cor;
+    novoInverso[onde] = r.inverso;
 }

@@ -13,6 +13,7 @@
 
 mod copies;
 mod math;
+pub mod whole;
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
@@ -335,7 +336,7 @@ pub unsafe fn note_tags(
     count: u32,
     commands: *mut c_void,
 ) {
-    if !ON.load(Acquire) || tags.is_null() || count > 64 {
+    if !(ON.load(Acquire) || whole::wanted()) || tags.is_null() || count > 64 {
         return;
     }
     // SAFETY: contrato desta função.
@@ -450,7 +451,8 @@ pub unsafe fn evaluate(
     commands: *mut c_void,
     (original, set_tag): (Evaluate, SetTag),
 ) -> Option<i32> {
-    if !ON.load(Acquire) || !matches!(feature, DLSS | RAY_RECONSTRUCTION) {
+    let other = whole::wanted();
+    if !(ON.load(Acquire) || other) || !matches!(feature, DLSS | RAY_RECONSTRUCTION) {
         return None;
     }
     let tags = TAGS.with_borrow_mut(Option::take);
@@ -470,7 +472,11 @@ pub unsafe fn evaluate(
         } else {
             std::slice::from_raw_parts(inputs, count as usize)
         };
-        split(state, &call, inputs, tags.as_ref())
+        match (inputs.first(), &tags) {
+            (Some(v), Some(t)) if other => whole::give(state, feature, frame, *v, commands, t),
+            _ if other => Err("sem os buffers do quadro"),
+            _ => split(state, &call, inputs, tags.as_ref()),
+        }
     };
     // O vetor volta, para não alocar a cada quadro.
     TAGS.with_borrow_mut(|held| {
@@ -484,6 +490,9 @@ pub unsafe fn evaluate(
         Ok(()) => {
             COUNT[0].fetch_add(1, Relaxed);
             state.failed = 0;
+            if other {
+                return Some(OK);
+            }
             state.last = Some((Instant::now(), lock(&EYES).unwrap_or_default(), feature));
             Some(OK)
         }
@@ -837,8 +846,14 @@ pub fn describe() -> String {
         Some((v, o)) => {
             let _ = writeln!(
                 out,
-                "Ray Reconstruction, vista {v}, versão {}: modo {}, saída {:?}\n  mundo->vista {:?}\n  vista->mundo {:?}",
-                o.base.version, o.mode, o.output, o.world_to_view, o.view_to_world
+                "Ray Reconstruction, vista {v}, versão {}: modo {}, saída {:?}, ajustes {:x?} {:x?}\n  mundo->vista {:?}\n  vista->mundo {:?}",
+                o.base.version,
+                o.mode,
+                o.output,
+                o.middle,
+                o.rest,
+                o.world_to_view,
+                o.view_to_world
             );
         }
         None => out.push_str("sem opções do Ray Reconstruction\n"),

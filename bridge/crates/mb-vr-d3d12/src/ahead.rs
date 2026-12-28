@@ -26,10 +26,11 @@ use crate::stereo::{Part, Shot};
 
 static VERTEX: &[u8] = include_bytes!("../shaders/adiante_vs.cso");
 static PIXEL: &[u8] = include_bytes!("../shaders/adiante_ps.cso");
+static COMPUTE: &[u8] = include_bytes!("../shaders/adiante_cs.cso");
 
 const IN_FLIGHT: usize = 3;
-/// Imagem, profundidade e vetores.
-const DESCRIPTORS: usize = 3;
+/// Imagem, profundidade e vetores; e, no cálculo, as duas saídas.
+const DESCRIPTORS: usize = 5;
 const TARGETS: usize = 2;
 const WAIT_MS: u32 = 1000;
 /// Um olho que andou mais que isto não andou: o jogo ou o headset mudou de lugar.
@@ -55,6 +56,7 @@ struct Constants {
     scale: [f32; 2],
     depth: [f32; 4],
     motion: [f32; 4],
+    output: [f32; 4],
 }
 
 const CONSTANTS: usize = size_of::<Constants>() / 4;
@@ -72,6 +74,47 @@ struct Work {
     color: ID3D12Resource,
     depth: ID3D12Resource,
     pipeline: ID3D12PipelineState,
+    /// Feita na fila de cálculo.
+    aside: bool,
+}
+
+/// A fila de cálculo: roda junto com o desenho do jogo. Na de desenho, meio milissegundo nosso no meio dos raios do jogo custava
+/// dois a ele.
+struct Aside {
+    queue: ID3D12CommandQueue,
+    frames: Vec<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)>,
+    /// A fila de VR já leu a imagem de antes.
+    read: ID3D12Fence,
+    clock: Clock,
+}
+
+impl Aside {
+    fn new(device: &ID3D12Device) -> Result<Self> {
+        let kind = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+        // SAFETY: device vivo; estruturas completas.
+        unsafe {
+            let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                Type: kind,
+                Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0,
+                ..Default::default()
+            })?;
+            let frames = (0..IN_FLIGHT)
+                .map(|_| {
+                    let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(kind)?;
+                    let list: ID3D12GraphicsCommandList =
+                        device.CreateCommandList(0, kind, &allocator, None)?;
+                    list.Close()?;
+                    Ok((allocator, list))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(Self {
+                read: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
+                clock: Clock::new(device, &queue, IN_FLIGHT)?,
+                queue,
+                frames,
+            })
+        }
+    }
 }
 
 /// Quem faz os quadros entre os do jogo. O nosso é uma conta com o que o motor já entrega ([`Ahead`]); outro pode vir no lugar.
@@ -95,6 +138,8 @@ pub struct Ahead {
     sent: u64,
     work: Option<Work>,
     clock: Clock,
+    /// `None` = esta placa não tem.
+    aside: Option<Aside>,
 }
 
 /// Uma parte da imagem e a câmera dela.
@@ -266,6 +311,7 @@ impl Ahead {
             sent: 0,
             work: None,
             clock: Clock::new(device, queue, IN_FLIGHT)?,
+            aside: Aside::new(device).ok(),
             device: device.clone(),
             queue: queue.clone(),
         })
@@ -288,7 +334,14 @@ impl Ahead {
         self.wait(self.sent)?;
         self.work = None;
         let formats = [image.format, DXGI_FORMAT_R32_FLOAT];
-        let target = |format| gpu::target(&self.device, (image.width, image.height), format);
+        let aside = self.aside.is_some() && formats.iter().all(|f| gpu::writable(&self.device, *f));
+        let flags = if aside {
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
+        } else {
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
+        };
+        let target =
+            |format| gpu::texture(&self.device, (image.width, image.height), format, flags);
         let code = |c: &'static [u8]| D3D12_SHADER_BYTECODE {
             pShaderBytecode: c.as_ptr().cast(),
             BytecodeLength: c.len(),
@@ -316,8 +369,21 @@ impl Ahead {
             desc.BlendState.RenderTarget[i].RenderTargetWriteMask =
                 D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
         }
-        // SAFETY: device vivo; estrutura completa.
-        let pipeline = unsafe { self.device.CreateGraphicsPipelineState(&desc) };
+        // SAFETY: device vivo; estruturas completas.
+        let pipeline = unsafe {
+            if aside {
+                let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                    pRootSignature: ManuallyDrop::new(Some(self.root.clone())),
+                    CS: code(COMPUTE),
+                    ..Default::default()
+                };
+                let made = self.device.CreateComputePipelineState(&desc);
+                ManuallyDrop::drop(&mut desc.pRootSignature);
+                made
+            } else {
+                self.device.CreateGraphicsPipelineState(&desc)
+            }
+        };
         // SAFETY: a referência criada acima, solta uma vez.
         unsafe { ManuallyDrop::drop(&mut desc.pRootSignature) };
         self.work = Some(Work {
@@ -325,6 +391,7 @@ impl Ahead {
             color: target(formats[0])?,
             depth: target(formats[1])?,
             pipeline: pipeline?,
+            aside,
         });
         Ok(())
     }
@@ -338,15 +405,23 @@ impl Ahead {
         self.work(taken.image)?;
         let i = self.sent as usize % IN_FLIGHT;
         self.wait(self.frames[i].done)?;
-        if self.frames[i].done > 0 {
-            self.clock.read(i);
-        }
         let Some(work) = &self.work else {
             return Err(Error::empty());
         };
+        let aside = self.aside.as_mut().filter(|_| work.aside);
         let Frame {
             allocator, list, ..
         } = &self.frames[i];
+        let (allocator, list, clock, side) = match aside {
+            Some(a) => {
+                let (allocator, list) = &a.frames[i];
+                (allocator, list, &mut a.clock, Some((&a.queue, &a.read)))
+            }
+            None => (allocator, list, &mut self.clock, None),
+        };
+        if self.frames[i].done > 0 {
+            clock.read(i);
+        }
         let motion = depth.motion.as_ref();
         let outputs = [&work.color, &work.depth];
         // SAFETY: a GPU terminou com este alocador e estes descritores. O que lemos está em `COMMON`, de onde a leitura pelo
@@ -375,28 +450,52 @@ impl Ahead {
                 Some(&view(format)),
                 place(2),
             );
-            for (output, target) in outputs.iter().zip(targets) {
-                device.CreateRenderTargetView(*output, None, target);
+            for (n, (output, target)) in outputs.into_iter().zip(targets).enumerate() {
+                if side.is_some() {
+                    device.CreateUnorderedAccessView(output, None, None, place(3 + n));
+                } else {
+                    device.CreateRenderTargetView(output, None, target);
+                }
             }
 
             allocator.Reset()?;
             list.Reset(allocator, &work.pipeline)?;
-            self.clock.start(list, i);
-            let (rest, paint) = (
-                D3D12_RESOURCE_STATE_COMMON,
-                D3D12_RESOURCE_STATE_RENDER_TARGET,
-            );
+            clock.start(list, i);
+            let rest = D3D12_RESOURCE_STATE_COMMON;
+            let paint = if side.is_some() {
+                D3D12_RESOURCE_STATE_UNORDERED_ACCESS
+            } else {
+                D3D12_RESOURCE_STATE_RENDER_TARGET
+            };
             for output in outputs {
                 gpu::transition(list, output, rest, paint);
             }
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
-            list.SetGraphicsRootSignature(&self.root);
-            list.SetGraphicsRootDescriptorTable(0, table);
-            list.OMSetRenderTargets(TARGETS as u32, Some(targets.as_ptr()), false, None);
-            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            if side.is_some() {
+                list.SetComputeRootSignature(&self.root);
+                list.SetComputeRootDescriptorTable(0, table);
+            } else {
+                list.SetGraphicsRootSignature(&self.root);
+                list.SetGraphicsRootDescriptorTable(0, table);
+                list.OMSetRenderTargets(TARGETS as u32, Some(targets.as_ptr()), false, None);
+                list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            }
             let (w, h) = (work.image.width as f32, work.image.height as f32);
             for (part, constants) in pieces {
                 let [l, t, r, b] = part.window();
+                if side.is_some() {
+                    let whole = [0, 0, work.image.width, work.image.height];
+                    let output = inside(whole, part.window());
+                    let c = Constants {
+                        output,
+                        ..*constants
+                    };
+                    let c = std::ptr::from_ref(&c).cast();
+                    list.SetComputeRoot32BitConstants(1, CONSTANTS as u32, c, 0);
+                    let groups = |size: f32| (size as u32).div_ceil(8);
+                    list.Dispatch(groups(output[2]), groups(output[3]), 1);
+                    continue;
+                }
                 list.SetGraphicsRoot32BitConstants(
                     1,
                     CONSTANTS as u32,
@@ -422,11 +521,24 @@ impl Ahead {
             for output in outputs {
                 gpu::transition(list, output, paint, rest);
             }
-            self.clock.end(list, i);
+            clock.end(list, i);
             list.Close()?;
-            self.queue.ExecuteCommandLists(&[Some(list.cast()?)]);
+            let lists = [Some(list.cast()?)];
             self.sent += 1;
-            self.queue.Signal(&self.fence, self.sent)?;
+            match side {
+                // A saída é uma só: a fila de VR termina de ler a de antes, e depois espera a nova.
+                Some((queue, read)) => {
+                    self.queue.Signal(read, self.sent)?;
+                    queue.Wait(read, self.sent)?;
+                    queue.ExecuteCommandLists(&lists);
+                    queue.Signal(&self.fence, self.sent)?;
+                    self.queue.Wait(&self.fence, self.sent)?;
+                }
+                None => {
+                    self.queue.ExecuteCommandLists(&lists);
+                    self.queue.Signal(&self.fence, self.sent)?;
+                }
+            }
         }
         let made = (work.color.clone(), work.depth.clone());
         let frame = &mut self.frames[i];
@@ -484,7 +596,8 @@ impl Maker for Ahead {
     }
 
     fn spent(&mut self) -> Option<f64> {
-        self.clock.mean()
+        let aside = self.aside.as_mut().and_then(|a| a.clock.mean());
+        self.clock.mean().or(aside)
     }
 }
 
@@ -510,6 +623,15 @@ impl Drop for Ahead {
         }
         gpu::leak(&self.fence);
         self.clock.leak();
+        if let Some(a) = &self.aside {
+            for (allocator, list) in &a.frames {
+                gpu::leak(allocator);
+                gpu::leak(list);
+            }
+            gpu::leak(&a.queue);
+            gpu::leak(&a.read);
+            a.clock.leak();
+        }
     }
 }
 
@@ -668,13 +790,17 @@ mod tests {
 
     fn ler(gpu: &mut Gpu, r: &ID3D12Resource) -> Vec<u8> {
         let (a, b) = (
-            D3D12_RESOURCE_STATE_COMMON,
+            D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_RENDER_TARGET,
         );
-        gpu.enviar(|l| transicao(l, r, a, b)).unwrap();
-        let rgba = gpu.ler(r, false).unwrap();
-        gpu.enviar(|l| transicao(l, r, b, a)).unwrap();
-        rgba
+        // SAFETY: textura viva.
+        let desc = unsafe { r.GetDesc() };
+        let size = (desc.Width as u32, desc.Height);
+        let copy = gpu::target(&gpu.device, size, desc.Format).unwrap();
+        // SAFETY: as duas em `COMMON`, de onde a cópia não precisa de barreira, e vivas até o fim do envio.
+        gpu.enviar(|l| unsafe { l.CopyResource(&copy, r) }).unwrap();
+        gpu.enviar(|l| transicao(l, &copy, a, b)).unwrap();
+        gpu.ler(&copy, false).unwrap()
     }
 
     /// Quanto por cento dos pontos erra mais que 24 de 255.
@@ -864,11 +990,85 @@ mod tests {
         );
     }
 
+    /// No tamanho de um headset, com os dois olhos na mesma imagem. O tempo de verdade é o do relógio de parede: é o que o jogo perde.
+    #[test]
+    #[ignore = "mede a placa"]
+    fn cost_at_headset_size() {
+        const COLOR: (u32, u32) = (4128, 2208);
+        const DEPTH: (u32, u32) = (2394, 1281);
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let mut ahead = Ahead::new(&gpu.device, &gpu.queue).unwrap();
+        let start = Instant::now();
+        let mut taken = captura(&mut gpu, 0.15, 0.137, start, true);
+        // A mesma cena, esticada: o que custa é o tamanho e as bordas.
+        let grow = |from: &[u8], (w, h): (u32, u32), (tw, th): (u32, u32)| -> Vec<u8> {
+            let at = |x: u32, y: u32| {
+                let (x, y) = ((x * 2 % tw) * w / tw, y * h / th);
+                let i = ((y * w + x) * 4) as usize;
+                <[u8; 4]>::try_from(&from[i..i + 4]).unwrap()
+            };
+            (0..th)
+                .flat_map(|y| (0..tw).flat_map(move |x| at(x, y)))
+                .collect()
+        };
+        let (now, old) = (olho(0.15), olho(0.137));
+        let color = grow(&foto(now, 0.15), COR, COLOR);
+        let near = cada(FUNDO, |x, y| {
+            (PERTO / raio(now, 0.15, 0.137, x, y).1).to_le_bytes()
+        });
+        let depth = grow(&near.concat(), FUNDO, DEPTH);
+        taken.texture = textura(&mut gpu, COLOR, DXGI_FORMAT_R8G8B8A8_UNORM, &color);
+        (taken.image.width, taken.image.height) = COLOR;
+        let area = [0, 0, DEPTH.0, DEPTH.1];
+        let d = taken.depth.as_mut().unwrap();
+        d.texture = textura(&mut gpu, DEPTH, DXGI_FORMAT_R32_FLOAT, &depth);
+        d.area = area;
+        let motion = vec![40u8; (DEPTH.0 * DEPTH.1 * 4) as usize];
+        let m = d.motion.as_mut().unwrap();
+        m.texture = textura(&mut gpu, DEPTH, DXGI_FORMAT_R16G16_SNORM, &motion);
+        m.area = area;
+        m.scale = [0.02; 2];
+        let both = |pose| Shot::Both {
+            views: [View { pose, fov: lente() }; 2],
+        };
+        taken.shot = Some(both(now));
+        taken.before = taken.before.map(|(_, at)| (both(old), at));
+        for (name, aside) in [("cabeça parada", 0.0), ("cabeça andando", 0.004)] {
+            let eyes = [now.position + Vec3::RIGHT * aside; 2];
+            let mut run = |times: u32| {
+                let began = Instant::now();
+                for _ in 0..times {
+                    let at = taken.at + Duration::from_millis(12);
+                    assert!(ahead.step(&taken, eyes, at).unwrap().is_some());
+                }
+                ahead.wait(ahead.sent).unwrap();
+                began.elapsed().as_secs_f64() * 1e3 / f64::from(times)
+            };
+            run(100);
+            let wall = run(1500);
+            println!(
+                "{name}: {wall:.2} ms por quadro; pelo relógio da placa, {:.2}",
+                ahead.spent().unwrap()
+            );
+        }
+    }
+
     #[test]
     fn a_cabeca_inverte_e_a_imagem_acompanha() {
+        for aside in [true, false] {
+            a_cabeca_inverte(aside);
+        }
+    }
+
+    /// `aside`: na fila de cálculo, ou na de desenho.
+    fn a_cabeca_inverte(aside: bool) {
         let depurar = std::env::var_os("MB_VR_DEPURAR").is_some();
         let mut gpu = Gpu::nova(None, depurar).unwrap();
         let mut ahead = Ahead::new(&gpu.device, &gpu.queue).unwrap();
+        assert!(ahead.aside.is_some());
+        if !aside {
+            ahead.aside = None;
+        }
         let inicio = Instant::now();
         let (jogo, headset) = (1.0 / 72.0, 1.0 / 120.0);
         let mut pior = 0f32;
@@ -925,6 +1125,7 @@ mod tests {
             ahead.spent().unwrap()
         );
         assert!(pior < 4.0 && soma * 5.0 < soma_parada && soma < soma_sem);
+        assert_eq!(ahead.work.as_ref().unwrap().aside, aside);
         gpu.esperar().unwrap();
         let avisos = gpu.avisos();
         assert!(avisos.is_empty(), "{avisos:#?}");

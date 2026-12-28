@@ -1229,6 +1229,7 @@ dependencies = [
  "mb-cyberpunk-rtti",
  "mb-cyberpunk-stereo",
  "mb-cyberpunk-touch",
+ "mb-dlss",
  "mb-framegen",
  "mb-loader",
  "mb-shim",
@@ -1306,9 +1307,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-dlss"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "windows",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "mb-framegen"
 version = "0.0.0"
 dependencies = [
+ "mb-dlss",
  "mb-loader",
  "windows",
  "windows-sys 0.101.0",

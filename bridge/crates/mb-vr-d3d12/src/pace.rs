@@ -55,34 +55,42 @@ impl Ratio {
 }
 
 /// O que a pessoa escolheu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Choice {
+    /// Nenhum quadro gerado, e o jogo anda solto.
+    #[default]
+    Off,
     Fixed(Ratio),
     /// A maior taxa real que o jogo aguenta.
     Auto,
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self::Fixed(Ratio::default())
-    }
+    /// Os do próprio jogo, como estão no menu dele. Aqui nada é gerado.
+    Game,
 }
 
 impl Choice {
     /// Na ordem em que o atalho passa por elas.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
+        Self::Off,
         Self::Fixed(Ratio::OneOne),
         Self::Fixed(Ratio::TwoThree),
         Self::Fixed(Ratio::OneTwo),
         Self::Fixed(Ratio::OneThree),
         Self::Auto,
+        Self::Game,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Off => "off",
             Self::Fixed(r) => r.name(),
             Self::Auto => "auto",
+            Self::Game => "game",
         }
+    }
+
+    /// Quem gera é o ModBridge.
+    pub fn is_ours(self) -> bool {
+        !matches!(self, Self::Off | Self::Game)
     }
 
     pub fn next(self) -> Self {
@@ -231,10 +239,11 @@ struct Inner {
 
 impl Inner {
     fn ratio(&self) -> Option<Ratio> {
-        Some(match self.choice? {
-            Choice::Fixed(r) => r,
-            Choice::Auto => self.auto.ratio,
-        })
+        match self.choice? {
+            Choice::Off | Choice::Game => None,
+            Choice::Fixed(r) => Some(r),
+            Choice::Auto => Some(self.auto.ratio),
+        }
     }
 
     /// O jogo chegou aqui em `now`: quando este quadro começa.

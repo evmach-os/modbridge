@@ -8,7 +8,7 @@ use toml::{Table, Value};
 
 use crate::pace::Choice;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VrConfig {
     /// Como o jogo começa. Depois, os atalhos mandam até o arquivo mudar.
     pub enabled: bool,
@@ -19,8 +19,70 @@ pub struct VrConfig {
     pub image: ImageConfig,
     pub stereo: StereoConfig,
     pub comfort: ComfortConfig,
-    /// Quantos quadros gerar para cada tantos do jogo, com a geração ligada no menu dele.
+    /// Quantos quadros gerar para cada tantos do jogo.
     pub frames: Choice,
+    /// O modo do DLSS. `None` = o do menu do jogo.
+    pub dlss: Option<Dlss>,
+    /// Quem amplia é o DLSS do ModBridge, e não o do jogo.
+    pub own_dlss: bool,
+}
+
+impl Default for VrConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: Mode::default(),
+            start: StartConfig::default(),
+            keys: KeysConfig::default(),
+            screen: ScreenConfig::default(),
+            image: ImageConfig::default(),
+            stereo: StereoConfig::default(),
+            comfort: ComfortConfig::default(),
+            frames: Choice::default(),
+            dlss: None,
+            own_dlss: true,
+        }
+    }
+}
+
+/// Do mais nítido ao mais leve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dlss {
+    /// No tamanho cheio, sem ampliar.
+    Dlaa,
+    Quality,
+    Balanced,
+    Performance,
+    Ultra,
+}
+
+impl Dlss {
+    pub const ALL: [Self; 5] = [
+        Self::Dlaa,
+        Self::Quality,
+        Self::Balanced,
+        Self::Performance,
+        Self::Ultra,
+    ];
+
+    /// No `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dlaa => "dlaa",
+            Self::Quality => "quality",
+            Self::Balanced => "balanced",
+            Self::Performance => "performance",
+            Self::Ultra => "ultra",
+        }
+    }
+
+    /// Depois do último, de volta ao do menu do jogo.
+    pub fn next(now: Option<Self>) -> Option<Self> {
+        match now {
+            None => Some(Self::ALL[0]),
+            Some(d) => Self::ALL.iter().skip_while(|o| **o != d).nth(1).copied(),
+        }
+    }
 }
 
 /// O que acontece ao abrir o jogo com o VR ligado no arquivo.
@@ -495,6 +557,19 @@ impl VrConfig {
                     Choice::ALL.into_iter().find(|c| c.name() == name)
                 })
                 .unwrap_or_default(),
+            dlss: r
+                .get(("dlss", "mode"), |v| match v.as_str()? {
+                    "game" => Some(None),
+                    name => Dlss::ALL.into_iter().find(|d| d.name() == name).map(Some),
+                })
+                .unwrap_or_default(),
+            own_dlss: r
+                .get(("dlss", "from"), |v| match v.as_str()? {
+                    "mod" => Some(true),
+                    "game" => Some(false),
+                    _ => None,
+                })
+                .unwrap_or(true),
             comfort: ComfortConfig {
                 turn_step: r.number(("comfort", "turn_step"), comfort.turn_step, 0.0, 90.0),
                 weapon_hand: r
@@ -754,6 +829,34 @@ mod tests {
         ] {
             assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");
         }
+    }
+
+    #[test]
+    fn quadros_e_dlss_saem_do_arquivo() {
+        let read = |text: &str| {
+            let c = VrConfig::parse(text).unwrap().0;
+            (c.frames, c.dlss)
+        };
+        assert_eq!(read(""), (Choice::Off, None));
+        for choice in Choice::ALL {
+            let text = format!("[frames]\nratio = \"{}\"\n", choice.name());
+            assert_eq!(read(&text).0, choice);
+        }
+        let mut now = None;
+        for dlss in Dlss::ALL {
+            now = Dlss::next(now);
+            assert_eq!(now, Some(dlss));
+            assert_eq!(
+                read(&format!("[dlss]\nmode = \"{}\"\n", dlss.name())).1,
+                now
+            );
+        }
+        assert_eq!(Dlss::next(now), None);
+        assert_eq!(read("[dlss]\nmode = \"game\"\n").1, None);
+        let own = |text: &str| VrConfig::parse(text).unwrap().0.own_dlss;
+        assert!(own(""));
+        assert!(own("[dlss]\nfrom = \"mod\"\n"));
+        assert!(!own("[dlss]\nfrom = \"game\"\n"));
     }
 
     #[test]

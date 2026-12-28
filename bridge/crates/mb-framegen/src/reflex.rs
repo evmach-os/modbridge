@@ -59,6 +59,121 @@ static SLEPT: AtomicU64 = AtomicU64::new(0);
 // SAFETY: o ponteiro guardado (`next`) é sempre nulo.
 unsafe impl Send for Options {}
 
+/// Os tempos de cada um dos últimos quadros, só para medir em testes.
+#[cfg(debug_assertions)]
+pub mod times {
+    use super::*;
+
+    /// {f0bb5985-daf9-4728-b2fd-ae80a2bd7989}
+    const STATE: [u32; 4] = [0xF0BB_5985, 0x4728_DAF9, 0x80AE_FDB2, 0x8979_BDA2];
+    const REPORTS: usize = 64;
+
+    /// `sl::ReflexReport`. Instantes em microssegundos.
+    #[repr(C)]
+    struct Report {
+        base: Base,
+        frame: u64,
+        input: u64,
+        sim: [u64; 2],
+        submit: [u64; 2],
+        present: [u64; 2],
+        driver: [u64; 2],
+        queue: [u64; 2],
+        gpu: [u64; 2],
+        gpu_active_us: u32,
+        gpu_frame_us: u32,
+    }
+
+    /// `sl::ReflexState`, versão 2.
+    #[repr(C)]
+    struct State {
+        base: Base,
+        available: bool,
+        reports_available: bool,
+        message: u32,
+        reports: [Report; REPORTS],
+        flash: bool,
+        more: [[u64; 6]; REPORTS],
+    }
+
+    const _: () = assert!(size_of::<Report>() == 152 && size_of::<Base>() == 32);
+
+    type GetState = unsafe extern "C" fn(*mut State) -> i32;
+
+    static WANTED: AtomicBool = AtomicBool::new(false);
+    static TEXT: Mutex<String> = Mutex::new(String::new());
+
+    /// Pede e espera a resposta, que sai na thread em que o jogo cuida do Reflex.
+    pub fn ask() -> String {
+        TEXT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        WANTED.store(true, Release);
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            let text = TEXT.lock().unwrap_or_else(PoisonError::into_inner);
+            if !text.is_empty() {
+                return text.clone();
+            }
+        }
+        "ERRO o jogo não chamou o Reflex".into()
+    }
+
+    pub(super) fn answer() {
+        if WANTED.swap(false, AcqRel) {
+            let text = read().unwrap_or_else(|e| format!("ERRO {e}"));
+            *TEXT.lock().unwrap_or_else(PoisonError::into_inner) = text;
+        }
+    }
+
+    fn read() -> Result<String, String> {
+        let get = library::loaded("sl.interposer.dll")
+            .and_then(|m| m.function(c"slGetFeatureFunction"))
+            .map_err(|_| "sem Streamline")?;
+        let mut function = std::ptr::null_mut();
+        // SAFETY: assinatura de sl_core_api.h, nome terminado em zero e saída válida.
+        let code = unsafe {
+            let get = std::mem::transmute::<usize, GetFeatureFunction>(get);
+            get(REFLEX, c"slReflexGetState".as_ptr(), &mut function)
+        };
+        if code != 0 || function.is_null() {
+            return Err(format!("sem slReflexGetState ({code})"));
+        }
+        // SAFETY: só números, com zeros válidos; a estrutura tem o tamanho e a versão do cabeçalho, e esta é a thread do Reflex.
+        let state = unsafe {
+            let mut state: Box<State> = Box::new(std::mem::zeroed());
+            state.base.kind = STATE;
+            state.base.version = 2;
+            let code = std::mem::transmute::<*mut c_void, GetState>(function)(&mut *state);
+            if code != 0 {
+                return Err(format!("slReflexGetState: {code}"));
+            }
+            state
+        };
+        let whole: Vec<&Report> = (state.reports.iter())
+            .filter(|r| r.sim[0] > 0 && r.gpu[1] > r.sim[0] && r.submit[1] > r.sim[0])
+            .collect();
+        if !state.reports_available || whole.is_empty() {
+            return Err("sem relatório de quadros".into());
+        }
+        let middle = |of: &dyn Fn(&Report) -> u64| {
+            let mut all: Vec<u64> = whole.iter().map(|r| of(r)).collect();
+            all.sort_unstable();
+            all[all.len() / 2] as f64 / 1e3
+        };
+        let span = |[a, b]: [u64; 2]| b.saturating_sub(a);
+        Ok(format!(
+            "{} quadros; ms no meio: jogo {:.2}, envio {:.2}, processador do começo ao fim {:.2}, placa trabalhando {:.2}, entre \
+             quadros da placa {:.2}, do começo ao fim da placa {:.2}",
+            whole.len(),
+            middle(&|r| span(r.sim)),
+            middle(&|r| span(r.submit)),
+            middle(&|r| span([r.sim[0], r.submit[1]])),
+            middle(&|r| r.gpu_active_us.into()),
+            middle(&|r| r.gpu_frame_us.into()),
+            middle(&|r| span([r.sim[0], r.gpu[1]])),
+        ))
+    }
+}
+
 /// Engancha as duas funções. Ficam até o jogo fechar, só repassando. Repetir não faz mal.
 pub fn watch() -> Result<(), String> {
     let mut hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -157,6 +272,8 @@ unsafe extern "C" fn on_sleep(frame: *const c_void) -> i32 {
             unsafe { SET_OPTIONS.get::<SetOptions>()(&o) };
         }
     }
+    #[cfg(debug_assertions)]
+    times::answer();
     let start = Instant::now();
     // SAFETY: argumento do jogo, sem mudança.
     let result = unsafe { SLEEP.get::<Sleep>()(frame) };

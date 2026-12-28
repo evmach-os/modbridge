@@ -931,6 +931,7 @@ fn entre_as_imagens_do_jogo_os_olhos_andam() {
     subir(1.5);
     parar(false);
     mesa.mais.store(true, SeqCst);
+    mesa.configurar("enabled = true\n[stereo]\nmode = \"full\"\n[frames]\nratio = \"1:1\"\n");
     jogo.andar(6);
     ate("a imagem guardada", || {
         andou().iter().all(|a| a.abs() < 1e-4)

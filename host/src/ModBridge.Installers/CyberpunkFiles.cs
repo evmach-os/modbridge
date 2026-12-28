@@ -206,16 +206,22 @@ internal static partial class CyberpunkVrConfig
         {
             var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
             return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
-                ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'");
+                ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'",
+                OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
+                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkVrPlay(false, false, false);
+            return new CyberpunkVrPlay(false, false, false, CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true);
         }
+
+        // Um valor que a DLL não conhece vale o padrão, como nela.
+        static string OneOf(string? value, IReadOnlyList<string> choices) =>
+            value?.Trim('"', '\'') is { } name && choices.Contains(name) ? name : choices[0];
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen, string? frames = null, string? dlss = null, bool? ownDlss = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -233,7 +239,25 @@ internal static partial class CyberpunkVrConfig
             changes.Add(("comfort", "hud", screen ? "\"screen\"" : "\"wrist\""));
         }
 
+        if (frames is not null)
+        {
+            changes.Add(("frames", "ratio", Known(frames, CyberpunkVrPlay.FrameChoices)));
+        }
+
+        if (dlss is not null)
+        {
+            changes.Add(("dlss", "mode", Known(dlss, CyberpunkVrPlay.DlssChoices)));
+        }
+
+        if (ownDlss is { } own)
+        {
+            changes.Add(("dlss", "from", own ? "\"mod\"" : "\"game\""));
+        }
+
         Put(file, [.. changes]);
+
+        static string Known(string value, IReadOnlyList<string> choices) =>
+            choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
     }
 
     private static string? ReadKey(List<string> lines, string section, string key) =>
@@ -392,7 +416,17 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
 /// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
 /// <param name="HudOnScreen">O HUD fica sempre à vista; senão, no pulso, como um relógio.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen);
+/// <param name="Frames">Quadros gerados pelo ModBridge para cada tantos do jogo. Os do próprio jogo não chegam ao headset.</param>
+/// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
+/// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen, string Frames, string Dlss, bool OwnDlss)
+{
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> FrameChoices { get; } = ["off", "1:1", "2:3", "1:2", "1:3", "auto"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> DlssChoices { get; } = ["game", "dlaa", "quality", "balanced", "performance", "ultra"];
+}
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>
 /// <param name="At">Quando a proxy foi carregada.</param>

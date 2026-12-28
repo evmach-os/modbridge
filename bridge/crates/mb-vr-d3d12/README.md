@@ -30,7 +30,7 @@ Ficam como reserva. Com o jogo em foco:
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
 | **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
-| **F8 + G** | com a geração de quadros ligada no menu do jogo, passa para a próxima proporção: 1:1, 2:3, 1:2, 1:3 e automática |
+| **F8 + G** | passa para a próxima escolha de quadros gerados: desligados, 1:1, 2:3, 1:2, 1:3 e automática |
 | **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
 | **F8 + P** | fica com a opção que está aparecendo |
 | **F8** (um toque) | recentraliza |
@@ -92,9 +92,16 @@ scale = 1.0
 resolution = "headset"
 
 [frames]
-# Quadros gerados para cada tantos do jogo, com a geração de quadros ligada no menu dele: "1:1", "2:3", "1:2", "1:3" ou "auto".
+# Quadros gerados para cada tantos do jogo: "off", "1:1", "2:3", "1:2", "1:3", "auto" ou, se o jogo
+# deixar escolher, "game" (os dele).
 # Num headset de 120 Hz o jogo faz 60, 72, 80 ou 90 por segundo; "auto" usa a maior taxa que ele aguenta.
-ratio = "1:1"
+ratio = "off"
+
+[dlss]
+# De quem é o DLSS: "mod" (o do ModBridge) ou "game" (o do jogo).
+from = "mod"
+# "game" (o do menu do jogo), "dlaa", "quality", "balanced", "performance" ou "ultra".
+mode = "game"
 
 [comfort]
 # Graus que cada toque para o lado gira: 30 ou 45, por exemplo. 0 = giro suave.
@@ -143,7 +150,8 @@ white_nits = 200.0
 | `stereo.main_eye` | `left` ou `right` |
 | `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
 | `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
-| `frames.ratio` | `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
+| `dlss.mode` | `game`, `dlaa`, `quality`, `balanced`, `performance` ou `ultra` |
+| `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
 | `comfort.walk` | `head` ou `hand` |
@@ -257,7 +265,9 @@ jogo; se ele não alcança a taxa, os quadros que faltam são preenchidos, e uns
 faltam. O automático só troca de proporção quando ela dura: cair em menos de um minuto dobra a espera até tentar de novo. Quem segura é
 `pace::PACE.wait()`, chamado pelo jogo logo antes de ler a cabeça.
 
-Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar.
+Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar. Ela roda na fila de cálculo
+da placa, junto com o desenho do jogo: na de desenho, cada meio milissegundo nosso custava uns dois ao jogo, que ficava em 40 imagens
+por segundo em vez de 53. Um formato de imagem em que o cálculo não escreve usa a fila de desenho.
 
 O giro da cabeça já é corrigido pelo headset. O monitor não muda. Sem profundidade, a imagem fica parada como antes. O log diz
 quantas imagens diferentes por segundo chegaram ao headset.

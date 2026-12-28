@@ -73,6 +73,7 @@ pub struct Shared {
     pub ground: Ground,
     pub scope: ImageScope,
     pub more_frames: MoreFrames,
+    pub dlss: bool,
     pub capture: Arc<Capture>,
     pub log: Log,
     pub connect: Connect,
@@ -137,6 +138,8 @@ impl Shared {
             flat: self.flat.load(Acquire),
             stereo: self.stereo(),
             comfort: config.comfort,
+            frames: config.frames,
+            dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
         }
     }
 }
@@ -449,6 +452,7 @@ impl Look {
         }
         let mut rows = self.dial.map(|d| d.seen_by(eye)).unwrap_or_default();
         rows[1][3] = 1.0;
+        rows[2][3] = wrist::flush(self.wrist);
         rows
     }
 }
@@ -879,7 +883,7 @@ fn show(
                     old.give_back(shared, &painter)?;
                 }
             }
-            let more = following && (shared.more_frames)();
+            let more = following && config.frames.is_ours() && (shared.more_frames)();
             let period = Duration::from_nanos(frame.period_ns.max(0) as u64);
             PACE.set(more.then_some(config.frames), period);
             if fresh && let Some(h) = &held {

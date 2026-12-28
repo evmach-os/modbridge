@@ -521,17 +521,18 @@ mod tests {
             dial: [
                 [0.5, 0.0, 0.5, 1.0],
                 [0.0, -0.5, 0.5, 1.0],
-                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0, 1.0],
             ],
             patches: crate::wrist::packed(&[crate::wrist::Patch {
                 from: [0.0, 0.0, 1.0, 1.0],
                 to: [0.1, 0.1, 0.8, 0.8],
+                flush: true,
             }]),
             ..over(tamanho, 0.0)
         };
         // Até onde a camada tem algo, e a última linha escurecida pela janela.
         for (ate, certa) in [(200, 186), (100, 106), (0, 0)] {
-            let camada = recorte(&mut gpu, (200, 200), [vermelho, nada], [0, 0, 200, ate]);
+            let camada = recorte(&mut gpu, (200, 200), [vermelho, nada], [120, 0, 200, ate]);
             let alvo = alvo(&gpu, tamanho);
             painter
                 .draw(
@@ -550,6 +551,9 @@ mod tests {
                 fim.unwrap_or(0).abs_diff(certa) <= 4,
                 "{ate}: {fim:?}, {escuras}"
             );
+            // O que o jogo pôs na direita começa na esquerda do lugar, em 20.
+            let cheios = |x: usize| rgba[(30 * 200 + x) * 4 + 1] < 20;
+            assert_eq!((cheios(28), cheios(120)), (ate > 0, false), "{ate}");
         }
         drop(painter);
     }
