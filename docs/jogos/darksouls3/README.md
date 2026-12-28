@@ -7,7 +7,8 @@ Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga,
 >
 > **O save é separado.** Com o mod, o jogo usa `%LOCALAPPDATA%\ModBridge\saves\darksouls3`. Na primeira vez, essa pasta recebe uma cópia dos
 > seus saves; depois disso, o que você faz com o mod não aparece no save normal, nem o contrário. Nunca copie um save de lá para o jogo
-> online: almas, itens ou chefes alterados podem banir a conta.
+> online: almas, itens ou chefes alterados podem banir a conta. Se o mod não conseguir separar os saves, ele não liga: a tela **Jogar**
+> diz o motivo, e o jogo abre offline com o seu save normal.
 
 ## Instalar e jogar
 
