@@ -137,15 +137,15 @@ pub fn ringing(inside: &Inside) -> Result<bool, String> {
     Ok(inside.field(&call, "callPhase")?.int() == 1)
 }
 
-/// Atende quem está ligando. É o pedido que o próprio jogo faz; o botão dele também recusa, se demorar.
-pub fn answer(inside: &Inside) -> Result<(), String> {
+/// Atende ou recusa quem está ligando. É o pedido que o próprio jogo faz.
+pub fn answer(inside: &Inside, refuse: bool) -> Result<(), String> {
     const MISSING: &str = "sem o telefone do jogo";
     let board = Board::open(inside, "UI_ComDevice")?.ok_or(MISSING)?;
     let call = board.variant("PhoneCallInformation")?.ok_or(MISSING)?;
     let request = inside.create("PickupPhoneRequest")?;
     let object = request.object().ok_or(MISSING)?;
     inside.set(object, "CallInformation", &Arg::Held(&call))?;
-    inside.set(object, "shouldBeRejected", &Arg::Bool(false))?;
+    inside.set(object, "shouldBeRejected", &Arg::Bool(refuse))?;
     let systems = inside.call_static("ScriptGameInstance", "GetScriptableSystemsContainer", &[])?;
     let systems = systems.value()?;
     let name = [Arg::Id(cname("PhoneSystem"))];

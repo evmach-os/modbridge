@@ -204,13 +204,26 @@ const fn all(does: &'static str) -> Tap {
 
 /// O que vai para o pulso. O resto (mira, marcadores, legendas, avisos e dicas de botões) continua na tela.
 /// Medido em 2560 x 1440 e em 4128 x 2208, onde o jogo o põe quase nos mesmos lugares.
-static WRIST: [Patch; 5] = [
+/// "Atender" fica à esquerda, e "recusar", à direita.
+const CALL: &[Tap] = &[
+    Tap {
+        area: [0.0, 0.0, 0.62, 1.0],
+        does: "call.answer",
+    },
+    Tap {
+        area: [0.62, 0.5, 0.38, 0.5],
+        does: "call.refuse",
+    },
+];
+
+static WRIST: [Patch; 7] = [
     // Vida e reflexos.
     Patch {
         name: "life",
         from: [0.034, 0.045, 0.245, 0.068],
         to: [0.037, 0.02, 0.925, 0.137],
         flush: false,
+        over: &[],
         taps: &[],
     },
     // Minimapa.
@@ -219,6 +232,7 @@ static WRIST: [Patch; 5] = [
         from: [0.843, 0.052, 0.124, 0.232],
         to: [0.037, 0.165, 0.505, 0.505],
         flush: false,
+        over: &[],
         taps: &[all("map.open")],
     },
     // Arma e munição.
@@ -227,6 +241,7 @@ static WRIST: [Patch; 5] = [
         from: [0.780, 0.850, 0.198, 0.110],
         to: [0.555, 0.165, 0.407, 0.121],
         flush: false,
+        over: &[],
         taps: &[all("weapon.next")],
     },
     // Telefone, veículo, itens rápidos.
@@ -235,6 +250,7 @@ static WRIST: [Patch; 5] = [
         from: [0.018, 0.765, 0.125, 0.195],
         to: [0.555, 0.3, 0.407, 0.34],
         flush: false,
+        over: &[],
         taps: &[
             Tap {
                 area: [0.0, 0.0, 0.41, 0.24],
@@ -261,15 +277,46 @@ static WRIST: [Patch; 5] = [
         from: [0.720, 0.319, 0.250, 0.130],
         to: [0.037, 0.685, 0.925, 0.257],
         flush: true,
+        over: &[],
         taps: &[],
+    },
+    // Chamada.
+    Patch {
+        name: "call",
+        from: [0.02, 0.145, 0.25, 0.155],
+        to: [0.037, 0.165, 0.925, 0.307],
+        flush: false,
+        over: &["map", "weapon", "items"],
+        taps: CALL,
+    },
+    // Serviço novo e mensagem recebida.
+    Patch {
+        name: "job",
+        from: [0.02, 0.435, 0.25, 0.25],
+        to: [0.037, 0.675, 0.58, 0.31],
+        flush: false,
+        over: &["mission"],
+        taps: &[all("notice.open")],
     },
 ];
 
 static ON_HAND: Layout = Layout {
     patches: &WRIST,
     look: Look::Hologram,
-    tapped: mb_cyberpunk_hands::hook::perform,
+    tapped,
 };
+
+/// Na thread de VR: só anota.
+fn tapped(does: &'static str) {
+    use mb_cyberpunk_reach::world::{answer, ringing};
+    match does {
+        "call.answer" => answer(false),
+        "call.refuse" => answer(true),
+        // Segurar o botão do telefone recusaria a chamada.
+        "phone.open" if ringing() => answer(false),
+        _ => mb_cyberpunk_hands::hook::perform(does),
+    }
+}
 
 /// O HUD da imagem que o jogo está mostrando, se ele não está nela.
 pub fn image_overlay() -> Option<Overlay> {
@@ -309,7 +356,8 @@ mod tests {
     #[test]
     fn every_tap_is_something_the_game_does() {
         for tap in WRIST.iter().flat_map(|p| p.taps) {
-            assert!(mb_cyberpunk_hands::rules::ACTIONS.contains(&tap.does));
+            let ours = ["call.answer", "call.refuse"].contains(&tap.does);
+            assert!(ours || mb_cyberpunk_hands::rules::ACTIONS.contains(&tap.does));
         }
     }
 
@@ -323,8 +371,15 @@ mod tests {
                 |[_, _, w, h]: [f32; 4], [width, height]: [f32; 2]| w * width / (h * height);
             let stretched = shape(p.to, SIZE) / shape(p.from, [4128.0, 2208.0]);
             assert!((stretched - 1.0).abs() < 0.06, "{i}: {stretched}");
+            for name in p.over {
+                assert!(WRIST.iter().any(|q| q.name == *name), "{name}");
+            }
             for q in &WRIST[i + 1..] {
+                let covers = q.over.contains(&p.name);
                 for (a, b) in [(p.from, q.from), (p.to, q.to)] {
+                    if covers && a == p.to {
+                        continue;
+                    }
                     let apart = |k: usize| a[k] + a[k + 2] <= b[k] || b[k] + b[k + 2] <= a[k];
                     assert!(apart(0) || apart(1), "{a:?} {b:?}");
                 }

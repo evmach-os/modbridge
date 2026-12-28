@@ -5,7 +5,7 @@ Muda os gestos das mãos no Cyberpunk, sem mexer no mod:
 | O que | Como fica |
 | --- | --- |
 | Desliga `draw` | A mão vazia nos quadris e nos ombros não saca mais. Guardar ali continua valendo |
-| Troca `other_fist` | O punho fechado da outra mão (lateral, gatilho e botão de baixo, por meio segundo) mostra os punhos ou o implante de braço, e não o lança-projéteis |
+| Troca `other_fist` | As duas mãos fechadas e o botão de baixo da mão sem arma, por meio segundo, mostram os punhos ou o implante de braço, e não o lança-projéteis |
 | Cria `cinto` | Fechar a mão na frente da barriga saca a última arma |
 | Cria `costas` | Fechar a mão nas costas avisa o projeto, que faz a mão vibrar (`Eventos/vr.rule/OnRule.cs`) |
 
@@ -26,7 +26,7 @@ Muda os gestos das mãos no Cyberpunk, sem mexer no mod:
 | `scan` · `guard` · `support` | mão na têmpora · lâmina atravessada · as duas mãos na arma | **só `none`**: duram enquanto a mão está ali |
 
 Ações: `weapon.draw`, `weapon.holster`, `weapon.reload`, `weapon.drop`, `grenade.throw`, `heal`, `melee.attack`, `melee.quick`,
-`arms.toggle`, `launcher.toggle`, `weapon.next`, `phone.open`, `vehicle.call`, `radio.toggle`, `map.open`. A que não cabe na hora não faz nada, como recarregar sem arma de fogo na mão.
+`arms.toggle`, `launcher.toggle`, `weapon.next`, `phone.open`, `vehicle.call`, `radio.toggle`, `map.open`, `notice.open`. A que não cabe na hora não faz nada, como recarregar sem arma de fogo na mão.
 
 Num lugar com regra de gatilho, o gatilho é da regra enquanto a mão estiver ali: ele não atira. Fora dali, atira como sempre. Em menus,
 cenas, veículos ou carregando alguém, nenhuma regra vale.

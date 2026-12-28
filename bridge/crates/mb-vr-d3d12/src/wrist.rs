@@ -9,7 +9,7 @@
 //! Duas aparências ([`Look`]): um relógio colado nas costas do pulso, ou um holograma que nasce do pulso com a palma virada para a
 //! pessoa e flutua ao lado do antebraço, sem nunca passar por dentro do braço. Os pedaços saem da tela, e o resto continua nela.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mb_vr::math::{Pose, Vec3};
 use mb_vr::runtime::{HandInput, InputState};
@@ -24,6 +24,8 @@ pub struct Patch {
     pub to: [f32; 4],
     /// O que há nele começa na esquerda do lugar, mesmo que o jogo o alinhe à direita. Só o primeiro assim vale.
     pub flush: bool,
+    /// Um aviso: só sai da tela enquanto o jogo mostra algo ali, e cobre os pedaços com estes nomes. Vazio = um pedaço comum.
+    pub over: &'static [&'static str],
     pub taps: &'static [Tap],
 }
 
@@ -318,6 +320,55 @@ impl Poke {
     }
 }
 
+/// Um aviso some só depois deste tempo sem nada: ele pisca ao entrar e ao sair.
+const GONE: Duration = Duration::from_millis(600);
+
+/// Entre as duas vibrações de um aviso que chega.
+const AGAIN: Duration = Duration::from_millis(220);
+
+/// Os avisos do jogo que estão à vista agora.
+#[derive(Debug, Default)]
+pub(crate) struct Notices {
+    /// Nome, e a última vez em que foi visto.
+    here: Vec<(&'static str, Instant)>,
+    again: Option<Instant>,
+}
+
+impl Notices {
+    /// `seen`: quais avisos a camada mostra, por nome; `None` = nada de novo. Devolve se a mão deve vibrar: duas vezes por
+    /// aviso que chega.
+    pub(crate) fn step(&mut self, now: Instant, seen: Option<&[&'static str]>) -> bool {
+        let second = self.again.take_if(|at| now >= *at).is_some();
+        let Some(seen) = seen else {
+            return second;
+        };
+        let before = self.here.len();
+        for name in seen {
+            match self.here.iter_mut().find(|h| h.0 == *name) {
+                Some(h) => h.1 = now,
+                None => self.here.push((name, now)),
+            }
+        }
+        let came = self.here.len() > before;
+        self.here.retain(|h| now - h.1 < GONE);
+        if came {
+            self.again = Some(now + AGAIN);
+        }
+        came || second
+    }
+
+    /// Sem os avisos que não há agora. O pedaço coberto por um aviso não aparece, nem volta para a tela.
+    pub(crate) fn applied(&self, patches: Vec<Patch>) -> Vec<Patch> {
+        let here = |p: &Patch| p.over.is_empty() || self.here.iter().any(|h| h.0 == p.name);
+        let mut kept: Vec<_> = patches.into_iter().filter(here).collect();
+        let covered: Vec<_> = kept.iter().flat_map(|p| p.over).copied().collect();
+        for p in kept.iter_mut().filter(|p| covered.contains(&p.name)) {
+            p.to = [0.0; 4];
+        }
+        kept
+    }
+}
+
 /// O que há em `at`, um ponto do mostrador.
 pub(crate) fn tapped(patches: &[Patch], [x, y]: [f32; 2]) -> Option<&'static str> {
     let within = |[l, t, w, h]: [f32; 4], x: f32, y: f32| {
@@ -522,6 +573,7 @@ mod tests {
             from: [0.8, 0.0, 0.1, 0.2],
             to: [0.0, 0.0, 0.5, 0.4],
             flush: false,
+            over: &[],
             taps: &[Tap {
                 area: [0.0, 0.0, 1.0, 0.5],
                 does: "map.open",
@@ -544,6 +596,40 @@ mod tests {
         assert_eq!(tapped(&now, [0.6, 0.65]), None);
         assert_eq!(tapped(&now, [0.1, 0.1]), None);
         assert_eq!(arranged(&[MAP, life], &[]), [MAP, life]);
+    }
+
+    #[test]
+    fn a_notice_takes_its_place_while_it_lasts() {
+        let piece = |name, over| Patch {
+            name,
+            from: [0.1; 4],
+            to: [0.2; 4],
+            flush: false,
+            over,
+            taps: &[],
+        };
+        let all = || vec![piece("mission", &[]), piece("job", &["mission"])];
+        let names = |n: &Notices| {
+            let now = n.applied(all());
+            now.iter()
+                .map(|p| (p.name, p.to[2] > 0.0))
+                .collect::<Vec<_>>()
+        };
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut n = Notices::default();
+        assert!(!n.step(at(0), Some(&[])));
+        assert_eq!(names(&n), [("mission", true)]);
+        // Duas vibrações, e só.
+        assert!(n.step(at(100), Some(&["job"])));
+        assert!(!n.step(at(200), Some(&["job"])) && !n.step(at(300), None));
+        assert!(n.step(at(330), None) && !n.step(at(340), None));
+        // A missão não volta para a tela: só fica coberta.
+        assert_eq!(names(&n), [("mission", false), ("job", true)]);
+        // Uma piscada não o tira dali, nem o anuncia outra vez.
+        assert!(!n.step(at(600), Some(&[])) && !n.step(at(700), Some(&["job"])));
+        assert!(!n.step(at(1400), Some(&[])));
+        assert_eq!(names(&n), [("mission", true)]);
     }
 
     #[test]

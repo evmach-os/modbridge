@@ -14,8 +14,8 @@
 //! | golpe com arma branca ou com o próprio braço | `Swing` |
 //! | golpe para a frente com arma de fogo | `Bash` |
 //! | arma branca atravessada à frente, parada | [`Out::guard`] |
-//! | mãos vazias: lateral e gatilho nas **duas** mãos, e o botão de baixo da mão da arma, por 0,5 s | `FistMain` |
-//! | o mesmo, com o botão de baixo da outra mão | `FistOther` |
+//! | mãos vazias: fechar as **duas** (lateral e gatilho) e juntar os punhos à frente do peito | `FistMain` |
+//! | mãos vazias: fechar as duas, e o botão de baixo da outra mão por 0,5 s | `FistOther` |
 //! | mão da arma abaixo do quadril e à frente, lateral apertado e botão de cima por 1 s ([`Fit::can_drop`]) | `Drop` |
 //!
 //! Fechar a mão no ar é natural e não faz nada: nem o lateral, nem, sem arma na mão, o gatilho. Só fere alguém o que é
@@ -37,7 +37,7 @@ use crate::fingers::Body::{self as Has, Grip as TakeIt, Temple as AtTemple};
 use mb_vr::math::{Pose, Vec3};
 use mb_vr::{HandInput, InputState};
 
-use crate::body::{Body, Fit, Place, at_floor, at_neck, place};
+use crate::body::{Body, Fit, Place, at_floor, at_front, at_neck, place};
 use crate::pad::{SQUEEZE_OFF, SQUEEZE_ON};
 use crate::{Gesture, Item, Spot};
 
@@ -163,6 +163,11 @@ struct HandState {
 
 const GAP: f32 = 0.25;
 const HOLD_FIST: Duration = Duration::from_millis(500);
+/// Os punhos juntos: por quanto tempo, a distância entre os controles, e o quanto podem se mexer (m/s). Quem luta com os braços
+/// passa por ali depressa.
+const HOLD_JOINED: Duration = Duration::from_millis(300);
+const JOINED: f32 = 0.18;
+const JOINED_STILL: f32 = 0.5;
 /// Arremesso: velocidade (m/s), quanto dela é para a frente, e quanto antes de a mão abrir ainda vale.
 const THROW: f32 = 2.0;
 const THROW_FRONT: f32 = 0.3;
@@ -507,7 +512,7 @@ impl Moves {
         self.dropping &= input.hands[armed].secondary;
         out.dropping = self.dropping;
         if spot == Spot::OnFoot {
-            self.fists(now, input, item, armed, &mut out);
+            self.fists(now, input, around, local, armed, &mut out);
         }
         self.scanner(now, input, armed, &mut out);
         self.shooting(now, input, around, armed, &mut out);
@@ -575,7 +580,16 @@ impl Moves {
         }
     }
 
-    fn fists(&mut self, now: Instant, input: &InputState, item: Item, armed: usize, out: &mut Out) {
+    fn fists(
+        &mut self,
+        now: Instant,
+        input: &InputState,
+        around: &Around,
+        local: [Option<Vec3>; 2],
+        armed: usize,
+        out: &mut Out,
+    ) {
+        let Around { item, ref fit, .. } = *around;
         let gestures = [Gesture::FistOther, Gesture::FistMain];
         let fist = |h: usize| {
             if self.off.has(gestures[usize::from(h == armed)]) {
@@ -591,15 +605,23 @@ impl Moves {
         }
         // Com o punho fechado, o polegar não pula nem interage.
         out.fists = [fist(1 - armed), fist(armed)];
+        let joined = local[0].zip(local[1]).is_some_and(|(a, b)| {
+            let still = self.hands.iter().all(|s| s.speed.length() < JOINED_STILL);
+            still && a.distance(b) < JOINED && at_front(a.lerp(b, 0.5), fit)
+        });
         // As duas mãos: uma só se fecha assim sem querer.
         let both = [0, 1].iter().all(|&h| {
             let s = &self.hands[h];
             s.closed && !s.claimed && s.grab == Grab::None && input.hands[h].trigger > SQUEEZE_ON
         });
-        let whole = |h: usize| both && fist(h) && input.hands[h].primary;
+        let other = 1 - armed;
         let wanted = match item {
-            _ if whole(armed) => Some((Gesture::FistMain, armed)),
-            Item::Empty if whole(1 - armed) => Some((Gesture::FistOther, 1 - armed)),
+            Item::Empty if both && fist(other) && input.hands[other].primary => {
+                Some((Gesture::FistOther, other))
+            }
+            _ if both && joined && !self.off.has(Gesture::FistMain) => {
+                Some((Gesture::FistMain, armed))
+            }
             _ => None,
         };
         let Some((wanted, h)) = wanted else {
@@ -615,7 +637,11 @@ impl Moves {
             _ => now,
         };
         self.fist = Some((wanted, since));
-        let part = (now - since).as_secs_f32() / HOLD_FIST.as_secs_f32();
+        let hold = match wanted {
+            Gesture::FistMain => HOLD_JOINED,
+            _ => HOLD_FIST,
+        };
+        let part = (now - since).as_secs_f32() / hold.as_secs_f32();
         out.pulse[h] = if part < 1.0 { 0.1 + 0.3 * part } else { 0.9 };
         if part >= 1.0 {
             self.fist_done = true;

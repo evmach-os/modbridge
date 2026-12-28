@@ -30,6 +30,7 @@ use crate::comfort::Motion;
 use crate::config::{ScreenConfig, StereoMode, VrConfig};
 use crate::halfway::Halfway;
 use crate::hotkeys::Command;
+use crate::news::WHOLE;
 use crate::pace::{self, Choice, PACE};
 use crate::painter::{self, Glow, Over, Painter};
 use crate::panel::{self, Offer, Panel as Menu};
@@ -37,7 +38,7 @@ use crate::scope::{ImageScope, Scope};
 use crate::settle::Settle;
 use crate::sheet;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
-use crate::wrist::{self, Dial, Glance, Look as HudLook, Poke};
+use crate::wrist::{self, Dial, Glance, Look as HudLook, Notices, Poke};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
 
 /// Falhas seguidas, sem nenhum quadro no headset entre elas, até desistir.
@@ -781,6 +782,9 @@ fn show(
     let (mut glance, mut poke) = (Glance::default(), Poke::default());
     // O que o jogo disse do HUD na última imagem.
     let mut hud: Option<&'static wrist::Layout> = None;
+    let mut notices = Notices::default();
+    // O celular ou uma loja por cima de tudo: o HUD inteiro fica na tela, para eles não saírem aos pedaços.
+    let mut covered = false;
     let opened_at = Instant::now();
     let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
@@ -886,17 +890,40 @@ fn show(
         let (finger, at) = wrist::other(wrist_side);
         let ahead = config.comfort.finger_ahead;
         let poked = poke.step(dial.as_ref(), &hands.hands[at], ahead);
-        if let (Some(at), Some(hud)) = (poked.press, hud) {
-            let patches = wrist::arranged(hud.patches, &config.hud_places);
-            if let Some(does) = wrist::tapped(&patches, at) {
-                RUMBLE.pulse(finger, 0.7, Duration::from_millis(40));
-                (hud.tapped)(does);
-            }
+        // Sem a mão à vista, o HUD fica todo na tela.
+        let on_wrist = look.is_some() && wrist_hand.grip.is_some();
+        let pieces = hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
+            wrist::arranged(h.patches, &config.hud_places)
+        });
+        let watched = || pieces.iter().filter(|p| !p.over.is_empty());
+        let whole = pieces.first().map(|_| WHOLE);
+        painter
+            .news
+            .watch(whole.into_iter().chain(watched().map(|p| p.from)).collect());
+        let seen = painter.news.take().and_then(|seen| {
+            covered = seen.first().is_some_and(|all| all.covered);
+            let there = watched().zip(&seen[1..]).filter(|(_, found)| found.notice);
+            (!covered).then(|| there.map(|(p, _)| p.name).collect::<Vec<_>>())
+        });
+        if notices.step(Instant::now(), seen.as_deref()) {
+            let hand = match wrist_side {
+                Eye::Left => Hand::Left,
+                Eye::Right => Hand::Right,
+            };
+            RUMBLE.pulse(hand, 0.8, Duration::from_millis(90));
+        }
+        let patches = match covered && on_wrist {
+            true => Vec::new(),
+            false => notices.applied(pieces),
+        };
+        if let (Some(at), Some(hud)) = (poked.press, hud)
+            && let Some(does) = wrist::tapped(&patches, at)
+        {
+            RUMBLE.pulse(finger, 0.7, Duration::from_millis(40));
+            (hud.tapped)(does);
         }
         #[cfg(debug_assertions)]
-        if let Some(hud) = hud {
-            wrist::note(dial.as_ref(), hud.patches);
-        }
+        wrist::note(dial.as_ref(), &patches);
         painter.glow = Glow {
             hologram: match look {
                 Some(HudLook::Hologram) => 1.0 + opened_at.elapsed().as_secs_f32().fract(),
@@ -1016,15 +1043,11 @@ fn show(
                                     game.0, game.1, size.0, size.1
                                 ));
                             }
-                            // Sem a mão à vista, o HUD fica todo na tela.
-                            let on_wrist = look.is_some() && wrist_hand.grip.is_some();
                             hud = overlay
                                 .filter(|o| o.place != Place::Image)
                                 .and_then(|o| o.wrist);
                             let look = Look {
-                                wrist: hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
-                                    wrist::arranged(h.patches, &config.hud_places)
-                                }),
+                                wrist: hud.map_or(Vec::new(), |_| patches.clone()),
                                 dial,
                                 color,
                                 white_nits: config.image.white_nits,

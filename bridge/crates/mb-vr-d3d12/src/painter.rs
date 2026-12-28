@@ -13,6 +13,7 @@ use windows::core::Result;
 use crate::capture::Taken;
 use crate::color::InputColor;
 use crate::gpu;
+use crate::news::News;
 use crate::stereo::Part;
 use crate::wrist::PATCHES;
 
@@ -90,6 +91,7 @@ pub struct Painter {
     sent: u64,
     /// Vale para os próximos desenhos.
     pub glow: Glow,
+    pub(crate) news: News,
 }
 
 /// A fila de VR. Prioridade alta: é pouco trabalho, e o quadro do headset não pode esperar o do jogo terminar.
@@ -181,6 +183,7 @@ impl Painter {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 sent: 0,
                 glow: Glow::default(),
+                news: News::default(),
                 device: device.clone(),
                 queue: queue.clone(),
             })
@@ -279,6 +282,11 @@ impl Painter {
             list.OMSetRenderTargets(1, Some(&output), false, None);
             list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list.DrawInstanced(3, 1, 0, 0);
+            self.news.hear(&self.fence)?;
+            if let Some(layer) = overlay {
+                let done = self.sent + 1;
+                self.news.ask(&self.device, list, layer, over.half, done)?;
+            }
             list.Close()?;
             self.queue
                 .ExecuteCommandLists(&[Some(windows::core::Interface::cast(list)?)]);
@@ -303,6 +311,7 @@ impl Drop for Painter {
         if gpu::wait(&self.fence, self.sent, 2 * WAIT_MS) {
             return;
         }
+        self.news.leak();
         for f in &self.frames {
             gpu::leak(&f.allocator);
             gpu::leak(&f.list);
@@ -443,6 +452,10 @@ mod tests {
         let destino = alvo(&gpu, (64, 64));
         let antes = gpu.avisos();
         assert!(antes.is_empty(), "{antes:#?}");
+        // Copiar as linhas de um aviso logo depois de o shader ler a camada é permitido.
+        avisos_vistos(&mut gpu);
+        let copia = gpu.avisos();
+        assert!(copia.is_empty(), "{copia:#?}");
         // O estado de antes não é o que a transição diz.
         gpu.enviar(|l| transicao(l, &destino, D3D12_RESOURCE_STATE_COPY_DEST, ALVO))
             .unwrap();
@@ -544,6 +557,7 @@ mod tests {
                 from: [0.0, 0.0, 1.0, 1.0],
                 to: [0.1, 0.1, 0.8, 0.8],
                 flush: true,
+                over: &[],
             }]),
             ..over(tamanho, 0.0)
         };
@@ -572,6 +586,46 @@ mod tests {
             let cheios = |x: usize| rgba[(30 * 200 + x) * 4 + 1] < 20;
             assert_eq!((cheios(28), cheios(120)), (ate > 0, false), "{ate}");
         }
+        drop(painter);
+    }
+
+    #[test]
+    fn um_aviso_na_camada_e_visto_no_lugar_dele() {
+        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        avisos_vistos(&mut Gpu::nova(None, false).unwrap());
+    }
+
+    /// Desenha com um aviso num dos dois lugares olhados, até a resposta chegar.
+    fn avisos_vistos(gpu: &mut Gpu) {
+        let fundo = faixas(gpu, (64, 64), [[1.0; 4]; 2]);
+        let (cheio, nada) = ([1.0, 0.0, 0.0, 1.0], [0.0; 4]);
+        let camada = recorte(gpu, (400, 200), [cheio, nada], [20, 20, 180, 90]);
+        let mut painter =
+            Painter::new(&gpu.device, &gpu.queue, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB).unwrap();
+        painter
+            .news
+            .watch(vec![[0.0, 0.0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]]);
+        let alvo = alvo(gpu, (64, 64));
+        let mut visto = None;
+        for _ in 0..20 {
+            painter
+                .draw(
+                    (&fundo, Part::Whole, Some(&camada)),
+                    &over((64, 64), 0.0),
+                    InputColor::Linear,
+                    200.0,
+                    &alvo,
+                    (64, 64),
+                )
+                .unwrap();
+            assert!(gpu::wait(&painter.fence, painter.sent, WAIT_MS));
+            visto = painter.news.take();
+            if visto.is_some() {
+                break;
+            }
+        }
+        let visto: Option<Vec<_>> = visto.map(|v| v.iter().map(|f| f.notice).collect());
+        assert_eq!(visto, Some(vec![true, false]));
         drop(painter);
     }
 

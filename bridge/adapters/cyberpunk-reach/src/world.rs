@@ -72,6 +72,11 @@ static BUTTONS: Mutex<Option<Buttons>> = Mutex::new(None);
 static TARGETS: AtomicU32 = AtomicU32::new(0);
 static USES: AtomicU32 = AtomicU32::new(0);
 static ANSWERED: AtomicU32 = AtomicU32::new(0);
+static RINGING: AtomicBool = AtomicBool::new(false);
+/// 0 = nada, [`ACCEPT`] ou [`REFUSE`].
+static ASKED: AtomicU32 = AtomicU32::new(0);
+const ACCEPT: u32 = 1;
+const REFUSE: u32 = 2;
 static REPLIES: AtomicU32 = AtomicU32::new(0);
 static PUSHES: AtomicU32 = AtomicU32::new(0);
 /// O último pedido, para o diagnóstico.
@@ -102,6 +107,16 @@ pub fn turn_off() -> Result<(), String> {
         (b.driving)(None);
     }
     look::turn_off()
+}
+
+/// Alguém está ligando para o jogador?
+pub fn ringing() -> bool {
+    RINGING.load(Relaxed)
+}
+
+/// Atende ou recusa quem está ligando, no próximo quadro do jogo. De qualquer thread.
+pub fn answer(refuse: bool) {
+    ASKED.store(if refuse { REFUSE } else { ACCEPT }, Relaxed);
 }
 
 /// O que está ao alcance de cada mão ([esquerda, direita]) agora, para ela se preparar antes de pegar. Só copia o que a thread
@@ -405,15 +420,22 @@ impl Reach {
         });
         if !self.ringing {
             self.answered = false;
-        } else if !self.answered && self.ear.is_some_and(|(_, t)| now - t >= ANSWER) {
+        } else if !self.answered
+            && let Some(refuse) = match ASKED.load(Relaxed) {
+                0 => (self.ear.is_some_and(|(_, t)| now - t >= ANSWER)).then_some(false),
+                asked => Some(asked == REFUSE),
+            }
+        {
             self.answered = true;
-            match boards::answer(inside) {
+            match boards::answer(inside, refuse) {
                 Ok(()) => {
                     ANSWERED.fetch_add(1, Relaxed);
                 }
                 Err(e) => *ERROR.lock().unwrap_or_else(PoisonError::into_inner) = e,
             }
         }
+        // Um pedido sem chamada não fica para a próxima.
+        ASKED.store(0, Relaxed);
         // No coldre, a mão saca a arma: não pega o que estiver ao lado.
         let holster = |hand: &HandInput| {
             hand.grip.is_some_and(|g| {
@@ -484,6 +506,7 @@ impl Reach {
         self.driving = None;
         self.carrying = false;
         self.ringing = boards::ringing(inside)?;
+        RINGING.store(self.ringing, Relaxed);
         let me = Arg::Object(player);
         let vehicle = inside.call_global("GetMountedVehicle;GameObject", &[me])?;
         if let Some(vehicle) = vehicle.value()?.object() {

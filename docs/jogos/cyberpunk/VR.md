@@ -86,8 +86,8 @@ VR. "Escala de resolução" precisa estar em DLSS no jogo. Um ajuste do DLSS no 
 | Usar telas, máquinas e elevadores | toque com o indicador esticado: lateral fechado e dedo fora do gatilho |
 | Responder diálogos | aponte para a resposta e confirme com o **gatilho** |
 | Dirigir | lateral no volante ou guidão; gatilhos aceleram e freiam |
-| Implante de braço | mãos vazias: feche as **duas** mãos (lateral e gatilho) e segure o botão de baixo da mão da arma por 0,5 s |
-| Lança-projéteis | o mesmo, com o botão de baixo da outra mão |
+| Implante de braço | mãos vazias: feche as **duas** mãos (lateral e gatilho) e junte os punhos à frente do peito. Repita para recolher |
+| Lança-projéteis | feche as duas mãos e segure o botão de baixo da mão sem arma por 0,5 s |
 
 De mãos vazias, os dedos seguem o controle: gatilho fecha o indicador, lateral fecha os outros três, e o polegar em cima de um
 botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
@@ -108,10 +108,14 @@ Com o indicador da outra mão, toque num item do holograma:
 | --- | --- |
 | Mapa | abre o mapa |
 | Arma | troca de arma |
-| Telefone, veículo, rádio | o mesmo que o botão de cada um |
+| Telefone | abre os contatos; com alguém ligando, atende |
+| Veículo, rádio | o mesmo que o botão de cada um |
 | Cura | usa |
 
 A granada não responde ao toque, para não ser lançada sem querer.
+
+Quando alguém liga, chega uma mensagem ou aparece um serviço novo, a mão do holograma vibra duas vezes e o aviso fica nela enquanto durar. Toque nele
+para atender ou recusar, ler ou rastrear o serviço. Com o HUD sempre à vista, os avisos ficam na tela.
 
 Para mudar o layout, no `vr.toml`: canto e largura de cada pedaço, de 0 a 1 no quadro. `false` deixa o pedaço na tela.
 
@@ -124,7 +128,7 @@ map = [0.0, 0.2, 0.6]
 life = false
 ```
 
-Os pedaços são `life`, `map`, `weapon`, `items` e `mission`.
+Os pedaços são `life`, `map`, `weapon`, `items`, `mission`, `call` (chamada) e `job` (serviço novo e mensagem).
 
 ## Conforto
 
