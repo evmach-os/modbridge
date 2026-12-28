@@ -157,6 +157,17 @@ fn lengthen(bones: &mut [Bone], parents: &[i16], [upper, fore, hand]: Arm, to: V
 
 /// Leva o pulso até `target`. Devolve até onde ele chegou.
 pub fn reach(bones: &mut [Bone], parents: &[i16], arm: Arm, target: Pose) -> Option<Vec3> {
+    reach_within(bones, parents, arm, target, STRETCH)
+}
+
+/// Idem, com o membro reto até `most` do tamanho dele.
+pub fn reach_within(
+    bones: &mut [Bone],
+    parents: &[i16],
+    arm: Arm,
+    target: Pose,
+    most: f32,
+) -> Option<Vec3> {
     let [shoulder, elbow, wrist] = [0, 1, 2].map(|i| model(bones, parents, arm[i]));
     let (shoulder, elbow, wrist) = (shoulder?, elbow?, wrist?);
     let (upper, fore) = (
@@ -169,7 +180,7 @@ pub fn reach(bones: &mut [Bone], parents: &[i16], arm: Arm, target: Pose) -> Opt
     if !target.position.is_finite() || a < 0.01 || b < 0.01 {
         return None;
     }
-    let far = way.length().clamp((a - b).abs() + 0.01, (a + b) * STRETCH);
+    let far = way.length().clamp((a - b).abs() + 0.01, (a + b) * most);
     // O cotovelo fica do lado em que a animação o deixou.
     let side = |v: Vec3| (v - line * v.dot(line)).normalized();
     let side = side(upper).or_else(|| side(Vec3::new(0.0, 0.0, -1.0)))?;

@@ -63,6 +63,19 @@ pub const MOVED: usize = 14 + KEPT;
 pub struct Room {
     pub behind: f32,
     pub below: f32,
+    /// Quanto mais longe que isso, para trás ou para os lados, ele pode ficar. Infinito = só recua: num banco, o encosto segura o
+    /// tronco.
+    pub slack: f32,
+}
+
+impl Room {
+    /// Onde o pescoço em `neck` cabe, no plano, com os olhos em `eye`.
+    fn fit(&self, neck: Vec3, eye: Vec3) -> (f32, f32) {
+        let most = eye.y - self.behind;
+        let back = neck.y.min(most).max(most - self.slack);
+        let side = neck.x.min(eye.x + self.slack).max(eye.x - self.slack);
+        (side, back)
+    }
 }
 
 /// A postura do personagem: coluna, ombros, braços e antebraços.
@@ -108,6 +121,30 @@ impl Torso {
             out.count += 1;
         }
         Some(out)
+    }
+
+    /// Do pescoço até onde ele cabe, sem contar a altura: o que o quadril anda para a coluna ficar em pé. Ver [`crate::gait::Under`].
+    pub fn need(&self, bones: &[Bone], parents: &[i16], eye: Vec3, room: Room) -> Option<Vec3> {
+        let neck = model(bones, parents, self.chain[4])?.position;
+        let (x, y) = room.fit(neck, eye);
+        Some(Vec3::new(x - neck.x, y - neck.y, 0.0))
+    }
+
+    /// O quadril a partir do corpo, e as pernas, se o esqueleto as tem.
+    pub fn stand_on(&self, bones: &[Bone], parents: &[i16]) -> Option<(Vec3, [Arm; 2])> {
+        let [left, right] = self.legs;
+        Some((model(bones, parents, self.hips)?.position, [left?, right?]))
+    }
+
+    /// Leva o corpo inteiro `by` metros, com as mãos e os pés.
+    pub fn carry(&self, bones: &mut [Bone], parents: &[i16], by: Vec3) -> Option<()> {
+        let hips = model(bones, parents, self.hips)?;
+        put(
+            bones,
+            parents,
+            self.hips,
+            Pose::new(hips.position + by, hips.rotation),
+        )
     }
 
     /// Os braços como a animação os deixou: para guardar antes de [`Self::settle`].
@@ -230,13 +267,19 @@ impl Torso {
         let from = model(bones, parents, neck)?.position;
         let waist = model(bones, parents, waist)?.position;
         // Dobrada para trás, a coluna levanta o pescoço: ele pode subir, até o limite dos olhos.
-        let back = from.y.min(eye.y - room.behind);
+        let (side, back) = room.fit(from, eye);
         let near = ((FAR - (eye.y - back)) / FADE).clamp(0.0, 1.0);
         let high = eye.z - room.below * near + ABOVE * (1.0 - near);
-        let (x, y, long) = (from.x - waist.x, back - waist.y, from.distance(waist));
+        let (x, y, long) = (side - waist.x, back - waist.y, from.distance(waist));
         let up = (long * long - x * x - y * y).max(0.0).sqrt();
-        let up = if back < from.y { waist.z + up } else { from.z };
-        let fits = Vec3::new(from.x, back, up.max(from.z).min(high));
+        let up = if (side, back) == (from.x, from.y) {
+            from.z
+        } else {
+            waist.z + up
+        };
+        // Inclinada para longe do quadril, a coluna desce.
+        let up = if back < from.y { up.max(from.z) } else { up };
+        let fits = Vec3::new(side, back, up.min(high));
         let to = from.lerp(fits, weight);
         if !to.is_finite() {
             return None;
@@ -275,11 +318,18 @@ impl Torso {
                 )?;
             }
         }
-        // O que a curva não alcança, por estar longe ou perto demais.
+        // O que a curva não alcança, por estar longe ou perto demais: vai o quadril, com os pés no lugar. Só a cintura esticaria a
+        // barriga.
         let slide = to - model(bones, parents, neck)?.position;
-        let waist = model(bones, parents, self.chain[0])?;
-        let waist = Pose::new(waist.position + slide, waist.rotation);
-        put(bones, parents, self.chain[0], waist)?;
+        if slide.length() > ENOUGH {
+            let feet = self.legs.map(|leg| model(bones, parents, leg?[2]));
+            self.carry(bones, parents, slide)?;
+            for (leg, foot) in self.legs.into_iter().zip(feet) {
+                if let Some((leg, foot)) = leg.zip(foot) {
+                    reach(bones, parents, leg, foot)?;
+                }
+            }
+        }
 
         for (pose, bone) in kept.iter().zip(self.kept()) {
             put(bones, parents, *bone, *pose)?;
@@ -302,11 +352,13 @@ mod tests {
     const ROOM: Room = Room {
         behind: 0.26,
         below: 0.11,
+        slack: 0.08,
     };
 
     const NEAR: Room = Room {
         behind: 0.1,
         below: 0.15,
+        slack: 0.08,
     };
 
     fn bone(p: [f32; 3], axis: Vec3, angle: f32) -> Bone {
@@ -380,7 +432,10 @@ mod tests {
         let now = at(&b, &p, 5);
         assert!(now.y <= eye.y - NEAR.behind + 0.005, "{now:?}");
         for (i, was) in still.into_iter().zip(was) {
-            assert!(at(&b, &p, i).distance(was) < 1e-3, "osso {i}");
+            // O quadril completa o que a curva da coluna não alcança.
+            let most = if i == 0 { 0.025 } else { 1e-3 };
+            let far = at(&b, &p, i).distance(was);
+            assert!(far < most, "osso {i} andou {far}");
         }
         // O braço continua preso ao ombro: nada esticou.
         let [a, e, w] = arms[1].map(|i| at(&b, &p, i));
@@ -430,12 +485,19 @@ mod tests {
         let eye = neck - Vec3::new(0.0, 0.6, 0.5);
         let end = go(eye, 1.0);
         assert!(end.y < eye.y - 0.099 && end.z < eye.z - 0.149, "{end:?}");
-        // Inclinado para a frente, o pescoço já está fora de vista: a altura fica como está.
-        let far = go(neck + Vec3::new(0.0, 0.5, 0.0), 1.0);
-        assert!(far.distance(neck) < 1e-3, "{far:?}");
+        // Curvado para a frente, o tronco vai junto, sem passar do rosto. Num banco, ele fica.
+        let eye = neck + Vec3::new(0.0, 0.4, 0.1);
+        let far = go(eye, 1.0);
+        assert!((far.y - (eye.y - 0.18)).abs() < 2e-3, "{far:?}");
+        let mut b = b.clone();
+        let seat = Room {
+            slack: f32::INFINITY,
+            ..NEAR
+        };
+        assert_eq!(t.settle(&mut b, &p, &arms, eye, seat, 1.0), Some(0.0));
     }
 
-    /// Sobre poses gravadas no jogo (`record`): `MB_CORPO=a.bin,b.bin cargo test ... recorded -- --ignored --nocapture`.
+    /// Sobre poses gravadas no jogo (`record`): `MB_CAMERA=osso MB_CORPO=a.bin,b.bin cargo test ... recorded -- --ignored --nocapture`.
     #[test]
     #[ignore = "precisa de uma gravação feita no jogo"]
     fn recorded_poses_fit_and_never_jump() {
@@ -453,7 +515,11 @@ mod tests {
             let parents: Vec<i16> = (0..count)
                 .map(|i| i32::from_le_bytes(raw[own(i) + 8..][..4].try_into().unwrap()) as i16)
                 .collect();
-            let s = Skeleton::find(&names, &parents, &crate::arm::tests::OWN).unwrap();
+            let own_names = crate::skeleton::Own {
+                camera: name(&std::env::var("MB_CAMERA").unwrap()),
+                ..crate::arm::tests::OWN
+            };
+            let s = Skeleton::find(&names, &parents, &own_names).unwrap();
             let t = Torso::find(&names, &parents, &s.arms).unwrap();
             let each = (HEAD + count * 24) * 4;
             let (mut last, mut jump, mut most, mut least) = (None::<Vec3>, 0f32, 0f32, 9f32);
@@ -600,6 +666,26 @@ mod tests {
         let far = at(&b, &p, arms[1][2]) + Vec3::new(0.0, 3.0, 0.0);
         limbs[1].extend(&mut b, &p, far).unwrap();
         assert!((long(&b) / whole - crate::limb::LONGER).abs() < 1e-3);
+    }
+
+    /// A pessoa a meio metro de onde centralizou: a cintura não sai do quadril, para nenhum lado.
+    #[test]
+    fn the_belly_never_stretches() {
+        for way in [[0.0, 0.5], [0.0, -0.6], [0.5, 0.0], [-0.4, -0.4]] {
+            let (mut b, p, t, arms) = body(0.1);
+            let long = |b: &[Bone]| at(b, &p, 0).distance(at(b, &p, 1));
+            let waist = long(&b);
+            let neck = at(&b, &p, 5);
+            let eye = neck + Vec3::new(way[0], way[1] + 0.3, 0.15);
+            t.settle(&mut b, &p, &arms, eye, ROOM, 1.0).unwrap();
+            assert!((long(&b) - waist).abs() < 1e-3, "{way:?}");
+            let now = at(&b, &p, 5);
+            let (x, y) = ROOM.fit(neck, eye);
+            assert!(
+                (now.x - x).abs() < 0.01 && (now.y - y).abs() < 0.01,
+                "{now:?}"
+            );
+        }
     }
 
     #[test]

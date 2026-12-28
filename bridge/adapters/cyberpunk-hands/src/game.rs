@@ -256,6 +256,9 @@ fn spot(inside: &Inside, player: u64) -> Result<(Spot, bool, bool, i64), String>
     let vehicle = number("Vehicle")?;
     let carrying = number("BodyCarrying")?;
     let scene = vehicle == VEHICLE_SCENE || number("SceneTier")? > 2;
+    // No ar, numa escada ou nadando, as pernas são da animação.
+    let walks = number("LocomotionDetailed")?;
+    act::set_grounded(!scene && WALKING.contains(&walks) && number("Swimming")? == 0);
     let mut busy = scene || carrying > 0 || vehicle == VEHICLE_CHANGES;
     for (name, theirs) in HANDS_TAKEN {
         busy = busy || theirs(number(name)?);
@@ -380,6 +383,9 @@ const HANDS_TAKEN: [Taken; 7] = [
 
 /// `gamePSMDetailedLocomotionStates` com os pés no chão: parado, andando mirando, agachado, correndo, pousando e correndo agachado.
 const ON_THE_GROUND: [i64; 6] = [1, 2, 3, 4, 23, 30];
+
+/// E os que andam, para as pernas: tudo o que está em [`ON_THE_GROUND`], menos correr agachado e pousar, que têm animação própria.
+const WALKING: [i64; 4] = [1, 2, 3, 4];
 
 /// O giro é um teletransporte para o mesmo lugar, que zera a velocidade: no ar V perderia o impulso, e num elevador andando o
 /// lugar lido já passou. Ali não giramos.

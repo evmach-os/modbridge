@@ -15,6 +15,7 @@ use mb_vr::head::FOLLOWING;
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{HandInput, InputState};
 use mb_vr_hands::arm::{Body, How, both_hold, follow, follow_free, on_foot};
+use mb_vr_hands::gait::{Gait, Ground, Under, step_to};
 use mb_vr_hands::limb::{Bone, Limb, mix, model};
 use mb_vr_hands::skeleton::{Skeleton, TOUCHED};
 use mb_vr_hands::stance::Kept;
@@ -45,6 +46,8 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 pub static TORSO: AtomicBool = AtomicBool::new(true);
 /// Com arma, o tronco e os braços ficam na postura de mãos vazias. Falso só para comparar.
 pub static STANCE: AtomicBool = AtomicBool::new(true);
+/// As pernas são nossas, e o quadril segue a cabeça. Falso só para comparar.
+pub static GAIT: AtomicBool = AtomicBool::new(true);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: Mutex<Option<(u64, InlineHook)>> = Mutex::new(None);
 
@@ -100,6 +103,9 @@ struct Free {
     settled: f32,
     /// A postura de mãos vazias, e quanto dela vale agora. `None` = ainda não foi vista.
     kept: Kept<11>,
+    /// O quadril embaixo da cabeça, e os pés.
+    under: Under,
+    gait: Gait,
     /// A última câmera e as últimas mãos, e há quantas poses elas não mudam.
     last: Option<(WorldView, InputState)>,
     missed: u32,
@@ -141,6 +147,8 @@ impl Free {
             level: 0.0,
             settled: 0.0,
             kept: Kept::new(),
+            under: Under::new(),
+            gait: Gait::new(),
             last: None,
             missed: 0,
             tips: [None; 2],
@@ -464,13 +472,43 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
             }
         }
         if let Some(torso) = &torso {
-            let eye = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?.eye(&view);
+            let body = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?;
+            let eye = body.eye(&view);
             let arms = &skeleton.arms;
             let room = match act::spot().in_vehicle() {
                 true => person::SEATED,
                 false => person::ROOM,
             };
+            let legs = torso.stand_on(pose, parents);
+            let animated = legs.and_then(|(hip, legs)| {
+                let feet = legs.map(|l| model(pose, parents, l[2]));
+                Some(([feet[0]?, feet[1]?], hip))
+            });
+            let ground = Ground {
+                origin: body.outside(Vec3::new(0.0, 0.0, 0.0)),
+                turn,
+            };
+            let ours = on_foot_now && GAIT.load(Relaxed);
+            if on_foot_now {
+                let by = match ours {
+                    true => {
+                        let need = torso.need(pose, parents, eye, room)?;
+                        free.under.step(need, camera.z - eye.z, &ground, dt)
+                    }
+                    false => free.under.rest(dt, &ground),
+                };
+                torso.carry(pose, parents, by * free.settled)?;
+            }
             let moved = torso.settle(pose, parents, arms, eye, room, free.settled)?;
+            if let (Some(animated), Some((hip, legs))) = (animated, torso.stand_on(pose, parents)) {
+                let walks = ours && act::grounded();
+                let feet = free.gait.step(&ground, hip, animated, walks, dt);
+                if let Some((feet, weight)) = feet {
+                    for (leg, foot) in legs.into_iter().zip(feet) {
+                        step_to(pose, parents, leg, foot, weight * free.settled)?;
+                    }
+                }
+            }
             BACK.fetch_max((moved * 1000.0) as u32, Relaxed);
         }
         if weapon {
