@@ -63,19 +63,22 @@ pub enum Choice {
     Fixed(Ratio),
     /// A maior taxa real que o jogo aguenta.
     Auto,
+    /// Um para cada um do jogo, pela geração da NVIDIA (ver `halfway`). Sem ela, vale a nossa.
+    Nvidia,
     /// Os do próprio jogo, como estão no menu dele. Aqui nada é gerado.
     Game,
 }
 
 impl Choice {
     /// Na ordem em que o atalho passa por elas.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Off,
         Self::Fixed(Ratio::OneOne),
         Self::Fixed(Ratio::TwoThree),
         Self::Fixed(Ratio::OneTwo),
         Self::Fixed(Ratio::OneThree),
         Self::Auto,
+        Self::Nvidia,
         Self::Game,
     ];
 
@@ -84,13 +87,19 @@ impl Choice {
             Self::Off => "off",
             Self::Fixed(r) => r.name(),
             Self::Auto => "auto",
+            Self::Nvidia => "nvidia",
             Self::Game => "game",
         }
     }
 
-    /// Quem gera é o ModBridge.
+    /// Quem faz os quadros é o ModBridge, com a conta dele ou com a biblioteca da NVIDIA.
     pub fn is_ours(self) -> bool {
         !matches!(self, Self::Off | Self::Game)
+    }
+
+    /// Pede sempre a mesma taxa ao jogo.
+    pub fn is_fixed(self) -> bool {
+        matches!(self, Self::Fixed(_) | Self::Nvidia)
     }
 
     pub fn next(self) -> Self {
@@ -243,6 +252,7 @@ impl Inner {
             Choice::Off | Choice::Game => None,
             Choice::Fixed(r) => Some(r),
             Choice::Auto => Some(self.auto.ratio),
+            Choice::Nvidia => Some(Ratio::OneOne),
         }
     }
 
@@ -298,8 +308,10 @@ pub struct Pace {
     calls: AtomicU64,
 }
 
-/// Até onde levar o que se mexe: 1 = até o horário em que a imagem aparece; 0 = só o bastante para o movimento sair regular.
-static REACH: AtomicU32 = AtomicU32::new(0x3F80_0000);
+/// Até onde levar o que se mexe no jogo: 0 = só o tempo desde que a imagem chegou, para o movimento sair regular; 1 = até o horário
+/// em que ela aparece. Com 1 são 2 ou 3 intervalos de adivinhação em **todas** as imagens, e o que anda deixa rastro. A cabeça
+/// não depende disto: a posição dela é conhecida.
+static REACH: AtomicU32 = AtomicU32::new(0);
 
 pub fn set_reach(reach: f32) {
     REACH.store(reach.clamp(0.0, 1.0).to_bits(), Relaxed);
@@ -310,8 +322,8 @@ pub fn set_reach(reach: f32) {
 pub(crate) struct Clock {
     /// Do começo da conta até agora, pelo relógio do headset menos o nosso, em segundos.
     offset: Option<(Instant, i64, f64)>,
-    /// Quanto as imagens do jogo costumam ter, em segundos.
-    age: f64,
+    /// Quanto uma imagem do jogo costuma ter quando chega, em segundos.
+    age: Option<f64>,
 }
 
 impl Clock {
@@ -334,8 +346,12 @@ impl Clock {
     /// O instante do jogo a mostrar em `now`, para uma imagem começada em `made`.
     pub(crate) fn target(&mut self, now: Instant, made: Instant) -> Instant {
         let age = now.saturating_duration_since(made).as_secs_f64().min(0.1);
-        self.age += (age - self.age) * 0.02;
-        let less = f64::from(1.0 - f32::from_bits(REACH.load(Relaxed))) * self.age;
+        // A idade só cresce até a imagem seguinte: a menor é a da chegada.
+        let old = self.age.unwrap_or(age);
+        let part = if age < old { 0.5 } else { 0.005 };
+        let new = old + (age - old) * part;
+        self.age = Some(new);
+        let less = f64::from(1.0 - f32::from_bits(REACH.load(Relaxed))) * new;
         now.checked_sub(Duration::from_secs_f64(less))
             .unwrap_or(now)
     }
@@ -422,9 +438,8 @@ impl Pace {
     /// `None` = ainda medindo, ou nada a cumprir.
     pub(crate) fn reached(&self, choice: Choice) -> Option<(f64, f64)> {
         let inner = self.lock();
-        let Some(Choice::Fixed(ratio)) = inner.choice.filter(|c| *c == choice) else {
-            return None;
-        };
+        let fixed = inner.choice == Some(choice) && choice.is_fixed();
+        let ratio = inner.ratio().filter(|_| fixed)?;
         let ((first, frames), (_, last)) = (inner.measured?, inner.last?);
         let took = last.saturating_duration_since(first);
         // O primeiro só abre a conta.
@@ -598,6 +613,29 @@ mod tests {
                 "{reached} {wanted}"
             );
             assert_eq!(pace.reached(Choice::Auto), None, "outra escolha");
+        }
+    }
+
+    #[test]
+    fn o_que_se_mexe_so_anda_o_que_falta_ate_a_imagem_seguinte() {
+        // Imagens que o jogo começou a cada `every`, e que chegam 34 ms depois. Com 72 por segundo num headset de 120 Hz, uma
+        // delas espera até 4/5 do intervalo pela vez dela.
+        for (every, most) in [(HZ120 * 2, 8.4), (HZ120 * 5 / 3, 11.2)] {
+            let (start, late) = (Instant::now(), Duration::from_millis(34));
+            let (mut clock, mut last) = (Clock::default(), None);
+            for i in 0..2000u32 {
+                let since = HZ120 * i;
+                let n = (since.as_nanos() / every.as_nanos()) as u32;
+                let (now, made) = (start + late + since, start + every * n);
+                let at = clock.target(now, made);
+                let step = last.replace(at).map(|l| (at - l).as_secs_f64() * 1e3);
+                if i < 600 {
+                    continue;
+                }
+                let ahead = at.saturating_duration_since(made).as_secs_f64() * 1e3;
+                assert!(ahead < most, "{ahead} ms de adivinhação");
+                assert!((step.unwrap() - 8.333).abs() < 0.3, "{step:?}");
+            }
         }
     }
 

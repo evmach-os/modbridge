@@ -657,22 +657,22 @@ public sealed class CyberpunkInstallerTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
         File.WriteAllText(VrToml, "enabled = true\n[comfort] # corpo\nvignette = 0.5\n[stereo]\nmode = \"full\" # meu\n[start]\nenter = 4\n");
-        Assert.Equal(new CyberpunkVrPlay(false, false, false, "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
 
         Assert.True((await New().SetVrPlayAsync(true, null, null, ct: TestUtil.Ct)).Success);
-        Assert.Equal(new CyberpunkVrPlay(true, false, false, "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new CyberpunkVrPlay(true, false, "wrist", "off", "game", true, "on"), New().VrPlay);
         Assert.True((await New().SetVrPlayAsync(null, true, null, ct: TestUtil.Ct)).Success);
 
-        Assert.Equal(new CyberpunkVrPlay(true, true, false, "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new CyberpunkVrPlay(true, true, "wrist", "off", "game", true, "on"), New().VrPlay);
         Same("enabled = true\n[comfort] # corpo\nwalk = \"hand\"\nvignette = 0.5\n[stereo]\nmode = \"depth\" # meu\n[start]\nenter = 4\n", VrToml);
-        await New().SetVrPlayAsync(false, false, true, ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, true, "off", "game", true, "on"), New().VrPlay);
-        await New().SetVrPlayAsync(null, null, false, ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, false, "off", "game", true, "on"), New().VrPlay);
+        await New().SetVrPlayAsync(false, false, "screen", ct: TestUtil.Ct);
+        Assert.Equal(new CyberpunkVrPlay(false, false, "screen", "off", "game", true, "on"), New().VrPlay);
+        await New().SetVrPlayAsync(null, null, "wrist", ct: TestUtil.Ct);
+        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
         Assert.Contains("hud = \"wrist\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
 
         await New().SetVrPlayAsync(null, null, null, "2:3", "quality", false, ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, false, "2:3", "quality", false, "on"), New().VrPlay);
+        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "2:3", "quality", false, "on"), New().VrPlay);
         Assert.Contains("[frames]\nratio = \"2:3\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
         Assert.Contains("[dlss]\nfrom = \"game\"\nmode = \"quality\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, "9:1"));

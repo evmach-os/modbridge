@@ -104,6 +104,8 @@ enum Tap {
 const TAP: Duration = Duration::from_millis(100);
 /// O aperto que o jogo entende como lançar.
 const THROW_PRESS: Duration = Duration::from_millis(300);
+/// Um toque abre o menu do personagem; segurar 0,4 s, o mapa.
+const MAP_PRESS: Duration = Duration::from_millis(550);
 
 /// O que um gesto faz.
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +154,11 @@ fn wanted(action: usize, item: Item, scheme: Scheme) -> Option<Do> {
         ("arms.toggle", Arms) => Do::Ask(Action::Holster),
         ("arms.toggle", _) => Do::Ask(Action::Arms),
         ("launcher.toggle", _) => Do::Ask(Action::Launcher),
+        ("weapon.next", _) => tap(button::Y),
+        ("phone.open", _) => tap(button::DOWN),
+        ("vehicle.call", _) => tap(button::RIGHT),
+        ("radio.toggle", _) => tap(button::LEFT),
+        ("map.open", _) => Do::Press(Tap::Button(button::START), MAP_PRESS),
         _ => return None,
     })
 }

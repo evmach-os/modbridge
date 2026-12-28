@@ -43,7 +43,7 @@ fn qualidade_gerando_desempenho_e_a_mao_medindo_o_atraso() {
             distance: 1.0,
             width: 1.0,
         },
-        wrist: &[],
+        wrist: None,
     });
     let modos = mesa.modos.clone();
     let modo = Arc::new(move || modos.lock().unwrap().last().copied());

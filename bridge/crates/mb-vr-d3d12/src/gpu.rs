@@ -101,12 +101,19 @@ pub fn leak(object: &impl Interface) {
 pub fn command_list(
     device: &ID3D12Device,
 ) -> Result<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)> {
+    command_list_for(device, D3D12_COMMAND_LIST_TYPE_DIRECT)
+}
+
+/// Idem, para uma fila do tipo `kind`.
+pub fn command_list_for(
+    device: &ID3D12Device,
+    kind: D3D12_COMMAND_LIST_TYPE,
+) -> Result<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)> {
     // SAFETY: device vivo; criação comum.
     unsafe {
-        let allocator: ID3D12CommandAllocator =
-            device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
+        let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(kind)?;
         let list: ID3D12GraphicsCommandList =
-            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
+            device.CreateCommandList(0, kind, &allocator, None)?;
         list.Close()?;
         Ok((allocator, list))
     }
@@ -141,6 +148,18 @@ pub fn resource(
         )?;
     }
     made.ok_or_else(Error::empty)
+}
+
+/// Uma fila de cálculo: roda junto com o desenho do jogo, em vez de parar no meio dele.
+pub fn compute_queue(device: &ID3D12Device) -> Result<ID3D12CommandQueue> {
+    // SAFETY: device vivo; estrutura completa.
+    unsafe {
+        device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+            Type: D3D12_COMMAND_LIST_TYPE_COMPUTE,
+            Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0,
+            ..Default::default()
+        })
+    }
 }
 
 /// Uma textura para desenhar, em `COMMON`.

@@ -115,23 +115,37 @@ pub fn describe(inside: &Inside) -> String {
     })
 }
 
+fn position(inside: &Inside, object: u64) -> Result<Vec3, String> {
+    let p = inside.call(object, "GetWorldPosition", &[])?.value()?;
+    match p.floats()[..] {
+        [x, y, z, ..] => Ok(Vec3::new(x, y, z)),
+        _ => Err("sem posição".into()),
+    }
+}
+
+/// Os elevadores que o painel de um andar chama.
+fn lifts(inside: &Inside, floor: u64) -> Result<Vec<Held>, String> {
+    let state = inside.call(floor, "GetDevicePS", &[])?.value()?;
+    let parents = inside.call(object(&state)?, "GetImmediateParents", &[])?;
+    let parents = parents.value.or(parents.outs.into_iter().next());
+    let parents = parents.map(|p| p.items()).unwrap_or_default();
+    parents
+        .iter()
+        .filter_map(Held::object)
+        .map(|p| inside.call(p, "GetOwnerEntityWeak", &[])?.value())
+        .collect()
+}
+
 /// Os aparelhos carregados cuja classe contém `part`, do mais perto ao mais longe, para o console de desenvolvimento.
 pub fn devices(inside: &Inside, part: &str) -> Result<String, String> {
-    let position = |object: u64| -> Result<Vec3, String> {
-        let p = inside.call(object, "GetWorldPosition", &[])?.value()?;
-        match p.floats()[..] {
-            [x, y, z, ..] => Ok(Vec3::new(x, y, z)),
-            _ => Err("sem posição".into()),
-        }
-    };
-    let me = position(inside.player().ok_or("sem jogador")?)?;
+    let me = position(inside, inside.player().ok_or("sem jogador")?)?;
     let classes = Classes::default();
     let all = inside.call_static("ScriptGameInstance", "GetEntityList", &[])?;
     let mut found = Vec::new();
     for e in all.value()?.items().iter().filter_map(Held::object) {
         let name = inside.class_name(e).unwrap_or_default();
         if name.contains(part) && classes.of(inside, e).is_some_and(|c| c.device) {
-            let at = position(e)?;
+            let at = position(inside, e)?;
             // Com teclado de senha, e quantos aparelhos um terminal mostra.
             let mut more = String::new();
             let state = inside
@@ -588,7 +602,10 @@ impl State {
                             screens,
                         }
                     } else {
-                        self.screens.retain(|s| screens.contains(&s.id));
+                        // O jogo conta a distância de um elevador de onde ele nasceu, não de onde está.
+                        let me = position(inside, self.player)?;
+                        let by = |s: &Screen| f64::from(s.centre.distance(me)) < AROUND;
+                        self.screens.retain(|s| screens.contains(&s.id) || by(s));
                         Look::Wait
                     }
                 }
@@ -628,9 +645,27 @@ impl State {
             return Ok(());
         };
         let owner = inside.call(part, "GetEntity", &[])?.value()?;
-        let Some(owner) = owner.object().filter(|o| !owners.contains(o)) else {
+        let Some(owner) = owner.object() else {
             return Ok(());
         };
+        if !owners.contains(&owner) && self.classes.of(inside, owner).is_some_and(|c| c.floor) {
+            for lift in lifts(inside, owner)?.iter().filter_map(Held::object) {
+                self.device(inside, lift, owners, screens)?;
+            }
+        }
+        self.device(inside, owner, owners, screens)
+    }
+
+    fn device(
+        &mut self,
+        inside: &Inside,
+        owner: u64,
+        owners: &mut Vec<u64>,
+        screens: &mut Vec<u64>,
+    ) -> Result<(), String> {
+        if owners.contains(&owner) {
+            return Ok(());
+        }
         owners.push(owner);
         if !self.classes.of(inside, owner).is_some_and(|c| c.device) {
             return Ok(());

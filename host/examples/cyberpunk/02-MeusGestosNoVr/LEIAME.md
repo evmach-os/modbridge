@@ -26,7 +26,7 @@ Muda os gestos das mãos no Cyberpunk, sem mexer no mod:
 | `scan` · `guard` · `support` | mão na têmpora · lâmina atravessada · as duas mãos na arma | **só `none`**: duram enquanto a mão está ali |
 
 Ações: `weapon.draw`, `weapon.holster`, `weapon.reload`, `weapon.drop`, `grenade.throw`, `heal`, `melee.attack`, `melee.quick`,
-`arms.toggle`, `launcher.toggle`. A que não cabe na hora não faz nada, como recarregar sem arma de fogo na mão.
+`arms.toggle`, `launcher.toggle`, `weapon.next`, `phone.open`, `vehicle.call`, `radio.toggle`, `map.open`. A que não cabe na hora não faz nada, como recarregar sem arma de fogo na mão.
 
 Num lugar com regra de gatilho, o gatilho é da regra enquanto a mão estiver ali: ele não atira. Fora dali, atira como sempre. Em menus,
 cenas, veículos ou carregando alguém, nenhuma regra vale.

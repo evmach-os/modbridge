@@ -3,7 +3,8 @@
 // Para cada ponto da imagem nova, procura o ponto da antiga que cai ali. O movimento de cada um tem duas partes:
 //   - a do olho, que sai da profundidade e das posições de verdade: nada é adivinhado, nem quando a cabeça inverte;
 //   - a do resto (personagens, andar com o controle), que é o vetor de movimento do jogo menos o que a cabeça explica.
-// Só a segunda é continuada para a frente. A direção do olhar não muda: girar é com o runtime do headset.
+// Só a segunda é continuada para a frente, ou levada para trás. Girar é com o runtime do headset; `gira` serve a quem precisa da
+// imagem vista de outra direção.
 //
 // Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta):
 //   fxc /nologo /O3 /Qstrip_debug /T vs_5_1 /E vs /Fo adiante_vs.cso adiante.hlsl
@@ -11,7 +12,7 @@
 //   fxc /nologo /O3 /Qstrip_debug /T cs_5_1 /E cs /Fo adiante_cs.cso adiante.hlsl
 
 #define RS "DescriptorTable(SRV(t0, numDescriptors=3), UAV(u0, numDescriptors=2))," \
-           "RootConstants(num32BitConstants=44, b0)," \
+           "RootConstants(num32BitConstants=56, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP)"
 
@@ -36,6 +37,7 @@ cbuffer Vista : register(b0)
     float4 fundo;    // a parte da profundidade deste olho, em pontos: canto e tamanho
     float4 vetores;  // e a dos vetores
     float4 saida;    // e a da imagem nova
+    float4 gira[3];  // dos eixos desta imagem para os da nova
 };
 
 static const float NADA = 1e-6;
@@ -95,7 +97,7 @@ float2 destino(float2 q, out float w)
     }
     float2 t = lente.xy + q * lente.zw;
     float2 novo = (t - agora.xy * w) / max(1 + agora.z * w, 0.2);
-    if (mexe > 0 && adiante > 0)
+    if (mexe > 0 && adiante != 0)
     {
         float2 onde = clamp((melhor + 0.5) / fundo.zw * vetores.zw, 0, vetores.zw - 1);
         float2 v = movimento.Load(int3((int2)(vetores.xy + onde), 0)) * escala;
@@ -112,6 +114,9 @@ float2 destino(float2 q, out float w)
             novo += anda;
         }
     }
+    float3 para = float3(novo, -1);
+    para = float3(dot(gira[0].xyz, para), dot(gira[1].xyz, para), dot(gira[2].xyz, para));
+    novo = para.xy / max(-para.z, 0.2);
     return (novo - lente.xy) / lente.zw;
 }
 

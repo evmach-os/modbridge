@@ -28,15 +28,16 @@ use crate::capture::{Capture, Counters, Picture};
 use crate::color::{InputColor, input_color};
 use crate::comfort::Motion;
 use crate::config::{ScreenConfig, StereoMode, VrConfig};
+use crate::halfway::Halfway;
 use crate::hotkeys::Command;
-use crate::pace::{self, PACE};
-use crate::painter::{self, Over, Painter};
+use crate::pace::{self, Choice, PACE};
+use crate::painter::{self, Glow, Over, Painter};
 use crate::panel::{self, Offer, Panel as Menu};
 use crate::scope::{ImageScope, Scope};
 use crate::settle::Settle;
 use crate::sheet;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
-use crate::wrist::{self, Dial, Glance};
+use crate::wrist::{self, Dial, Glance, Look as HudLook, Poke};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
 
 /// Falhas seguidas, sem nenhum quadro no headset entre elas, até desistir.
@@ -340,7 +341,7 @@ struct Look {
     /// Sem painel = [`Place::Image`].
     overlay: Option<(ID3D12Resource, Option<Panel>)>,
     /// Os pedaços do HUD que estão no pulso, e o mostrador, quando a pessoa olha para ele.
-    wrist: &'static [wrist::Patch],
+    wrist: Vec<wrist::Patch>,
     dial: Option<Dial>,
 }
 
@@ -446,7 +447,8 @@ impl Look {
                 Some((_, None)) => on_image(part, fov),
             },
             dial: self.dial_seen(seen.pose),
-            patches: wrist::packed(self.wrist),
+            patches: wrist::packed(&self.wrist),
+            root: self.dial.map_or([0.0; 2], |d| d.root()),
             ..scope.unwrap_or_default()
         }
     }
@@ -457,7 +459,7 @@ impl Look {
         }
         let mut rows = self.dial.map(|d| d.seen_by(eye)).unwrap_or_default();
         rows[1][3] = 1.0;
-        rows[2][3] = wrist::flush(self.wrist);
+        rows[2][3] = wrist::flush(&self.wrist);
         rows
     }
 }
@@ -511,7 +513,14 @@ impl Canvas {
     }
 
     /// Com `fov` (a câmera do jogo gira com a cabeça), cada olho no lugar exato da imagem dele. Sem, a tela parada.
-    fn layer(&self, fov: Option<f32>, screen: &ScreenConfig, curved: bool) -> Option<Layer> {
+    /// A tela parada fica na frente de `from`.
+    fn layer(
+        &self,
+        fov: Option<f32>,
+        screen: &ScreenConfig,
+        curved: bool,
+        from: Pose,
+    ) -> Option<Layer> {
         let left = self.left.as_ref()?.quad;
         Some(match fov.zip(self.seen) {
             Some((fov, seen)) => Layer::Eyes {
@@ -521,7 +530,7 @@ impl Canvas {
                 }),
                 images: [left, self.right.as_ref().map_or(left, |r| r.quad)],
             },
-            None => screen::layer(left, screen, self.game, curved),
+            None => screen::layer(left, screen, self.game, curved, from),
         })
     }
 }
@@ -654,8 +663,8 @@ impl Drop for Paced {
 /// Os quadros entre os do jogo.
 #[derive(Default)]
 struct Between {
-    /// `None` = esta placa não consegue.
-    maker: Option<Option<Box<dyn Maker>>>,
+    /// A nossa conta e a geração da NVIDIA. `Some(None)` = esta placa não consegue.
+    makers: [Option<Option<Box<dyn Maker>>>; 2],
     /// Quadros do headset com uma imagem diferente da anterior.
     distinct: u64,
 }
@@ -665,6 +674,7 @@ impl Between {
     fn step(
         &mut self,
         (device, queue, log): (&ID3D12Device, &ID3D12CommandQueue, &Log),
+        nvidia: bool,
         picture: &Picture,
         eyes: [Vec3; 2],
         now: Instant,
@@ -673,21 +683,36 @@ impl Between {
         if picture.right.is_some() {
             return None;
         }
-        let failed = |e: windows::core::Error| {
-            log.line(format!("sem quadros intermediários nesta placa: {e}"));
-        };
-        let maker = self.maker.get_or_insert_with(|| {
-            let ours = Ahead::new(device, queue).map_err(failed).ok()?;
-            Some(Box::new(ours))
-        });
-        match maker.as_mut()?.step(&picture.left, eyes, now) {
-            Ok(left) => left.map(|left| Picture { left, right: None }),
-            Err(e) => {
-                failed(e);
-                *maker = None;
-                None
+        // Sem a da NVIDIA, vale a nossa.
+        for which in (0..=usize::from(nvidia)).rev() {
+            let failed = |e: windows::core::Error| {
+                log.line(match which {
+                    0 => format!("sem quadros intermediários nesta placa: {e}"),
+                    _ => format!("sem a geração da NVIDIA, vale a Reprojeção: {e}"),
+                });
+            };
+            let maker = self.makers[which].get_or_insert_with(|| {
+                let made: windows::core::Result<Box<dyn Maker>> = match which {
+                    0 => Ahead::new(device, queue).map(|m| Box::new(m) as _),
+                    _ => Halfway::new(device, queue).map(|m| Box::new(m) as _),
+                };
+                made.map_err(failed).ok()
+            });
+            let Some(working) = maker else { continue };
+            match working.step(&picture.left, eyes, now) {
+                Ok(left) => return left.map(|left| Picture { left, right: None }),
+                Err(e) => {
+                    failed(e);
+                    *maker = None;
+                }
             }
         }
+        None
+    }
+
+    fn spent(&mut self) -> Option<f64> {
+        let makers = self.makers.iter_mut().flatten().flatten();
+        makers.filter_map(|m| m.spent()).reduce(|a, b| a + b)
     }
 }
 
@@ -753,7 +778,10 @@ fn show(
     let mut poses = Poses::default();
     let mut motion = Motion::default();
     let mut board = Board::default();
-    let mut glance = Glance::default();
+    let (mut glance, mut poke) = (Glance::default(), Poke::default());
+    // O que o jogo disse do HUD na última imagem.
+    let mut hud: Option<&'static wrist::Layout> = None;
+    let opened_at = Instant::now();
     let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
     let _pace = Paced;
@@ -763,6 +791,8 @@ fn show(
     let mut less_since: Option<Instant> = None;
     // A última imagem ficou em volta da cabeça? E desde quando ela está na tela parada, depois de ter estado.
     let mut around = false;
+    // De onde a tela parada é vista: a cabeça, na hora em que ela abriu.
+    let mut opened = Pose::IDENTITY;
     let mut flat_since: Option<Instant> = None;
     let mut flat_frames = 0u32;
     let mut last_switch: Option<Instant> = None;
@@ -795,6 +825,7 @@ fn show(
         if recenter != config.screen.recenter || shared.recenter.swap(false, AcqRel) {
             recenter = config.screen.recenter;
             vr.recenter();
+            opened = Pose::IDENTITY;
         }
         if config.screen.curvature > 0.0 && !info.curved_layers && !warned_curve {
             warned_curve = true;
@@ -846,8 +877,33 @@ fn show(
             Eye::Left => Eye::Right,
             Eye::Right => Eye::Left,
         };
-        let dial = glance.step(Instant::now(), frame.head, &hands, wrist_side);
         let wrist_hand = hands.hands[usize::from(wrist_side == Eye::Right)];
+        let look = hud.and_then(|h| config.comfort.hud.look(h.look));
+        let style = (look.unwrap_or_default(), config.hud_scale);
+        // Sem o HUD do jogo na mão, não há o que mostrar nem tocar.
+        let head_seen = frame.head.filter(|_| look.is_some());
+        let dial = glance.step(Instant::now(), head_seen, &hands, wrist_side, style);
+        let (finger, at) = wrist::other(wrist_side);
+        let ahead = config.comfort.finger_ahead;
+        let poked = poke.step(dial.as_ref(), &hands.hands[at], ahead);
+        if let (Some(at), Some(hud)) = (poked.press, hud) {
+            let patches = wrist::arranged(hud.patches, &config.hud_places);
+            if let Some(does) = wrist::tapped(&patches, at) {
+                RUMBLE.pulse(finger, 0.7, Duration::from_millis(40));
+                (hud.tapped)(does);
+            }
+        }
+        #[cfg(debug_assertions)]
+        if let Some(hud) = hud {
+            wrist::note(dial.as_ref(), hud.patches);
+        }
+        painter.glow = Glow {
+            hologram: match look {
+                Some(HudLook::Hologram) => 1.0 + opened_at.elapsed().as_secs_f32().fract(),
+                _ => 0.0,
+            },
+            finger: wrist::spot(poked.at),
+        };
         let moving = motion.step(Instant::now(), (shared.ground)());
         let mut layers: Vec<Layer> = Vec::new();
         if frame.should_render {
@@ -899,7 +955,8 @@ fn show(
                     let eyes = views.map(|v| v.pose.position);
                     let tools = (device, &queue, &shared.log);
                     let at = clock.target(regular, h.picture.left.at);
-                    between.step(tools, &h.picture, eyes, at)
+                    let nvidia = config.frames == Choice::Nvidia;
+                    between.step(tools, nvidia, &h.picture, eyes, at)
                 }
                 _ => None,
             };
@@ -960,11 +1017,14 @@ fn show(
                                 ));
                             }
                             // Sem a mão à vista, o HUD fica todo na tela.
-                            let on_wrist = config.comfort.hud_on_wrist && wrist_hand.grip.is_some();
+                            let on_wrist = look.is_some() && wrist_hand.grip.is_some();
+                            hud = overlay
+                                .filter(|o| o.place != Place::Image)
+                                .and_then(|o| o.wrist);
                             let look = Look {
-                                wrist: overlay
-                                    .filter(|o| on_wrist && o.place != Place::Image)
-                                    .map_or(&[], |o| o.wrist),
+                                wrist: hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
+                                    wrist::arranged(h.patches, &config.hud_places)
+                                }),
                                 dial,
                                 color,
                                 white_nits: config.image.white_nits,
@@ -1000,7 +1060,14 @@ fn show(
                 old.give_back(shared, &painter)?;
             }
             let fov = FOLLOWING.read();
-            let layer = canvas.layer(fov, &config.screen, info.curved_layers);
+            let flat = fov.is_none() || canvas.seen.is_none();
+            if flat
+                && around
+                && let Some(head) = frame.head
+            {
+                opened = screen::in_front(head);
+            }
+            let layer = canvas.layer(fov, &config.screen, info.curved_layers, opened);
             if let Some(l) = &layer {
                 let is_flat = !matches!(l, Layer::Eyes { .. });
                 flat_frames += u32::from(is_flat);
@@ -1049,8 +1116,7 @@ fn show(
             shared.set_status(Status::Asleep);
         }
         if let Some(mut line) = report.tick(shared.capture.counters(), *shown) {
-            let made = between.maker.as_mut().and_then(|m| m.as_mut()?.spent());
-            if let Some(ms) = made {
+            if let Some(ms) = between.spent() {
                 let rate = between.distinct as f64 / REPORT.as_secs_f64();
                 line += &format!(
                     ", {rate:.0} imagens diferentes por segundo, quadros intermediários em {ms:.2} ms de GPU"

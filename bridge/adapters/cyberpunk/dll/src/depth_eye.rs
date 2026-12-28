@@ -15,7 +15,7 @@ use mb_vr::math::Fov;
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::one_eye::{self, Made, OneEye};
 use mb_vr_d3d12::stereo::{Depth, Overlay, Place, Shot};
-use mb_vr_d3d12::wrist::Patch;
+use mb_vr_d3d12::wrist::{Layout, Look, Patch, Tap};
 
 use crate::{buffers, hud_layer, menu, scope};
 
@@ -195,40 +195,81 @@ pub fn image_depth() -> Option<Depth> {
     found
 }
 
+const fn all(does: &'static str) -> Tap {
+    Tap {
+        area: [0.0, 0.0, 1.0, 1.0],
+        does,
+    }
+}
+
 /// O que vai para o pulso. O resto (mira, marcadores, legendas, avisos e dicas de botões) continua na tela.
 /// Medido em 2560 x 1440 e em 4128 x 2208, onde o jogo o põe quase nos mesmos lugares.
 static WRIST: [Patch; 5] = [
     // Vida e reflexos.
     Patch {
+        name: "life",
         from: [0.034, 0.045, 0.245, 0.068],
         to: [0.037, 0.02, 0.925, 0.137],
         flush: false,
+        taps: &[],
     },
     // Minimapa.
     Patch {
+        name: "map",
         from: [0.843, 0.052, 0.124, 0.232],
         to: [0.037, 0.165, 0.505, 0.505],
         flush: false,
+        taps: &[all("map.open")],
     },
     // Arma e munição.
     Patch {
+        name: "weapon",
         from: [0.780, 0.850, 0.198, 0.110],
         to: [0.555, 0.165, 0.407, 0.121],
         flush: false,
+        taps: &[all("weapon.next")],
     },
     // Telefone, veículo, itens rápidos.
     Patch {
+        name: "items",
         from: [0.018, 0.765, 0.125, 0.195],
         to: [0.555, 0.3, 0.407, 0.34],
         flush: false,
+        taps: &[
+            Tap {
+                area: [0.0, 0.0, 0.41, 0.24],
+                does: "phone.open",
+            },
+            Tap {
+                area: [0.0, 0.24, 0.41, 0.2],
+                does: "vehicle.call",
+            },
+            Tap {
+                area: [0.0, 0.44, 0.41, 0.22],
+                does: "radio.toggle",
+            },
+            // A granada ao lado fica de fora: um toque sem querer a lançaria.
+            Tap {
+                area: [0.43, 0.3, 0.26, 0.6],
+                does: "heal",
+            },
+        ],
     },
     // Missão.
     Patch {
+        name: "mission",
         from: [0.720, 0.319, 0.250, 0.130],
         to: [0.037, 0.685, 0.925, 0.257],
         flush: true,
+        taps: &[],
     },
 ];
+
+static ON_HAND: Layout = Layout {
+    patches: &WRIST,
+    look: Look::Hologram,
+    tapped: mb_cyberpunk_hands::hook::perform,
+};
 
 /// O HUD da imagem que o jogo está mostrando, se ele não está nela.
 pub fn image_overlay() -> Option<Overlay> {
@@ -245,7 +286,7 @@ pub fn image_overlay() -> Option<Overlay> {
                 distance: Panel::DISTANCE,
                 width: Panel::WIDTH,
             },
-            wrist: &WRIST,
+            wrist: Some(&ON_HAND),
         });
     }
     // A altura do painel sai da textura.
@@ -256,7 +297,7 @@ pub fn image_overlay() -> Option<Overlay> {
             distance: panel.distance,
             width: panel.width,
         },
-        wrist: &WRIST,
+        wrist: Some(&ON_HAND),
     })
 }
 
@@ -264,6 +305,13 @@ pub fn image_overlay() -> Option<Overlay> {
 mod tests {
     use super::*;
     use mb_vr_d3d12::wrist::SIZE;
+
+    #[test]
+    fn every_tap_is_something_the_game_does() {
+        for tap in WRIST.iter().flat_map(|p| p.taps) {
+            assert!(mb_cyberpunk_hands::rules::ACTIONS.contains(&tap.does));
+        }
+    }
 
     #[test]
     fn the_pieces_on_the_wrist_keep_their_shape_and_do_not_overlap() {

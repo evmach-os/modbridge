@@ -382,9 +382,24 @@ fn playing() -> bool {
     act::spot().playing(FOLLOWING.read().is_some(), WORLD.read().is_some())
 }
 
+/// A ação pedida por [`perform`], contando de 1.
+static WANTED: AtomicU32 = AtomicU32::new(0);
+
+/// Pede uma das [`rules::ACTIONS`], como se um gesto a tivesse feito. De qualquer thread, sem trava.
+pub fn perform(action: &str) {
+    if let Some(at) = rules::ACTIONS.iter().position(|a| *a == action) {
+        WANTED.store(at as u32 + 1, Release);
+    }
+}
+
 /// Os movimentos, só enquanto a câmera do jogador segue a cabeça.
-fn moved(now: Instant, input: &InputState, rules: Seen) -> Option<Out> {
+fn moved(now: Instant, input: &InputState, mut rules: Seen) -> Option<Out> {
     let head = SLOT.read()?;
+    if let Some(action) = WANTED.swap(0, AcqRel).checked_sub(1)
+        && let Some(free) = rules.actions.iter_mut().find(|a| a.is_none())
+    {
+        *free = Some(action as usize);
+    }
     let around = Around {
         item: act::item(),
         spot: act::spot(),

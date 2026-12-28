@@ -10,10 +10,30 @@ const FLAT: f32 = 0.02;
 /// Maior arco, em radianos: a tela nunca dá a volta.
 const MAX_ARC: f32 = 4.0;
 
-/// A camada da tela. `size` são os pixels da imagem do jogo; `curved`, se o runtime aceita tela curva.
-pub fn layer(quad: QuadId, screen: &ScreenConfig, size: (u32, u32), curved: bool) -> Layer {
+/// Quanto a tela sobe ou desce com o olhar, em radianos: 10 graus.
+const MAX_TILT: f32 = 0.174_533;
+
+/// O lugar de quem olha, para a tela abrir na frente: a direção inteira para os lados, e só um pouco para cima ou para baixo.
+pub fn in_front(head: Pose) -> Pose {
+    let up = head.rotation.rotate(Vec3::FORWARD).y;
+    let tilt = up.clamp(-1.0, 1.0).asin().clamp(-MAX_TILT, MAX_TILT);
+    let turn = Quat::from_yaw(head.rotation.heading());
+    Pose::new(
+        head.position,
+        turn * Quat::from_axis_angle(Vec3::RIGHT, tilt),
+    )
+}
+
+/// A camada da tela, vista de `from`. `size` são os pixels da imagem do jogo; `curved`, se o runtime aceita tela curva.
+pub fn layer(
+    quad: QuadId,
+    screen: &ScreenConfig,
+    size: (u32, u32),
+    curved: bool,
+    from: Pose,
+) -> Layer {
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
-    let at = |z| Pose::new(Vec3::new(0.0, screen.height, z), Quat::IDENTITY);
+    let at = |z| from * Pose::new(Vec3::new(0.0, screen.height, z), Quat::IDENTITY);
     if curved && screen.curvature >= FLAT {
         // Com 1 o centro da curva é quem olha; com menos, fica atrás.
         let radius = screen.distance / screen.curvature;
@@ -99,11 +119,42 @@ mod tests {
             ..Default::default()
         };
         // Sem suporte a curva, fica plana.
-        let Layer::Quad { pose, size, .. } = layer(quad(), &s, (1920, 1080), false) else {
+        let Layer::Quad { pose, size, .. } = layer(quad(), &s, (1920, 1080), false, Pose::IDENTITY)
+        else {
             panic!()
         };
         assert_eq!(pose.position, Vec3::new(0.0, 0.1, -2.0));
         assert!((size.0 - 3.2).abs() < 1e-6 && (size.1 - 1.8).abs() < 1e-4);
+    }
+
+    #[test]
+    fn abre_para_onde_a_pessoa_olha_e_quase_na_altura_dos_olhos() {
+        let s = ScreenConfig {
+            distance: 2.0,
+            height: 0.0,
+            ..Default::default()
+        };
+        let eye = Vec3::new(0.3, 1.5, -0.2);
+        for (yaw, pitch, tilt) in [
+            (0.0, 0.0, 0.0),
+            (170.0, 5.0, 5.0),
+            (-90.0, -60.0, -10.0),
+            (45.0, 80.0, 10.0),
+        ] {
+            let (yaw, pitch): (f32, f32) = (f32::to_radians(yaw), f32::to_radians(pitch));
+            let look = Quat::from_yaw(yaw) * Quat::from_axis_angle(Vec3::RIGHT, pitch);
+            let from = in_front(Pose::new(eye, look));
+            let Layer::Quad { pose, .. } = layer(quad(), &s, (1920, 1080), false, from) else {
+                panic!()
+            };
+            let tilt = f32::to_radians(tilt);
+            let to = Quat::from_yaw(yaw).rotate(Vec3::new(0.0, tilt.sin(), -tilt.cos()));
+            let wanted = eye + to * 2.0;
+            assert!(pose.position.distance(wanted) < 1e-3, "{pose:?} {wanted:?}");
+            // De frente para ela.
+            let front = pose.rotation.rotate(Vec3::new(0.0, 0.0, 1.0));
+            assert!((front.dot(to) + 1.0).abs() < 1e-4);
+        }
     }
 
     #[test]
@@ -129,7 +180,7 @@ mod tests {
                 angle,
                 aspect,
                 ..
-            } = layer(quad(), &s, (2000, 1000), true)
+            } = layer(quad(), &s, (2000, 1000), true, Pose::IDENTITY)
             else {
                 panic!()
             };

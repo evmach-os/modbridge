@@ -15,11 +15,12 @@
 | Imagem no headset, tela grande, painel, conforto, atalhos, centralizar ao entrar no mundo | `mb-vr-d3d12` |
 | Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
 | Reprojeção: quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
+| Geração de quadros da NVIDIA (o modelo dela, chamado pelo ModBridge), um gerador por olho, sem a do jogo | `mb-dlss` (`middle`), `mb-vr-d3d12` (`halfway`) |
 | DLSS do ModBridge, com Ray Reconstruction e um histórico por olho, em DirectX 11 e 12 | `mb-dlss` |
 | Baixa latência do ModBridge, em DirectX 11 e 12: pelo driver (Reflex) na NVIDIA, com a nossa espera nas outras placas | `mb-latency` |
 | Pôr a nossa no lugar do Reflex do jogo, e devolver o dele ao sair | `mb-framegen::reflex` |
 | Controlar a geração de quadros do jogo (DLSS, FSR, XeSS) e histórico do DLSS por olho | `mb-framegen` |
-| Escolher Reprojeção, DLSS e baixa latência em Jogar e no painel do headset, sem o menu do jogo | `mb-vr-d3d12` (`config`, `panel`) |
+| Escolher quadros gerados, DLSS e baixa latência em Jogar e no painel do headset, sem o menu do jogo | `mb-vr-d3d12` (`config`, `panel`) |
 | Cada modo do DLSS com o tamanho certo, mesmo com um ajuste por jogo no driver da NVIDIA | `mb-framegen::scale` |
 | Câmera do jogo com a cabeça, sem o balanço da respiração, e com que cabeça cada imagem foi feita | `mb-vr` (`camera`, `history`) |
 | Contas das lentes, painel do HUD e marcadores, e de que quadro é cada HUD | `mb-vr` (`lens`, `hud`, `pairs`) |
@@ -27,7 +28,7 @@
 | Recusar uma imagem com partes de quadros diferentes | `mb-vr-d3d12` (`whole`) |
 | Luneta que amplia só no vidro | `mb-vr-d3d12` (`scope`) |
 | Da abertura do jogo ao mundo sem teclado | `mb-vr-d3d12` (`begin`) |
-| HUD no pulso, como um relógio | `mb-vr-d3d12` (`wrist`) |
+| HUD na mão, em holograma ou como relógio, com layout que muda e itens que se tocam com o dedo | `mb-vr-d3d12` (`wrist`) |
 | Gestos, coldres (sacar segurando, guardar ao soltar ou ao levar de volta), dedos, andar pela cabeça ou pela mão | `mb-vr-hands` |
 | Braço, tronco fora do rosto, seguir a arma, canhoto, mira pela mão, arma pronta, ameaçar | `mb-vr-hands` |
 | Tocar telas com o dedo | `mb-vr-hands` (`touch`) |
@@ -38,15 +39,16 @@
 
 O `mb-vr-d3d12` só atende jogos em **DirectX 12**. Em outra API é preciso primeiro uma captura equivalente.
 
-## DLSS, Reprojeção e baixa latência
+## DLSS, quadros gerados e baixa latência
 
-**Requisito:** os três são nossos e ficam no compartilhado, em DirectX 11 e 12, para servir também a um jogo que não traz nenhum.
+**Requisito:** todos são chamados pelo nosso lado e ficam no compartilhado, em DirectX 11 e 12, para servir também a um jogo que não traz nenhum.
 Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e o do jogo. Nunca os dois juntos.
 
 | | DirectX 12 | DirectX 11 | Jogo sem ele |
 | --- | --- | --- | --- |
 | DLSS | pronto | amplia, testado fora de um jogo | falta: movimento, tremor e resolução dados pelo adaptador, e de onde vêm as DLLs da NVIDIA |
 | Reprojeção (quadros gerados, sem o modelo da NVIDIA) | pronto | falta | pronto com profundidade e câmera; melhor com vetores de movimento |
+| Geração da NVIDIA (DLSS Frame Generation) | pronto; placa RTX 40 ou mais nova | falta: a NVIDIA só a oferece em DirectX 12, então a imagem precisa ser levada para lá | falta: vetores de movimento, profundidade e `nvngx_dlssg.dll` |
 | Baixa latência (o que o Reflex faz) | pronto | testado fora de um jogo | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
 
 ## O que cada jogo entrega para usar

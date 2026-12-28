@@ -58,11 +58,22 @@ pub struct Over {
     pub bend: f32,
     /// Quanto a marca do tiro aparece, de 0 a 1.
     pub dot: f32,
-    pub rest: [f32; 2],
+    /// Onde o pulso fica no mostrador: ver `wrist::Dial`.
+    pub root: [f32; 2],
     /// O mostrador do pulso: ver `wrist::Dial::seen_by`. O quarto valor da segunda linha: 1 = os pedaços saem da tela.
     pub dial: [[f32; 4]; 3],
     /// Os pedaços do mostrador: ver `wrist::packed`.
     pub patches: [[u32; 2]; PATCHES],
+}
+
+/// O que muda no mostrador e é igual para os dois olhos.
+#[derive(Debug, Clone, Copy, Default)]
+#[repr(C)]
+pub struct Glow {
+    /// 0 = relógio. Holograma: 1 mais a hora, de 0 a 1, para as linhas dele andarem.
+    pub hologram: f32,
+    /// Onde o dedo está: ver `wrist::spot`.
+    pub finger: u32,
 }
 
 pub struct Painter {
@@ -77,6 +88,8 @@ pub struct Painter {
     frames: Vec<Frame>,
     fence: ID3D12Fence,
     sent: u64,
+    /// Vale para os próximos desenhos.
+    pub glow: Glow,
 }
 
 /// A fila de VR. Prioridade alta: é pouco trabalho, e o quadro do headset não pode esperar o do jogo terminar.
@@ -167,6 +180,7 @@ impl Painter {
                 frames,
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 sent: 0,
+                glow: Glow::default(),
                 device: device.clone(),
                 queue: queue.clone(),
             })
@@ -241,6 +255,7 @@ impl Painter {
             list.SetGraphicsRootDescriptorTable(0, source_gpu);
             list.SetGraphicsRoot32BitConstant(1, color as u32, 0);
             list.SetGraphicsRoot32BitConstant(1, white_nits.to_bits(), 1);
+            list.SetGraphicsRoot32BitConstants(1, 2, std::ptr::from_ref(&self.glow).cast(), 2);
             // Começa num múltiplo de 16 bytes.
             let count = (size_of::<Over>() / 4) as u32;
             list.SetGraphicsRoot32BitConstants(1, count, std::ptr::from_ref(over).cast(), 4);
@@ -524,6 +539,8 @@ mod tests {
                 [0.0, 0.0, 1.0, 1.0],
             ],
             patches: crate::wrist::packed(&[crate::wrist::Patch {
+                name: "tudo",
+                taps: &[],
                 from: [0.0, 0.0, 1.0, 1.0],
                 to: [0.1, 0.1, 0.8, 0.8],
                 flush: true,

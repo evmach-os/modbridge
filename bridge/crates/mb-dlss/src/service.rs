@@ -83,6 +83,11 @@ pub fn configure(folders: Vec<PathBuf>, say: impl Fn(&str) + Send + 'static) {
     *lock(&SAY) = Some(Box::new(say));
 }
 
+/// As pastas de [`configure`].
+pub fn folders() -> Vec<PathBuf> {
+    lock(&FOLDERS).clone()
+}
+
 fn say(text: &str) {
     if let Some(say) = &*lock(&SAY) {
         say(text);
