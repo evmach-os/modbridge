@@ -1084,6 +1084,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-adapter-darksouls3"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "mb-core",
+ "mb-proto",
+]
+
+[[package]]
 name = "mb-adapter-minecraft"
 version = "0.0.0"
 dependencies = [
@@ -1305,6 +1314,23 @@ dependencies = [
  "mb-cyberpunk-rtti",
  "mb-vr",
  "mb-vr-hands",
+]
+
+[[package]]
+name = "mb-d3d11"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "windows",
+]
+
+[[package]]
+name = "mb-darksouls3-dll"
+version = "0.0.0"
+dependencies = [
+ "mb-d3d11",
+ "mb-loader",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

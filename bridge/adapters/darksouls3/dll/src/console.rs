@@ -1,0 +1,257 @@
+//! Só para testes: um controle simulado, a foto da tela e a leitura de objetos, pedidos por arquivo. O jogo roda numa área de trabalho
+//! isolada, sem teclado, mouse nem foco.
+
+use std::fmt::Write as _;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use mb_loader::filelog::FileLog;
+use mb_loader::hooks::InlineHook;
+use mb_loader::memory::{Memory, ProcessMemory, module_base};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP};
+
+use crate::objects;
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+struct Pad {
+    packet: u32,
+    buttons: u16,
+    triggers: [u8; 2],
+    sticks: [i16; 4],
+}
+
+type GetState = unsafe extern "system" fn(u32, *mut Pad) -> u32;
+
+static PAD: Mutex<(Option<Instant>, Pad)> = Mutex::new((
+    None,
+    Pad {
+        packet: 0,
+        buttons: 0,
+        triggers: [0; 2],
+        sticks: [0; 4],
+    },
+));
+static READS: AtomicU32 = AtomicU32::new(0);
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
+static SHOT: Mutex<Option<String>> = Mutex::new(None);
+static SHOTS: AtomicU64 = AtomicU64::new(0);
+
+/// No lugar do controle de verdade: sempre ligado, parado se nada foi pedido.
+unsafe extern "system" fn get_state(index: u32, out: *mut Pad) -> u32 {
+    if index != 0 || out.is_null() {
+        return 1167; // ERROR_DEVICE_NOT_CONNECTED
+    }
+    let mut pad = PAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if pad.0.is_some_and(|until| Instant::now() > until) {
+        *pad = (None, Pad::default());
+    }
+    pad.1.packet = READS.fetch_add(1, Relaxed);
+    // SAFETY: o jogo passa uma estrutura dele.
+    unsafe { *out = pad.1 };
+    0
+}
+
+unsafe extern "system" fn foreground() -> usize {
+    WINDOW.load(Acquire)
+}
+
+/// Mudar a resolução do monitor atingiria quem usa o computador.
+unsafe extern "system" fn change_display(
+    _: *const u16,
+    _: *const u8,
+    _: usize,
+    _: u32,
+    _: usize,
+) -> i32 {
+    0
+}
+
+fn replace(library: &str, function: *const u8, detour: usize) -> Result<(), String> {
+    let name: Vec<u16> = library.encode_utf16().chain([0]).collect();
+    // SAFETY: nomes válidos; a função é do sistema e o desvio tem a assinatura dela.
+    unsafe {
+        let module = LoadLibraryW(name.as_ptr());
+        let at = GetProcAddress(module, function).ok_or("função não achada")?;
+        let mut hook = InlineHook::new(at as usize, detour).map_err(|e| e.to_string())?;
+        hook.install().map_err(|e| e.to_string())?;
+        std::mem::forget(hook);
+    }
+    Ok(())
+}
+
+pub fn start(log: &FileLog, dir: &Path) {
+    let all = [
+        (
+            "XINPUT1_3.dll",
+            std::ptr::without_provenance(2),
+            get_state as GetState as usize,
+        ),
+        (
+            "user32.dll",
+            c"GetForegroundWindow".as_ptr().cast(),
+            foreground as *const () as usize,
+        ),
+        (
+            "user32.dll",
+            c"ChangeDisplaySettingsExW".as_ptr().cast(),
+            change_display as *const () as usize,
+        ),
+    ];
+    for (library, function, detour) in all {
+        if let Err(e) = replace(library, function, detour) {
+            log.line(format!("teste: {library}: {e}"));
+        }
+    }
+    if let Err(e) = mb_d3d11::present::watch(Box::new(on_present)) {
+        log.line(format!("teste: {e}"));
+    }
+    let (log, dir) = (log.clone(), dir.to_path_buf());
+    std::thread::spawn(move || {
+        let (ask, answer) = (dir.join("chamar.txt"), dir.join("respostas.txt"));
+        log.line("teste: esperando pedidos");
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let Ok(text) = std::fs::read_to_string(&ask) else {
+                continue;
+            };
+            let _ = std::fs::remove_file(&ask);
+            let said = text.lines().map(run).collect::<Vec<_>>().join("\n");
+            let _ = std::fs::write(&answer, said);
+        }
+    });
+}
+
+fn on_present(swapchain: &mb_d3d11::present::IDXGISwapChain) {
+    if WINDOW.load(Relaxed) == 0 {
+        // SAFETY: objeto do jogo, vivo durante a chamada.
+        if let Ok(desc) = unsafe { swapchain.GetDesc() } {
+            WINDOW.store(desc.OutputWindow.0 as usize, Release);
+        }
+    }
+    let Some(path) = SHOT.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+        return;
+    };
+    if let Ok(p) = mb_d3d11::picture::take(swapchain) {
+        let head = [p.width.to_le_bytes(), p.height.to_le_bytes()].concat();
+        let _ = std::fs::write(path, [head, p.rgba].concat());
+        SHOTS.fetch_add(1, Release);
+    }
+}
+
+/// Uma mensagem só para a janela do jogo: nada passa pelo teclado de verdade.
+fn post(message: u32, value: usize) {
+    let window = WINDOW.load(Acquire);
+    if window != 0 {
+        // SAFETY: a janela é do próprio jogo; se já fechou, o Windows só recusa.
+        unsafe {
+            PostMessageW(
+                std::ptr::with_exposed_provenance_mut(window),
+                message,
+                value,
+                0,
+            )
+        };
+    }
+}
+
+fn hex(text: &str) -> Option<u64> {
+    u64::from_str_radix(text.trim_start_matches("0x"), 16).ok()
+}
+
+/// A classe do objeto em `at`, se for um objeto de C++ do jogo.
+fn class_of(at: u64) -> Option<String> {
+    let (m, base) = (ProcessMemory, module_base());
+    let table = m.ptr(at)?;
+    let inside = |p: u64| (base..base + 0x1000_0000).contains(&p);
+    let locator = m.ptr(inside(table).then_some(table)? - 8)?;
+    let described = m.u32(inside(locator).then_some(locator)? + 12)?;
+    let name = m.block(base + u64::from(described) + 16, 80)?;
+    let name = name.split(|b| *b == 0).next()?;
+    let name = std::str::from_utf8(name).ok()?.strip_prefix(".?AV")?;
+    Some(name.replace("@NS_SPRJ@@", ""))
+}
+
+fn run(line: &str) -> String {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    match words[..] {
+        // Botões em hexadecimal, analógicos de -1 a 1, e por quanto tempo.
+        ["pad", buttons, a, b, c, d, ms] => {
+            let sticks = [a, b, c, d].map(|s| (s.parse::<f32>().unwrap_or(0.0) * 32767.0) as i16);
+            let until = Instant::now() + Duration::from_millis(ms.parse().unwrap_or(100));
+            *PAD.lock().unwrap_or_else(PoisonError::into_inner) = (
+                Some(until),
+                Pad {
+                    buttons: hex(buttons).unwrap_or(0) as u16,
+                    sticks,
+                    ..Pad::default()
+                },
+            );
+            "apertado".into()
+        }
+        ["texto", text] => {
+            for letter in text.encode_utf16() {
+                post(WM_CHAR, letter.into());
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            "escrito".into()
+        }
+        // Código virtual da tecla, em hexadecimal.
+        ["tecla", key] => {
+            let key = hex(key).unwrap_or(0) as usize;
+            post(WM_KEYDOWN, key);
+            std::thread::sleep(Duration::from_millis(80));
+            post(WM_KEYUP, key);
+            "apertada".into()
+        }
+        ["foto", path] => {
+            let before = SHOTS.load(Acquire);
+            *SHOT.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.into());
+            for _ in 0..200 {
+                std::thread::sleep(Duration::from_millis(10));
+                if SHOTS.load(Acquire) != before {
+                    return "gravada".into();
+                }
+            }
+            "sem foto".into()
+        }
+        ["estado"] => format!(
+            "{} quadros, {} leituras do controle, {} conversas recusadas, objetos {:x?}",
+            mb_d3d11::present::frames(),
+            READS.load(Relaxed),
+            mb_loader::offline::refused(),
+            [0, 1, 2, 3].map(objects::get)
+        ),
+        // Cada palavra de um objeto, com a classe do que ela aponta.
+        ["ver", at, len] => {
+            let (Some(at), Some(len)) = (hex(at), hex(len)) else {
+                return "ver ENDEREÇO TAMANHO".into();
+            };
+            let mut text = String::new();
+            for off in (0..len).step_by(8) {
+                let Some(bytes) = ProcessMemory.array::<8>(at + off) else {
+                    break;
+                };
+                let word = u64::from_le_bytes(bytes);
+                if word == 0 {
+                    continue;
+                }
+                let [a, b] = [0, 4].map(|i| {
+                    let half: [u8; 4] = bytes[i..i + 4].try_into().unwrap_or_default();
+                    (i32::from_le_bytes(half), f32::from_le_bytes(half))
+                });
+                let _ = write!(
+                    text,
+                    "{off:x} {word:x} {} {:.3} {} {:.3}",
+                    a.0, a.1, b.0, b.1
+                );
+                let _ = writeln!(text, " {}", class_of(word).unwrap_or_default());
+            }
+            text
+        }
+        _ => "não conheço".into(),
+    }
+}

@@ -14,6 +14,7 @@ members = [
     "crates/mb-vr-d3d12",
     "crates/mb-vr-sim",
     "crates/mb-framegen",
+    "crates/mb-d3d11",
     "crates/mb-dlss",
     "crates/mb-latency",
     "crates/mb-gesture",
@@ -28,6 +29,8 @@ members = [
     "adapters/skyrim",
     "adapters/bg3",
     "adapters/witcher3",
+    "adapters/darksouls3",
+    "adapters/darksouls3/dll",
     "adapters/cyberpunk",
     "adapters/cyberpunk/dll",
     "adapters/cyberpunk-rtti",
@@ -67,6 +70,7 @@ mb-vr = { path = "crates/mb-vr" }
 mb-vr-api = { path = "crates/mb-vr-api" }
 mb-vr-d3d12 = { path = "crates/mb-vr-d3d12" }
 mb-framegen = { path = "crates/mb-framegen" }
+mb-d3d11 = { path = "crates/mb-d3d11" }
 mb-dlss = { path = "crates/mb-dlss" }
 mb-latency = { path = "crates/mb-latency" }
 mb-cyberpunk-rtti = { path = "adapters/cyberpunk-rtti" }
@@ -90,6 +94,7 @@ mb-adapter-minecraft = { path = "adapters/minecraft" }
 mb-adapter-skyrim = { path = "adapters/skyrim" }
 mb-adapter-bg3 = { path = "adapters/bg3" }
 mb-adapter-witcher3 = { path = "adapters/witcher3" }
+mb-adapter-darksouls3 = { path = "adapters/darksouls3" }
 mb-adapter-cyberpunk = { path = "adapters/cyberpunk" }
 mb-adapter-vrchat = { path = "adapters/vrchat" }
 

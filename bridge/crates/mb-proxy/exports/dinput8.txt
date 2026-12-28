@@ -1,0 +1,8 @@
+# Exports de dinput8.dll (Windows 11, build 26300). Gerado por:
+# cargo run -p mb-loader --example inspecionar -- --exports dinput8.dll
+1 DirectInput8Create
+2 DllCanUnloadNow
+3 DllGetClassObject
+4 DllRegisterServer
+5 DllUnregisterServer
+6 GetdfDIJoystick
