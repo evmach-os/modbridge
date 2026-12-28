@@ -1,13 +1,14 @@
-//! Os quadros gerados e a baixa latência num jogo em DirectX 11, conforme a parte `[monitor]` do `vr.toml`. O arquivo pode mudar com
+//! O DLSS, os quadros gerados e a baixa latência num jogo em DirectX 11, conforme a parte `[monitor]` do `vr.toml`. O arquivo pode mudar com
 //! o jogo aberto.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use mb_dlss::Mode as Dlss;
 use mb_latency::Mode;
 use mb_latency::service::{self as latency, Place};
 use mb_vr_d3d12::Log;
-use mb_vr_d3d12::config::{MonitorConfig, MonitorFrames, VrConfig};
+use mb_vr_d3d12::config::{self, MonitorConfig, MonitorFrames, VrConfig};
 use mb_vr_d3d12::flat::Show;
 
 use crate::feed::{self, Options};
@@ -53,6 +54,17 @@ impl Wish {
     }
 }
 
+/// O DLSS do mod. O jogo em DirectX 11 raramente tem o dele, mas a escolha é a mesma.
+fn upscale(c: &MonitorConfig) -> Option<Dlss> {
+    Some(match c.dlss.filter(|_| c.own_dlss)? {
+        config::Dlss::Dlaa => Dlss::Dlaa,
+        config::Dlss::Quality => Dlss::Quality,
+        config::Dlss::Balanced => Dlss::Balanced,
+        config::Dlss::Performance => Dlss::Performance,
+        config::Dlss::Ultra => Dlss::Ultra,
+    })
+}
+
 /// Com quadros gerados a placa trabalha mais, e uma fila cheia atrasa os dois: sem escolha da pessoa, a espera liga junto.
 fn waits(c: &MonitorConfig) -> Option<Mode> {
     let ours = c.latency.ours();
@@ -73,17 +85,22 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
         loop {
             if let Some(new) = wish.news(&log).filter(|n| *n != now) {
                 log.line(format!(
-                    "quadros gerados: {:?}; baixa latência: {}",
+                    "DLSS do mod: {:?}; quadros gerados: {:?}; baixa latência: {}",
+                    upscale(&new),
                     new.frames,
                     new.latency.name()
                 ));
                 latency::choose(waits(&new).map(|m| (m, Place::AfterPresent)));
-                if new.frames != now.frames {
+                feed::upscale(upscale(&new));
+                if new.frames != now.frames || upscale(&new) != upscale(&now) {
                     show.stop(&game);
                 }
                 now = new;
             }
-            if now.frames == MonitorFrames::Game {
+            if let Some(why) = feed::refused() {
+                log.line(format!("sem o DLSS do mod: {why}"));
+            }
+            if now.frames == MonitorFrames::Game && upscale(&now).is_none() {
                 std::thread::sleep(CALM);
             } else {
                 show.turn(&game, now.frames, &log);

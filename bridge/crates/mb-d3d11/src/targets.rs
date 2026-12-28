@@ -9,7 +9,10 @@ use mb_loader::hooks::InlineHook;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::{Interface, Result};
+
+use crate::views::{self, Change};
 
 /// O que o jogo acabou de pedir. Vale só durante a chamada, antes de o pedido chegar ao D3D11.
 pub struct Bound<'a> {
@@ -29,6 +32,16 @@ impl Bound<'_> {
         texture(self.targets.get(i)?)
     }
 
+    /// O formato em que ele vai desenhar na imagem `i`.
+    pub(crate) fn format(&self, i: usize) -> Option<DXGI_FORMAT> {
+        // SAFETY: como em `texture`: a vista é de um alvo de desenho, e vive durante a chamada.
+        let view = unsafe { ID3D11RenderTargetView::from_raw_borrowed(self.targets.get(i)?) }?;
+        let mut desc = D3D11_RENDER_TARGET_VIEW_DESC::default();
+        // SAFETY: idem; estrutura nossa.
+        unsafe { view.GetDesc(&mut desc) };
+        Some(desc.Format)
+    }
+
     pub fn depth(&self) -> Option<ID3D11Texture2D> {
         texture(&self.depth)
     }
@@ -41,8 +54,23 @@ fn texture(view: &*mut c_void) -> Option<ID3D11Texture2D> {
     unsafe { view.GetResource() }.ok()?.cast().ok()
 }
 
+/// O que fazer com o pedido do jogo.
+#[derive(Default)]
+pub enum Answer {
+    #[default]
+    Same,
+    /// A mesma imagem, com a área de desenho deslocada (em pontos).
+    Moved([f32; 2]),
+    /// Outra imagem, tantas vezes maior.
+    Instead {
+        target: ID3D11RenderTargetView,
+        depth: Option<ID3D11DepthStencilView>,
+        times: [f32; 2],
+    },
+}
+
 /// Chamado na thread que desenha, ou que monta a lista: não espere por nada.
-pub type Listener = fn(&Bound);
+pub type Listener = fn(&Bound) -> Answer;
 
 /// Um para cada parte deste crate.
 static LISTENERS: [OnceLock<Listener>; 2] = [const { OnceLock::new() }; 2];
@@ -59,16 +87,21 @@ type SetFn = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void, *mu
 unsafe extern "system" fn set<const K: usize>(
     this: *mut c_void,
     count: u32,
-    views: *const *mut c_void,
+    targets: *const *mut c_void,
     depth: *mut c_void,
 ) {
     // SAFETY: o contexto é do jogo, que passa `count` vistas.
     unsafe {
+        let original: SetFn = std::mem::transmute(ORIGINALS[K].load(Acquire));
+        if views::is_ours() {
+            return original(this, count, targets, depth);
+        }
+        let mut answer = Answer::Same;
         if let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&this) {
-            let targets = if views.is_null() {
+            let targets = if targets.is_null() {
                 &[]
             } else {
-                std::slice::from_raw_parts(views, count as usize)
+                std::slice::from_raw_parts(targets, count as usize)
             };
             let bound = Bound {
                 context,
@@ -78,10 +111,27 @@ unsafe extern "system" fn set<const K: usize>(
             for l in LISTENERS.iter().filter_map(OnceLock::get) {
                 // Um pânico nosso não pode derrubar o jogo.
                 let tell = std::panic::AssertUnwindSafe(|| l(&bound));
-                let _ = std::panic::catch_unwind(tell);
+                match std::panic::catch_unwind(tell) {
+                    Ok(Answer::Same) | Err(_) => {}
+                    Ok(other) => answer = other,
+                }
             }
         }
-        std::mem::transmute::<usize, SetFn>(ORIGINALS[K].load(Acquire))(this, count, views, depth)
+        let change = match &answer {
+            Answer::Same => Change::None,
+            Answer::Moved(by) => Change::Move(*by),
+            Answer::Instead { times, .. } => Change::Scale(*times),
+        };
+        match &answer {
+            Answer::Instead { target, depth, .. } => {
+                let depth = depth
+                    .as_ref()
+                    .map_or(std::ptr::null_mut(), Interface::as_raw);
+                original(this, 1, &target.as_raw(), depth);
+            }
+            _ => original(this, count, targets, depth),
+        }
+        views::change::<K>(this, change);
     }
 }
 
@@ -130,7 +180,9 @@ pub(crate) fn samples() -> std::result::Result<[ID3D11DeviceContext; 2], String>
 pub(crate) fn listen(who: usize, listener: Listener) -> std::result::Result<(), String> {
     let _ = LISTENERS[who].set(listener);
     let install = || {
-        let [now, later] = samples()?;
+        let both = samples()?;
+        views::install(&both)?;
+        let [now, later] = both;
         let function = |c: &ID3D11DeviceContext| Interface::vtable(c).OMSetRenderTargets as usize;
         hook(
             function(&now),

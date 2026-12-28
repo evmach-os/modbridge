@@ -219,6 +219,7 @@ fn run(line: &str) -> String {
         }
         ["quadro"] => trace_report(),
         // O que chegou à tela num segundo.
+        ["etapas"] => mb_d3d11::feed::look_inside(),
         ["ritmo"] => {
             let count = || {
                 let shown = mb_vr_d3d12::flat::SHOWN.each_ref().map(|n| n.load(Relaxed));

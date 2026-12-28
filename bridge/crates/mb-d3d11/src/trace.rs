@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
 
-use crate::targets::{self, Bound};
+use crate::targets::{self, Answer, Bound};
 
 /// Uma imagem usada pelo jogo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ fn drew(context: *mut c_void) {
     }
 }
 
-fn on_targets(bound: &Bound) {
+fn on_targets(bound: &Bound) -> Answer {
     if ON.load(Relaxed) {
         let targets = bound
             .targets
@@ -103,6 +103,7 @@ fn on_targets(bound: &Bound) {
         };
         passes().push(pass);
     }
+    Answer::Same
 }
 
 unsafe extern "system" fn draw<const K: usize>(this: *mut c_void, count: u32, start: u32) {

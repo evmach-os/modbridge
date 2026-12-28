@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
+use mb_dlss::Mode;
 use mb_vr::View;
 use mb_vr::math::{Fov, Pose, Vec3};
 use mb_vr_d3d12::Window;
@@ -25,10 +26,15 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISwapChain};
 use windows::core::{Error, Interface, Result};
 
-use crate::present;
-use crate::targets::{self, Bound};
+use crate::grow::{Grow, Paper, Small};
+use crate::targets::{self, Answer, Bound};
+use crate::{present, views};
 
-const SHADER: &[u8] = include_bytes!("../shaders/entrega_cs.cso");
+const SHADERS: [&[u8]; 3] = [
+    include_bytes!("../shaders/visto_cs.cso"),
+    include_bytes!("../shaders/camada_cs.cso"),
+    include_bytes!("../shaders/estica_cs.cso"),
+];
 /// Uma sendo mostrada, uma pronta, uma a caminho e uma para o jogo.
 const SLOTS: usize = 4;
 const BODIES: usize = 16;
@@ -144,7 +150,7 @@ impl Constants {
 }
 
 /// O formato com que um shader lê a textura.
-fn readable(format: DXGI_FORMAT) -> DXGI_FORMAT {
+pub(crate) fn readable(format: DXGI_FORMAT) -> DXGI_FORMAT {
     match format {
         DXGI_FORMAT_R32G8X24_TYPELESS | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => {
             DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS
@@ -164,8 +170,8 @@ fn readable(format: DXGI_FORMAT) -> DXGI_FORMAT {
     }
 }
 
-/// O formato da cópia que aceita os dois jeitos de ler.
-fn loose(format: DXGI_FORMAT) -> DXGI_FORMAT {
+/// O formato que aceita mais de um jeito de ler e de escrever.
+pub(crate) fn loose(format: DXGI_FORMAT) -> DXGI_FORMAT {
     match format {
         DXGI_FORMAT_D32_FLOAT_S8X24_UINT => DXGI_FORMAT_R32G8X24_TYPELESS,
         DXGI_FORMAT_D24_UNORM_S8_UINT => DXGI_FORMAT_R24G8_TYPELESS,
@@ -187,7 +193,7 @@ fn desc_of(texture: &ID3D11Texture2D) -> D3D11_TEXTURE2D_DESC {
     desc
 }
 
-fn made<T>(value: Option<T>) -> Result<T> {
+pub(crate) fn made<T>(value: Option<T>) -> Result<T> {
     value.ok_or_else(Error::empty)
 }
 
@@ -206,7 +212,11 @@ impl Copy {
             return Ok(None);
         }
         let desc = D3D11_TEXTURE2D_DESC {
-            Format: loose(from.Format),
+            Format: if from.BindFlags & D3D11_BIND_DEPTH_STENCIL.0 as u32 != 0 {
+                loose(from.Format)
+            } else {
+                readable(from.Format)
+            },
             MipLevels: 1,
             ArraySize: 1,
             Usage: D3D11_USAGE_DEFAULT,
@@ -268,6 +278,13 @@ struct Making {
     bare: usize,
     /// A imagem limpa e a profundidade já foram copiadas.
     clean: bool,
+    /// A profundidade comum e o movimento estão prontos.
+    seen: bool,
+    /// O DLSS já ampliou a imagem limpa.
+    grown: bool,
+    /// O HUD está indo para a nossa imagem grande.
+    redirected: bool,
+    jitter: [f32; 2],
 }
 
 /// As nossas cópias, no device do jogo.
@@ -289,8 +306,8 @@ struct Slot {
     depth: Shared,
     motion: Shared,
     hud: Shared,
-    /// Profundidade, movimento e HUD.
-    outputs: [Option<ID3D11UnorderedAccessView>; 3],
+    /// Para escrever em `hud`.
+    layer: Option<ID3D11UnorderedAccessView>,
     state: State,
     /// Livre de verdade quando a fence `read` chegar aqui.
     read_until: u64,
@@ -315,12 +332,22 @@ struct About {
 
 /// O que depende do device e do tamanho da imagem.
 struct Work {
+    /// Como o jogo desenha.
     image: Image,
+    /// Como é mostrada.
+    shown: Image,
+    grow: Option<Grow>,
+    /// O que foi pedido, mesmo que o DLSS não abra.
+    mode: Option<Mode>,
+    /// A profundidade comum e o movimento do quadro que o jogo está fazendo.
+    depth: Paper,
+    motion: Paper,
+    stretched: Paper,
     game: ID3D11Device,
     context: ID3D11DeviceContext4,
     /// Guarda o que o jogo deixou ligado enquanto usamos o contexto.
     ours: ID3DDeviceContextState,
-    shader: ID3D11ComputeShader,
+    shaders: Vec<ID3D11ComputeShader>,
     constants: ID3D11Buffer,
     device: ID3D12Device,
     slots: Vec<Slot>,
@@ -345,6 +372,8 @@ struct Inner {
     making: Making,
     copies: Copies,
     last: Option<(Scene, Instant)>,
+    frames: u64,
+    jitter: [f32; 2],
     /// O que deu errado na thread do jogo.
     failed: Option<Error>,
 }
@@ -355,6 +384,9 @@ unsafe impl Send for Inner {}
 static INNER: Mutex<Option<Inner>> = Mutex::new(None);
 static OPTIONS: OnceLock<Options> = OnceLock::new();
 static WANT: AtomicBool = AtomicBool::new(false);
+static UPSCALE: Mutex<Option<Mode>> = Mutex::new(None);
+/// Por que o DLSS pedido não está em uso, para o log.
+static REFUSED: Mutex<Option<String>> = Mutex::new(None);
 /// Quadros entregues e quadros sem lugar livre, desde a última pergunta.
 static GIVEN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 
@@ -410,7 +442,15 @@ fn shared(here: &ID3D11Device1, there: &ID3D12Device, image: Image, write: bool)
 }
 
 impl Work {
-    fn new(game: &ID3D11Device, image: Image, turn: usize) -> Result<Self> {
+    fn new(game: &ID3D11Device, image: Image, turn: usize, mode: Option<Mode>) -> Result<Self> {
+        let grow = mode.and_then(|m| Grow::new(game, image, m).map_err(refuse).ok());
+        let small = [image.width, image.height];
+        let [width, height] = grow.as_ref().map_or(small, Grow::size);
+        let shown = Image {
+            width,
+            height,
+            ..image
+        };
         // SAFETY: devices e estruturas vivos durante as chamadas; o shader é o deste crate.
         unsafe {
             let adapter = game.cast::<IDXGIDevice>()?.GetAdapter()?;
@@ -440,8 +480,12 @@ impl Work {
                 Some(&mut ours),
             )?;
 
-            let mut shader = None;
-            game.CreateComputeShader(SHADER, None, Some(&mut shader))?;
+            let shader = |code: &&[u8]| {
+                let mut shader = None;
+                game.CreateComputeShader(code, None, Some(&mut shader))?;
+                made(shader)
+            };
+            let shaders = SHADERS.iter().map(shader).collect::<Result<_>>()?;
             let mut constants = None;
             game.CreateBuffer(
                 &D3D11_BUFFER_DESC {
@@ -455,30 +499,24 @@ impl Work {
             )?;
 
             let slot = || -> Result<Slot> {
-                let one = |format, write| shared(&game1, &device, Image { format, ..image }, write);
-                let depth = one(DXGI_FORMAT_R32_FLOAT, true)?;
-                let motion = one(DXGI_FORMAT_R16G16_FLOAT, true)?;
-                let hud = one(DXGI_FORMAT_R8G8B8A8_TYPELESS, true)?;
-                let write = |s: &Shared, format| {
-                    let how = D3D11_UNORDERED_ACCESS_VIEW_DESC {
-                        Format: format,
-                        ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
-                        ..Default::default()
-                    };
-                    let mut view = None;
-                    game.CreateUnorderedAccessView(&s.here, Some(&how), Some(&mut view))
-                        .map(|()| view)
+                let one = |of, format, write| {
+                    let image = Image { format, ..of };
+                    shared(&game1, &device, image, write)
                 };
+                let hud = one(shown, DXGI_FORMAT_R8G8B8A8_TYPELESS, true)?;
+                let how = D3D11_UNORDERED_ACCESS_VIEW_DESC {
+                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
+                    ..Default::default()
+                };
+                let mut layer = None;
+                game.CreateUnorderedAccessView(&hud.here, Some(&how), Some(&mut layer))?;
                 Ok(Slot {
-                    color: one(image.format, false)?,
-                    outputs: [
-                        write(&depth, DXGI_FORMAT_R32_FLOAT)?,
-                        write(&motion, DXGI_FORMAT_R16G16_FLOAT)?,
-                        write(&hud, DXGI_FORMAT_R8G8B8A8_UNORM)?,
-                    ],
-                    depth,
-                    motion,
+                    color: one(shown, image.format, false)?,
+                    depth: one(image, DXGI_FORMAT_R32_FLOAT, false)?,
+                    motion: one(image, DXGI_FORMAT_R16G16_FLOAT, false)?,
                     hud,
+                    layer,
                     state: State::Free,
                     read_until: 0,
                     about: None,
@@ -487,10 +525,16 @@ impl Work {
             let slots = (0..SLOTS).map(|_| slot()).collect::<Result<_>>()?;
             Ok(Self {
                 image,
+                shown,
+                grow,
+                mode,
+                depth: Paper::new(game, small, DXGI_FORMAT_R32_FLOAT)?,
+                motion: Paper::new(game, small, DXGI_FORMAT_R16G16_FLOAT)?,
+                stretched: Paper::new(game, [width, height], image.format)?,
                 game: game.clone(),
                 context: game.GetImmediateContext()?.cast()?,
                 ours: made(ours)?,
-                shader: made(shader)?,
+                shaders,
                 constants: made(constants)?,
                 read: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 device,
@@ -513,6 +557,104 @@ impl Work {
             .position(|s| s.state == State::Free && s.read_until <= read)
     }
 
+    /// Faz `f` com o nosso estado no contexto, e devolve o do jogo como estava.
+    fn aside<T>(&self, f: impl FnOnce(&ID3D11DeviceContext4) -> T) -> T {
+        let context = &self.context;
+        // SAFETY: objetos do device do jogo, na thread que usa o contexto principal.
+        views::ours(|| unsafe {
+            let mut theirs = None;
+            context.SwapDeviceContextState(&self.ours, Some(&mut theirs));
+            let answer = f(context);
+            context.ClearState();
+            if let Some(t) = &theirs {
+                context.SwapDeviceContextState(t, None);
+            }
+            answer
+        })
+    }
+
+    /// # Safety
+    /// Com o nosso estado no contexto (ver [`Self::aside`]); as vistas são do mesmo device.
+    unsafe fn run(
+        &self,
+        shader: usize,
+        inputs: [Option<ID3D11ShaderResourceView>; 4],
+        outputs: [Option<ID3D11UnorderedAccessView>; 3],
+        size: Image,
+    ) {
+        let c = &self.context;
+        // SAFETY: contrato desta função.
+        unsafe {
+            c.CSSetShader(&self.shaders[shader], None);
+            c.CSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
+            c.CSSetShaderResources(0, Some(&inputs));
+            c.CSSetUnorderedAccessViews(0, 3, Some(outputs.as_ptr()), None);
+            c.Dispatch(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+            // O próximo programa lê o que este escreveu.
+            c.CSSetUnorderedAccessViews(0, 3, Some([None, None, None].as_ptr()), None);
+        }
+    }
+
+    fn fits(&self, c: &Option<Copy>) -> bool {
+        let size = (self.image.width, self.image.height);
+        c.as_ref().is_some_and(|c| c.size == size)
+    }
+
+    /// O pós-processo terminou e o HUD vai começar: a profundidade comum, o movimento e o DLSS.
+    fn see(&mut self, copies: &mut Copies, making: &mut Making, old: Option<&Scene>) -> Result<()> {
+        let Some(scene) = &making.scene else {
+            return Ok(());
+        };
+        if !self.fits(&copies.clean) || !self.fits(&copies.depth) {
+            return Ok(());
+        }
+        let marks = match &making.marks {
+            Some(m) => Copy::take(&mut copies.marks, &self.context, m)? && self.fits(&copies.marks),
+            None => false,
+        };
+        let size = [self.image.width, self.image.height];
+        let c = Constants::new(old.unwrap_or(scene), scene, size, u32::from(marks));
+        let view = |c: &Option<Copy>| c.as_ref().map(|c| c.view.clone());
+        let inputs = [
+            view(&copies.depth),
+            view(&copies.marks).filter(|_| marks),
+            None,
+            None,
+        ];
+        let outputs = [self.depth.write.clone(), self.motion.write.clone(), None];
+        let mut grow = self.grow.take();
+        let grown = self.aside(|context| {
+            // SAFETY: objetos do device do jogo, com o nosso estado no contexto.
+            unsafe {
+                context.UpdateSubresource(&self.constants, 0, None, (&raw const c).cast(), 0, 0);
+                self.run(0, inputs, outputs, self.image);
+            }
+            let (Some(g), Some(clean)) = (&mut grow, &copies.clean) else {
+                return Ok(false);
+            };
+            let small = Small {
+                color: &clean.texture,
+                depth: &self.depth.texture,
+                motion: &self.motion.texture,
+                reversed: scene.reversed,
+                jitter: making.jitter,
+                reset: old.is_none(),
+            };
+            g.draw(context, &small).map(|()| true)
+        });
+        self.grow = grow;
+        making.seen = true;
+        match grown {
+            Ok(grown) => making.grown = grown,
+            Err(e) => {
+                // Daqui em diante, a imagem do jogo esticada.
+                self.grow = None;
+                refuse(e);
+            }
+        }
+        Ok(())
+    }
+
     /// Junta o quadro no lugar `i` e manda à placa.
     fn give(
         &mut self,
@@ -522,56 +664,63 @@ impl Work {
         about: About,
         back: &ID3D11Texture2D,
     ) -> Result<()> {
-        let slot = &mut self.slots[i];
-        let context = &self.context;
-        let has = |c: &Option<Copy>| {
-            let size = (self.image.width, self.image.height);
-            c.as_ref().is_some_and(|c| c.size == size)
+        let ready = making.seen && about.scene.is_some();
+        let slot = &self.slots[i];
+        let view = |c: &Option<Copy>| c.as_ref().map(|c| c.view.clone());
+        let grow = self.grow.as_ref().filter(|_| making.grown);
+        if !making.redirected || !ready {
+            Copy::take(&mut copies.shown, &self.context, back)?;
+        }
+        if ready {
+            let [with, without] = match grow.filter(|_| making.redirected) {
+                Some(g) => {
+                    // Lida direto, ela chega preta no Dark Souls III, não se sabe por quê. A cópia chega certa.
+                    let (to, from) = (&self.stretched.texture, g.canvas());
+                    // SAFETY: do mesmo device, tamanho e família de formato.
+                    unsafe {
+                        self.context
+                            .CopySubresourceRegion(to, 0, 0, 0, 0, from, 0, None);
+                    }
+                    [&self.stretched, &g.clean].map(|p| Some(p.read.clone()))
+                }
+                None => [view(&copies.shown), view(&copies.clean)],
+            };
+            let inputs = [None, None, with, without];
+            let outputs = [None, None, slot.layer.clone()];
+            // SAFETY: vistas do device do jogo, com o nosso estado no contexto.
+            self.aside(|_| unsafe { self.run(1, inputs, outputs, self.shown) });
+        }
+        let same = self.shown == self.image;
+        let source = match (grow, &copies.clean) {
+            (Some(g), _) if ready => &g.clean.texture,
+            (None, Some(c)) if ready && same => &c.texture,
+            _ if same => back,
+            _ => {
+                let of = if ready { &copies.clean } else { &copies.shown };
+                let inputs = [None, None, view(of), None];
+                let outputs = [None, None, self.stretched.write.clone()];
+                // SAFETY: idem.
+                self.aside(|_| unsafe { self.run(2, inputs, outputs, self.shown) });
+                &self.stretched.texture
+            }
         };
-        let clean = making.clean && has(&copies.clean) && has(&copies.depth);
-        // SAFETY: objetos do device do jogo, na thread que usa o contexto principal; o que ele tinha ligado volta no fim.
+        let context = &self.context;
+        // SAFETY: objetos do device do jogo, na thread que usa o contexto principal; tamanhos iguais dos dois lados.
         unsafe {
-            if let (true, Some(scene)) = (clean, &about.scene) {
-                let marks = match &making.marks {
-                    Some(m) => Copy::take(&mut copies.marks, context, m)? && has(&copies.marks),
-                    None => false,
-                };
-                Copy::take(&mut copies.shown, context, back)?;
-                let old = about.before.as_ref().map_or(scene, |(s, _)| s);
-                let size = [self.image.width, self.image.height];
-                let c = Constants::new(old, scene, size, u32::from(marks) | 2);
-                context.UpdateSubresource(&self.constants, 0, None, (&raw const c).cast(), 0, 0);
-                let mut theirs = None;
-                context.SwapDeviceContextState(&self.ours, Some(&mut theirs));
-                let view = |c: &Option<Copy>| c.as_ref().map(|c| c.view.clone());
-                let inputs = [
-                    view(&copies.depth),
-                    view(&copies.marks).filter(|_| marks),
-                    view(&copies.shown),
-                    view(&copies.clean),
-                ];
-                context.CSSetShader(&self.shader, None);
-                context.CSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
-                context.CSSetShaderResources(0, Some(&inputs));
-                context.CSSetUnorderedAccessViews(0, 3, Some(slot.outputs.as_ptr()), None);
-                context.Dispatch(size[0].div_ceil(8), size[1].div_ceil(8), 1);
-                context.ClearState();
-                if let Some(t) = &theirs {
-                    context.SwapDeviceContextState(t, None);
+            context.CopySubresourceRegion(&slot.color.here, 0, 0, 0, 0, source, 0, None);
+            if ready {
+                for (to, from) in [(&slot.depth, &self.depth), (&slot.motion, &self.motion)] {
+                    context.CopySubresourceRegion(&to.here, 0, 0, 0, 0, &from.texture, 0, None);
                 }
             }
-            let color = match &copies.clean {
-                Some(c) if clean && about.scene.is_some() => &c.texture,
-                _ => back,
-            };
-            context.CopySubresourceRegion(&slot.color.here, 0, 0, 0, 0, color, 0, None);
             self.copies += 1;
             context.Signal(&self.signal, self.copies)?;
             context.Flush();
         }
+        let slot = &mut self.slots[i];
         slot.about = Some(About {
-            has_hud: clean && about.scene.is_some(),
-            scene: about.scene.filter(|_| clean),
+            has_hud: ready,
+            scene: about.scene.filter(|_| ready),
             ..about
         });
         slot.state = State::Copied(self.copies);
@@ -608,6 +757,24 @@ impl Drop for Work {
     }
 }
 
+fn refuse(why: String) {
+    *REFUSED.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
+}
+
+/// Por que o DLSS pedido não está em uso. Cada razão sai uma vez.
+pub fn refused() -> Option<String> {
+    (REFUSED.lock().unwrap_or_else(PoisonError::into_inner)).take()
+}
+
+/// O DLSS do mod no jogo inteiro: a imagem mostrada fica maior que a do jogo, conforme o modo. Vale na próxima imagem.
+pub fn upscale(mode: Option<Mode>) {
+    *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner) = mode;
+}
+
+fn wanted() -> Option<Mode> {
+    *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn shot(s: &Scene) -> Shot {
     let view = View {
         pose: s.camera,
@@ -617,56 +784,77 @@ fn shot(s: &Scene) -> Shot {
 }
 
 /// O jogo trocou de imagem de desenho.
-fn on_targets(bound: &Bound) {
+fn on_targets(bound: &Bound) -> Answer {
+    look(bound).unwrap_or_default()
+}
+
+fn look(bound: &Bound) -> Option<Answer> {
     if !WANT.load(Relaxed) {
-        return;
+        return None;
     }
-    let Some(options) = OPTIONS.get() else { return };
+    let options = OPTIONS.get()?;
     let count = bound.count();
-    let gbuffer = options.marks.filter(|m| m.of == count);
+    let gbuffer = options.marks.filter(|m| m.of <= count);
     if count != 1 && gbuffer.is_none() {
-        return;
+        return None;
     }
     let mut guard = inner();
-    let Some(inner) = guard.as_mut() else { return };
-    let Some(image) = inner.image else { return };
+    let inner = guard.as_mut()?;
+    let image = inner.image?;
+    let grows = (inner.work.as_ref()).is_some_and(|w| w.image == image && w.grow.is_some());
     let making = &mut inner.making;
     if let Some(m) = gbuffer {
-        if making.scene.is_none() {
+        if making.scene.is_none() && m.of == count {
             making.scene = (options.scene)();
             making.marks = bound.target(m.index);
+            making.jitter = inner.jitter;
         }
-        return;
+        // A imagem anda para o lado contrário do ponto amostrado.
+        return grows.then(|| Answer::Moved(inner.jitter.map(|v| -v)));
     }
+    let target = bound.target(0)?;
     if making.clean {
-        return;
+        let ours = making.redirected && making.bare == target.as_raw() as usize;
+        let grow = inner.work.as_ref().filter(|_| ours)?.grow.as_ref()?;
+        return grow.instead(bound);
     }
-    let Some(target) = bound.target(0) else {
-        return;
-    };
     let desc = desc_of(&target);
     let whole = (desc.Width, desc.Height) == (image.width, image.height)
         && readable(desc.Format) == readable(image.format);
     if !whole {
-        return;
+        return None;
     }
     let id = target.as_raw() as usize;
     let Some(depth) = bound.depth() else {
         making.bare = id;
-        return;
+        return None;
     };
     // SAFETY: contexto vivo. As listas montadas para depois não estão na ordem do quadro.
     if making.bare != id || unsafe { bound.context.GetType() } != D3D11_DEVICE_CONTEXT_IMMEDIATE {
-        return;
+        return None;
     }
     // O pós-processo terminou nela e a profundidade voltou: daqui em diante é o HUD.
     let copies = &mut inner.copies;
     let done = Copy::take(&mut copies.clean, bound.context, &target)
         .and_then(|a| Ok(a && Copy::take(&mut copies.depth, bound.context, &depth)?));
-    match done {
-        Ok(done) => making.clean = done,
-        Err(e) => inner.failed = Some(e),
+    let work = inner.work.as_mut().filter(|w| w.image == image);
+    let seen = done.and_then(|done| {
+        making.clean = done;
+        let old = inner.last.as_ref().map(|(s, _)| s);
+        work.filter(|_| done)
+            .map_or(Ok(()), |w| w.see(copies, making, old))
+    });
+    if let Err(e) = seen {
+        inner.failed = Some(e);
+        return None;
     }
+    // Só com a nossa saída na tela: na do jogo, o HUD sumiria.
+    if !making.grown || !mb_vr_d3d12::flat::takes_layer() {
+        return None;
+    }
+    let answer = inner.work.as_ref()?.grow.as_ref()?.instead(bound)?;
+    making.redirected = true;
+    Some(answer)
 }
 
 /// Antes de cada `Present` do jogo.
@@ -686,6 +874,9 @@ fn on_present(swapchain: &IDXGISwapChain) {
         };
     }
     let making = std::mem::take(&mut inner.making);
+    inner.frames += 1;
+    let grow = inner.work.as_ref().and_then(|w| w.grow.as_ref());
+    inner.jitter = grow.map_or([0.0; 2], |g| g.jitter(inner.frames));
     if !WANT.load(Relaxed) {
         inner.last = None;
         return;
@@ -725,7 +916,14 @@ fn on_present(swapchain: &IDXGISwapChain) {
         scene: making.scene.clone(),
         has_hud: false,
     };
-    match work.give(i, &mut inner.copies, &making, about, &back) {
+    let given = work.give(i, &mut inner.copies, &making, about, &back);
+    #[cfg(debug_assertions)]
+    if STAGES.load(Relaxed) {
+        *STAGE.lock().unwrap_or_else(PoisonError::into_inner) =
+            stages(work, i, &inner.copies, &making, &back);
+        STAGES.store(false, Relaxed);
+    }
+    match given {
         Ok(()) => drop(GIVEN[0].fetch_add(1, Relaxed)),
         Err(e) => inner.failed = Some(e),
     }
@@ -738,6 +936,59 @@ pub fn start(options: Options) -> std::result::Result<Game, String> {
     present::watch(Box::new(on_present))?;
     targets::listen(targets::FEED, on_targets)?;
     Ok(Game)
+}
+
+#[cfg(debug_assertions)]
+static STAGES: AtomicBool = AtomicBool::new(false);
+#[cfg(debug_assertions)]
+static STAGE: Mutex<String> = Mutex::new(String::new());
+
+/// Só para testes: o brilho médio da imagem em cada etapa do próximo quadro.
+#[cfg(debug_assertions)]
+pub fn look_inside() -> String {
+    STAGES.store(true, Relaxed);
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        if !STAGES.load(Relaxed) {
+            break;
+        }
+    }
+    std::mem::take(&mut *STAGE.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+#[cfg(debug_assertions)]
+fn stages(work: &Work, i: usize, copies: &Copies, m: &Making, back: &ID3D11Texture2D) -> String {
+    let mean = |t: &ID3D11Texture2D| {
+        let bytes = crate::picture::raw(t).map(|r| r.bytes).unwrap_or_default();
+        let sum = |from: usize| -> u64 {
+            (bytes.iter().skip(from).step_by(4))
+                .map(|v| u64::from(*v))
+                .sum()
+        };
+        [0, 3].map(|from| sum(from) as f32 / (bytes.len() as f32 / 4.0))
+    };
+    let mut text = format!(
+        "cena {}, limpa {}, vista {}, ampliada {}, HUD na grande {}\n",
+        m.scene.is_some(),
+        m.clean,
+        m.seen,
+        m.grown,
+        m.redirected
+    );
+    let mut say = |name: &str, t: Option<&ID3D11Texture2D>| {
+        if let Some(t) = t {
+            text += &format!("{name} {:.1?}\n", mean(t));
+        }
+    };
+    say("do jogo", Some(back));
+    say("limpa", copies.clean.as_ref().map(|c| &c.texture));
+    say("movimento", Some(&work.motion.texture));
+    say("profundidade", Some(&work.depth.texture));
+    say("DLSS", work.grow.as_ref().map(|g| &g.clean.texture));
+    say("com o HUD", work.grow.as_ref().map(Grow::canvas));
+    say("entregue", Some(&work.slots[i].color.here));
+    say("HUD", Some(&work.slots[i].hud.here));
+    text
 }
 
 /// Quadros entregues e perdidos desde a última pergunta.
@@ -760,6 +1011,7 @@ impl Feed for Game {
     fn set_want(&self, want: bool) {
         WANT.store(want, Relaxed);
         if !want {
+            views::turn(false);
             let old = inner().as_mut().and_then(|inner| {
                 inner.copies = Copies::default();
                 inner.work.take()
@@ -770,6 +1022,7 @@ impl Feed for Game {
     }
 
     fn prepare(&self) -> Result<()> {
+        let mode = wanted();
         let (game, image, turn, old) = {
             let mut guard = inner();
             let Some(inner) = guard.as_mut() else {
@@ -781,7 +1034,8 @@ impl Feed for Game {
             let (Some(game), Some(image)) = (inner.game.clone(), inner.image) else {
                 return Ok(());
             };
-            if (inner.work.as_ref()).is_some_and(|w| w.image == image && w.game == game) {
+            let same = |w: &Work| w.image == image && w.game == game && w.mode == mode;
+            if inner.work.as_ref().is_some_and(same) {
                 return Ok(());
             }
             inner.turn += 1;
@@ -789,7 +1043,8 @@ impl Feed for Game {
         };
         drop(old);
         // Fora da trava: leva décimos de segundo, e o jogo não pode esperar.
-        let work = Work::new(&game, image, turn)?;
+        let work = Work::new(&game, image, turn, mode)?;
+        views::turn(work.grow.is_some());
         if let Some(inner) = inner().as_mut().filter(|i| i.turn == turn) {
             inner.work = Some(work);
         }
@@ -805,13 +1060,13 @@ impl Feed for Game {
         slot.state = State::Reading;
         let about = slot.about.take()?;
         let color = Color {
-            format: work.image.format,
+            format: work.shown.format,
             declared: None,
             hdr_output: false,
         };
         let mut left = Taken::from_elsewhere(
             slot.color.there.clone(),
-            work.image,
+            work.shown,
             color,
             (work.read.clone(), work.reads),
             work.turn * SLOTS + i,
@@ -947,8 +1202,8 @@ mod tests {
         use windows::Win32::Foundation::HMODULE;
 
         let size = Image {
-            width: 64,
-            height: 32,
+            width: 256,
+            height: 128,
             format: DXGI_FORMAT_R8G8B8A8_UNORM,
         };
         // SAFETY: objetos vivos, nesta thread.
@@ -1025,45 +1280,87 @@ mod tests {
             let clear = D3D11_CLEAR_DEPTH.0;
             context.ClearDepthStencilView(view.as_ref().unwrap(), clear, (0.2 - b) / a, 0);
 
-            let mut work = Work::new(&device, size, 1).unwrap();
-            let mut copies = Copies::default();
-            assert!(Copy::take(&mut copies.clean, &context, &clean).unwrap());
-            assert!(Copy::take(&mut copies.depth, &context, &depth).unwrap());
-            let making = Making {
-                clean: true,
-                ..Making::default()
-            };
-            let now = Instant::now();
-            let about = About {
-                at: now,
-                before: Some((old, now)),
-                scene: Some(new),
-                has_hud: false,
-            };
-            context.OMSetRenderTargets(None, view.as_ref());
-            work.give(0, &mut copies, &making, about, &back).unwrap();
-            // O que o jogo tinha ligado continua ligado.
-            let mut still = None;
-            context.OMGetRenderTargets(None, Some(&mut still));
-            assert_eq!(still, view);
+            let folder = std::env::var("MB_DLSS_PASTA").ok();
+            mb_dlss::service::configure(folder.iter().map(Into::into).collect(), |_| {});
+            let modes = [None, Some(Mode::Quality).filter(|_| folder.is_some())];
+            for mode in modes {
+                let mut work = Work::new(&device, size, 1, mode).unwrap();
+                assert_eq!(refused(), None);
+                assert_eq!(work.grow.is_some(), mode.is_some());
+                let (old, new) = (old.clone(), new.clone());
+                let mut copies = Copies::default();
+                assert!(Copy::take(&mut copies.clean, &context, &clean).unwrap());
+                assert!(Copy::take(&mut copies.depth, &context, &depth).unwrap());
+                let mut making = Making {
+                    clean: true,
+                    scene: Some(new.clone()),
+                    ..Making::default()
+                };
+                let now = Instant::now();
+                context.OMSetRenderTargets(None, view.as_ref());
+                work.see(&mut copies, &mut making, Some(&old)).unwrap();
+                let about = About {
+                    at: now,
+                    before: Some((old, now)),
+                    scene: Some(new),
+                    has_hud: false,
+                };
+                work.give(0, &mut copies, &making, about, &back).unwrap();
+                // O que o jogo tinha ligado continua ligado.
+                let mut still = None;
+                context.OMGetRenderTargets(None, Some(&mut still));
+                assert_eq!(still, view);
 
-            let slot = &work.slots[0];
-            assert!(slot.about.as_ref().unwrap().has_hud);
-            let at = |s: &Shared, x: usize, y: usize| {
-                let r = crate::picture::raw(&s.here).unwrap();
-                let i = y * r.pitch as usize + x * 4;
-                <[u8; 4]>::try_from(&r.bytes[i..i + 4]).unwrap()
-            };
-            assert_eq!(at(&slot.hud, 4, 4), [255, 0, 0, 255]);
-            assert_eq!(at(&slot.hud, 40, 20), [0; 4]);
-            assert_eq!(at(&slot.color, 4, 4), [51, 102, 153, 255]);
-            let motion = at(&slot.motion, 32, 16);
-            let half = u16::from_le_bytes([motion[0], motion[1]]);
-            // Andar meio metro para a direita: o ponto estava mais à direita na imagem anterior.
-            let want = 0.5 / 5.0 / 0.7f32.tan() / 2.0;
-            let got = (1.0 + f32::from(half & 1023) / 1024.0)
-                * 2f32.powi(i32::from(half >> 10 & 31) - 15);
-            assert!((got - want).abs() < 1e-3, "{got} {want}");
+                let slot = &work.slots[0];
+                assert!(slot.about.as_ref().unwrap().has_hud);
+                let at = |s: &Shared, x: usize, y: usize| {
+                    let r = crate::picture::raw(&s.here).unwrap();
+                    let i = y * r.pitch as usize + x * 4;
+                    <[u8; 4]>::try_from(&r.bytes[i..i + 4]).unwrap()
+                };
+                assert_eq!(at(&slot.hud, 4, 4), [255, 0, 0, 255]);
+                assert_eq!(at(&slot.hud, 40, 20), [0; 4]);
+                let color = at(&slot.color, 4, 4);
+                let close = color.iter().zip([51, 102, 153, 255]);
+                assert!(close.clone().all(|(a, b)| a.abs_diff(b) < 3), "{color:?}");
+                let motion = at(&slot.motion, 128, 64);
+                let half = u16::from_le_bytes([motion[0], motion[1]]);
+                // Andar meio metro para a direita: o ponto estava mais à direita na imagem anterior.
+                let want = 0.5 / 5.0 / 0.7f32.tan() / 2.0;
+                let got = (1.0 + f32::from(half & 1023) / 1024.0)
+                    * 2f32.powi(i32::from(half >> 10 & 31) - 15);
+                assert!((got - want).abs() < 1e-3, "{got} {want}");
+
+                // O HUD desenhado direto na grande, que o jogo deixa ligada até o fim.
+                if let Some(g) = &work.grow {
+                    let target = g.target(size.format).unwrap();
+                    let context: ID3D11DeviceContext1 = context.cast().unwrap();
+                    context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
+                    context.ClearView(target, &[0.0, 1.0, 0.0, 1.0], Some(&[corner]));
+                    making.redirected = true;
+                    let about = About {
+                        at: now,
+                        before: None,
+                        scene: making.scene.clone(),
+                        has_hud: false,
+                    };
+                    work.give(2, &mut copies, &making, about, &back).unwrap();
+                    assert_eq!(at(&work.slots[2].hud, 4, 4), [0, 255, 0, 255]);
+                    assert_eq!(at(&work.slots[2].hud, 40, 20), [0; 4]);
+                }
+
+                // No menu não há cena: a imagem inteira, do tamanho em que é mostrada.
+                let about = About {
+                    at: now,
+                    before: None,
+                    scene: None,
+                    has_hud: false,
+                };
+                work.give(1, &mut copies, &Making::default(), about, &back)
+                    .unwrap();
+                assert_eq!(at(&work.slots[1].color, 4, 4), [255, 0, 0, 255]);
+                assert_eq!(at(&work.slots[1].color, 40, 20), [51, 102, 153, 255]);
+            }
         }
     }
 }

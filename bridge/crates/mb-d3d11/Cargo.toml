@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+mb-dlss.workspace = true
 mb-latency.workspace = true
 mb-loader.workspace = true
 mb-vr.workspace = true

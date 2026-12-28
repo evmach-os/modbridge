@@ -102,6 +102,8 @@ fn note(at: Instant, real: bool) {
 }
 
 enum Maker {
+    /// Só as do jogo, na nossa saída.
+    Nobody,
     Nvidia(Box<Halfway>),
     Reprojection(Box<Ahead>),
 }
@@ -166,7 +168,7 @@ impl Flat {
         .map_err(|e| Error::new(E_FAIL, e))?;
         let over = over.ok_or_else(Error::empty)??;
         let maker = match frames {
-            MonitorFrames::Game => return Ok(None),
+            MonitorFrames::Game => Maker::Nobody,
             MonitorFrames::Nvidia => Maker::Nvidia(Box::new(Halfway::new(&device, over.queue())?)),
             MonitorFrames::Reprojection => {
                 Maker::Reprojection(Box::new(Ahead::new(&device, over.queue())?))
@@ -227,6 +229,7 @@ impl Flat {
         self.interval = Some(interval);
         let at = now + interval / 2;
         let made = match &mut self.maker {
+            Maker::Nobody => None,
             Maker::Nvidia(m) => m.between(taken)?,
             Maker::Reprojection(m) => {
                 let to = (taken.before).and_then(|(old, _)| later(old, taken.shot?));
@@ -237,7 +240,7 @@ impl Flat {
             }
         };
         match (made, &self.maker) {
-            (None, _) => self.real(),
+            (None, _) | (_, Maker::Nobody) => self.real(),
             (Some(texture), Maker::Nvidia(_)) => {
                 self.next = Some((at, Next::Real));
                 self.made(&texture)
