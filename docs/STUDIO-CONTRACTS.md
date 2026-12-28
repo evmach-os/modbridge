@@ -506,7 +506,7 @@ Organizados por grupo (`host/examples/<grupo>/<exemplo>`; id na galeria = `"<gru
   (movimentação, NPC, pensamento/reação) + 2 complexos (segundo player/companheiro; ação-reação do
   player principal)**, usando IDs e regras do jogo mas só pelo SDK; também rodam contra o mock sem
   lançar erros; o `LEIAME.md` termina com "Compatível com outros jogos: sim/não (motivo)". Hoje:
-  `minecraft/`, `vrchat/` e `cyberpunk/`; `bg3/` e `witcher3/` só com o LEIAME até existirem os shims.
+  `minecraft/`, `vrchat/`, `cyberpunk/` e `darksouls3/`; `bg3/` e `witcher3/` só com o LEIAME até existirem os shims.
 - `midia/` — ferramentas de mídia (§15 do CONTRACTS): `01-Prints`, `02-ClipesDeAudio`,
   `03-ReplayDeMomentos`.
 - `ia/` — **IA local** (motor-llm; galeria "IA local", depois de Mídia; guia em [IA.md](IA.md), contrato em
@@ -559,7 +559,7 @@ Windows); **instalação assistida do mod** por jogo.
   Roslyn encontra as referências para compilar os scripts.
 - Layout dentro do pacote (relativo a `AppContext.BaseDirectory`): `bridge/modbridge-bridge.exe`,
   `bridge/modbridge.exe`, `mods/minecraft/modbridge-<versão>.jar`, `mods/cyberpunk/bin/x64/{hid.dll, modbridge_cyberpunk.dll}`
-  (as duas ou nenhuma: sem elas o publish avisa e segue), `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
+  e `mods/darksouls3/Game/{dinput8.dll, modbridge_darksouls3.dll}` (as duas de cada jogo ou nenhuma: sem elas o publish avisa e segue), `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
   SHA-256 conferido no publish e no uso), `examples/**`, `nativos/**` (§9), `wwwroot/**` (com `wwwroot/monaco/vs/**`).
 - Sem dependências instaladas além do WebView2 Runtime: bridge com runtime C estático (`bridge/.cargo/config.toml`).
 - **Pasta de dados** (`ModBridgeHome.ApplyKnownLocation`): `MODBRIDGE_HOME`; `dados` ao lado do `.exe`; `%ProgramData%\Evmach\ModBridge`, se
@@ -686,7 +686,7 @@ public interface IGameModInstaller
 
 public static class GameInstallers
 {
-    public static IReadOnlyList<IGameModInstaller> All { get; }   // minecraft, skyrim, cyberpunk + os "em breve"
+    public static IReadOnlyList<IGameModInstaller> All { get; }   // minecraft, skyrim, cyberpunk, darksouls3 + os "em breve"
     public static string? FindBundledMod(string gameId);          // <base>/mods/<jogo>/...
 }
 ```
@@ -696,7 +696,7 @@ lista os perfis Fabric com loader ≥ 0.20.1 para 26.4.x (`versions/fabric-loade
 e a pasta `mods` de cada um (`gameDir` do perfil ou `.minecraft/mods`); instala copiando o `.jar`
 (remove `modbridge-*.jar` antigos); sem Fabric → `LoaderMissing` com link para
 `https://fabricmc.net/use/installer/` e a versão exata a escolher. Fabric API é opcional (avisa).
-BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim e Cyberpunk: §8.4.
+BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark Souls III: §8.4.
 
 ### 8.4 Integração no Studio
 
@@ -736,11 +736,18 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim e Cyberpunk: §8.
     `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
   - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
     Steam), `cyberpunk/setVrStart { continueLast?, menuOnMonitor? }`,
-    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency? }`, `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
+    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
     `{ state: connected | missing | unknown, name }` e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
     Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
   - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,
     headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
+- **Dark Souls III** (`DarkSouls3Installer`): o cartão traz `darkSouls3` (`DarkSouls3CardDto`). As DLLs seguem as mesmas regras do Cyberpunk
+  (`DllPackage` e `DllManifest`, comuns aos dois), em `Game`, com a `dinput8.dll` por último. Só a versão 1.15.2.
+  - **Offline:** a tela mostra o aviso antes da primeira instalação, e o atalho `--play` nunca instala sozinho pela primeira vez. Se um arquivo
+    nosso mudou e ficou na pasta, remover responde erro, para ninguém voltar ao online achando que a pasta está limpa.
+  - **Métodos:** `darksouls3/setMonitorPlay { frames?, dlss?, ownDlss?, latency?, fill? }` (`[monitor]` do `%LOCALAPPDATA%\ModBridge\darksouls3\vr.toml`),
+    `darksouls3/setDirectory { directory }` (`darkSouls3Directory` no `studio.json`) e `darksouls3/findNvidia { directory }`: copia `nvngx_dlss.dll` e
+    `nvngx_dlssg.dll` do jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). Abrir é `games/launch`.
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão
   ligado), fechar para a bandeja (padrão ligado), iniciar com o Windows (padrão desligado).
 

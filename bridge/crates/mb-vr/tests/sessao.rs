@@ -63,6 +63,87 @@ fn abre_e_fecha_20_vezes() {
     sem_violacoes(&rt);
 }
 
+/// Da sessão ao jogo: o corpo chega, sai aos poucos quando some ou é desligado, e uma falha dele não acaba com a sessão.
+#[test]
+fn o_corpo_chega_ao_jogo_e_sai_aos_poucos() {
+    use mb_vr::body::{BodyInput, BodySlot, BodySupport};
+    use mb_vr::fake::FakeBody;
+    use mb_vr::head::{HeadSlot, HeadTracker};
+    let rt = FakeRuntime::default();
+    let head = rt.state().head.unwrap();
+    let joints = FakeBody {
+        head,
+        yaw: 0.4,
+        height: 1.7,
+        hands: [Vec3::new(-0.2, 1.3, -0.3), Vec3::new(0.2, 1.3, -0.3)],
+        elbows_out: 0.3,
+        feet: [Vec3::ZERO; 2],
+    }
+    .joints();
+    let seen = BodyInput {
+        joints,
+        ..Default::default()
+    };
+    {
+        let mut e = rt.state();
+        e.body = seen;
+        (e.body_support.torso, e.body_support.legs) = (true, true);
+    }
+    let config = SessionConfig {
+        posture: Posture::Standing,
+        ..Default::default()
+    };
+    let mut vr = VrSession::open(&mut rt.clone(), config).unwrap();
+    let (heads, slot) = (HeadSlot::new(), BodySlot::new());
+    let mut tracker = HeadTracker::new(&heads).with_body(&slot);
+    // O peso do tronco depois de tantos quadros a 120 Hz.
+    let mut run = |tracker: &mut HeadTracker, frames: u32| {
+        for _ in 0..frames {
+            let frame = desenhar(&mut vr).unwrap();
+            tracker.update(&vr, &frame);
+        }
+        slot.read().map_or(0.0, |b| b.torso.weight)
+    };
+    assert_eq!(run(&mut tracker, 60), 1.0);
+    let body = slot.read().unwrap();
+    assert!((body.yaw().unwrap().0 - 0.4).abs() < 1e-3);
+    assert!(body.feet.iter().all(|f| f.weight == 1.0));
+
+    // Sumiu no meio, e voltou.
+    rt.state().body = BodyInput::default();
+    let half = run(&mut tracker, 18);
+    assert!((0.2..0.8).contains(&half), "{half}");
+    assert_eq!(run(&mut tracker, 30), 0.0);
+    assert_eq!(slot.read(), None);
+    rt.state().body = seen;
+    assert_eq!(run(&mut tracker, 60), 1.0);
+
+    // Desligado, igual a não haver ninguém vendo.
+    tracker.follow_body = false;
+    let half = run(&mut tracker, 18);
+    assert!((0.2..0.8).contains(&half), "{half}");
+    assert_eq!(run(&mut tracker, 30), 0.0);
+    tracker.follow_body = true;
+    assert_eq!(run(&mut tracker, 60), 1.0);
+
+    // Um erro só do corpo: ele sai e o resto continua.
+    let erro = VrError::Misuse("teste");
+    rt.state().fail_next = Some(("read_body", erro));
+    assert_eq!(run(&mut tracker, 60), 0.0);
+    assert!(heads.read().is_some());
+    assert_eq!(vr.phase(), Phase::Focused);
+    drop(vr);
+    sem_violacoes(&rt);
+
+    // Sem suporte, o corpo nem é pedido.
+    let rt = FakeRuntime::default();
+    rt.state().body = seen;
+    assert_eq!(rt.state().body_support, BodySupport::default());
+    let mut vr = abrir(&rt);
+    desenhar(&mut vr);
+    assert_eq!(desenhar(&mut vr).unwrap().body, BodyInput::default());
+}
+
 #[test]
 fn fechar_antes_de_o_headset_ficar_pronto() {
     let rt = FakeRuntime::default();

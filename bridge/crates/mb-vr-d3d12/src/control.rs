@@ -24,10 +24,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, Dlss, KeysConfig, Latency, Mode, StereoMode, VrConfig, Walk, has_main_eye,
-    with_main_eye, with_value,
+    ComfortConfig, Dlss, KeysConfig, Latency, Mode, MonitorConfig, StereoMode, VrConfig, Walk,
+    has_main_eye, with_main_eye, with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
+use crate::monitor::Monitor;
 use crate::pace::{Choice, PACE};
 use crate::panel::{self, Offer};
 use crate::scope::ImageScope;
@@ -52,6 +53,8 @@ pub type Notice = Arc<dyn Fn(&str) + Send + Sync>;
 pub type OnComfort = Arc<dyn Fn(ComfortConfig) + Send + Sync>;
 /// Avisa o jogo do que o arquivo diz.
 pub type OnConfig = Arc<dyn Fn(&VrConfig) + Send + Sync>;
+/// Avisa o jogo do que vale no monitor, sem VR. `None` = tudo como o jogo faz.
+pub type OnMonitor = Arc<dyn Fn(Option<&MonitorConfig>) + Send + Sync>;
 /// A pessoa já está dentro da partida?
 pub type InWorld = Arc<dyn Fn() -> bool + Send + Sync>;
 
@@ -89,6 +92,8 @@ pub struct Options {
     pub on_comfort: OnComfort,
     /// Recebe o arquivo na primeira leitura e a cada mudança. Roda na thread de controle.
     pub on_config: OnConfig,
+    /// Roda na thread de controle, a cada mudança.
+    pub on_monitor: OnMonitor,
     /// Para `start.menu = "monitor"`: enquanto for `false`, o VR pedido pelo arquivo espera. Roda na thread de controle.
     pub in_world: InWorld,
     /// O jogo terminou de abrir? Enquanto for `false`, o VR pedido pelo arquivo espera: um runtime de verdade aberto junto com o
@@ -138,6 +143,7 @@ impl Options {
             stereo_locked: Arc::new(|_| false),
             on_comfort: Arc::new(|_| {}),
             on_config: Arc::new(|_| {}),
+            on_monitor: Arc::new(|_| {}),
             in_world: Arc::new(|| true),
             ready: Arc::new(|| true),
             notice: Arc::new(|_| {}),
@@ -272,6 +278,9 @@ struct Control {
     /// Data e tamanho do arquivo na última leitura.
     seen: Option<(SystemTime, u64)>,
     session: Option<Session>,
+    /// O que vale no monitor agora, e quem acompanha a imagem dele.
+    flat: Option<MonitorConfig>,
+    monitor: Option<Monitor>,
     /// Terminou por um motivo que não se resolve sozinho: espera o usuário desligar e ligar.
     blocked: bool,
     /// A janela do jogo sumiu com o VR ligado: ele só volta com uma nova.
@@ -328,6 +337,8 @@ impl Control {
             stereo: StereoMode::Mono,
             seen: None,
             session: None,
+            flat: None,
+            monitor: None,
             blocked: false,
             gone: None,
             stuck: None,
@@ -362,6 +373,7 @@ impl Control {
         }
         self.turn_off();
         self.tell();
+        self.follow_monitor(false);
     }
 
     fn step(&mut self) {
@@ -388,6 +400,10 @@ impl Control {
         if self.gone.as_ref().is_some_and(Window::is_back) {
             self.gone = None;
         }
+        if self.wanted != Active::Off {
+            // Os ganchos são um só jogo: o monitor solta antes de o VR começar.
+            self.follow_monitor(false);
+        }
         if self.wanted == Active::Off {
             self.blocked = false;
             self.turn_off();
@@ -397,6 +413,46 @@ impl Control {
         }
         self.tell();
         self.tell_missing();
+        if self.wanted == Active::Off {
+            self.follow_monitor(true);
+        }
+    }
+
+    /// Sem VR, o que a pessoa escolheu para o monitor.
+    fn follow_monitor(&mut self, may: bool) {
+        let free = may && self.session.is_none() && self.stuck.is_none();
+        let wish = Some(self.config.monitor).filter(|m| free && m.any() && (self.options.ready)());
+        if wish == self.flat {
+            return;
+        }
+        let frames = |m: Option<MonitorConfig>| m.map(|m| m.frames).unwrap_or_default();
+        let same = frames(wish) == frames(self.flat);
+        self.flat = wish;
+        let follows = wish.is_some_and(|m| m.follows_image());
+        if !follows || !same {
+            self.monitor = None;
+        }
+        if follows && self.monitor.is_none() {
+            let log = self.options.log.clone();
+            match Monitor::start(self.capture(), frames(wish), log.clone()) {
+                Ok(m) => self.monitor = Some(m),
+                Err(e) => log.line(format!("sem VR: não criei a thread: {e}")),
+            }
+        }
+        (self.options.on_monitor)(wish.as_ref());
+    }
+
+    fn capture(&self) -> Capture {
+        let o = &self.options;
+        Capture::new(
+            o.log.clone(),
+            o.image_head.clone(),
+            o.image_read.clone(),
+            o.image_shot.clone(),
+            o.image_depth.clone(),
+            o.image_overlay.clone(),
+            o.image_whole.clone(),
+        )
     }
 
     /// O headset espera o jogo abrir e, com `start.menu = "monitor"`, a pessoa entrar na partida.
@@ -428,6 +484,7 @@ impl Control {
             }
             Command::TurnStep
             | Command::Walk
+            | Command::Body
             | Command::Hud
             | Command::Vignette
             | Command::Posture => {
@@ -621,6 +678,10 @@ impl Control {
                     Walk::Hand => Walk::Head,
                 };
                 ("walk", format!("\"{}\"", c.walk.name()))
+            }
+            Command::Body => {
+                c.body_tracking = !c.body_tracking;
+                ("body_tracking", c.body_tracking.to_string())
             }
             Command::Hud => {
                 c.hud = c.hud.next();
@@ -975,15 +1036,7 @@ impl Control {
             more_frames: self.options.more_frames.clone(),
             dlss: self.options.dlss,
             latency: self.options.latency,
-            capture: Arc::new(Capture::new(
-                self.options.log.clone(),
-                self.options.image_head.clone(),
-                self.options.image_read.clone(),
-                self.options.image_shot.clone(),
-                self.options.image_depth.clone(),
-                self.options.image_overlay.clone(),
-                self.options.image_whole.clone(),
-            )),
+            capture: Arc::new(self.capture()),
             log: self.options.log.clone(),
             connect: self.options.connect.clone(),
             retry: self.options.retry,

@@ -83,6 +83,10 @@ pub fn default_registry() -> AdapterRegistry {
         .with(mb_adapter_bg3::GAME_ID, mb_adapter_bg3::factory)
         .with(mb_adapter_witcher3::GAME_ID, mb_adapter_witcher3::factory)
         .with(mb_adapter_cyberpunk::GAME_ID, mb_adapter_cyberpunk::factory)
+        .with(
+            mb_adapter_darksouls3::GAME_ID,
+            mb_adapter_darksouls3::factory,
+        )
         .with(mb_adapter_vrchat::GAME_ID, mb_adapter_vrchat::factory)
 }
 

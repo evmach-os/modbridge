@@ -16,7 +16,7 @@ export function modGames(mod, runtime, games) {
   });
 }
 
-const GAMES = ['cyberpunk', 'minecraft', 'skyrim', 'vrchat'];
+const GAMES = ['cyberpunk', 'darksouls3', 'minecraft', 'skyrim', 'vrchat'];
 
 export async function openModsPage(page) {
   const grid = h('div', { class: 'cards' });

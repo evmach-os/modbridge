@@ -16,7 +16,7 @@
 pub mod dump;
 pub mod game;
 pub mod map;
-pub mod memory;
+pub use mb_loader::memory;
 pub mod names;
 pub mod pe;
 pub mod rtti;

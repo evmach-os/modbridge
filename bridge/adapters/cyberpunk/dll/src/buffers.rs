@@ -5,13 +5,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_cyberpunk_stereo::{depth, wide};
-use mb_vr::lens::planes;
-use mb_vr::math::Vec3;
-use mb_vr_d3d12::Log;
+use mb_vr::View;
+use mb_vr::lens::{fov_of, planes};
+use mb_vr::math::{Pose, Vec3};
 use mb_vr_d3d12::keep::DepthCopies;
-use mb_vr_d3d12::stereo::{Depth, Hands, Motion};
+use mb_vr_d3d12::stereo::{Depth, Hands, Motion, Overlay, Place, Shot};
+use mb_vr_d3d12::{Log, flat};
 
-use crate::{hud_layer, wish};
+use crate::{hud_layer, menu, wish};
 
 /// Depois de desligar ainda chegam imagens feitas antes.
 const LINGER: Duration = Duration::from_millis(500);
@@ -20,6 +21,8 @@ const STEP: Duration = Duration::from_millis(10);
 static ON: AtomicBool = AtomicBool::new(false);
 /// A profundidade serve mesmo sem quadros intermediários.
 static ALWAYS: AtomicBool = AtomicBool::new(false);
+/// Os quadros gerados são para o monitor, sem VR.
+static MONITOR: AtomicBool = AtomicBool::new(false);
 /// Quantas vezes ligou: a thread das cópias sai quando há outra.
 static TURN: AtomicU32 = AtomicU32::new(0);
 /// A tela em que o jogo desenha o HUD, em pontos.
@@ -27,9 +30,17 @@ static SCREEN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static DEPTHS: DepthCopies = DepthCopies::new();
 static MOTIONS: DepthCopies = DepthCopies::of_motion();
 
+pub fn set_on_monitor(on: bool) {
+    MONITOR.store(on, SeqCst);
+}
+
+pub fn on_monitor() -> bool {
+    MONITOR.load(Acquire)
+}
+
 /// Quer quadros entre os do jogo quem os ligou no `vr.toml`.
 pub fn more_frames() -> bool {
-    ON.load(Acquire) && wish::more_frames()
+    ON.load(Acquire) && (on_monitor() || wish::more_frames())
 }
 
 /// Só recebe os avisos: a fita precisa deles também com a imagem única.
@@ -166,17 +177,40 @@ pub fn image_depth() -> Option<Depth> {
         reversed: true,
         area,
         hands: wide::hands_depth().map(hands),
-        camera: camera.position.and_then(|at| {
-            let [at, forward, up] =
-                [at, camera.forward, camera.up].map(|[x, y, z]| Vec3::new(x, y, z));
-            mb_cyberpunk_hands::axes().pose_looking(at, forward, up)
-        }),
+        camera: pose(&camera),
         motion: motion.map(|(m, (texture, area))| Motion {
             texture,
             state: Default::default(),
             area,
             scale: m.scale,
         }),
+    })
+}
+
+fn pose(camera: &mb_framegen::FrameCamera) -> Option<Pose> {
+    let [at, forward, up] =
+        [camera.position?, camera.forward, camera.up].map(|[x, y, z]| Vec3::new(x, y, z));
+    mb_cyberpunk_hands::axes().pose_looking(at, forward, up)
+}
+
+/// Sem VR, a imagem é uma só, vista da câmera do jogo no mundo dele.
+pub fn monitor_shot() -> Option<Shot> {
+    let camera = mb_framegen::presenting_camera()?;
+    let view = View {
+        pose: pose(&camera)?,
+        fov: fov_of(&camera.view_to_clip)?,
+    };
+    Some(Shot::Same { views: [view; 2] })
+}
+
+/// Idem, para o HUD. Ele só sai da imagem do jogo enquanto a nossa saída o põe por cima. Um menu usa a mesma superfície: fica no jogo.
+pub fn monitor_hud() -> Option<Overlay> {
+    let ours = flat::takes_layer() && !menu::open() && !menu::on_loading_screen();
+    hud_layer::take(ours);
+    Some(Overlay {
+        texture: hud_layer::hud_of(mb_framegen::presenting_frame()?)?,
+        place: Place::Image,
+        wrist: None,
     })
 }
 

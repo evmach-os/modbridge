@@ -17,6 +17,8 @@ mod both_eyes;
 mod buffers;
 #[cfg(debug_assertions)]
 mod console;
+#[cfg(debug_assertions)]
+mod crash;
 mod depth_eye;
 #[cfg(debug_assertions)]
 mod enter;
@@ -44,7 +46,7 @@ use mb_cyberpunk_rtti::session;
 use mb_loader::filelog::FileLog;
 use mb_loader::pe::Version;
 use mb_vr::math::Pose;
-use mb_vr_d3d12::config::StereoMode;
+use mb_vr_d3d12::config::{Latency, MonitorFrames, StereoMode};
 use mb_vr_d3d12::{Active, Log, Options};
 use windows_sys::Win32::System::LibraryLoader::{
     FindResourceW, GetModuleFileNameW, LoadResource, LockResource, SizeofResource,
@@ -79,6 +81,8 @@ fn start() -> u32 {
                 log.line("desligado: sem a pasta LOCALAPPDATA");
                 return OFF;
             };
+            #[cfg(debug_assertions)]
+            crash::watch(&log);
             // Antes de tudo: só vale se for antes de o jogo criar o vídeo.
             both_eyes::prepare(&log, &dir.join("vr.toml"));
             let reading = read_game(&log, &dir);
@@ -114,7 +118,9 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     let line = vr_log.clone();
     let framegen = mb_framegen::Follower::start(move |text| line.line(text))
         .map_err(|e| log.line(format!("geração de quadros: não criei a thread: {e}")))
-        .ok();
+        .ok()
+        .map(Arc::new);
+    let monitor_framegen = framegen.clone();
     options.on_change = Arc::new(move |active| {
         // Os quadros gerados pelo jogo não chegam ao headset, e deixam os de verdade mais lentos.
         if let Some(f) = &framegen {
@@ -200,6 +206,24 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         own_latency::configure(config.latency);
         begin::configure(config, &line);
     });
+    let line = Log::clone(&options.log);
+    options.on_monitor = Arc::new(move |config| {
+        if config.is_some()
+            && let Err(e) = mb_framegen::reflex::watch()
+        {
+            line.line(format!("sem VR: o Reflex do jogo não foi achado: {e}"));
+        }
+        let frames = config.is_some_and(|c| c.frames != MonitorFrames::Game);
+        // Dois geradores no mesmo jogo só atrapalham um ao outro.
+        if let Some(f) = &monitor_framegen {
+            f.set(frames);
+        }
+        wish::on_monitor(config, &line);
+        if let Err(e) = monitor_frames(frames, &line) {
+            line.line(format!("sem VR: sem quadros gerados: {e}"));
+        }
+        own_latency::on_monitor(config.map_or(Latency::Game, |c| c.latency));
+    });
     options.in_world = Arc::new(begin::in_world);
     options.ready = Arc::new(begin::ready);
     options.on_comfort = Arc::new(|c| {
@@ -222,6 +246,9 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.default_stereo = StereoMode::Full;
     options.on_stereo = Arc::new(move |mode| switch_stereo(mode, &line));
     options.image_shot = Arc::new(|| {
+        if buffers::on_monitor() {
+            return buffers::monitor_shot();
+        }
         let both = both_eyes::shot();
         if both.is_some() {
             depth_eye::other_mode();
@@ -242,7 +269,12 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.game_latency = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
-    options.image_overlay = Arc::new(depth_eye::image_overlay);
+    options.image_overlay = Arc::new(|| {
+        if buffers::on_monitor() {
+            return buffers::monitor_hud();
+        }
+        depth_eye::image_overlay()
+    });
     options.image_whole = Arc::new(pairing::whole);
     options.image_scope = Arc::new(scope::of_image);
     match mb_vr_d3d12::start(options) {
@@ -293,6 +325,28 @@ fn switch_stereo(mode: StereoMode, log: &Log) -> bool {
             false
         }
     }
+}
+
+/// O que os quadros gerados no monitor precisam do jogo: a câmera, a profundidade e o movimento. Repetir não faz mal.
+fn monitor_frames(on: bool, log: &Log) -> Result<(), String> {
+    if on == buffers::on_monitor() {
+        return Ok(());
+    }
+    buffers::set_on_monitor(on);
+    if !on {
+        buffers::turn_off();
+        hud_layer::turn_off(log);
+        menu::stop();
+        mb_framegen::stop_watching_cameras();
+        return Ok(());
+    }
+    mb_framegen::watch_cameras()?;
+    buffers::turn_on(false, log)?;
+    // Sem saber se há menu, ou sem o HUD à parte, ele fica na imagem: os quadros gerados ainda servem.
+    if let Err(e) = menu::watch().and_then(|()| hud_layer::turn_on(false)) {
+        log.line(format!("sem VR: o HUD fica na imagem: {e}"));
+    }
+    Ok(())
 }
 
 /// Com que olhar foi feita a imagem que o jogo está mostrando.

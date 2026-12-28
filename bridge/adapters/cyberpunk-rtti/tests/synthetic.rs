@@ -10,10 +10,11 @@ use mb_cyberpunk_rtti::game::{Check, Game, Slots};
 use mb_cyberpunk_rtti::memory::Memory;
 use mb_cyberpunk_rtti::names::{cname, fnv32, fold, stat_pool, tweak_id};
 use mb_cyberpunk_rtti::rtti::Rtti;
-use mb_cyberpunk_rtti::session::{Collector, answer, check_loaded};
+use mb_cyberpunk_rtti::session::{Collector, check_loaded};
 use mb_cyberpunk_rtti::space;
 use mb_cyberpunk_rtti::state::entity_id;
 use mb_cyberpunk_rtti::version::{GameVersion, VERSIONS};
+use mb_shim::reading::answer;
 use mb_shim::v1::{
     Command, GetNpcRequest, GetPlayersRequest, JumpRequest, ListNpcsRequest, ResultCode,
 };

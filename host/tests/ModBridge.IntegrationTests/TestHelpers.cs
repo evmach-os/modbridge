@@ -141,6 +141,9 @@ internal static class TestUtil
         "linguagens/13-RegrasNoVr-TypeScript",
         "cyberpunk/01-ParceiraDeRua",
         "cyberpunk/02-MeusGestosNoVr",
+        "darksouls3/01-PlacarDeBatalha",
+        "darksouls3/02-EstusNaHora",
+        "darksouls3/03-PontoDeRetorno",
         "minecraft/01-Movimentacao",
         "minecraft/02-NpcGuarda",
         "minecraft/03-PensarEReagir",
@@ -165,7 +168,7 @@ internal static class TestUtil
     /// Grupos de <c>host/examples</c> cobertos pelos testes genéricos de exemplos (compilar + rodar contra o mock):
     /// <c>geral</c> e as pastas de jogo sem suíte própria.
     /// </summary>
-    public static IReadOnlyList<string> ExampleGroups { get; } = ["geral", "linguagens", "minecraft", "skyrim", "bg3", "witcher3", "cyberpunk"];
+    public static IReadOnlyList<string> ExampleGroups { get; } = ["geral", "linguagens", "minecraft", "skyrim", "bg3", "witcher3", "cyberpunk", "darksouls3"];
 
     /// <summary>
     /// Grupos com suíte própria (não entram nas teorias genéricas): <c>midia</c> (MediaToolsTests), <c>vrchat</c>

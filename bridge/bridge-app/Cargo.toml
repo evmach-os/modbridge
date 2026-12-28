@@ -32,6 +32,7 @@ mb-adapter-skyrim.workspace = true
 mb-adapter-bg3.workspace = true
 mb-adapter-witcher3.workspace = true
 mb-adapter-cyberpunk.workspace = true
+mb-adapter-darksouls3.workspace = true
 mb-adapter-vrchat.workspace = true
 anyhow.workspace = true
 clap.workspace = true

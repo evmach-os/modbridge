@@ -81,7 +81,7 @@ export async function openPlayPage(page) {
       else all.push({ gameId: live.gameId, displayName: live.displayName, status: live, install: null });
     }
 
-    const order = ['cyberpunk', 'minecraft', 'skyrim', 'vrchat'];
+    const order = ['cyberpunk', 'darksouls3', 'minecraft', 'skyrim', 'vrchat'];
     const rank = (c) => (order.includes(c.gameId) ? order.indexOf(c.gameId) : 9);
     return all.filter((c) => !(c.install && c.install.state === 'notSupportedYet')).sort((a, b) => rank(a) - rank(b));
   };
@@ -96,7 +96,7 @@ export async function openPlayPage(page) {
     if (inst.state === 'notRequired') return ['sem instalação', ''];
     if (inst.state === 'notDetected') return ['não encontrado', ''];
     if (card.skyrim && card.skyrim.gameDirectory && card.skyrim.skse !== 'installed') return ['falta o SKSE', 'warn'];
-    if (card.cyberpunk && card.cyberpunk.files === 'incomplete') return ['mod incompleto', 'warn'];
+    if ([card.cyberpunk, card.darkSouls3].some((c) => c && c.files === 'incomplete')) return ['mod incompleto', 'warn'];
     if (inst.state === 'installed') return ['pronto', 'ok'];
     if (inst.state === 'outdated') return ['atualizar o mod', 'warn'];
     if (inst.state === 'unsupportedVersion') return ['versão não suportada', 'warn'];
@@ -140,7 +140,7 @@ export async function openPlayPage(page) {
   };
 
   const subtitle = (card) => {
-    const version = card.cyberpunk ? card.cyberpunk.gameVersion : card.skyrim ? card.skyrim.gameVersion : ((card.install && card.install.targets) || []).length === 1 ? card.install.targets[0].displayName : '';
+    const version = card.cyberpunk ? card.cyberpunk.gameVersion : card.darkSouls3 ? card.darkSouls3.gameVersion : card.skyrim ? card.skyrim.gameVersion : ((card.install && card.install.targets) || []).length === 1 ? card.install.targets[0].displayName : '';
     if (card.gameId === 'vrchat') return 'Conversa pelo OSC';
     return version ? (/^\d/.test(version) ? `Versão ${version}` : version) : '';
   };
@@ -227,7 +227,7 @@ export async function openPlayPage(page) {
   const gameBody = (card) => {
     const inst = card.install;
     if (!inst) return h('p', { class: 'muted', text: 'Este jogo conectou direto: não há nada para instalar aqui.' });
-    if (inst.state === 'notDetected' && !(card.cyberpunk || (card.status && card.status.connected))) {
+    if (inst.state === 'notDetected' && !(card.cyberpunk || card.darkSouls3 || (card.status && card.status.connected))) {
       return [
         h('p', { text: inst.message || 'O jogo não foi encontrado neste computador.' }),
         h('div', { class: 'acts' }, button('Procurar de novo', () => load(true), { primary: true }),
@@ -236,6 +236,7 @@ export async function openPlayPage(page) {
     }
 
     if (card.cyberpunk) return cyberpunkBody(card, card.cyberpunk, inst);
+    if (card.darkSouls3) return darkSouls3Body(card, card.darkSouls3, inst);
     if (card.skyrim) return skyrimBody(card, card.skyrim, inst);
     if (inst.state === 'notRequired') return noModBody(card, inst);
     return modBody(card, inst);
@@ -284,7 +285,8 @@ export async function openPlayPage(page) {
   const removeMod = async (card, target) => {
     const note = card.gameId === 'skyrim'
       ? ' O SKSE que o ModBridge instalou também sai, a não ser que outros mods o usem. Antes, no jogo, use o poder "ModBridge", Desligar, e salve.'
-      : card.gameId === 'cyberpunk' ? ' O jogo, os saves, os outros mods e a sua escolha entre VR e monitor ficam.' : '';
+      : card.gameId === 'cyberpunk' ? ' O jogo, os saves, os outros mods e a sua escolha entre VR e monitor ficam.'
+        : card.gameId === 'darksouls3' ? ' O jogo volta a acessar a internet. Os saves e as suas escolhas ficam.' : '';
     const ok = await dialogs.confirmDialog({
       title: 'Remover o mod', message: `Remover o mod do ModBridge de "${target.displayName}"? Sai só o que o ModBridge instalou.${note}`, okLabel: 'Remover', danger: true,
     });
@@ -387,6 +389,82 @@ export async function openPlayPage(page) {
     ];
   };
 
+  const DLSS_MODES = [['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']];
+
+  // ---------------------------------------------------------------- Dark Souls III
+
+  const darkSouls3Body = (card, ds, inst) => {
+    const pick = async () => {
+      const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta do Dark Souls III' });
+      if (directory) await act('dir', 'darksouls3/setDirectory', { directory });
+    };
+    if (!ds.gameDirectory) {
+      return [h('p', { text: 'O jogo não foi encontrado na Steam. Escolha a pasta dele.' }),
+        h('div', { class: 'acts' }, button('Escolher a pasta do jogo', pick, { primary: true, disabled: working() }), button('Procurar de novo', () => load(true), { disabled: working() }))];
+    }
+
+    const target = (inst.targets || [])[0];
+    const complete = ds.files === 'complete';
+    const usable = ds.gameSupported && !ds.foreign.length && target;
+    const play = async () => {
+      if (ds.files === 'none') {
+        const ok = await dialogs.confirmDialog({ title: 'Instalar no Dark Souls III', message: ds.offlineNotice, okLabel: 'Instalar e jogar offline' });
+        if (!ok) return;
+      }
+
+      if (!complete && !(await install(card, target, true))) return;
+      await launch(card);
+    };
+    const text = ds.running ? 'Jogo aberto' : busy.has('install') ? 'Instalando o mod…' : busy.has('launch') ? 'Abrindo…'
+      : complete ? 'Jogar offline' : `${{ none: 'Instalar', incomplete: 'Reparar', outdated: 'Atualizar' }[ds.files]} e jogar`;
+    const image = ds.monitor || {};
+    const set = (params) => act('image', 'darksouls3/setMonitorPlay', params, true);
+    const missing = ds.missingNvidia || [];
+    const nvidia = (params) => act('image', 'darksouls3/findNvidia', params);
+    const pickNvidia = async () => {
+      const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta de um jogo com DLSS' });
+      if (directory) await nvidia({ directory });
+    };
+    return [
+      connection(card),
+      ds.gameSupported ? null : checkLine(false, 'Versão do jogo', `${ds.gameVersion || 'desconhecida'}; o mod precisa da ${ds.supportedGameVersion}`),
+      ds.foreign.length ? checkLine(false, 'Outro mod', inst.message) : null,
+      checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[ds.files]),
+      ds.conflicts.length ? checkLine(false, 'Outro mod de imagem', `${ds.conflicts.join(' e ')} na pasta do jogo; se a imagem falhar, teste sem ele`) : null,
+      h('p', { class: 'muted small', text: ds.files === 'none' ? ds.offlineNotice : 'Só offline: o ModBridge fecha a internet para o jogo. Se ele mostrar o acordo do serviço online, recuse. Para voltar ao online, remova o mod.' }),
+      modRow(card),
+      setRow('Tela', 'Sem bordas, a imagem enche o monitor em qualquer resolução. No jogo, deixe o modo de tela em janela', select({
+        options: [['game', 'Como no menu do jogo'], ['fill', 'Cheia, sem bordas']], value: image.fill ? 'fill' : 'game', label: 'Tela',
+        onChange: (value) => set({ fill: value === 'fill' }),
+      })),
+      setRow('DLSS', 'O jogo desenha na resolução do menu dele e a NVIDIA amplia: 1,5 vez em Qualidade, 2 vezes em Desempenho. Escolha no jogo uma resolução menor que a do monitor. Pede uma placa RTX', select({
+        options: [['off', 'Desligado'], ...DLSS_MODES], value: image.ownDlss && image.dlss !== 'game' ? image.dlss : 'off', label: 'DLSS',
+        onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
+      })),
+      setRow('Quadros gerados', 'O jogo para em 60 por segundo; com um a mais para cada um, chega a 120. A da NVIDIA pede uma RTX 40 ou mais nova. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. Só em janela ou sem bordas', select({
+        options: [['game', 'Desligados'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: image.frames || 'game', label: 'Quadros gerados',
+        onChange: (value) => set({ frames: value }),
+      })),
+      setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. Automática: liga junto com os quadros gerados', select({
+        options: [['game', 'Automática'], ['on', 'Ligada'], ['boost', 'Ligada, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
+        onChange: (value) => set({ latency: value }),
+      })),
+      missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA e vêm com outros jogos: o ModBridge copia de um deles`, [
+        button('Procurar nos meus jogos', () => nvidia({}), { disabled: working() }), button('Escolher a pasta', pickNvidia, { disabled: working() })]) : null,
+      missingPackage(inst),
+      startLine(ds),
+      launchBar(card, button(text, play, { primary: true, disabled: working() || ds.running || (!complete && (!usable || !inst.bundledModFile)) })),
+      more('darksouls3', 'Detalhes e manutenção', [
+        folder(ds.gameDirectory),
+        h('div', { class: 'acts' },
+          button('Trocar a pasta', pick, { disabled: working() }),
+          ds.chosen ? button('Usar a da Steam', () => act('dir', 'darksouls3/setDirectory', { directory: null }), { disabled: working() }) : null,
+          usable && ds.files !== 'none' ? button('Reparar o mod', () => install(card, target), { disabled: working() || ds.running || !inst.bundledModFile }) : null,
+          target && ds.files !== 'none' ? button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || ds.running }) : null),
+      ]),
+    ];
+  };
+
   // ---------------------------------------------------------------- Cyberpunk
 
   const cyberpunkBody = (card, cp, inst) => {
@@ -408,6 +486,9 @@ export async function openPlayPage(page) {
     const waits = vr && vrProgram && !cp.running && headset.state === 'missing';
     const setStart = (params) => act('vr', 'cyberpunk/setVrStart', params, true);
     const setPlay = (params) => act('vr', 'cyberpunk/setVrPlay', params, true);
+    const flat = cp.monitor || {};
+    const setFlat = (params) => act('vr', 'cyberpunk/setMonitorPlay', params, true);
+    const dlssModes = [['game', 'O do menu do jogo'], ...DLSS_MODES];
     const text = cp.running ? 'Jogo aberto' : busy.has('install') ? 'Instalando o mod…' : busy.has('launch') ? 'Abrindo…'
       : complete ? (waits ? 'Abrir e esperar o headset' : `Jogar ${place}`) : `${{ none: 'Instalar', incomplete: 'Reparar', outdated: 'Atualizar' }[cp.files]} e jogar`;
     const play = async () => {
@@ -438,7 +519,7 @@ export async function openPlayPage(page) {
           onChange: (value) => setPlay({ ownDlss: value === 'mod' }),
         })),
         setRow('Modo do DLSS', 'Vale só em VR; ao sair, volta o do menu do jogo', select({
-          options: [['game', 'O do menu do jogo'], ['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']],
+          options: dlssModes,
           value: cp.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
         })),
         setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
@@ -449,6 +530,7 @@ export async function openPlayPage(page) {
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',
           onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
         })),
+        toggleRow('Acompanhar o meu corpo', 'Usa o tronco, os cotovelos e as pernas vistos pelo headset ou por rastreadores. O que faltar, o ModBridge calcula', cp.followBody !== false, (value) => setPlay({ followBody: value }), { disabled: working() }),
         setRow('Vida, munição e mapa', 'Na mão sem arma, os itens aceitam o toque do dedo. Holograma: vire a palma para você. Relógio: vire as costas da mão', select({
           options: [['hologram', 'Na mão, em holograma'], ['watch', 'Na mão, como relógio'], ['screen', 'Sempre à vista']], value: !cp.hud || cp.hud === 'wrist' ? 'hologram' : cp.hud, label: 'Vida, munição e mapa',
           onChange: (value) => setPlay({ hud: value }),
@@ -459,7 +541,23 @@ export async function openPlayPage(page) {
           onChange: (value) => setStart({ menuOnMonitor: value === 'monitor' }),
         })),
         h('p', { class: 'muted small', text: 'No headset: segure Menu e aperte o analógico esquerdo para abrir o painel; segure os dois por 2 segundos para sair do VR.' }),
-      ] : null,
+      ] : [
+        setRow('Quadros gerados', 'Uma imagem a mais para cada uma do jogo. A da NVIDIA pede uma RTX 40 ou mais nova. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. Use o jogo em janela ou sem bordas', select({
+          options: [['game', 'Como no menu do jogo'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: flat.frames || 'game', label: 'Quadros gerados',
+          onChange: (value) => setFlat({ frames: value }),
+        })),
+        setRow('DLSS', 'Quem amplia a imagem', select({
+          options: [['game', 'Do jogo'], ['mod', 'Do ModBridge']], value: flat.ownDlss ? 'mod' : 'game', label: 'DLSS',
+          onChange: (value) => setFlat({ ownDlss: value === 'mod' }),
+        })),
+        setRow('Modo do DLSS', 'O menu do jogo fica como está', select({
+          options: dlssModes, value: flat.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setFlat({ dlss: value }),
+        })),
+        setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
+          options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: flat.latency || 'game', label: 'Baixa latência',
+          onChange: (value) => setFlat({ latency: value }),
+        })),
+      ],
       missingPackage(inst),
       startLine(cp),
       launchBar(card, vr && cp.running ? button('Ligar o VR de novo', () => act('launch', 'cyberpunk/enterVr', {}), { disabled: working(), title: 'Para quem saiu do VR com o jogo aberto' }) : null, button(text, play, { primary: true, disabled: working() || cp.running || (!complete && (!usable || !inst.bundledModFile)) })),

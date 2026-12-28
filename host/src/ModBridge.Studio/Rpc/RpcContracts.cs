@@ -390,7 +390,8 @@ internal sealed record GameInstallDto(
 /// instalador, ex.: <c>mock</c>).</summary>
 /// <param name="Skyrim">Detalhes do Skyrim (SKSE, Plugins.txt, bAlwaysActive, "Abrir com SKSE"); nulo nos outros jogos.</param>
 /// <param name="Cyberpunk">Detalhes do Cyberpunk (VR ou monitor, outros mods, última abertura); nulo nos outros jogos.</param>
-internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null);
+/// <param name="DarkSouls3">Detalhes do Dark Souls III (imagem, arquivos da NVIDIA, última abertura); nulo nos outros jogos.</param>
+internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DarkSouls3CardDto? DarkSouls3 = null);
 
 /// <summary>Parte do cartão do Cyberpunk no painel "Jogos e mods" (<c>CyberpunkInstaller.Inspect</c>).</summary>
 /// <param name="Chosen">A pasta foi escolhida à mão.</param>
@@ -424,13 +425,37 @@ internal sealed record CyberpunkCardDto(
     string Frames = "off",
     string Dlss = "game",
     bool OwnDlss = true,
-    string Latency = "on");
+    string Latency = "on",
+    ModBridge.Installers.MonitorPlay? Monitor = null,
+    bool FollowBody = true);
+
+/// <summary>Parte do cartão do Dark Souls III (<c>DarkSouls3Installer.Inspect</c>).</summary>
+internal sealed record DarkSouls3CardDto(
+    string? GameDirectory,
+    bool Chosen,
+    string? GameVersion,
+    bool GameSupported,
+    string SupportedGameVersion,
+    string Files,
+    IReadOnlyList<string> Foreign,
+    bool Running,
+    CyberpunkStartDto? LastStart,
+    IReadOnlyList<string> MissingNvidia,
+    IReadOnlyList<string> Conflicts,
+    string OfflineNotice,
+    ModBridge.Installers.MonitorPlay Monitor);
+
+/// <summary><c>darksouls3/setDirectory</c> (nulo = voltar a procurar na Steam) e <c>darksouls3/findNvidia</c> (nulo = nos jogos da Steam).</summary>
+internal sealed record DarkSouls3DirectoryParams(string? Directory);
+
+/// <summary><c>cyberpunk/setMonitorPlay</c> e <c>darksouls3/setMonitorPlay</c>: nulo = não muda. <c>Fill</c> só vale no segundo.</summary>
+internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null);
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

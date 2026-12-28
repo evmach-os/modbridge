@@ -1,11 +1,10 @@
 //! Do que foi lido no jogo para o contrato (`EntityState`) e o que mudou entre duas leituras.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 
 use mb_shim::link::string_value;
-use mb_shim::v1::{
-    EntityRef, EntityState, Rotation, TickSnapshot, Value, ValueMap, Vec3, value::Kind,
-};
+pub use mb_shim::reading::Tracker;
+use mb_shim::v1::{EntityRef, EntityState, Rotation, Value, ValueMap, Vec3, value::Kind};
 
 use crate::game::{Entity, Player, record_text};
 use crate::space::{Angles, distance};
@@ -15,9 +14,6 @@ pub const GAME_ID: &str = "cyberpunk";
 
 /// Câmera mais longe que isto do jogador não é a visão dele (foto, vigilância, cena).
 const OWN_CAMERA_M: f64 = 6.0;
-const POSITION_EPSILON_M: f64 = 0.01;
-const ANGLE_EPSILON_DEG: f32 = 0.2;
-const HEALTH_EPSILON: f64 = 0.01;
 
 /// Id de entidade no contrato.
 pub fn entity_id(id: u64) -> String {
@@ -148,66 +144,6 @@ pub fn player(p: &Player) -> EntityState {
         );
     }
     s
-}
-
-/// Mudou o bastante para valer um envio?
-fn changed(a: &EntityState, b: &EntityState) -> bool {
-    let moved = match (&a.position, &b.position) {
-        (Some(p), Some(q)) => distance([p.x, p.y, p.z], [q.x, q.y, q.z]) > POSITION_EPSILON_M,
-        (p, q) => p.is_some() != q.is_some(),
-    };
-    let turned = match (&a.rotation, &b.rotation) {
-        (Some(p), Some(q)) => [(p.yaw, q.yaw), (p.pitch, q.pitch), (p.roll, q.roll)]
-            .iter()
-            .any(|(x, y)| ((x - y + 540.0).rem_euclid(360.0) - 180.0).abs() > ANGLE_EPSILON_DEG),
-        (p, q) => p.is_some() != q.is_some(),
-    };
-    let others = |s: &EntityState| s.extra.iter().filter(|(k, _)| *k != "camera").count();
-    moved
-        || turned
-        || (a.health - b.health).abs() > HEALTH_EPSILON
-        || (a.max_health - b.max_health).abs() > HEALTH_EPSILON
-        || a.alive != b.alive
-        || a.r#type != b.r#type
-        || others(a) != others(b)
-        || a.extra
-            .iter()
-            .any(|(k, v)| k != "camera" && b.extra.get(k) != Some(v))
-}
-
-/// O último estado enviado.
-#[derive(Default)]
-pub struct Tracker {
-    sent: BTreeMap<String, EntityState>,
-}
-
-impl Tracker {
-    /// Snapshot com o que mudou; `None` se nada mudou. `full` manda tudo.
-    pub fn diff(&mut self, now: Vec<EntityState>, full: bool) -> Option<TickSnapshot> {
-        let mut snapshot = TickSnapshot {
-            full,
-            ..TickSnapshot::default()
-        };
-        let mut present = HashSet::new();
-        for e in now {
-            let Some(id) = e.r#ref.as_ref().map(|r| r.id.clone()) else {
-                continue;
-            };
-            if full || self.sent.get(&id).is_none_or(|old| changed(old, &e)) {
-                self.sent.insert(id.clone(), e.clone());
-                snapshot.entities.push(e);
-            }
-            present.insert(id);
-        }
-        self.sent.retain(|id, _| {
-            let keep = present.contains(id);
-            if !keep && !full {
-                snapshot.removed.push(id.clone());
-            }
-            keep
-        });
-        (full || !snapshot.entities.is_empty() || !snapshot.removed.is_empty()).then_some(snapshot)
-    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,400 @@
+//! Quadros gerados com o jogo no monitor, sem headset.
+//!
+//! ```text
+//!  NVIDIA:      chega a N ─► mostra o instante entre N-1 e N ─► meio intervalo ─► mostra a N
+//!  Reprojeção:  chega a N ─► mostra a N ─► meio intervalo ─► mostra a N meio intervalo adiante
+//! ```
+//!
+//! A da NVIDIA não adivinha nada, e por isso segura a imagem nova por meio intervalo. A Reprojeção não segura nada, e o que ela
+//! não tinha como ver (atrás do que se mexe) é preenchido.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering::*};
+use std::time::{Duration, Instant};
+
+use mb_vr::View;
+use mb_vr::math::Pose;
+use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
+use windows::core::{Error, Result};
+
+use crate::ahead::Ahead;
+use crate::capture::{Capture, Picture, Taken};
+use crate::config::MonitorFrames;
+use crate::halfway::{Halfway, half};
+use crate::over::Over;
+use crate::stereo::Shot;
+use crate::window::Window;
+use crate::{Log, hooks};
+
+/// De quanto em quanto tempo ver se o jogo entregou uma imagem.
+const TICK: Duration = Duration::from_micros(500);
+/// Uma falha dos quadros gerados não pode virar uma por quadro.
+const CALM_DOWN: Duration = Duration::from_secs(3);
+const MAX_FAILURES: u32 = 3;
+/// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
+const SLOWEST: Duration = Duration::from_millis(45);
+/// Quanto o último intervalo pesa na média: um engasgo não muda o ritmo.
+const WEIGHT: f32 = 0.15;
+
+/// Mostrados desde o começo: os do jogo e os gerados.
+pub static SHOWN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// De onde vêm as imagens do jogo, em qualquer versão do DirectX. Chamado só na thread do monitor.
+pub trait Feed: Send + Sync {
+    /// O device em que as imagens estão. `None` = ainda não se sabe.
+    fn device(&self) -> Option<ID3D12Device>;
+    fn window(&self) -> Option<Window>;
+    /// Alguém usa as imagens?
+    fn set_want(&self, want: bool);
+    /// O que falta fazer fora da thread do jogo.
+    fn prepare(&self) -> Result<()>;
+    /// A imagem pronta mais nova.
+    fn take(&self) -> Option<Picture>;
+    /// `used`: a leitura dela foi mandada à placa.
+    fn give_back(&self, picture: Picture, used: bool);
+    /// Faz `f` sem os nossos ganchos no DXGI: ver [`hooks`].
+    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String>;
+}
+
+impl Feed for Arc<Capture> {
+    fn device(&self) -> Option<ID3D12Device> {
+        self.source().map(|(d, _)| d)
+    }
+
+    fn window(&self) -> Option<Window> {
+        Capture::window(self)
+    }
+
+    fn set_want(&self, want: bool) {
+        Capture::set_want(self, want);
+    }
+
+    fn prepare(&self) -> Result<()> {
+        Capture::prepare(self)
+    }
+
+    fn take(&self) -> Option<Picture> {
+        Capture::take(self)
+    }
+
+    fn give_back(&self, picture: Picture, used: bool) {
+        Capture::give_back(self, picture, used);
+    }
+
+    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String> {
+        hooks::untouched(self, f)
+    }
+}
+
+/// Só para testes: quando o jogo entregou a imagem, se é a própria ou uma gerada com ela, e quando foi para a tela.
+#[cfg(debug_assertions)]
+pub static SHOWN_AT: std::sync::Mutex<Vec<(Instant, bool, Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[cfg(debug_assertions)]
+fn note(at: Instant, real: bool) {
+    let mut all = SHOWN_AT.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() > 300 {
+        all.remove(0);
+    }
+    all.push((at, real, Instant::now()));
+}
+
+enum Maker {
+    /// Só as do jogo, na nossa saída.
+    Nobody,
+    Nvidia(Box<Halfway>),
+    Reprojection(Box<Ahead>),
+}
+
+enum Next {
+    /// A imagem do jogo que está em `held`.
+    Real,
+    Made(ID3D12Resource),
+}
+
+pub struct Flat {
+    device: ID3D12Device,
+    maker: Maker,
+    held: Option<Picture>,
+    next: Option<(Instant, Next)>,
+    interval: Option<Duration>,
+    /// Por último: as filas dos geradores esperam pela dela.
+    over: Over,
+}
+
+/// O intervalo do jogo, sem os solavancos.
+fn smooth(mean: Option<Duration>, now: Duration) -> Duration {
+    mean.map_or(now, |m| m.mul_f32(1.0 - WEIGHT) + now.mul_f32(WEIGHT))
+}
+
+/// O HUD que o jogo entregou à parte. No monitor ele cobre a imagem inteira.
+fn layer_of(taken: &Taken) -> Option<&ID3D12Resource> {
+    taken.overlay.as_ref().map(|o| &o.texture)
+}
+
+/// A nossa saída está na tela e põe a camada por cima? Só então o jogo pode deixar de desenhá-la.
+pub fn takes_layer() -> bool {
+    crate::over::TAKES_LAYER.load(Acquire)
+}
+
+pub use crate::over::answer;
+
+/// De onde a câmera vai estar vendo daqui a meio intervalo, se continuar como vinha.
+fn later(old: Shot, new: Shot) -> Option<Shot> {
+    let ([a, _], [b, _]) = match (old, new) {
+        (Shot::Same { views: a }, Shot::Same { views: b }) => (a, b),
+        _ => return None,
+    };
+    let step = half(Pose::IDENTITY, a.pose.inverse() * b.pose);
+    let view = View {
+        pose: b.pose * step,
+        ..b
+    };
+    Some(Shot::Same { views: [view; 2] })
+}
+
+impl Flat {
+    fn new(feed: &dyn Feed, taken: &Taken, frames: MonitorFrames) -> Result<Option<Self>> {
+        let (Some(device), Some(window)) = (feed.device(), feed.window()) else {
+            return Ok(None);
+        };
+        let mut over = None;
+        feed.untouched(&mut || {
+            let made = Over::new(&device, window.handle(), taken.image, taken.color);
+            over = Some(made);
+        })
+        .map_err(|e| Error::new(E_FAIL, e))?;
+        let over = over.ok_or_else(Error::empty)??;
+        let maker = match frames {
+            MonitorFrames::Game => Maker::Nobody,
+            MonitorFrames::Nvidia => Maker::Nvidia(Box::new(Halfway::new(&device, over.queue())?)),
+            MonitorFrames::Reprojection => {
+                Maker::Reprojection(Box::new(Ahead::new(&device, over.queue())?))
+            }
+        };
+        Ok(Some(Self {
+            device,
+            maker,
+            held: None,
+            next: None,
+            interval: None,
+            over,
+        }))
+    }
+
+    fn serves(&self, feed: &dyn Feed, taken: &Taken) -> bool {
+        let device = feed.device().is_some_and(|d| d == self.device);
+        let window = feed.window().map(|w| w.handle());
+        device && window.is_some_and(|w| self.over.fits(w, taken.image))
+    }
+
+    fn real(&mut self) -> Result<()> {
+        if let Some(p) = &self.held {
+            self.over.show(&p.left.texture, layer_of(&p.left))?;
+            SHOWN[0].fetch_add(1, Relaxed);
+            #[cfg(debug_assertions)]
+            note(p.left.at, true);
+        }
+        Ok(())
+    }
+
+    fn made(&mut self, texture: &ID3D12Resource) -> Result<()> {
+        SHOWN[1].fetch_add(1, Relaxed);
+        let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
+        self.over.show(texture, layer)?;
+        #[cfg(debug_assertions)]
+        if let Some(p) = &self.held {
+            note(p.left.at, false);
+        }
+        Ok(())
+    }
+
+    /// Uma imagem nova do jogo.
+    fn arrive(&mut self, feed: &dyn Feed, picture: Picture) -> Result<()> {
+        // Atrasada: a nova vale mais.
+        self.next = None;
+        self.give_back(feed)?;
+        let taken = &self.held.insert(picture).left;
+        let now = Instant::now();
+        let gap = (taken.before)
+            .map(|(_, at)| taken.at.saturating_duration_since(at))
+            .filter(|gap| *gap < SLOWEST);
+        let Some(gap) = gap else {
+            self.interval = None;
+            return self.real();
+        };
+        let interval = smooth(self.interval, gap);
+        self.interval = Some(interval);
+        let at = now + interval / 2;
+        let made = match &mut self.maker {
+            Maker::Nobody => None,
+            Maker::Nvidia(m) => m.between(taken)?,
+            Maker::Reprojection(m) => {
+                let to = (taken.before).and_then(|(old, _)| later(old, taken.shot?));
+                match to {
+                    Some(to) => m.seen_from(taken, to, 0.5)?.map(|t| t.texture),
+                    None => None,
+                }
+            }
+        };
+        match (made, &self.maker) {
+            (None, _) | (_, Maker::Nobody) => self.real(),
+            (Some(texture), Maker::Nvidia(_)) => {
+                self.next = Some((at, Next::Real));
+                self.made(&texture)
+            }
+            (Some(texture), Maker::Reprojection(_)) => {
+                self.next = Some((at, Next::Made(texture)));
+                self.real()
+            }
+        }
+    }
+
+    fn give_back(&mut self, feed: &dyn Feed) -> Result<()> {
+        let Some(old) = self.held.take() else {
+            return Ok(());
+        };
+        let done = old.images().try_for_each(|t| {
+            // SAFETY: fila e fence vivas; tudo o que lê a imagem já foi mandado.
+            unsafe { self.over.queue().Signal(&t.read, t.value) }
+        });
+        feed.give_back(old, done.is_ok());
+        done
+    }
+
+    /// Mostra o que já está na hora, e diz quando é a próxima.
+    fn due(&mut self) -> Result<Option<Instant>> {
+        let Some((at, _)) = &self.next else {
+            return Ok(None);
+        };
+        if *at > Instant::now() {
+            return Ok(Some(*at));
+        }
+        match self.next.take() {
+            Some((_, Next::Made(texture))) => self.made(&texture)?,
+            Some((_, Next::Real)) => self.real()?,
+            None => {}
+        }
+        Ok(None)
+    }
+}
+
+/// Um passo da thread do monitor. Devolve quando há o que mostrar.
+fn step(
+    flat: &mut Option<Flat>,
+    feed: &dyn Feed,
+    frames: MonitorFrames,
+) -> Result<Option<Instant>> {
+    feed.set_want(true);
+    feed.prepare()?;
+    if let Some(picture) = feed.take() {
+        if !(flat.as_ref()).is_some_and(|f| f.serves(feed, &picture.left)) {
+            stop(flat, feed);
+            match Flat::new(feed, &picture.left, frames) {
+                Ok(new) => *flat = new,
+                Err(e) => {
+                    feed.give_back(picture, false);
+                    return Err(e);
+                }
+            }
+        }
+        match flat {
+            Some(f) => f.arrive(feed, picture)?,
+            None => feed.give_back(picture, false),
+        }
+    }
+    flat.as_mut().map_or(Ok(None), Flat::due)
+}
+
+fn stop(flat: &mut Option<Flat>, feed: &dyn Feed) {
+    if let Some(mut f) = flat.take() {
+        // Falhou ao avisar a placa: soltar a saída espera por ela.
+        let _ = f.give_back(feed);
+    }
+}
+
+/// Os quadros gerados na thread do monitor, com as falhas contadas.
+#[derive(Default)]
+pub struct Show {
+    flat: Option<Flat>,
+    failures: u32,
+}
+
+impl Show {
+    /// Um passo, e a espera até o próximo. `false` = falhou demais: só aparece a imagem do jogo.
+    pub fn turn(&mut self, feed: &dyn Feed, frames: MonitorFrames, log: &Log) -> bool {
+        if self.failures >= MAX_FAILURES {
+            std::thread::park_timeout(CALM_DOWN);
+            return false;
+        }
+        match step(&mut self.flat, feed, frames) {
+            Ok(next) => {
+                let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
+                std::thread::sleep(rest.min(TICK));
+            }
+            Err(e) => {
+                self.failures += 1;
+                log.line(format!("sem VR: os quadros gerados pararam: {e}"));
+                // SAFETY: device vivo.
+                let lost = feed.device().map(|d| unsafe { d.GetDeviceRemovedReason() });
+                if let Some(Err(e)) = lost {
+                    log.line(format!("a placa soltou o jogo: {e}"));
+                }
+                stop(&mut self.flat, feed);
+                feed.set_want(false);
+                std::thread::park_timeout(CALM_DOWN);
+            }
+        }
+        true
+    }
+
+    /// Volta a aparecer só a imagem do jogo.
+    pub fn stop(&mut self, feed: &dyn Feed) {
+        stop(&mut self.flat, feed);
+        feed.set_want(false);
+        self.failures = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mb_vr::math::{Fov, Quat, Vec3};
+
+    use super::*;
+
+    fn shot(x: f32, yaw: f32) -> Shot {
+        let fov = Fov {
+            left: -0.8,
+            right: 0.8,
+            up: 0.5,
+            down: -0.5,
+        };
+        let pose = Pose::new(Vec3::new(x, 0.0, 0.0), Quat::from_yaw(yaw));
+        Shot::Same {
+            views: [View { pose, fov }; 2],
+        }
+    }
+
+    #[test]
+    fn the_camera_goes_on_as_it_was_going() {
+        let Some(Shot::Same { views }) = later(shot(1.0, 0.0), shot(1.2, 0.0)) else {
+            panic!()
+        };
+        assert!((views[0].pose.position.x - 1.3).abs() < 1e-5);
+        let Some(Shot::Same { views }) = later(shot(0.0, 0.1), shot(0.0, 0.2)) else {
+            panic!()
+        };
+        let turn = views[0].pose.rotation.heading() - Quat::from_yaw(0.25).heading();
+        assert!(turn.abs() < 1e-4, "{turn}");
+    }
+
+    #[test]
+    fn a_hiccup_does_not_change_the_rhythm() {
+        let ms = Duration::from_millis;
+        assert_eq!(smooth(None, ms(16)), ms(16));
+        let after = smooth(Some(ms(16)), ms(40));
+        assert!(after > ms(16) && after < ms(20), "{after:?}");
+    }
+}

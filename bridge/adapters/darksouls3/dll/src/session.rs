@@ -1,0 +1,239 @@
+//! A conversa com o ModBridge: publica quem está no mundo, conta o que aconteceu e faz o que os scripts pedem.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use mb_loader::memory::ProcessMemory;
+use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
+use mb_shim::reading::{self, Tracker};
+use mb_shim::v1::{Capability, Event, Side, Value, ValueList, value::Kind};
+use mb_shim::{config, log};
+
+use crate::orders::Orders;
+use crate::story::{Sources, Story};
+use crate::world::{self, Being, GAME_ID};
+use crate::{objects, pad, params};
+
+const TICK: Duration = Duration::from_millis(50);
+/// Chefes, fogueiras e lugares mudam devagar.
+const SLOW: Duration = Duration::from_millis(500);
+/// Sentar numa fogueira, ficar e levantar.
+const RESTING: std::ops::Range<i32> = 68_000..69_000;
+
+/// O que esta DLL faz. A mesma lista do adaptador no bridge.
+const NAMES: [&str; 22] = [
+    "player.query",
+    "player.inventory",
+    "player.equip",
+    "player.movement",
+    "player.look",
+    "player.jump",
+    "player.attack",
+    "player.use_item",
+    "player.teleport",
+    "player.chat",
+    "npc.query",
+    "npc.move_to",
+    "npc.follow",
+    "npc.attack",
+    "npc.look_at",
+    "npc.animation",
+    "npc.say",
+    "world.query",
+    "entity.parameters",
+    "events.entity",
+    "events.quest",
+    "events.location",
+];
+
+fn capabilities() -> Vec<Capability> {
+    let writable = ["health", "focus", "souls"].map(string_value).to_vec();
+    let list = Value {
+        kind: Some(Kind::ListValue(ValueList { values: writable })),
+    };
+    let params = |name: &str| match name {
+        "player.query" | "npc.query" => HashMap::from([("up_axis".into(), string_value("y"))]),
+        "player.look" => HashMap::from([(
+            "convention".into(),
+            string_value("yaw 0 = +z, 90 = -x; pitch positivo = para baixo; vira a câmera"),
+        )]),
+        "npc.move_to" | "npc.follow" => HashMap::from([("path".into(), string_value("straight"))]),
+        "npc.animation" => HashMap::from([("names".into(), string_value("number"))]),
+        "entity.parameters" => HashMap::from([("writable".into(), list.clone())]),
+        _ => HashMap::new(),
+    };
+    NAMES
+        .iter()
+        .map(|name| Capability {
+            name: (*name).into(),
+            version: 1,
+            params: params(name),
+        })
+        .collect()
+}
+
+fn unix_us() -> i64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_micros() as i64)
+}
+
+pub fn start(dir: &Path, version: &'static str) -> Result<(), String> {
+    let settings = config::resolve(
+        &config::CreateConfig {
+            game: GAME_ID.into(),
+            game_version: String::new(),
+            shim_version: String::new(),
+            instance_id: String::new(),
+            side: None,
+            address: None,
+            config_path: Some(dir.join("modbridge.toml"))
+                .filter(|p| p.is_file())
+                .map(|p| p.display().to_string()),
+            log_path: Some(dir.join("modbridge-darksouls3.log").display().to_string()),
+            capabilities: Vec::new(),
+            hello_extra: HashMap::new(),
+        },
+        std::env::var(config::ENV_ADDRESS).ok(),
+    );
+    let run = move || {
+        if let Err(e) = log::configure(settings.log_path.as_deref(), settings.log_level) {
+            tracing::warn!("sem arquivo de log: {e}");
+        }
+        settings.warnings.iter().for_each(|w| tracing::warn!("{w}"));
+        let id = Identity {
+            game: GAME_ID.into(),
+            game_version: version.into(),
+            shim_version: env!("CARGO_PKG_VERSION").into(),
+            instance_id: format!("{GAME_ID}-{}-{}", std::process::id(), unix_us()),
+            side: Side::Both,
+            process_id: std::process::id(),
+        };
+        let link = Link::start(
+            id,
+            settings.address,
+            settings.enabled,
+            capabilities(),
+            HashMap::new(),
+        );
+        // Um pânico aqui não pode derrubar o jogo.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| publish(&link))).is_err() {
+            pad::release();
+            tracing::error!("a leitura do jogo parou por um erro interno");
+        }
+    };
+    std::thread::Builder::new()
+        .name("modbridge-leitura".into())
+        .spawn(run)
+        .map(drop)
+        .map_err(|e| format!("não criei a thread de leitura: {e}"))
+}
+
+/// Os nomes já lidos, pelo tipo do personagem. Vazio = ainda não lemos a tabela.
+static PEOPLE: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
+
+fn people() -> Option<HashMap<u32, String>> {
+    let texts = objects::get(objects::TEXTS)?;
+    let all = params::people(&ProcessMemory, objects::get(objects::PARAMS)?)?;
+    let mut said: HashMap<u32, Option<String>> = HashMap::new();
+    let named: HashMap<_, _> = all
+        .into_iter()
+        .filter_map(|(kind, name)| {
+            let text = said.entry(name);
+            let text = text.or_insert_with(|| params::person(&ProcessMemory, texts, name));
+            Some((kind, text.clone()?))
+        })
+        .collect();
+    (!named.is_empty()).then_some(named)
+}
+
+pub fn beings() -> Vec<Being> {
+    let world = objects::get(objects::WORLD);
+    let mut all = world.map_or_else(Vec::new, |w| world::read(&ProcessMemory, w));
+    if !all.is_empty() {
+        let mut known = PEOPLE.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.is_none() {
+            *known = people();
+        }
+        for b in all.iter_mut().filter(|b| !b.player) {
+            let name = known.as_ref().and_then(|k| k.get(&b.kind));
+            b.name = name.cloned().unwrap_or_default();
+        }
+    }
+    all
+}
+
+/// O que mudou na partida desde a última vez.
+fn news(story: &mut Story, me: &Being) -> Vec<Event> {
+    let m = &ProcessMemory;
+    let of = |which| objects::get(which).unwrap_or_default();
+    let from = Sources {
+        flags: of(objects::FLAGS),
+        field: of(objects::FIELD),
+        params: of(objects::PARAMS),
+        texts: of(objects::TEXTS),
+    };
+    let mut all = story.deeds(m, from);
+    let who = world::state(me).r#ref;
+    let resting = RESTING.contains(&me.doing);
+    let fire = resting.then(|| world::last_fire(m, objects::get(objects::GAME)?));
+    let here = (fire.flatten())
+        .and_then(|entity| story.fire(m, from.texts, entity))
+        .unwrap_or_else(|| world::place_of(m, objects::get(objects::WORLD), Some(from.texts)));
+    all.extend(story.moved(who.as_ref(), here));
+    all
+}
+
+fn publish(link: &Link) {
+    let mut tracker = Tracker::default();
+    let mut before = Vec::new();
+    let mut orders = Orders::default();
+    let mut story = Story::default();
+    let mut looked = Instant::now();
+    let mut connected = false;
+    loop {
+        let captured_us = unix_us();
+        let beings = beings();
+        let now: Vec<_> = beings.iter().map(world::state).collect();
+        let was = std::mem::replace(&mut connected, link.state() == STATE_CONNECTED);
+        if was && !connected {
+            orders.drop_all();
+        }
+        while let Some(command) = link.poll_command() {
+            if let Some(result) = orders.answer(&command, &beings, &now) {
+                link.send_result(result);
+            }
+        }
+        for result in orders.tick(&beings) {
+            link.send_result(result);
+        }
+        match beings.first() {
+            None => story.leave(),
+            Some(me) if looked.elapsed() >= SLOW => {
+                looked = Instant::now();
+                for event in news(&mut story, me) {
+                    link.emit_event(event);
+                }
+            }
+            Some(_) => {}
+        }
+        if connected {
+            // Entrar numa partida não é "apareceu todo mundo", nem sair é "sumiu todo mundo".
+            if !before.is_empty() && !now.is_empty() {
+                for event in reading::events(&before, &now) {
+                    link.emit_event(event);
+                }
+            }
+            before.clone_from(&now);
+            match tracker.diff(now, link.take_resync()) {
+                Some(mut s) => {
+                    s.captured_us = captured_us;
+                    link.send_snapshot(s);
+                }
+                None => link.state_unchanged(captured_us),
+            }
+        }
+        std::thread::sleep(TICK);
+    }
+}

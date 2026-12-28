@@ -10,12 +10,15 @@ use std::time::{Duration, Instant};
 
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::{HookError, InlineHook};
+use mb_vr::body::{BODY, Part};
 use mb_vr::hands::{HANDS, WORLD, WorldView};
 use mb_vr::head::FOLLOWING;
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{HandInput, InputState};
 use mb_vr_hands::arm::{Body, How, both_hold, follow, follow_free, on_foot};
-use mb_vr_hands::limb::{Bone, Limb, mix, model};
+use mb_vr_hands::gait::{Gait, Ground, Under, step_to};
+use mb_vr_hands::limb::{Bone, Limb, mix, model, put};
+use mb_vr_hands::person::{Person, swivel};
 use mb_vr_hands::skeleton::{Skeleton, TOUCHED};
 use mb_vr_hands::stance::Kept;
 
@@ -45,6 +48,8 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 pub static TORSO: AtomicBool = AtomicBool::new(true);
 /// Com arma, o tronco e os braços ficam na postura de mãos vazias. Falso só para comparar.
 pub static STANCE: AtomicBool = AtomicBool::new(true);
+/// As pernas são nossas, e o quadril segue a cabeça. Falso só para comparar.
+pub static GAIT: AtomicBool = AtomicBool::new(true);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: Mutex<Option<(u64, InlineHook)>> = Mutex::new(None);
 
@@ -100,6 +105,11 @@ struct Free {
     settled: f32,
     /// A postura de mãos vazias, e quanto dela vale agora. `None` = ainda não foi vista.
     kept: Kept<11>,
+    /// O quadril embaixo da cabeça, e os pés.
+    under: Under,
+    gait: Gait,
+    /// Quanto de cada cotovelo visto vale: nada enquanto o jogo tem as mãos.
+    elbows: [f32; 2],
     /// A última câmera e as últimas mãos, e há quantas poses elas não mudam.
     last: Option<(WorldView, InputState)>,
     missed: u32,
@@ -114,6 +124,8 @@ static TOUCHES: AtomicU32 = AtomicU32::new(0);
 static LOOSE: AtomicU64 = AtomicU64::new(0);
 /// Poses em que o braço não chegou ao controle, e a maior falta, em milímetros.
 static SHORT: AtomicU64 = AtomicU64::new(0);
+/// O peso de cada parte da pessoa na última pose, em centésimos: tronco, quadril, cotovelos e pés.
+static SEEN: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 static LACKING: AtomicU32 = AtomicU32::new(0);
 /// O maior recuo do tronco, em milímetros.
 static BACK: AtomicU32 = AtomicU32::new(0);
@@ -141,6 +153,9 @@ impl Free {
             level: 0.0,
             settled: 0.0,
             kept: Kept::new(),
+            under: Under::new(),
+            gait: Gait::new(),
+            elbows: [0.0; 2],
             last: None,
             missed: 0,
             tips: [None; 2],
@@ -201,6 +216,15 @@ pub fn turn_off() -> Result<(), String> {
         .map_err(|e| format!("os braços voltaram ao normal, mas o gancho ficou no lugar: {e}"))
 }
 
+/// O corpo da pessoa na última pose, para o diagnóstico.
+fn body_seen() -> String {
+    let [torso, hips, elbows, feet] = [0, 1, 2, 3].map(|i| SEEN[i].load(Relaxed));
+    if torso + hips + elbows + feet == 0 {
+        return "pelas contas do ModBridge".into();
+    }
+    format!("visto (tronco {torso}%, quadril {hips}%, cotovelos {elbows}%, pés {feet}%)")
+}
+
 pub fn summary() -> String {
     // SAFETY: nunca liberado.
     let (bones, mirror) = unsafe { PLAYER.load(Acquire).as_ref() }
@@ -211,7 +235,7 @@ pub fn summary() -> String {
         .map(|i| PLACES[i])
         .collect();
     format!(
-        "braços: {} poses levadas às mãos ({} de mão livre, {} com o braço curto, faltando até {} cm), tronco recuado até {} cm, {} recusadas, toques já vistos: {}, {} esqueletos do jogador ({bones} ossos), arma na mão {}, {} falhas",
+        "braços: {} poses levadas às mãos ({} de mão livre, {} com o braço curto, faltando até {} cm), tronco recuado até {} cm, {} recusadas, toques já vistos: {}, {} esqueletos do jogador ({bones} ossos), arma na mão {}, corpo da pessoa {}, {} falhas",
         MOVED.load(Relaxed),
         LOOSE.load(Relaxed),
         SHORT.load(Relaxed),
@@ -229,6 +253,7 @@ pub fn summary() -> String {
             (true, true) => "esquerda",
             (true, false) => "esquerda (sem espelhar: faltam ossos)",
         },
+        body_seen(),
         PANICS.load(Relaxed)
     )
 }
@@ -383,6 +408,13 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         }
         on_foot(&view)
     };
+    // O tronco não entra aqui: o corpo dos gestos já gira com ele, e `yaw` vem dali.
+    let seen = BODY.read();
+    let to_body = match free.seat {
+        Some(seat) => seat.conjugate(),
+        None => Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), -yaw),
+    };
+    let person = seen.map(|b| Person::new(&b, &crate::axes(), to_body));
     let (item, fit) = (free.kept.holds(act::item(), dt), act::fit());
     let armed = usize::from(!fit.left_handed);
     // O implante é o próprio braço: cada mão segue o seu controle, como de mãos vazias.
@@ -445,7 +477,8 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
     };
     let on_foot_now = act::spot() == act::Spot::OnFoot;
     let mut move_all = || {
-        let camera = model(pose, parents, skeleton.camera)?.position;
+        let lens = model(pose, parents, skeleton.camera)?;
+        let camera = lens.position;
         let mut limbs = match &torso {
             Some(torso) => torso.limbs(pose, &skeleton.arms),
             None => skeleton.arms.map(|a| Limb::new(pose, a, None)),
@@ -464,13 +497,58 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
             }
         }
         if let Some(torso) = &torso {
-            let eye = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?.eye(&view);
+            let body = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?;
+            let eye = body.eye(&view);
             let arms = &skeleton.arms;
             let room = match act::spot().in_vehicle() {
                 true => person::SEATED,
                 false => person::ROOM,
             };
-            let moved = torso.settle(pose, parents, arms, eye, room, free.settled)?;
+            // Num banco, só os braços da pessoa valem.
+            let person = person.filter(|_| on_foot_now && GAIT.load(Relaxed));
+            let spine = person.map_or(Part::default(), |p| p.spine);
+            let legs = torso.stand_on(pose, parents);
+            let animated = legs.and_then(|(hip, legs)| {
+                let feet = legs.map(|l| model(pose, parents, l[2]));
+                Some(([feet[0]?, feet[1]?], hip))
+            });
+            let ground = Ground {
+                origin: body.outside(Vec3::new(0.0, 0.0, 0.0)),
+                turn,
+            };
+            let ours = on_foot_now && GAIT.load(Relaxed);
+            if on_foot_now {
+                let by = match ours {
+                    true => {
+                        let need = torso.need(pose, parents, eye, room)?;
+                        let by = free.under.step(need, camera.z - eye.z, &ground, dt);
+                        let (neck, hip) = torso.ends(pose, parents)?;
+                        person.map_or(by, |p| p.hip(by, need, hip, neck))
+                    }
+                    false => free.under.rest(dt, &ground),
+                };
+                torso.carry(pose, parents, by * free.settled)?;
+                // Os olhos não vão com o quadril: é deles que se conta o lugar das mãos.
+                if torso.touched().any(|b| b == skeleton.camera) {
+                    put(pose, parents, skeleton.camera, lens)?;
+                }
+            }
+            let moved = torso.settle_as(pose, parents, arms, (eye, room), spine, free.settled)?;
+            if let (Some(animated), Some((hip, legs))) = (animated, torso.stand_on(pose, parents)) {
+                let walks = ours && act::grounded();
+                let steps = person.and_then(|p| p.steps(animated.1.z));
+                let feet = (free.gait).step_as(&ground, hip, animated, steps, walks, dt);
+                if let Some((feet, weight)) = feet {
+                    let weight = weight * free.settled;
+                    for (i, (leg, foot)) in legs.into_iter().zip(feet).enumerate() {
+                        step_to(pose, parents, leg, foot, weight)?;
+                        if let Some(p) = &person {
+                            let sure = p.knees[i].weight * free.gait.seen() * weight;
+                            swivel(pose, parents, leg, p.knees[i].value, sure)?;
+                        }
+                    }
+                }
+            }
             BACK.fetch_max((moved * 1000.0) as u32, Relaxed);
         }
         if weapon {
@@ -515,12 +593,31 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
                 });
             }
         }
+        for h in [0, 1] {
+            // Na recarga e ao volante a pose do braço é do jogo.
+            let ours = !act::busy() && !steering[h];
+            let to = if ours { 1.0 } else { 0.0 };
+            free.elbows[h] += (to - free.elbows[h]).clamp(-dt / LEVEL, dt / LEVEL);
+            let held = weapon && (h == armed || helping);
+            let follow = if held { 1.0 } else { drawn[h].follow };
+            if let Some(elbow) = person.map(|p| p.elbows[h]) {
+                let sure = elbow.weight * follow * free.elbows[h];
+                swivel(pose, parents, skeleton.arms[h], elbow.value, sure)?;
+            }
+        }
         turn_all(pose)
     };
     if move_all().is_none() {
         REFUSED.fetch_add(1, Relaxed);
         undo.restore();
         return None;
+    }
+    let weights = seen.map_or([0.0; 4], |b| {
+        let elbows = b.elbows[0].weight.max(b.elbows[1].weight);
+        [b.torso.weight, b.spine.weight, elbows, free.gait.seen()]
+    });
+    for (to, weight) in SEEN.iter().zip(weights) {
+        to.store((weight * 100.0) as u32, Relaxed);
     }
     MOVED.fetch_add(1, Relaxed);
     Some(undo)
@@ -598,7 +695,211 @@ fn player(rig: *const u8, names: &[u64], parents: &[i16]) -> Option<Known> {
 
 #[cfg(test)]
 mod tests {
+    use mb_vr::body;
+    use mb_vr::head::SLOT;
+    use mb_vr::runtime::Grip;
+    use mb_vr_hands::skeleton::name;
+
     use super::*;
+
+    /// Um corpo inteiro em pé, com dedos, na pose animada do jogo.
+    struct Model {
+        names: Vec<u64>,
+        parents: Vec<i16>,
+        bones: Vec<Bone>,
+        rest: Vec<Bone>,
+    }
+
+    impl Model {
+        fn add(&mut self, bone: &str, parent: i16, at: [f32; 3]) -> i16 {
+            self.names.push(name(bone));
+            self.parents.push(parent);
+            let there = Pose::new(Vec3::new(at[0], at[1], at[2]), Quat::IDENTITY);
+            let zero = Bone {
+                position: [0.0, 0.0, 0.0, 1.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 4],
+            };
+            self.bones.push(zero);
+            let new = self.bones.len() - 1;
+            put(&mut self.bones, &self.parents, new, there).unwrap();
+            self.rest.push(Bone {
+                position: [at[0], at[1], at[2], 1.0],
+                ..zero
+            });
+            new as i16
+        }
+
+        fn new() -> Self {
+            let mut m = Self {
+                names: Vec::new(),
+                parents: Vec::new(),
+                bones: Vec::new(),
+                rest: Vec::new(),
+            };
+            let hips = m.add("Hips", -1, [0.0, -0.1, 1.0]);
+            let mut last = hips;
+            for (i, bone) in ["Spine", "Spine1", "Spine2", "Spine3", "Neck"]
+                .into_iter()
+                .enumerate()
+            {
+                last = m.add(bone, last, [0.0, -0.1, 1.1 + 0.1 * i as f32]);
+            }
+            let chest = last - 1;
+            m.add("Torso_fppCamera_Aim_JNT", chest, [0.0, 0.05, 1.65]);
+            for (side, x) in [("Left", -1.0f32), ("Right", 1.0)] {
+                let bone = |b: &str| format!("{side}{b}");
+                let leg = m.add(&bone("UpLeg"), hips, [0.1 * x, -0.1, 0.95]);
+                let leg = m.add(&bone("Leg"), leg, [0.1 * x, -0.07, 0.52]);
+                m.add(&bone("Foot"), leg, [0.1 * x, -0.1, 0.1]);
+                let arm = m.add(&bone("Shoulder"), chest, [0.05 * x, -0.1, 1.45]);
+                let arm = m.add(&bone("Arm"), arm, [0.18 * x, -0.1, 1.45]);
+                let arm = m.add(&bone("ForeArm"), arm, [0.2 * x, -0.1, 1.17]);
+                let hand = m.add(&bone("Hand"), arm, [0.2 * x, 0.16, 1.2]);
+                m.add(&format!("Weapon{side}"), hand, [0.2 * x, 0.2, 1.2]);
+                // As palmas para dentro: o indicador em cima.
+                let mut thumb = hand;
+                for (i, b) in ["InHandThumb", "HandThumb1", "HandThumb2"]
+                    .iter()
+                    .enumerate()
+                {
+                    let ahead = 0.19 + 0.03 * i as f32;
+                    thumb = m.add(&bone(b), thumb, [0.17 * x, ahead, 1.24]);
+                }
+                for (f, finger) in ["Index", "Middle", "Ring", "Pinky"].iter().enumerate() {
+                    let up = 1.23 - 0.02 * f as f32;
+                    let mut last =
+                        m.add(&bone(&format!("InHand{finger}")), hand, [0.2 * x, 0.2, up]);
+                    for joint in 1..=3 {
+                        let ahead = 0.22 + 0.03 * joint as f32;
+                        last = m.add(
+                            &bone(&format!("Hand{finger}{joint}")),
+                            last,
+                            [0.2 * x, ahead, up],
+                        );
+                    }
+                }
+            }
+            m
+        }
+
+        fn at(&self, bones: &[Bone], bone: &str) -> Vec3 {
+            let i = self.names.iter().position(|n| *n == name(bone)).unwrap();
+            model(bones, &self.parents, i).unwrap().position
+        }
+
+        /// Tantos quadros do jogo, cada um com a mesma animação. Devolve a pose que o jogo copiaria.
+        fn play(&self, seen: Option<body::Body>, frames: u32) -> Vec<Bone> {
+            let mut out = Vec::new();
+            for _ in 0..frames {
+                std::thread::sleep(Duration::from_millis(5));
+                let hand = |x: f32| {
+                    let pose = Pose::new(Vec3::new(x, -0.4, -0.35), Quat::IDENTITY);
+                    HandInput {
+                        grip: Some(Grip {
+                            pose,
+                            ..Default::default()
+                        }),
+                        aim: Some(pose),
+                        ..Default::default()
+                    }
+                };
+                HANDS.publish(Some(InputState {
+                    hands: [hand(-0.25), hand(0.25)],
+                }));
+                let eyes = Vec3::new(100.0, 50.0, 11.65);
+                WORLD.publish(Some(WorldView {
+                    camera: Pose::new(eyes, Quat::IDENTITY),
+                    aim: Quat::IDENTITY,
+                    head: Pose::IDENTITY,
+                }));
+                SLOT.publish(Some(Pose::IDENTITY));
+                FOLLOWING.publish(Some(1.5));
+                BODY.publish(seen);
+                let mut bones = self.bones.clone();
+                let (mut rig, mut graph, mut pose) = ([0u64; 32], [0u64; 32], [0u64; 32]);
+                let address = |p: *const u8| p.expose_provenance() as u64;
+                rig[PARENTS / 8] = address(self.parents.as_ptr().cast());
+                rig[NAMES / 8] = address(self.names.as_ptr().cast());
+                rig[COUNT / 8] = (self.names.len() as u64) << 32;
+                rig[REST / 8] = address(self.rest.as_ptr().cast());
+                rig[REST_COUNT / 8] = (self.rest.len() as u64) << 32;
+                graph[RIG / 8] = address(rig.as_ptr().cast());
+                pose[BONES / 8] = address(bones.as_mut_ptr().cast());
+                let undo = arms(graph.as_mut_ptr().cast(), pose.as_mut_ptr().cast());
+                let undo = undo.expect("a pose foi recusada");
+                out = bones.clone();
+                undo.restore();
+                assert_eq!(bones, self.bones, "a animação não voltou");
+            }
+            out
+        }
+    }
+
+    /// O corpo da pessoa chega ao personagem, sem tirar as mãos do lugar, e sai quando ninguém mais o vê.
+    #[test]
+    fn the_persons_body_reaches_the_character() {
+        act::set_spot(act::Spot::OnFoot);
+        act::set_item(Item::Empty);
+        act::set_grounded(true);
+        let m = Model::new();
+        let ours = m.play(None, 120);
+        let sure = |x, y, z| Part {
+            value: Vec3::new(x, y, z),
+            weight: 1.0,
+        };
+        let side = 0.8f32.sqrt();
+        let seen = body::Body {
+            torso: sure(0.0, 0.0, -1.0),
+            // Curvada: o quadril para trás do pescoço.
+            spine: sure(0.0, -0.45, 0.25),
+            elbows: [sure(-side, 0.45, 0.0), Part::default()],
+            feet: [sure(-0.1, 0.0, 0.0), sure(0.12, 0.25, -0.3)],
+            knees: [Part::default(); 2],
+            toes: [Part::default(); 2],
+            leg: 0.9,
+        };
+        let theirs = m.play(Some(seen), 120);
+        let went = |bones: &[Bone], bone: &str| m.at(bones, bone) - m.at(&ours, bone);
+        assert!(
+            went(&theirs, "Hips").y < -0.1,
+            "{:?}",
+            went(&theirs, "Hips")
+        );
+        assert!(went(&theirs, "RightFoot").z > 0.15);
+        assert!(went(&theirs, "LeftFoot").z.abs() < 0.02);
+        assert!(
+            went(&theirs, "LeftForeArm").x < -0.05,
+            "{:?}",
+            went(&theirs, "LeftForeArm")
+        );
+        for hand in ["LeftHand", "RightHand"] {
+            assert!(
+                went(&theirs, hand).length() < 0.02,
+                "{hand}: {:?}",
+                went(&theirs, hand)
+            );
+        }
+        assert!(summary().contains("pés 100%"), "{}", summary());
+
+        // Andando pelo analógico o jogo não está mais no chão dos pés da pessoa: ver `gait`. Aqui, ninguém mais a vê.
+        let back = m.play(None, 160);
+        for bone in [
+            "Hips",
+            "Neck",
+            "LeftForeArm",
+            "LeftHand",
+            "LeftFoot",
+            "RightFoot",
+        ] {
+            assert!(
+                went(&back, bone).length() < 0.1,
+                "{bone}: {:?}",
+                went(&back, bone)
+            );
+        }
+        assert!(summary().contains("pelas contas do ModBridge"));
+    }
 
     #[test]
     fn a_hitch_keeps_the_last_view_and_a_real_stop_does_not() {

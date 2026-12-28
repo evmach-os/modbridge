@@ -10,6 +10,7 @@
 //! | [`control`] | liga e desliga, pelos atalhos ou pelo arquivo |
 //! | [`hotkeys`] | F8 + T, F8 + V e F8 |
 //! | [`session`] | a thread de VR, no ritmo do headset |
+//! | `monitor` | sem headset: a baixa latência e os quadros gerados no monitor |
 //! | [`hooks`] | ganchos do DXGI e do D3D12 |
 //! | [`capture`] | cópia da imagem do jogo no `Present` |
 //! | [`color`], [`painter`] | conversão de cor e desenho na imagem do headset |
@@ -40,6 +41,8 @@ mod comfort;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod control;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod flat;
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod gpu;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod halfway;
@@ -50,9 +53,16 @@ pub mod hotkeys;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod keep;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod layer;
+pub mod lost;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod monitor;
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod news;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod one_eye;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod over;
 pub mod pace;
 #[cfg(windows)]
 mod painter;
@@ -78,6 +88,10 @@ pub mod two_eyes;
 pub mod whole;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod window;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use gpu::wait;
+#[cfg(windows)]
+pub use window::Window;
 
 pub mod wrist;
 

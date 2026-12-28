@@ -7,7 +7,10 @@
 //! próprios.
 //!
 //! - [`pattern_scan`]: busca por assinaturas;
+//! - [`classes`]: classes e objetos únicos de um jogo em C++, pelo nome;
 //! - [`hooks`]: gancho inline e de tabela virtual (Windows x86-64);
+//! - [`memory`]: leitura da memória do jogo que nunca o derruba;
+//! - [`offline`]: o jogo só fala com o próprio computador;
 //! - [`reloc`]: cópia do começo de uma função para outro endereço;
 //! - [`pe`]: exports, imports e versão de um executável ou DLL;
 //! - [`proxy`]: dados da proxy DLL e aviso de proxies de outros mods;
@@ -15,9 +18,13 @@
 //!
 //! Nada aqui conhece um jogo específico.
 
+pub mod classes;
 #[cfg(windows)]
 pub mod filelog;
 pub mod hooks;
+pub mod memory;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod offline;
 pub mod pattern_scan;
 pub mod pe;
 pub mod proxy;

@@ -234,6 +234,17 @@ pub(crate) fn set_yaw(yaw: f32) {
     YAW.store(yaw.to_bits(), Relaxed);
 }
 
+static GROUNDED: AtomicBool = AtomicBool::new(false);
+
+/// Com os pés no chão, andando ou parado.
+pub(crate) fn grounded() -> bool {
+    GROUNDED.load(Relaxed)
+}
+
+pub(crate) fn set_grounded(on: bool) {
+    GROUNDED.store(on, Relaxed);
+}
+
 pub(crate) fn seat() -> Option<Quat> {
     *SEAT.lock().unwrap_or_else(PoisonError::into_inner)
 }

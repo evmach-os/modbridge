@@ -5,7 +5,7 @@
 //!  gpu(device) ──┴─► begin, a cada quadro ─► before_present / after_present
 //! ```
 
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,9 @@ use crate::{Gpu, Mode};
 
 /// Sem quadros por este tempo, outro pode ter mudado o driver: o modo é pedido de novo.
 const AGAIN: Duration = Duration::from_millis(250);
+
+/// Depois deste tanto de quadros pedindo, o driver que ainda diz "desligado" não vai ligar.
+const ENOUGH: u32 = 90;
 
 /// Onde o quadro começa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,8 @@ struct Ready {
     kind: Kind,
     /// O último modo pedido ao driver, e quando foi o último quadro.
     applied: Mutex<(Option<Mode>, Option<Instant>)>,
+    /// Quadros desde que ele foi ligado, até [`ENOUGH`].
+    tried: AtomicU32,
 }
 
 #[derive(Default)]
@@ -86,11 +91,13 @@ impl Ready {
         let ready = kind.map(|kind| Self {
             kind,
             applied: Mutex::default(),
+            tried: AtomicU32::new(0),
         });
         (ready, why)
     }
 
-    fn begin(&self, mode: Mode) {
+    /// `false` = o driver aceitou o pedido e não o cumpre.
+    fn begin(&self, mode: Mode) -> bool {
         match &self.kind {
             Kind::Own(own) => own.begin(mode != Mode::Off),
             Kind::Driver(driver) => {
@@ -102,8 +109,18 @@ impl Ready {
                 }
                 drop(applied);
                 let _ = driver.sleep();
+                return mode == Mode::Off || self.keeps_word(|| driver.is_on().unwrap_or(true));
             }
         }
+        true
+    }
+
+    /// Pergunta uma vez só, depois de [`ENOUGH`] quadros: logo no começo ele ainda pode estar ligando.
+    fn keeps_word(&self, is_on: impl FnOnce() -> bool) -> bool {
+        if self.tried.load(Relaxed) >= ENOUGH {
+            return true;
+        }
+        self.tried.fetch_add(1, Relaxed) + 1 < ENOUGH || is_on()
     }
 
     /// Deixa o driver desligado, como num jogo sem Reflex. A espera própria volta a contar do zero.
@@ -173,12 +190,30 @@ fn current(place: Option<Place>) -> Option<(Arc<Ready>, Mode)> {
     Some((s.ready.clone()?, mode))
 }
 
+/// Troca o driver que não cumpre pela espera própria.
+fn use_own_instead(refused: &Arc<Ready>) {
+    let mut s = state();
+    if !s.ready.as_ref().is_some_and(|r| Arc::ptr_eq(r, refused)) {
+        return;
+    }
+    refused.leave();
+    let Some(gpu) = &s.gpu else { return };
+    let (ready, _) = Ready::open(gpu, false);
+    s.not_driver = Some("ele aceita o pedido e continua desligado".into());
+    match ready {
+        Ok(r) => s.ready = Some(Arc::new(r)),
+        Err(e) => (s.ready, s.failed) = (None, Some(e)),
+    }
+}
+
 fn start(place: Place) -> u64 {
     let frame = FRAME.fetch_add(1, AcqRel) + 1;
     // Fora da trava: a espera é longa, e o `Present` anda em outra thread.
     if let Some((ready, mode)) = current(Some(place)) {
         let from = Instant::now();
-        ready.begin(mode);
+        if !ready.begin(mode) {
+            use_own_instead(&ready);
+        }
         WAITED_US.fetch_add(from.elapsed().as_micros() as u64, Relaxed);
         WAITS.fetch_add(1, Relaxed);
     }
@@ -252,4 +287,61 @@ pub fn summary() -> String {
         "baixa latência do mod: {mode:?}, {kind}; {n} esperas de {:.2} ms em média",
         us as f64 / 1e3 / n.max(1) as f64
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::*;
+
+    use super::*;
+
+    /// A placa simulada pelo Windows: não é da NVIDIA.
+    fn simulated() -> Gpu {
+        let mut device = None;
+        // SAFETY: saída viva durante a chamada.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        Gpu::D3d11(device.unwrap())
+    }
+
+    #[test]
+    fn the_driver_is_asked_once_after_enough_frames() {
+        let ready = Ready::open(&simulated(), false).0.unwrap();
+        for _ in 1..ENOUGH {
+            assert!(ready.keeps_word(|| panic!("cedo demais")));
+        }
+        assert!(!ready.keeps_word(|| false));
+        assert!(ready.keeps_word(|| panic!("já perguntou")));
+    }
+
+    #[test]
+    fn a_driver_that_does_not_keep_its_word_gives_place_to_our_wait() {
+        choose(Some((Mode::On, Place::Game)));
+        gpu(Some(simulated()));
+        let (first, _) = current(None).unwrap();
+        use_own_instead(&first);
+        let (second, _) = current(None).unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(matches!(second.kind, Kind::Own(_)));
+        assert!(state().not_driver.is_some());
+        // Um aviso atrasado, do que já saiu, não troca de novo.
+        use_own_instead(&first);
+        assert!(Arc::ptr_eq(&second, &current(None).unwrap().0));
+        choose(None);
+        gpu(None);
+    }
 }

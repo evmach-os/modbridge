@@ -48,16 +48,24 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// O tamanho da imagem do jogo para uma saída de `output`.
-    pub fn input(self, output: [u32; 2]) -> [u32; 2] {
-        let scale = match self {
+    fn scale(self) -> f64 {
+        match self {
             Self::Dlaa => 1.0,
             Self::Quality => 2.0 / 3.0,
             Self::Balanced => 0.58,
             Self::Performance => 0.5,
             Self::Ultra => 1.0 / 3.0,
-        };
-        output.map(|v| ((f64::from(v) * scale).round() as u32).max(1))
+        }
+    }
+
+    /// O tamanho da imagem do jogo para uma saída de `output`.
+    pub fn input(self, output: [u32; 2]) -> [u32; 2] {
+        output.map(|v| ((f64::from(v) * self.scale()).round() as u32).max(1))
+    }
+
+    /// O tamanho da saída para um jogo que desenha em `input`.
+    pub fn output(self, input: [u32; 2]) -> [u32; 2] {
+        input.map(|v| (f64::from(v) / self.scale()).round() as u32)
     }
 
     fn value(self) -> i32 {

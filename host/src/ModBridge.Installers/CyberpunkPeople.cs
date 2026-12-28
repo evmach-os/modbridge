@@ -32,7 +32,7 @@ internal sealed class CyberpunkPeople
     public bool OwnFolder { get; set; }
 
     /// <summary>Os pacotes.</summary>
-    public List<CyberpunkManifest.Entry> Files { get; set; } = [];
+    public List<DllManifest.Entry> Files { get; set; } = [];
 
     /// <summary>Monta um pacote: ferramenta, jogo, nome, modelo e destino. Nulo = certo; senão, o motivo.</summary>
     public delegate string? Builder(string tool, string game, string who, string model, string output);
@@ -68,7 +68,7 @@ internal sealed class CyberpunkPeople
 
     private void Save(string game)
     {
-        var temp = Note(game) + CyberpunkManifest.TempSuffix;
+        var temp = Note(game) + DllManifest.TempSuffix;
         File.WriteAllText(temp, JsonSerializer.Serialize(this, s_json));
         File.Move(temp, Note(game), overwrite: true);
     }
@@ -79,7 +79,7 @@ internal sealed class CyberpunkPeople
         foreach (var path in Models(payload).Prepend(Path.Combine(Source(payload), Tool)))
         {
             var file = new FileInfo(path);
-            text.Append('|').Append(file.Name).Append(s_hashes.GetOrAdd((path, file.Length, file.LastWriteTimeUtc), k => CyberpunkManifest.Hash(k.Path)));
+            text.Append('|').Append(file.Name).Append(s_hashes.GetOrAdd((path, file.Length, file.LastWriteTimeUtc), k => DllManifest.Hash(k.Path)));
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
@@ -128,23 +128,23 @@ internal sealed class CyberpunkPeople
                 var who = Path.GetFileNameWithoutExtension(model).ToLowerInvariant();
                 var path = Path.Combine(folder, Archive(who));
                 var old = next.Files.Find(f => string.Equals(f.Name, Archive(who), StringComparison.OrdinalIgnoreCase));
-                if (File.Exists(path) && old?.Owns(CyberpunkManifest.Hash(path)) != true)
+                if (File.Exists(path) && old?.Owns(DllManifest.Hash(path)) != true)
                 {
                     throw new IOException($"{Archive(who)} já existe e não é o que montamos.");
                 }
 
                 // Sem o final .archive o jogo não abre a cópia pela metade.
-                var temp = path + CyberpunkManifest.TempSuffix;
+                var temp = path + DllManifest.TempSuffix;
                 if ((build ?? Run)(Path.Combine(Source(payload), Tool), game, who, model, temp) is { } why)
                 {
                     File.Delete(temp);
                     throw new IOException(why);
                 }
 
-                var entry = new CyberpunkManifest.Entry
+                var entry = new DllManifest.Entry
                 {
                     Name = Archive(who),
-                    Sha256 = CyberpunkManifest.Hash(temp),
+                    Sha256 = DllManifest.Hash(temp),
                     Older = old is null ? [] : [old.Sha256, .. old.Older],
                 };
                 next.Files.RemoveAll(f => f == old);
@@ -177,8 +177,8 @@ internal sealed class CyberpunkPeople
         foreach (var file in saved.Files)
         {
             var path = Path.Combine(folder, file.Name);
-            File.Delete(path + CyberpunkManifest.TempSuffix);
-            if (File.Exists(path) && file.Owns(CyberpunkManifest.Hash(path)))
+            File.Delete(path + DllManifest.TempSuffix);
+            if (File.Exists(path) && file.Owns(DllManifest.Hash(path)))
             {
                 File.Delete(path);
             }

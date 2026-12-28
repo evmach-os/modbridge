@@ -1084,6 +1084,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-adapter-darksouls3"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "mb-core",
+ "mb-proto",
+]
+
+[[package]]
 name = "mb-adapter-minecraft"
 version = "0.0.0"
 dependencies = [
@@ -1308,6 +1317,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-d3d11"
+version = "0.0.0"
+dependencies = [
+ "mb-dlss",
+ "mb-latency",
+ "mb-loader",
+ "mb-vr",
+ "mb-vr-d3d12",
+ "windows",
+]
+
+[[package]]
+name = "mb-darksouls3-dll"
+version = "0.0.0"
+dependencies = [
+ "mb-d3d11",
+ "mb-dlss",
+ "mb-latency",
+ "mb-loader",
+ "mb-shim",
+ "mb-vr",
+ "mb-vr-d3d12",
+ "tracing",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "mb-dlss"
 version = "0.0.0"
 dependencies = [
@@ -1498,6 +1534,7 @@ dependencies = [
  "toml",
  "tracing",
  "windows",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -1634,6 +1671,7 @@ dependencies = [
  "hyper-util",
  "mb-adapter-bg3",
  "mb-adapter-cyberpunk",
+ "mb-adapter-darksouls3",
  "mb-adapter-minecraft",
  "mb-adapter-mock",
  "mb-adapter-skyrim",

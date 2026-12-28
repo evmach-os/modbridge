@@ -13,12 +13,12 @@ use windows::core::Result;
 use crate::gpu;
 
 /// Linhas copiadas de cada lugar.
-const LINES: u32 = 24;
+const LINES: u32 = 48;
 /// Colunas em que cada linha é dividida.
 const COLUMNS: usize = 16;
 /// Um aviso ocupa pelo menos isto.
 const WIDE: u32 = 6;
-const TALL: u32 = 4;
+const TALL: u32 = 8;
 const EVERY: Duration = Duration::from_millis(100);
 /// O alfa que conta como desenhado, de 0 a 255.
 const DRAWN: u8 = 90;
@@ -31,11 +31,17 @@ const PITCH: u32 = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
 pub(crate) type Area = [f32; 4];
 pub(crate) const WHOLE: Area = [0.0, 0.0, 1.0, 1.0];
 
+/// Num lugar maior que isto, só alguns pontos de cada linha são lidos.
+const POINTS: usize = 1100;
+
 /// O que há num lugar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Found {
     pub(crate) notice: bool,
     pub(crate) covered: bool,
+    /// Até onde ele tem algo, de cima para baixo, e onde isso começa, da esquerda: de 0 a 1. Vazio = 0 e 1.
+    pub(crate) end: f32,
+    pub(crate) start: f32,
 }
 
 struct Asked {
@@ -46,10 +52,29 @@ struct Asked {
     done: u64,
 }
 
+impl Asked {
+    /// Só depois de a placa terminar.
+    fn read(&self) -> Result<Vec<Found>> {
+        let mut data = std::ptr::null_mut();
+        // SAFETY: a placa terminou de escrever; as áreas cabem no buffer, e o ponteiro só vale até o `Unmap`.
+        unsafe {
+            self.buffer.Map(0, None, Some(&mut data))?;
+            let size = self.buffer.GetDesc().Width as usize;
+            let all = std::slice::from_raw_parts(data.cast::<u8>(), size);
+            let areas = self.areas.iter();
+            let seen = areas.map(|a| found(&all[a.0..], a.1, a.2)).collect();
+            self.buffer.Unmap(0, Some(&D3D12_RANGE::default()));
+            Ok(seen)
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct News {
     pub(crate) areas: Vec<Area>,
     asked: Option<Asked>,
+    /// O buffer da última resposta, para a próxima. Criar um por pergunta custa caro no meio do jogo.
+    spare: Option<ID3D12Resource>,
     /// A última resposta, na ordem de `areas`.
     seen: Option<Vec<Found>>,
     last: Option<Instant>,
@@ -105,7 +130,13 @@ impl News {
                 (start as usize, row as usize, b[2] as usize)
             })
             .collect();
-        let buffer = readback(device, u64::from(size))?;
+        let size = u64::from(size);
+        // SAFETY: buffer vivo.
+        let fits = |b: &ID3D12Resource| unsafe { b.GetDesc() }.Width >= size;
+        let buffer = match self.spare.take().filter(fits) {
+            Some(buffer) => buffer,
+            None => readback(device, size)?,
+        };
         for ([x, y, w, h], (start, row, _)) in boxes.iter().zip(&areas) {
             let to = D3D12_TEXTURE_COPY_LOCATION {
                 Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
@@ -155,22 +186,11 @@ impl News {
         let Some(asked) = self.asked.take_if(|a| reached >= a.done) else {
             return Ok(());
         };
-        // Pedido de outros lugares.
-        if self.last != Some(asked.at) {
-            return Ok(());
+        // Senão, o pedido era de outros lugares.
+        if self.last == Some(asked.at) {
+            self.seen = Some(asked.read()?);
         }
-        let mut data = std::ptr::null_mut();
-        // SAFETY: a placa terminou de escrever; o buffer tem o tamanho das áreas, e o ponteiro só vale até o `Unmap`.
-        unsafe {
-            asked.buffer.Map(0, None, Some(&mut data))?;
-            let all = std::slice::from_raw_parts(
-                data.cast::<u8>(),
-                asked.buffer.GetDesc().Width as usize,
-            );
-            let areas = asked.areas.iter();
-            self.seen = Some(areas.map(|a| found(&all[a.0..], a.1, a.2)).collect());
-            asked.buffer.Unmap(0, Some(&D3D12_RANGE::default()));
-        }
+        self.spare = Some(asked.buffer);
         Ok(())
     }
 
@@ -195,19 +215,29 @@ fn pixels([x, y, w, h]: Area, width: u32, height: u32) -> [u32; 4] {
 
 /// Um aviso é largo e tem várias linhas.
 fn found(data: &[u8], row: usize, width: usize) -> Found {
-    let (mut columns, mut lines, mut dimmed) = (0u32, 0, 0);
-    for line in data.chunks(row).take(LINES as usize) {
-        let points = line[..width * 4].as_chunks::<4>().0.iter().enumerate();
-        let drawn = points.filter(|(_, p)| p[3] > DRAWN);
-        let found = drawn.fold(0u32, |all, (x, _)| all | 1 << (x * COLUMNS / width));
-        columns |= found;
-        let line = line[..width * 4].as_chunks::<4>().0;
-        dimmed += line.iter().filter(|p| p[3] > DIMMED).count();
-        lines += u32::from(found.count_ones() > 1);
+    let step = width.div_ceil(POINTS);
+    let (mut columns, mut lines, mut dimmed, mut read) = (0u32, 0, 0, 0);
+    let (mut first, mut end) = (width, 0);
+    for (y, line) in data.chunks(row).take(LINES as usize).enumerate() {
+        let points = line[..width * 4].as_chunks::<4>().0;
+        let mut here = 0u32;
+        for (x, p) in points.iter().enumerate().step_by(step) {
+            read += 1;
+            dimmed += usize::from(p[3] > DIMMED);
+            if p[3] > DRAWN {
+                here |= 1 << (x * COLUMNS / width);
+                first = first.min(x);
+                end = y + 1;
+            }
+        }
+        columns |= here;
+        lines += u32::from(here.count_ones() > 1);
     }
     Found {
         notice: columns.count_ones() >= WIDE && lines >= TALL,
-        covered: dimmed as f32 > COVERED * (width * LINES as usize) as f32,
+        covered: dimmed as f32 > COVERED * read as f32,
+        end: end as f32 / LINES as f32,
+        start: first as f32 / width as f32,
     }
 }
 
@@ -276,6 +306,14 @@ mod tests {
         assert!(seen(|x, y| y % 5 < 2 && x % 3 == 0 && x < 110), "texto");
         assert!(!seen(|x, y| x.abs_diff(70) < 14 && y > 5), "marcador");
         assert!(!seen(|_, y| y == 7), "um risco");
+    }
+
+    #[test]
+    fn it_says_where_the_drawing_starts_and_ends() {
+        let part = look(0, |x, y| x >= 40 && y < 12);
+        assert_eq!((part.start, part.end), (0.25, 0.25));
+        let empty = look(0, |_, _| false);
+        assert_eq!((empty.start, empty.end), (1.0, 0.0));
     }
 
     #[test]

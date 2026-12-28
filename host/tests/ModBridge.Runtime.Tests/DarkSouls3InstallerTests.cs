@@ -1,0 +1,229 @@
+using System.Diagnostics;
+using ModBridge.Installers;
+using Xunit;
+
+namespace ModBridge.Runtime.Tests;
+
+/// <summary>Dark Souls III contra pastas falsas. Nada toca o jogo, a Steam ou os dados de verdade.</summary>
+public sealed class DarkSouls3InstallerTests : IDisposable
+{
+    private readonly string _root = TestUtil.NewTempDirectory("darksouls3");
+    private readonly string _common;
+    private readonly string _game;
+    private readonly string _payload;
+    private readonly List<ProcessStartInfo> _started = [];
+    private DateTime? _running;
+    private Action<string, string>? _mover;
+
+    public DarkSouls3InstallerTests()
+    {
+        _common = Path.Combine(_root, "Steam", "steamapps", "common");
+        _game = Path.Combine(_common, "DARK SOULS III");
+        _payload = Path.Combine(_root, "dist");
+        Game("1.15.2.0");
+        Pack("v1");
+    }
+
+    private string Bin => Path.Combine(_game, "Game");
+
+    private string Proxy => Path.Combine(Bin, "dinput8.dll");
+
+    private string Mod => Path.Combine(Bin, "modbridge_darksouls3.dll");
+
+    private string Data => Path.Combine(_root, "LocalAppData", "ModBridge", "darksouls3");
+
+    public void Dispose() => TestUtil.TryDelete(_root);
+
+    private DarkSouls3Installer New() => new(new DarkSouls3InstallerOptions
+    {
+        SteamDirectoryLocator = () => Path.Combine(_root, "Steam"),
+        FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,
+        BundledPayloadLocator = () => _payload,
+        LocalAppDataDirectory = Path.Combine(_root, "LocalAppData"),
+        GameStartedAt = _ => _running,
+        ProcessStarter = _started.Add,
+        FileMover = _mover,
+    });
+
+    private static void Write(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    private void Game(string version) => Write(Path.Combine(Bin, "DarkSoulsIII.exe"), version);
+
+    private void Pack(string version)
+    {
+        Write(Path.Combine(_payload, "Game", "dinput8.dll"), "proxy " + version);
+        Write(Path.Combine(_payload, "Game", "modbridge_darksouls3.dll"), "mod " + version);
+    }
+
+    private Task<InstallResult> Install() => New().InstallAsync(new GameInstallTarget("game", "x", Bin, null), _payload, TestUtil.Ct);
+
+    private Task<InstallResult> Uninstall() => New().UninstallAsync(new GameInstallTarget("game", "x", Bin, null), TestUtil.Ct);
+
+    private void AssertClean(params string[] others) =>
+        Assert.Equal(new[] { "DarkSoulsIII.exe" }.Concat(others).Order(), Directory.EnumerateFiles(Bin).Select(f => Path.GetFileName(f)!).Order());
+
+    [Fact]
+    public async Task Install_WarnsAboutOnline_AndRemoveLeavesTheFolderAsItWas()
+    {
+        var before = New().Detect();
+        Assert.Equal(InstallState.GameFound, before.State);
+        Assert.Contains("offline", before.Message);
+        Assert.Contains("banir", before.Message);
+
+        var result = await Install();
+
+        Assert.True(result.Success, result.Message);
+        Assert.Contains("offline", result.Message);
+        Assert.Equal("proxy v1", File.ReadAllText(Proxy));
+        Assert.Equal("mod v1", File.ReadAllText(Mod));
+        Assert.Equal(InstallState.Installed, New().Detect().State);
+
+        Assert.True((await Uninstall()).Success);
+        AssertClean();
+    }
+
+    [Fact]
+    public async Task AnotherModsDll_StopsTheInstall_AndStays()
+    {
+        Write(Proxy, "Mod Engine");
+
+        var status = New().Detect();
+        var result = await Install();
+        await Uninstall();
+
+        Assert.Empty(status.Targets);
+        Assert.Contains("Mod Engine", status.Message);
+        Assert.False(result.Success);
+        Assert.Equal("Mod Engine", File.ReadAllText(Proxy));
+        AssertClean("dinput8.dll");
+    }
+
+    [Fact]
+    public async Task Remove_NeverSaysOnlineIsSafe_WhenSomethingStayed()
+    {
+        Assert.True((await Install()).Success);
+        File.WriteAllText(Proxy, "trocada por outro mod");
+
+        var result = await Uninstall();
+
+        Assert.False(result.Success);
+        Assert.Contains("dinput8.dll", result.Message);
+        Assert.True(File.Exists(Proxy));
+    }
+
+    [Fact]
+    public async Task OtherVersions_AreRefused()
+    {
+        Game("1.15.3.0");
+
+        Assert.Equal(InstallState.UnsupportedVersion, New().Detect().State);
+        Assert.False((await Install()).Success);
+        AssertClean();
+    }
+
+    [Fact]
+    public async Task GameOpen_RefusesToTouchTheFiles()
+    {
+        _running = DateTime.Now;
+
+        Assert.False((await Install()).Success);
+        Assert.False(New().Launch().Success);
+        AssertClean();
+    }
+
+    [Fact]
+    public async Task AnInstallThatStopsHalfway_IsRepaired()
+    {
+        _mover = (_, _) => throw new IOException("caiu");
+        Assert.False((await Install()).Success);
+        Assert.Equal(ModFilesState.Incomplete, New().Inspect().Files);
+
+        _mover = null;
+        var result = await Install();
+
+        Assert.True(result.Success, result.Message);
+        Assert.Contains("consertado", result.Message);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
+
+        Pack("v2");
+        Assert.Equal(InstallState.Outdated, New().Detect().State);
+        Assert.True((await Install()).Success);
+        Assert.Equal("mod v2", File.ReadAllText(Mod));
+    }
+
+    [Fact]
+    public void TheFolder_CanBeTheGameItsBinOrALibrary()
+    {
+        var installer = New();
+
+        Assert.Equal(_game, installer.ResolveGameDirectory(_game));
+        Assert.Equal(_game, installer.ResolveGameDirectory(Bin));
+        Assert.Equal(_game, installer.ResolveGameDirectory(Path.Combine(_root, "Steam")));
+        Assert.Null(installer.ResolveGameDirectory(_root));
+    }
+
+    [Fact]
+    public void Launch_GoesThroughSteam()
+    {
+        Assert.True(New().Launch().Success);
+        Assert.Equal("steam://rungameid/374320", Assert.Single(_started).FileName);
+    }
+
+    [Fact]
+    public async Task ImageChoices_AreKept_WithoutTouchingTheRest()
+    {
+        var installer = New();
+        Assert.Equal(new MonitorPlay(), installer.MonitorPlay);
+
+        Assert.True((await installer.SetMonitorPlayAsync(dlss: "quality", ownDlss: true, fill: true, ct: TestUtil.Ct)).Success);
+        Assert.True((await installer.SetMonitorPlayAsync(frames: "nvidia", ct: TestUtil.Ct)).Success);
+
+        Assert.Equal(new MonitorPlay("nvidia", "quality", true, "game", true), installer.MonitorPlay);
+        var text = File.ReadAllText(installer.ConfigFile);
+        Assert.Contains("[monitor]", text);
+        Assert.Contains("window = \"fill\"", text);
+        Assert.DoesNotContain("Cyberpunk", text);
+    }
+
+    [Fact]
+    public async Task NvidiaFiles_AreCopiedFromAnotherGame_NewestFirst_AndTheSourceStays()
+    {
+        Assert.Equal(["nvngx_dlss.dll", "nvngx_dlssg.dll"], New().Inspect().MissingNvidia);
+        var old = Path.Combine(_common, "Antigo", "nvngx_dlss.dll");
+        var recent = Path.Combine(_common, "Novo", "bin", "x64", "nvngx_dlss.dll");
+        Write(old, "2.4.0.0");
+        Write(recent, "310.1.0.0");
+        Write(Path.Combine(_common, "Outro", "nvngx_dlss.dll"), "3.7.20.0");
+
+        var first = await New().FindNvidiaAsync(ct: TestUtil.Ct);
+
+        Assert.False(first.Success);
+        Assert.Contains("nvngx_dlssg.dll", first.Message);
+        Assert.Equal("310.1.0.0", File.ReadAllText(Path.Combine(Data, "nvngx_dlss.dll")));
+        Assert.True(File.Exists(recent));
+
+        var folder = Path.Combine(_root, "Escolhida");
+        Write(Path.Combine(folder, "nvngx_dlssg.dll"), "310.1.0.0");
+        Assert.True((await New().FindNvidiaAsync(folder, TestUtil.Ct)).Success);
+        Assert.Empty(New().Inspect().MissingNvidia);
+    }
+
+    [Fact]
+    public async Task TheLastStart_ComesFromTheProxyLog()
+    {
+        Assert.True((await Install()).Success);
+        var at = DateTime.Now.AddMinutes(1).ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+        Write(Path.Combine(Bin, "modbridge.log"),
+            $"{at} [proxy] proxy carregada em DarkSoulsIII.exe\n{at} [darksouls3] desligado: versão desconhecida do jogo: 1.4.1.0\n");
+
+        var start = New().Inspect().LastStart;
+
+        Assert.NotNull(start);
+        Assert.False(start.On);
+        Assert.Contains("não conhece esta versão", start.Reason);
+    }
+}

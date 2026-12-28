@@ -10,6 +10,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use mb_vr::body::BODY;
 use mb_vr::hands::{HANDS, RUMBLE, RumbleOut};
 use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
 use mb_vr::math::{Fov, Pose, Vec3};
@@ -30,7 +31,7 @@ use crate::comfort::Motion;
 use crate::config::{ScreenConfig, StereoMode, VrConfig};
 use crate::halfway::Halfway;
 use crate::hotkeys::Command;
-use crate::news::WHOLE;
+use crate::news::{Found, WHOLE};
 use crate::pace::{self, Choice, PACE};
 use crate::painter::{self, Glow, Over, Painter};
 use crate::panel::{self, Offer, Panel as Menu};
@@ -261,15 +262,14 @@ fn attempt(shared: &Shared, shown: &mut u64) -> Result<Next, Problem> {
 
 /// O gancho que mostra as filas em uso, só enquanto a captura procura a da swapchain.
 #[derive(Default)]
-struct QueueWatch(bool);
+pub(crate) struct QueueWatch(bool);
 
 impl QueueWatch {
-    fn update(&mut self, shared: &Shared) -> Result<(), Problem> {
-        match shared.capture.searching() {
+    pub(crate) fn update(&mut self, capture: &Capture) -> Result<(), String> {
+        match capture.searching() {
             Some(Some(device)) if !self.0 => {
-                hooks::watch_queues(&shared.capture, &device).map_err(|e| {
-                    Problem::Fatal(format!("não achei a fila de imagem do jogo: {e}"))
-                })?;
+                hooks::watch_queues(capture, &device)
+                    .map_err(|e| format!("não achei a fila de imagem do jogo: {e}"))?;
                 self.0 = true;
             }
             Some(None) if self.0 => {
@@ -303,7 +303,7 @@ fn wait_for_game(shared: &Shared) -> Result<Option<ID3D12Device>, Problem> {
         if let Some((device, _)) = shared.capture.source() {
             return Ok(Some(device));
         }
-        watch.update(shared)?;
+        watch.update(&shared.capture).map_err(Problem::Fatal)?;
         std::thread::sleep(POLL);
     }
     Ok(None)
@@ -344,6 +344,7 @@ struct Look {
     /// Os pedaços do HUD que estão no pulso, e o mostrador, quando a pessoa olha para ele.
     wrist: Vec<wrist::Patch>,
     dial: Option<Dial>,
+    used: [f32; 2],
 }
 
 /// Onde a camada fica, no espaço da sessão.
@@ -449,6 +450,7 @@ impl Look {
             },
             dial: self.dial_seen(seen.pose),
             patches: wrist::packed(&self.wrist),
+            used: self.used,
             root: self.dial.map_or([0.0; 2], |d| d.root()),
             ..scope.unwrap_or_default()
         }
@@ -752,10 +754,11 @@ fn show(
     let mut vr = VrSession::open(runtime, config)?;
     let info = vr.info().clone();
     shared.log.line(format!(
-        "sessão aberta: {}, {}; tela curva: {}",
+        "sessão aberta: {}, {}; tela curva: {}; corpo da pessoa: {}",
         info.runtime,
         info.headset,
-        if info.curved_layers { "aceita" } else { "não" }
+        if info.curved_layers { "aceita" } else { "não" },
+        info.body
     ));
     let mut painter =
         Painter::new(device, &queue, DXGI_FORMAT(info.format as i32)).map_err(graphics)?;
@@ -774,7 +777,10 @@ fn show(
     let mut report = Report::new(shared.capture.counters());
 
     // A pose da cabeça para quem move a câmera do jogo. Sair daqui avisa que ela acabou.
-    let mut head = HeadTracker::new(&SLOT).with_eyes(&EYES).with_hands(&HANDS);
+    let mut head = HeadTracker::new(&SLOT)
+        .with_eyes(&EYES)
+        .with_hands(&HANDS)
+        .with_body(&BODY);
     let mut rumble = RumbleOut::new(&RUMBLE);
     let mut poses = Poses::default();
     let mut motion = Motion::default();
@@ -785,6 +791,8 @@ fn show(
     let mut notices = Notices::default();
     // O celular ou uma loja por cima de tudo: o HUD inteiro fica na tela, para eles não saírem aos pedaços.
     let mut covered = false;
+    // O que a camada tem em cada pedaço.
+    let mut found: Vec<(&'static str, Found)> = Vec::new();
     let opened_at = Instant::now();
     let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
@@ -822,7 +830,7 @@ fn show(
                 .line("o jogo trocou de device; reabrindo a sessão");
             break Next::Again;
         }
-        watch.update(shared)?;
+        watch.update(&shared.capture).map_err(Problem::Fatal)?;
         shared.capture.prepare().map_err(graphics)?;
 
         let config = shared.config();
@@ -871,7 +879,11 @@ fn show(
         // Antes de o jogo ver os botões.
         let seen = frame.should_render && *shown > 0;
         board.step(shared, &mut frame.input, frame.head, seen);
+        head.follow_body = config.comfort.body_tracking;
         let gaze = head.update(&vr, &frame);
+        if let Some(source) = head.body_changed() {
+            shared.log.line(format!("corpo da pessoa: {source}"));
+        }
         rumble.update(&mut vr);
         poses.push(Instant::now(), gaze);
         let regular = clock.tick(Instant::now(), frame.display_time_ns);
@@ -895,14 +907,22 @@ fn show(
         let pieces = hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
             wrist::arranged(h.patches, &config.hud_places)
         });
-        let watched = || pieces.iter().filter(|p| !p.over.is_empty());
         let whole = pieces.first().map(|_| WHOLE);
-        painter
-            .news
-            .watch(whole.into_iter().chain(watched().map(|p| p.from)).collect());
+        painter.news.watch(
+            whole
+                .into_iter()
+                .chain(pieces.iter().map(|p| p.from))
+                .collect(),
+        );
         let seen = painter.news.take().and_then(|seen| {
             covered = seen.first().is_some_and(|all| all.covered);
-            let there = watched().zip(&seen[1..]).filter(|(_, found)| found.notice);
+            found = pieces
+                .iter()
+                .map(|p| p.name)
+                .zip(seen.into_iter().skip(1))
+                .collect();
+            let there = pieces.iter().zip(&found);
+            let there = there.filter(|(p, (_, f))| !p.over.is_empty() && f.notice);
             (!covered).then(|| there.map(|(p, _)| p.name).collect::<Vec<_>>())
         });
         if notices.step(Instant::now(), seen.as_deref()) {
@@ -1048,6 +1068,7 @@ fn show(
                                 .and_then(|o| o.wrist);
                             let look = Look {
                                 wrist: hud.map_or(Vec::new(), |_| patches.clone()),
+                                used: wrist::used(&patches, &found),
                                 dial,
                                 color,
                                 white_nits: config.image.white_nits,

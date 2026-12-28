@@ -24,6 +24,7 @@ Cada fase termina com algo demonstrável.
 | 9. Baldur's Gate 3 | não iniciada | — |
 | 10. The Witcher 3 | não iniciada | — |
 | 11. Cyberpunk 2077 | em andamento: leitura, 3D e controles em VR | em parte no jogo 2.51 |
+| 12. Dark Souls III | pronto, sem VR; co-op em desenvolvimento | no jogo 1.15.2, offline |
 | v0.2 — Studio (IDE), runtime/`.exe` e bandeja | entregue | ok |
 | v0.2 — Minecraft multiplayer (protocolo 1.1) | entregue | ok |
 | v0.2 — VRChat via OSC + parâmetros de entidade (protocolo 1.2) | entregue | ok (simulador e VRChat real) |
@@ -182,6 +183,17 @@ Baldur's Gate 3 (`games/bg3`, `bridge/adapters/bg3`):
 - [x] Parceiro: segue, luta, sai de cena na história e volta
 - [ ] Animações
 - [x] Preencher a tabela de capacidades e o teste de fumaça
+
+### Fase 12 — Dark Souls III
+
+Só offline, na versão 1.15.2. O guia: [docs/jogos/darksouls3](jogos/darksouls3/README.md).
+
+- [x] Fechar a internet para o jogo antes de qualquer outra coisa
+- [x] Ler jogador, inimigos, inventário e área; comandos, teleporte e eventos
+- [x] DLSS, quadros gerados e baixa latência em DirectX 11, no compartilhado
+- [x] Instalar, remover e escolher a imagem pelo Studio; exemplos em C#
+- [ ] Co-op com progresso compartilhado
+- [ ] VR
 
 ## v0.3 — IA local (motor-llm) + cérebros
 

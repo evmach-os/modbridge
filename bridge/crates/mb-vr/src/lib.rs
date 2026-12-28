@@ -16,8 +16,10 @@
 //! | [`gesture`] | velocidade da mão, zonas e segurar para acionar |
 //! | [`head`] | a cabeça e os olhos do usuário para a câmera de um jogo |
 //! | [`hands`] | as mãos para o jogo e a vibração de volta |
+//! | [`body`] | o corpo da pessoa, pelo headset ou por rastreadores |
 //! | [`png`] | gravar uma imagem em PNG |
 
+pub mod body;
 pub mod camera;
 pub mod coords;
 pub mod error;

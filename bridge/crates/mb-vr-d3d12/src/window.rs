@@ -28,8 +28,12 @@ impl Window {
         })
     }
 
+    pub fn handle(&self) -> HWND {
+        HWND(std::ptr::with_exposed_provenance_mut(self.handle))
+    }
+
     pub fn exists(&self) -> bool {
-        let window = HWND(std::ptr::with_exposed_provenance_mut(self.handle));
+        let window = self.handle();
         // SAFETY: aceita qualquer valor, até o de uma janela que não existe mais.
         unsafe { IsWindow(Some(window)) }.as_bool()
     }

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::{HookError, InlineHook, VtableHook};
+use mb_vr::body::BODY;
 use mb_vr::hands::{HANDS, RUMBLE, WORLD};
 use mb_vr::head::{FOLLOWING, SLOT};
 use mb_vr::{Hand, InputState};
@@ -174,8 +175,13 @@ impl Installed {
             } else {
                 unsafe { pad.uninstall() }
             },
-            // SAFETY: idem.
-            unsafe { window.uninstall() },
+            // Com o controle parado no lugar, nos testes ele ainda pode ser empurrado, e a janela nunca está na frente.
+            if keep_pad && cfg!(debug_assertions) {
+                Ok(())
+            } else {
+                // SAFETY: idem.
+                unsafe { window.uninstall() }
+            },
         ];
         // SAFETY: idem.
         let code = self
@@ -369,12 +375,49 @@ unsafe extern "system" fn get_state(index: u32, out: *mut State) -> u32 {
     });
     let state = match state {
         Some(state) => state,
+        #[cfg(debug_assertions)]
+        None if pushed::any() => pushed::state(),
         None if result != 0 && QUIET.load(Acquire) => State::default(),
         None => return result,
     };
     // SAFETY: o jogo passa uma estrutura dele, viva durante a chamada.
     unsafe { *out = state };
     0
+}
+
+/// Só para testes: os analógicos empurrados sem headset.
+#[cfg(debug_assertions)]
+pub mod pushed {
+    use super::*;
+
+    static STICKS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+    static PACKET: AtomicU32 = AtomicU32::new(0);
+
+    /// Esquerdo e direito, `x` e `y`, de -1 a 1. Zeros = parado.
+    pub fn set(sticks: [f32; 4]) {
+        for (to, v) in STICKS.iter().zip(sticks) {
+            to.store(v.to_bits(), Relaxed);
+        }
+    }
+
+    pub(super) fn any() -> bool {
+        STICKS
+            .iter()
+            .any(|s| f32::from_bits(s.load(Relaxed)) != 0.0)
+    }
+
+    pub(super) fn state() -> State {
+        let [a, b, c, d] =
+            [0, 1, 2, 3].map(|i| (f32::from_bits(STICKS[i].load(Relaxed)) * 32767.0) as i16);
+        State {
+            packet: PACKET.fetch_add(1, Relaxed),
+            pad: Gamepad {
+                left: [a, b],
+                right: [c, d],
+                ..Gamepad::default()
+            },
+        }
+    }
 }
 
 /// O jogador está no controle do personagem? Num menu ou numa cena, a mão é só um controle.
@@ -410,6 +453,7 @@ fn moved(now: Instant, input: &InputState, mut rules: Seen) -> Option<Out> {
     let moves = moves.as_mut()?;
     moves.rules = rules;
     moves.scheme = act::scheme();
+    moves.see_torso(BODY.read().and_then(|b| b.yaw()));
     let mut out = moves.step(now, head, input, &around);
     for (rule, hand) in out.told.into_iter().flatten() {
         rules::player(|p| p.fired(rule, hand));
@@ -447,6 +491,7 @@ fn joined(real: State) -> State {
             let parts = (&pad.pulls, &pad.mapper);
             let rules = rules::player(|p| {
                 let (head, fit) = (SLOT.read(), act::fit());
+                p.see_torso(BODY.read().and_then(|b| b.yaw()));
                 p.step(now, on_foot, head, &mut input, &fit, parts, &REQUESTS)
             })
             .unwrap_or_default();
@@ -571,12 +616,11 @@ unsafe extern "system" fn foreground() -> usize {
 unsafe extern "system" fn foreground_for(back: u64, input: *const u8) -> usize {
     let t = target();
     let ours = back.wrapping_sub(t.base) == u64::from(t.layout.foreground_return);
-    let window = guarded(|| {
-        (ours && HANDS.read().is_some()).then(|| {
-            // SAFETY: neste ponto do código, conferido byte a byte, RSI é o objeto cuja janela o jogo lê logo em seguida.
-            unsafe { input.add(WINDOW).cast::<usize>().read() }
-        })
-    });
+    // SAFETY: neste ponto do código, conferido byte a byte, RSI é o objeto cuja janela o jogo lê logo em seguida.
+    let game = || unsafe { input.add(WINDOW).cast::<usize>().read() };
+    let window = guarded(|| (ours && HANDS.read().is_some()).then(game));
+    #[cfg(debug_assertions)]
+    let window = window.or_else(|| (ours && pushed::any()).then(game));
     match window {
         Some(window) if window != 0 => window,
         // SAFETY: função do Windows, sem argumentos.

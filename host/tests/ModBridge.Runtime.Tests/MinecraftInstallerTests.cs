@@ -275,11 +275,12 @@ public sealed class MinecraftInstallerTests : IDisposable
     public void GameInstallers_All_HasMinecraftAndComingSoonGames()
     {
         Assert.Equal(
-            new[] { "minecraft", "vrchat", "skyrim", "bg3", "witcher3", "cyberpunk" },
+            new[] { "minecraft", "vrchat", "skyrim", "bg3", "witcher3", "cyberpunk", "darksouls3" },
             GameInstallers.All.Select(i => i.GameId).ToArray());
         Assert.IsType<MinecraftInstaller>(GameInstallers.Find("MINECRAFT"));
         Assert.IsType<SkyrimInstaller>(GameInstallers.Find("skyrim"));
         Assert.IsType<CyberpunkInstaller>(GameInstallers.Find("cyberpunk"));
+        Assert.IsType<DarkSouls3Installer>(GameInstallers.Find("darksouls3"));
 
         var phases = new Dictionary<string, string> { ["bg3"] = "fase 9", ["witcher3"] = "fase 10" };
         foreach (var (id, phase) in phases)

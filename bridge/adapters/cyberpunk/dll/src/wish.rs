@@ -9,24 +9,39 @@ use std::time::{Duration, Instant};
 
 use mb_cyberpunk_call::{Arg, Inside, every_frame, turn_on};
 use mb_vr_d3d12::Log;
-use mb_vr_d3d12::config::{Dlss, VrConfig};
+use mb_vr_d3d12::config::{Dlss, MonitorConfig, VrConfig};
 
 const EVERY: Duration = Duration::from_millis(500);
 
 static FRAMES: AtomicBool = AtomicBool::new(false);
-static OWN: AtomicBool = AtomicBool::new(true);
+/// De quem é o DLSS: no headset e no monitor.
+static OWN: [AtomicBool; 2] = [AtomicBool::new(true), AtomicBool::new(false)];
 /// O lugar em [`Dlss::ALL`], mais 1. 0 = o do menu do jogo.
-static MODE: AtomicU32 = AtomicU32::new(0);
+static MODE: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static IN_VR: AtomicBool = AtomicBool::new(false);
 /// Só para testes: 0 = o arquivo decide.
 static FORCED: AtomicU32 = AtomicU32::new(0);
 
-/// O que o arquivo pede.
+fn place(dlss: Option<Dlss>) -> u32 {
+    let at = |d| Dlss::ALL.iter().position(|o| *o == d).unwrap_or(0) as u32 + 1;
+    dlss.map_or(0, at)
+}
+
+/// O que o arquivo pede para o VR.
 pub fn configure(config: &VrConfig) {
     FRAMES.store(config.frames.is_ours(), Release);
-    OWN.store(config.own_dlss, Release);
-    let at = |d| Dlss::ALL.iter().position(|o| *o == d).unwrap_or(0) as u32 + 1;
-    MODE.store(config.dlss.map_or(0, at), Release);
+    OWN[0].store(config.own_dlss, Release);
+    MODE[0].store(place(config.dlss), Release);
+}
+
+/// E para o monitor, sem VR. `None` = tudo como o jogo faz.
+pub fn on_monitor(config: Option<&MonitorConfig>, log: &Log) {
+    let config = config.copied().unwrap_or_default();
+    OWN[1].store(config.own_dlss, Release);
+    MODE[1].store(place(config.dlss), Release);
+    if config.own_dlss || config.dlss.is_some() {
+        follow(log);
+    }
 }
 
 /// Só atômicos.
@@ -46,16 +61,20 @@ pub fn force(on: Option<bool>) {
 /// De quem é o DLSS, sem mexer no arquivo.
 #[cfg(debug_assertions)]
 pub fn own(on: bool) {
-    OWN.store(on, Release);
+    OWN[0].store(on, Release);
 }
 
 /// O VR ligou ou desligou.
 pub fn in_vr(on: bool, log: &Log) {
-    static ONCE: Once = Once::new();
     IN_VR.store(on, SeqCst);
-    if !on {
-        return;
+    if on {
+        follow(log);
     }
+}
+
+/// Passa a aplicar as escolhas, até o jogo fechar.
+fn follow(log: &Log) {
+    static ONCE: Once = Once::new();
     if let Err(e) = turn_on() {
         return log.line(format!("o DLSS fica como está no jogo: {e}"));
     }
@@ -69,14 +88,13 @@ pub fn in_vr(on: bool, log: &Log) {
                 return;
             }
             last = Some(Instant::now());
-            let on = IN_VR.load(Acquire);
-            if let Err(e) = crate::own_dlss::turn(on && OWN.load(Acquire), &log)
+            let here = usize::from(!IN_VR.load(Acquire));
+            if let Err(e) = crate::own_dlss::turn(OWN[here].load(Acquire), &log)
                 && !std::mem::replace(&mut own_failed, true)
             {
                 log.line(format!("DLSS do mod: vale o do jogo: {e}"));
             }
-            let mode = if on { MODE.load(Acquire) } else { 0 };
-            match switch.go(mode, &mut Running(inside)) {
+            match switch.go(MODE[here].load(Acquire), &mut Running(inside)) {
                 None => {}
                 Some(Ok(text)) => log.line(format!("DLSS: {text}")),
                 Some(Err(e)) => log.line(format!("DLSS: continua como estava: {e}")),

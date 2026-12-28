@@ -35,7 +35,7 @@ option java_multiple_files = true;
 
 message Hello {
   ProtocolVersion protocol_version = 1;
-  // Identificador do jogo, ex.: "minecraft", "bg3", "witcher3", "cyberpunk".
+  // Identificador do jogo, ex.: "minecraft", "bg3", "witcher3", "cyberpunk", "darksouls3".
   string game = 2;
   string game_version = 3;
   Side side = 4;

@@ -13,17 +13,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, plain_result, string_value};
 use mb_shim::v1::{
-    Capability, Command, CommandResult, EntityState, GetPlayersResponse, ListNpcsRequest,
-    ListNpcsResponse, ResultCode, Side, VrFrame, VrHapticsRequest, command::Op,
-    command_result::Payload, coop_request::Action,
+    Capability, Command, CommandResult, EntityState, ResultCode, Side, VrFrame, VrHapticsRequest,
+    command::Op, coop_request::Action,
 };
-use mb_shim::{config, log, vr_rules};
+use mb_shim::{config, log, reading, vr_rules};
 use mb_vr_rules::{Fired, Rules, Slot};
 
 use crate::game::{Check, Game, Slots};
 use crate::memory::{Memory, ProcessMemory, module_base};
 use crate::rtti::Rtti;
-use crate::space::distance;
 use crate::state::{self, GAME_ID, Tracker};
 use crate::version::{self, GameVersion};
 
@@ -593,7 +591,7 @@ fn publish_world<M: Memory>(
                         work.push(command);
                         continue;
                     }
-                    None => answer(&command, &now),
+                    None => reading::answer(&command, &now),
                 },
             });
         }
@@ -623,65 +621,4 @@ fn unix_us() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_micros() as i64)
-}
-
-fn has_tag(e: &EntityState, tag: &str) -> bool {
-    e.tags.iter().any(|t| t == tag)
-}
-
-fn matches(e: &EntityState, r: &ListNpcsRequest) -> bool {
-    let near = match (&r.near, &e.position) {
-        (Some(c), Some(p)) if r.radius_m > 0.0 => {
-            distance([c.x, c.y, c.z], [p.x, p.y, p.z]) <= r.radius_m
-        }
-        _ => true,
-    };
-    near && (r.r#type.is_empty() || r.r#type == e.r#type)
-}
-
-/// Responde um comando com a última leitura.
-pub fn answer(command: &Command, now: &[EntityState]) -> CommandResult {
-    let ok = |payload| CommandResult {
-        payload: Some(payload),
-        ..plain_result(command.request_id, ResultCode::Ok, "")
-    };
-    let npcs = || now.iter().filter(|e| has_tag(e, "npc"));
-    match &command.op {
-        Some(Op::GetPlayers(_)) => ok(Payload::Players(GetPlayersResponse {
-            players: now
-                .iter()
-                .filter(|e| has_tag(e, "player"))
-                .cloned()
-                .collect(),
-        })),
-        Some(Op::ListNpcs(r)) => {
-            let limit = if r.limit == 0 {
-                usize::MAX
-            } else {
-                r.limit as usize
-            };
-            ok(Payload::Npcs(ListNpcsResponse {
-                npcs: npcs()
-                    .filter(|e| matches(e, r))
-                    .take(limit)
-                    .cloned()
-                    .collect(),
-            }))
-        }
-        Some(Op::GetNpc(r)) => {
-            match npcs().find(|e| e.r#ref.as_ref().is_some_and(|x| x.id == r.npc_id)) {
-                Some(e) => ok(Payload::Entity(e.clone())),
-                None => plain_result(
-                    command.request_id,
-                    ResultCode::NotFound,
-                    "esse NPC não está por perto",
-                ),
-            }
-        }
-        _ => plain_result(
-            command.request_id,
-            ResultCode::Unsupported,
-            "o Cyberpunk ainda está só em leitura",
-        ),
-    }
 }

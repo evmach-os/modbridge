@@ -157,7 +157,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.Equal(InstallState.GameFound, status.State);
         Assert.Equal(_game, installer.Inspect().GameDirectory);
         Assert.Equal("2.51", Assert.Single(status.Targets).GameVersion);
-        Assert.Equal(CyberpunkFilesState.None, installer.Inspect().Files);
+        Assert.Equal(ModFilesState.None, installer.Inspect().Files);
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Same("proxy v1", Proxy);
         Same("mod v1", Mod);
         Assert.Equal(InstallState.Installed, New().Detect().State);
-        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
 
         var result = await Uninstall();
 
@@ -244,10 +244,10 @@ public sealed class CyberpunkInstallerTests : IDisposable
 
         Same("iris de modelo v1", Iris);
         Assert.Equal(["iris", "kael"], New().Inspect().People);
-        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
 
         PackPeople("v22");
-        Assert.Equal(CyberpunkFilesState.Outdated, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Outdated, New().Inspect().Files);
         Assert.True((await Install()).Success);
         Same("iris de modelo v22", Iris);
         Assert.Equal(4, _built);
@@ -269,7 +269,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.True(result.Success);
         Assert.Contains("faltou espaço", result.Message);
         Assert.Empty(New().Inspect().People);
-        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
         Assert.Empty(Directory.EnumerateFiles(ModFolder));
     }
 
@@ -313,7 +313,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         await Installed();
         File.Delete(Mod);
 
-        Assert.Equal(CyberpunkFilesState.Incomplete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Incomplete, New().Inspect().Files);
         var result = await Install();
 
         Assert.True(result.Success, result.Message);
@@ -385,12 +385,12 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Game();
         await CrashAfter(movedBefore);
 
-        Assert.Equal(CyberpunkFilesState.Incomplete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Incomplete, New().Inspect().Files);
         Assert.Equal(InstallState.Outdated, New().Detect().State);
         Assert.False(File.Exists(Proxy)); // sem a proxy, o jogo nem vê o resto
 
         Assert.True((await Install()).Success);
-        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
         AssertClean("hid.dll", "modbridge_cyberpunk.dll", "modbridge-install.json");
 
         Assert.True((await Uninstall()).Success);
@@ -505,9 +505,9 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Game();
         DevDeploy();
 
-        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
         Pack("v2");
-        Assert.Equal(CyberpunkFilesState.Outdated, New().Inspect().Files);
+        Assert.Equal(ModFilesState.Outdated, New().Inspect().Files);
         Assert.True((await Install()).Success);
 
         Assert.False(File.Exists(DevManifest));
@@ -533,7 +533,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         foreach (var file in Directory.EnumerateFiles(Path.Combine(_payload, "bin", "x64")))
         {
             File.Copy(file, Path.Combine(BinDir, Path.GetFileName(file)));
-            hashes[Path.GetFileName(file)] = CyberpunkManifest.Hash(file).ToUpperInvariant();
+            hashes[Path.GetFileName(file)] = DllManifest.Hash(file).ToUpperInvariant();
         }
 
         File.WriteAllText(DevManifest, JsonSerializer.Serialize(hashes), new UTF8Encoding(true));
@@ -557,7 +557,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         await Installed();
         var victim = Path.Combine(_game, "bin", "vitima.dll");
         Write(victim, "x");
-        File.WriteAllText(Manifest, JsonSerializer.Serialize(new { files = new[] { new { name = @"..\vitima.dll", sha256 = CyberpunkManifest.Hash(victim) } } }));
+        File.WriteAllText(Manifest, JsonSerializer.Serialize(new { files = new[] { new { name = @"..\vitima.dll", sha256 = DllManifest.Hash(victim) } } }));
 
         Assert.True((await Uninstall()).Success);
         Assert.True(File.Exists(victim));
@@ -680,10 +680,30 @@ public sealed class CyberpunkInstallerTests : IDisposable
         File.WriteAllText(VrToml, "[dlss]\nmode = \"outro\"\n");
         Assert.Equal("game", New().VrPlay.Dlss);
         Assert.Equal("on", New().VrPlay.Latency);
+        Assert.True(New().VrPlay.FollowBody);
+        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, followBody: false);
+        Assert.False(New().VrPlay.FollowBody);
+        Assert.Contains("[comfort]\nbody_tracking = false", File.ReadAllText(VrToml), StringComparison.Ordinal);
         CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "game");
         Assert.Equal("game", New().VrPlay.Latency);
         Assert.Contains("[latency]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "outro"));
+    }
+
+    [Fact]
+    public async Task MonitorPlay_StartsAsTheGameAndDoesNotTouchVr()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
+        File.WriteAllText(VrToml, "enabled = false\n[dlss]\nmode = \"quality\"\n");
+        Assert.Equal(new MonitorPlay("game", "game", false, "game"), New().MonitorPlay);
+
+        var vr = New().VrPlay;
+        Assert.True((await New().SetMonitorPlayAsync("nvidia", "dlaa", true, "on", TestUtil.Ct)).Success);
+        Assert.Equal(new MonitorPlay("nvidia", "dlaa", true, "on"), New().MonitorPlay);
+        Assert.Equal(vr, New().VrPlay);
+        Assert.True((await New().SetMonitorPlayAsync(frames: "reprojection", ct: TestUtil.Ct)).Success);
+        Assert.Equal(new MonitorPlay("reprojection", "dlaa", true, "on"), New().MonitorPlay);
+        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetMonitor(VrToml, frames: "1:1"));
     }
 
     [Fact]

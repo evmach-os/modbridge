@@ -116,6 +116,21 @@ impl Quat {
         Self::new(a.x * s, a.y * s, a.z * s, c)
     }
 
+    /// Dos eixos já perpendiculares e de tamanho 1. `back` é o contrário da frente.
+    pub fn from_axes(right: Vec3, up: Vec3, back: Vec3) -> Self {
+        let (x, y, z) = (right, up, back);
+        let q = if x.x + y.y + z.z > 0.0 {
+            Self::new(y.z - z.y, z.x - x.z, x.y - y.x, 1.0 + x.x + y.y + z.z)
+        } else if x.x > y.y && x.x > z.z {
+            Self::new(1.0 + x.x - y.y - z.z, y.x + x.y, z.x + x.z, y.z - z.y)
+        } else if y.y > z.z {
+            Self::new(y.x + x.y, 1.0 + y.y - x.x - z.z, z.y + y.z, z.x - x.z)
+        } else {
+            Self::new(z.x + x.z, z.y + y.z, 1.0 + z.z - x.x - y.y, x.y - y.x)
+        };
+        q.normalized()
+    }
+
     /// Giro em volta de +Y. Positivo = para a esquerda.
     pub fn from_yaw(angle: f32) -> Self {
         Self::from_axis_angle(Vec3::UP, angle)

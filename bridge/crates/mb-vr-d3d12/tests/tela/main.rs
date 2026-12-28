@@ -1749,3 +1749,66 @@ fn custo_no_jogo() {
     jogo.conferir();
     mesa.conferir_limpo();
 }
+
+/// Sem headset, a nossa saída cobre a janela do jogo com os quadros dele e os da Reprojeção, e some quando é desligada.
+#[test]
+fn sem_vr_aparece_um_quadro_nosso_para_cada_um_do_jogo() {
+    let mesa = Mesa::nova("monitor");
+    mesa.configurar("enabled = false\n[monitor]\nframes = \"reprojection\"\n");
+    let jogo = Jogo::abrir(Video::default());
+    *mesa.profundidade.lock().unwrap() = Some(Depth {
+        texture: jogo::profundidade(&jogo.device, (300, 200), 0.02),
+        state: Default::default(),
+        near: 0.02,
+        far: None,
+        reversed: true,
+        area: [0, 0, 300, 200],
+        hands: None,
+        camera: None,
+        motion: None,
+    });
+    let fov = Fov {
+        left: -0.8,
+        right: 0.8,
+        up: 0.7,
+        down: -0.7,
+    };
+    *ROTEIRO.lock().unwrap() = Some(Box::new(move |n| {
+        let at = Vec3::new(n as f32 * 0.01, 1.7, 0.0);
+        let pose = Pose::new(at, Quat::from_yaw(0.0));
+        let views = [View { pose, fov }; 2];
+        (Some(Shot::Same { views }), CORES)
+    }));
+    let vr = mesa.iniciar();
+    let vistos = || [0, 1].map(|i| mb_vr_d3d12::flat::SHOWN[i].load(SeqCst));
+    let antes = vistos();
+    ate("os quadros gerados", || vistos()[1] > antes[1] + 30);
+    let [reais, nossos] = [0, 1].map(|i| vistos()[i] - antes[i]);
+    assert!(
+        reais >= nossos && reais < 3 * nossos + 30,
+        "{reais} e {nossos}"
+    );
+    // A nossa saída não pode ser tomada pela do jogo.
+    let imagens = |l: &Vec<String>| l.iter().filter(|l| l.contains("imagem do jogo:")).count();
+    assert_eq!(imagens(&mesa.linhas.lock().unwrap()), 1);
+    // O jogo muda de tamanho no meio, e a saída acompanha.
+    let maior = Video {
+        tamanho: (800, 450),
+        ..Video::default()
+    };
+    jogo.pedir(Pedido::Mudar(maior));
+    let antes = vistos();
+    ate("de novo, no tamanho novo", || vistos()[1] > antes[1] + 30);
+    mesa.configurar("enabled = false\n");
+    ate("os ganchos saírem", || {
+        mb_vr_d3d12::hooks::installed() == 0
+    });
+    let depois = vistos();
+    jogo.andar(20);
+    assert_eq!(vistos(), depois);
+    let falhas = mesa.linhas.lock().unwrap();
+    assert!(!falhas.iter().any(|l| l.contains("pararam")), "{falhas:?}");
+    drop(falhas);
+    drop(vr);
+    *mesa.profundidade.lock().unwrap() = None;
+}

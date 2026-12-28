@@ -130,6 +130,26 @@ life = false
 
 Os pedaços são `life`, `map`, `weapon`, `items`, `mission`, `call` (chamada) e `job` (serviço novo e mensagem).
 
+## O corpo
+
+O personagem acompanha o seu corpo com o que o headset consegue ver. O resto o ModBridge calcula.
+
+| Com | V acompanha |
+| --- | --- |
+| só a cabeça e os controles | cabeça e mãos; o corpo e os passos são calculados |
+| Virtual Desktop com o rastreio do corpo ligado nele | também o tronco e os cotovelos; com o corpo inteiro, agachar e os passos na sala |
+| SteamVR com rastreadores | cada parte em que há um: cintura, peito, cotovelos, joelhos e pés |
+
+- Andando pelo analógico, os passos são sempre os do ModBridge.
+- Com rastreadores, no SteamVR, dê a cada um o papel dele (cintura, pé esquerdo...). Depois fique em pé, de frente, e escolha **Centralizar**: em
+  meio segundo eles se ajustam.
+- Se o rastreio falhar, o corpo volta aos poucos para o calculado.
+- Agachar de verdade desce o corpo de V, mas não aperta o botão de agachar do jogo.
+- Para desligar: **Acompanhar o meu corpo**, na tela Jogar ou em Conforto no painel do headset.
+
+Para saber o que está valendo, veja no `modbridge.log` as linhas `sessão aberta: … corpo da pessoa: …` (o que o headset oferece) e
+`corpo da pessoa: …` (o que ele está vendo).
+
 ## Conforto
 
 O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
@@ -144,6 +164,7 @@ weapon_hand = "left"   # canhoto
 hud = "screen"         # vida, munição e mapa sempre à vista; "wrist" = no pulso
 posture = "seated"     # jogar sentado
 body_height = 0.95     # se a mão não achar os coldres
+body_tracking = false  # não usar o corpo visto pelo headset ou por rastreadores
 ```
 
 Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por sessões curtas, parado e num lugar aberto.
@@ -158,6 +179,7 @@ Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por 
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
 | Pouco fps | Ligue os quadros gerados, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |
+| O corpo de V fica torto | Fique em pé, de frente, e escolha **Centralizar**. Se continuar, desligue **Acompanhar o meu corpo** |
 | O jogo atualizou | O VR não liga numa versão desconhecida. Espere uma versão nova do ModBridge |
 
 ## O que ainda não faz

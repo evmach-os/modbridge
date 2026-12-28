@@ -25,7 +25,7 @@ env:
 jobs:
   # -------------------------------------------------------------------------
   # Confere que todo "TODO(" segue o formato TODO(fase-N, jogo): descrição
-  # (jogo: comum | minecraft | skyrim | bg3 | witcher3 | cyberpunk). Ver docs/CONTRACTS.md §11.
+  # (jogo: comum | minecraft | skyrim | bg3 | witcher3 | cyberpunk | darksouls3). Ver docs/CONTRACTS.md §11.
   # -------------------------------------------------------------------------
   todo-lint:
     name: TODO lint
@@ -40,7 +40,7 @@ jobs:
           # Aceito: TODO(fase-<n>, <jogo>):   (em Markdown também `TODO(fase-<n>, <jogo>)`:)
           # O modelo literal "TODO(fase-N, jogo):" usado na documentação também é aceito, e menções à
           # tag em texto (ex.: `TODO(fase-8, comum)` sem dois-pontos) valem se a tag estiver no formato.
-          ok='^TODO\((fase-[0-9]+, (comum|minecraft|skyrim|bg3|witcher3|cyberpunk)|fase-N, jogo)\)'
+          ok='^TODO\((fase-[0-9]+, (comum|minecraft|skyrim|bg3|witcher3|cyberpunk|darksouls3)|fase-N, jogo)\)'
           bad=0
           count=0
           while IFS= read -r hit; do

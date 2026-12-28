@@ -13,10 +13,12 @@ pub const OWN: Own = Own {
 pub const ROOM: Room = Room {
     behind: 0.26,
     below: 0.11,
+    slack: 0.05,
 };
 
 /// Num banco o encosto está logo atrás: com 26 cm ele corta o peito, e com 19 o buraco do pescoço já não se via em pé.
 pub const SEATED: Room = Room {
     behind: 0.20,
+    slack: f32::INFINITY,
     ..ROOM
 };

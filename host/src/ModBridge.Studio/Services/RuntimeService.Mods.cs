@@ -60,6 +60,8 @@ internal sealed partial class RuntimeService
         {
             case CyberpunkInstaller.Id:
                 return await LaunchCyberpunkAsync(ct);
+            case DarkSouls3Installer.Id:
+                return await LoggedAsync(await Task.Run(DarkSouls3.Launch, ct));
             case SkyrimInstaller.Id:
                 return await LaunchSkyrimAsync(ct);
             case MinecraftInstaller.Id:
@@ -81,6 +83,12 @@ internal sealed partial class RuntimeService
         var status = await Task.Run(() => SafeDetect(installer), ct);
         var card = installer is CyberpunkInstaller cyberpunk ? await Task.Run(() => SafeCyberpunkCard(cyberpunk), ct) : null;
         var stale = card is null ? status.State is InstallState.Outdated or InstallState.GameFound : card.Files != "complete";
+        if (installer is DarkSouls3Installer && status.State == InstallState.GameFound)
+        {
+            // Instalar tira o jogo do online: quem decide é a pessoa, na tela Jogar.
+            return new InstallResultDto(false, "O mod não está no Dark Souls III. Instale pela tela Jogar.", null);
+        }
+
         if (stale && status.Targets.Count == 1 && SafeFindBundledMod(installer.GameId) is not null)
         {
             var result = await InstallModAsync(installer.GameId, status.Targets[0].Id, ct);
@@ -93,7 +101,6 @@ internal sealed partial class RuntimeService
         return await LaunchGameAsync(installer.GameId, ct);
     }
 
-    /// <summary>Atalho na área de trabalho que abre o jogo com as escolhas atuais, sem abrir a janela.</summary>
     /// <summary>Os dois atalhos do programa: um só para jogar, outro para criar.</summary>
     public async Task<InstallResultDto> CreateAppShortcutsAsync()
     {
@@ -121,6 +128,7 @@ internal sealed partial class RuntimeService
         }
     }
 
+    /// <summary>Atalho na área de trabalho que abre o jogo com as escolhas atuais, sem abrir a janela.</summary>
     public async Task<InstallResultDto> CreateShortcutAsync(string gameId)
     {
         var installer = FindInstaller(gameId);

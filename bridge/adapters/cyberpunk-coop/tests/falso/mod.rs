@@ -482,7 +482,7 @@ fn run(coop: &Coop<Fake>, fake: &Fake, link: &Link, stop: &AtomicBool) {
         while let Some(command) = link.poll_command() {
             let mut result = coop
                 .execute(&command)
-                .unwrap_or_else(|| session::answer(&command, &now));
+                .unwrap_or_else(|| mb_shim::reading::answer(&command, &now));
             result.request_id = command.request_id;
             link.send_result(result);
         }

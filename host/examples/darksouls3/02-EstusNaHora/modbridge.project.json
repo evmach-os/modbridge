@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Estus na hora",
+  "description": "Bebe sozinho quando a vida fica baixa, uma vez por susto.",
+  "sdkVersion": "0.1",
+  "tickMs": 100,
+  "session": ""
+}

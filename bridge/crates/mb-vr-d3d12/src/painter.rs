@@ -65,6 +65,8 @@ pub struct Over {
     pub dial: [[f32; 4]; 3],
     /// Os pedaços do mostrador: ver `wrist::packed`.
     pub patches: [[u32; 2]; PATCHES],
+    /// Até onde o mostrador tem algo, e quanto o pedaço da esquerda anda: ver `wrist::used`.
+    pub used: [f32; 2],
 }
 
 /// O que muda no mostrador e é igual para os dois olhos.
@@ -562,9 +564,13 @@ mod tests {
             ..over(tamanho, 0.0)
         };
         // Até onde a camada tem algo, e a última linha escurecida pela janela.
-        for (ate, certa) in [(200, 186), (100, 106), (0, 0)] {
+        for (ate, fim, certa) in [(200, 0.9, 186), (100, 0.5, 106), (0, 0.0, 0)] {
             let camada = recorte(&mut gpu, (200, 200), [vermelho, nada], [120, 0, 200, ate]);
             let alvo = alvo(&gpu, tamanho);
+            let vista = Over {
+                used: [fim, 0.6],
+                ..vista
+            };
             painter
                 .draw(
                     (&fundo, Part::Whole, Some(&camada)),
@@ -683,23 +689,76 @@ mod tests {
         let fundo = faixas(&mut gpu, (2560, 1440), [[0.2, 0.3, 0.4, 1.0]; 2]);
         let camada = faixas(&mut gpu, (2560, 2880), [[0.1, 0.1, 0.1, 0.3]; 2]);
         let formato = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-        for (nome, tamanho, half) in [
-            ("sem camada, tamanho do jogo", (1280, 1440), None),
-            ("sem camada, tamanho do headset", (2064, 2208), None),
+        let inteiro = (2064, 2208);
+        // Camada; pedaços fora da tela; mostrador à vista; avisos olhados.
+        for (nome, tamanho, half, pedacos, visto, avisos) in [
             (
-                "camada por olho, tamanho do headset",
-                (2064, 2208),
+                "sem camada, tamanho do jogo",
+                (1280, 1440),
+                None,
+                false,
+                false,
+                false,
+            ),
+            (
+                "sem camada, tamanho do headset",
+                inteiro,
+                None,
+                false,
+                false,
+                false,
+            ),
+            ("camada por olho", inteiro, Some(()), false, false, false),
+            (
+                "e os pedaços fora da tela",
+                inteiro,
                 Some(()),
+                true,
+                false,
+                false,
+            ),
+            ("e os avisos olhados", inteiro, Some(()), true, false, true),
+            (
+                "e o holograma à vista",
+                inteiro,
+                Some(()),
+                true,
+                true,
+                false,
             ),
         ] {
             let alvo = alvo(&gpu, tamanho);
             let mut painter = Painter::new(&gpu.device, &gpu.queue, formato).unwrap();
+            if avisos {
+                painter
+                    .news
+                    .watch(vec![[0.0, 0.0, 1.0, 1.0], [0.0, 0.1, 0.25, 0.2]]);
+            }
+            painter.glow.hologram = f32::from(u8::from(visto)) * 1.5;
             let quadros = 400;
             let inicio = std::time::Instant::now();
             for i in 0..quadros * 2 {
                 let mut o = over(tamanho, (i % 2 + 1) as f32);
                 if half.is_none() {
                     o.panel = [0.0; 4];
+                }
+                if pedacos {
+                    let pedaco = |i: usize| crate::wrist::Patch {
+                        name: "um",
+                        taps: &[],
+                        from: [0.2 * i as f32, 0.1, 0.19, 0.2],
+                        to: [0.0, 0.2 * i as f32, 1.0, 0.19],
+                        flush: i == 4,
+                        over: &[],
+                    };
+                    o.patches = crate::wrist::packed(&[0, 1, 2, 3, 4].map(pedaco));
+                    // Um quinto da vista.
+                    o.dial = [
+                        [2.5, 0.0, 0.5, f32::from(u8::from(visto))],
+                        [0.0, -2.5, 0.5, 1.0],
+                        [0.0, 0.0, 1.0, 5.0],
+                    ];
+                    o.used = [1.0, 0.0];
                 }
                 painter
                     .draw(

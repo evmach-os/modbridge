@@ -97,7 +97,16 @@ impl Body {
         Self { yaw: None }
     }
 
-    pub fn step(&mut self, head: Pose, dt: f32) {
+    /// `seen`: para onde o tronco está virado, se alguém o vê, e quanto isso vale de 0 a 1.
+    pub fn step(&mut self, head: Pose, seen: Option<(f32, f32)>, dt: f32) {
+        self.guess(head, dt);
+        // Entra na própria estimativa: quando ninguém mais o vê, ela continua dali.
+        if let Some((yaw, (seen, weight))) = self.yaw.zip(seen) {
+            self.yaw = Some(wrap(yaw + wrap(seen - yaw) * weight));
+        }
+    }
+
+    fn guess(&mut self, head: Pose, dt: f32) {
         // Olhando quase reto para cima ou para baixo, o lado da cabeça diz pouco: fica o de antes.
         let front = head.rotation.rotate(Vec3::FORWARD);
         let Some(yaw) = self.yaw else {
@@ -239,8 +248,9 @@ mod tests {
                 position: [t.sin() * 0.2, 1.7, 0.0],
                 rotation: [r.x, r.y, r.z, r.w],
             };
-            ours.step(head, 1.0 / 90.0);
-            theirs.step(&same, 1.0 / 90.0);
+            let seen = (i > 1000).then(|| (t.cos(), (i % 100) as f32 / 100.0));
+            ours.step(head, seen, 1.0 / 90.0);
+            theirs.step(&same, seen, 1.0 / 90.0);
             let a = ours.local(head, Vec3::new(0.3, 1.0, -0.4));
             let b = theirs.local(&same, [0.3, 1.0, -0.4]);
             assert!(
@@ -298,13 +308,26 @@ mod tests {
         assert_eq!(missed(50f32.to_radians(), 0.22, -0.66, 0.0), None);
     }
 
+    /// Com o tronco à vista, olhar para trás não leva o corpo; sem ele, a conta de sempre segue de onde estava.
+    #[test]
+    fn a_seen_torso_wins_over_the_guess() {
+        let look = |yaw| Pose::new(Vec3::ZERO, Quat::from_yaw(yaw));
+        let mut body = Body::new();
+        for _ in 0..200 {
+            body.step(look(1.4), Some((0.2, 1.0)), 0.01);
+        }
+        assert!((body.yaw() - 0.2).abs() < 1e-4);
+        body.step(look(0.5), None, 0.01);
+        assert!((body.yaw() - 0.2).abs() < 0.01);
+    }
+
     #[test]
     fn glancing_aside_leaves_the_body_and_turning_takes_it() {
         let look = |yaw| Pose::new(Vec3::new(1.0, 1.7, 2.0), Quat::from_yaw(yaw));
         let mut body = Body::new();
-        body.step(look(0.0), 0.01);
+        body.step(look(0.0), None, 0.01);
         let hip = Vec3::new(1.22, 1.04, 2.0);
-        body.step(look(0.5), 0.01);
+        body.step(look(0.5), None, 0.01);
         assert!(
             body.local(look(0.5), hip)
                 .distance(Vec3::new(0.22, -0.66, 0.0))
@@ -312,7 +335,7 @@ mod tests {
         );
         // Meia-volta: o que estava à direita fica à esquerda.
         for _ in 0..1000 {
-            body.step(look(std::f32::consts::PI), 0.01);
+            body.step(look(std::f32::consts::PI), None, 0.01);
         }
         assert!(
             body.local(look(0.0), hip)

@@ -8,6 +8,7 @@ use std::ffi::c_char;
 use std::sync::atomic::{AtomicBool, Ordering::Release};
 
 use ::openxr as xr;
+use ::openxr::sys::Handle as _;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL;
 use windows::Win32::Graphics::Direct3D12::{
@@ -17,6 +18,7 @@ use windows::Win32::Graphics::Direct3D12::{
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::Interface;
 
+use crate::body::{BodyInput, BodySupport, joint, tracker};
 use crate::error::{Result, VrError};
 use crate::math::{Fov, Pose, Quat, Vec3};
 use crate::origin::{BaseSpace, Origin};
@@ -116,6 +118,69 @@ fn localizada(l: &xr::SpaceLocation) -> Option<Pose> {
         .then(|| para_pose(l.pose))
 }
 
+/// Onde cada ponto de [`joint`] está na lista de `XrFullBodyJointMETA`. Os do tronco e dos braços são os mesmos em
+/// `XrBodyJointFB`.
+const JUNTAS: [usize; joint::COUNT] = [
+    1, 6, // quadril e pescoço
+    10, 15, // ombros
+    11, 16, // cotovelos
+    19, 45, // pulsos
+    70, 77, // coxas
+    71, 78, // joelhos
+    73, 80, // tornozelos
+    76, 83, // ponta dos pés
+];
+const SO_TRONCO: usize = 70;
+const CORPO_INTEIRO: usize = 84;
+
+/// Os papéis dos rastreadores, na ordem de [`tracker`].
+const PAPEIS: [&str; tracker::COUNT] = [
+    "waist",
+    "chest",
+    "left_elbow",
+    "right_elbow",
+    "left_knee",
+    "right_knee",
+    "left_foot",
+    "right_foot",
+];
+
+/// O que este sistema sabe fazer com o corpo, além de aceitar a extensão. Na dúvida, nada.
+fn corpo_do_sistema(instancia: &xr::Instance, sistema: xr::SystemId) -> BodySupport {
+    let ext = instancia.exts();
+    let mut suporte = BodySupport {
+        trackers: ext.htcx_vive_tracker_interaction.is_some(),
+        ..Default::default()
+    };
+    if ext.fb_body_tracking.is_none() {
+        return suporte;
+    }
+    let mut inteiro = xr::sys::SystemPropertiesBodyTrackingFullBodyMETA {
+        ty: xr::sys::SystemPropertiesBodyTrackingFullBodyMETA::TYPE,
+        next: std::ptr::null_mut(),
+        supports_full_body_tracking: xr::sys::FALSE,
+    };
+    let mut tronco = xr::sys::SystemBodyTrackingPropertiesFB {
+        ty: xr::sys::SystemBodyTrackingPropertiesFB::TYPE,
+        next: if ext.meta_body_tracking_full_body.is_some() {
+            (&raw mut inteiro).cast()
+        } else {
+            std::ptr::null_mut()
+        },
+        supports_body_tracking: xr::sys::FALSE,
+    };
+    let mut tudo = xr::sys::SystemProperties::out((&raw mut tronco).cast());
+    // SAFETY: a corrente é de estruturas das extensões ligadas, vivas durante a chamada.
+    let r = unsafe {
+        (instancia.fp().get_system_properties)(instancia.as_raw(), sistema, tudo.as_mut_ptr())
+    };
+    if r.into_raw() >= 0 {
+        suporte.torso = tronco.supports_body_tracking.into();
+        suporte.legs = suporte.torso && inteiro.supports_full_body_tracking.into();
+    }
+    suporte
+}
+
 #[derive(Clone)]
 struct Graficos {
     device: ID3D12Device,
@@ -164,8 +229,16 @@ impl OpenXrRuntime {
         extensoes.khr_d3d12_enable = true;
         extensoes.khr_composition_layer_cylinder = disponiveis.khr_composition_layer_cylinder;
         let nome = cortar(app_name, xr::sys::MAX_APPLICATION_NAME_SIZE - 1);
-        let instancia = entrada
-            .create_instance(
+        let mut com_corpo = extensoes.clone();
+        com_corpo.htcx_vive_tracker_interaction = disponiveis.htcx_vive_tracker_interaction;
+        if disponiveis.fb_body_tracking {
+            com_corpo.fb_body_tracking = true;
+            com_corpo.meta_body_tracking_full_body = disponiveis.meta_body_tracking_full_body;
+            com_corpo.meta_body_tracking_fidelity = disponiveis.meta_body_tracking_fidelity;
+            com_corpo.meta_body_tracking_calibration = disponiveis.meta_body_tracking_calibration;
+        }
+        let criar = |extensoes: &xr::ExtensionSet| {
+            entrada.create_instance(
                 &xr::ApplicationInfo {
                     application_name: nome,
                     application_version: 1,
@@ -173,10 +246,19 @@ impl OpenXrRuntime {
                     engine_version: 1,
                     api_version: xr::Version::new(1, 0, 0),
                 },
-                &extensoes,
+                extensoes,
                 &[],
                 &(),
             )
+        };
+        let instancia = criar(&com_corpo)
+            .or_else(|r| {
+                if com_corpo == extensoes || r == xr::sys::Result::ERROR_RUNTIME_UNAVAILABLE {
+                    return Err(r);
+                }
+                tracing::warn!("o runtime recusou o rastreio do corpo ({r:?}); segue sem ele");
+                criar(&extensoes)
+            })
             .map_err(|r| match r {
                 xr::sys::Result::ERROR_RUNTIME_UNAVAILABLE => ausente(r),
                 r => falha("xrCreateInstance")(r),
@@ -233,6 +315,7 @@ impl OpenXrRuntime {
         let exigido = instancia
             .graphics_requirements::<xr::D3D12>(sistema)
             .map_err(falha("xrGetD3D12GraphicsRequirementsKHR"))?;
+        let body = corpo_do_sistema(&instancia, sistema);
         Ok(Self {
             graficos: None,
             instancia,
@@ -245,6 +328,7 @@ impl OpenXrRuntime {
                 recommended_size: (rw, rh),
                 max_size: (mw, mh),
                 curved_layers: extensoes.khr_composition_layer_cylinder,
+                body,
                 ..Default::default()
             },
         })
@@ -362,9 +446,16 @@ impl Runtime for OpenXrRuntime {
         } else {
             None
         };
+        let acoes = Acoes::criar(&self.instancia, &sessao)?;
+        let corpo = Corpo::criar(&self.instancia, &sessao, self.info.body);
         let info = RuntimeInfo {
             format: formato,
             has_stage: palco.is_some(),
+            body: BodySupport {
+                torso: corpo.is_some(),
+                legs: corpo.as_ref().is_some_and(|c| c.quantas == CORPO_INTEIRO),
+                trackers: acoes.rastreadores.is_some(),
+            },
             ..self.info.clone()
         };
         let backend = SessaoXr {
@@ -373,7 +464,8 @@ impl Runtime for OpenXrRuntime {
             local: espaco(xr::ReferenceSpaceType::LOCAL, id)?,
             cabeca: espaco(xr::ReferenceSpaceType::VIEW, id)?,
             palco,
-            acoes: Acoes::criar(&self.instancia, &sessao)?,
+            corpo,
+            acoes,
             relogio,
             quadros,
             sessao,
@@ -463,6 +555,7 @@ struct SessaoXr {
     local: xr::Space,
     palco: Option<xr::Space>,
     cabeca: xr::Space,
+    corpo: Option<Corpo>,
     acoes: Acoes,
     relogio: xr::FrameWaiter,
     quadros: xr::FrameStream<xr::D3D12>,
@@ -746,6 +839,28 @@ impl Backend for SessaoXr {
             .ler(&self.sessao, &self.jogo, xr::Time::from_nanos(time_ns))
     }
 
+    fn read_body(&mut self, time_ns: i64) -> Result<BodyInput> {
+        let tempo = xr::Time::from_nanos(time_ns);
+        let mut corpo = BodyInput::default();
+        if let Some(c) = &self.corpo {
+            corpo.joints = c.ler(&self.jogo, tempo)?;
+        }
+        if let Some(r) = &self.acoes.rastreadores {
+            for (saida, espaco) in corpo.trackers.iter_mut().zip(r) {
+                let l = espaco
+                    .locate(&self.jogo, tempo)
+                    .map_err(falha("xrLocateSpace"))?;
+                // Um rastreador escondido continua com a última pose; só vale o que está à vista.
+                let visto = l.location_flags.contains(
+                    xr::SpaceLocationFlags::POSITION_TRACKED
+                        | xr::SpaceLocationFlags::ORIENTATION_TRACKED,
+                );
+                *saida = localizada(&l).filter(|_| visto);
+            }
+        }
+        Ok(corpo)
+    }
+
     fn wait_frame(&mut self) -> Result<FrameTiming> {
         let e = self.relogio.wait().map_err(falha("xrWaitFrame"))?;
         Ok(FrameTiming {
@@ -905,9 +1020,123 @@ impl Backend for SessaoXr {
     }
 }
 
+/// O corpo visto pelo headset, por `XR_FB_body_tracking`.
+struct Corpo {
+    rastreio: xr::sys::BodyTrackerFB,
+    funcoes: xr::raw::BodyTrackingFB,
+    quantas: usize,
+    /// Lê se a medida da pessoa vale.
+    com_medida: bool,
+}
+
+impl Corpo {
+    /// `None` = o headset não vê o corpo. Um corpo é um extra: a sessão abre sem ele.
+    fn criar(
+        instancia: &xr::Instance,
+        sessao: &xr::Session<xr::D3D12>,
+        suporte: BodySupport,
+    ) -> Option<Self> {
+        let funcoes = instancia
+            .exts()
+            .fb_body_tracking
+            .filter(|_| suporte.torso)?;
+        let abrir = |conjunto| {
+            let info = xr::sys::BodyTrackerCreateInfoFB {
+                ty: xr::sys::BodyTrackerCreateInfoFB::TYPE,
+                next: std::ptr::null(),
+                body_joint_set: conjunto,
+            };
+            let mut rastreio = xr::sys::BodyTrackerFB::from_raw(0);
+            // SAFETY: sessão viva e estrutura completa.
+            let r = unsafe { (funcoes.create_body_tracker)(sessao.as_raw(), &info, &mut rastreio) };
+            conferir("xrCreateBodyTrackerFB", r).map(|_| rastreio)
+        };
+        let inteiro = suporte.legs.then(|| abrir(xr::BodyJointSetFB::FULL_BODY_M));
+        let (rastreio, quantas) = match inteiro {
+            Some(Ok(r)) => (r, CORPO_INTEIRO),
+            _ => match abrir(xr::BodyJointSetFB::DEFAULT) {
+                Ok(r) => (r, SO_TRONCO),
+                Err(e) => {
+                    tracing::warn!("o headset não entrega o corpo: {e}");
+                    return None;
+                }
+            },
+        };
+        if let Some(f) = &instancia.exts().meta_body_tracking_fidelity {
+            let alta = xr::BodyTrackingFidelityMETA::HIGH;
+            // SAFETY: rastreio recém-criado.
+            let r = unsafe { (f.request_body_tracking_fidelity)(rastreio, alta) };
+            if let Err(e) = conferir("xrRequestBodyTrackingFidelityMETA", r) {
+                tracing::debug!("corpo na qualidade comum: {e}");
+            }
+        }
+        Some(Self {
+            rastreio,
+            funcoes,
+            quantas,
+            com_medida: instancia.exts().meta_body_tracking_calibration.is_some(),
+        })
+    }
+
+    fn ler(&self, jogo: &xr::Space, tempo: xr::Time) -> Result<[Option<Vec3>; joint::COUNT]> {
+        let nada = [None; joint::COUNT];
+        let mut lugares = [xr::sys::BodyJointLocationFB::default(); CORPO_INTEIRO];
+        let mut medida = xr::sys::BodyTrackingCalibrationStatusMETA {
+            ty: xr::sys::BodyTrackingCalibrationStatusMETA::TYPE,
+            next: std::ptr::null_mut(),
+            status: xr::BodyTrackingCalibrationStateMETA::VALID,
+        };
+        let info = xr::sys::BodyJointsLocateInfoFB {
+            ty: xr::sys::BodyJointsLocateInfoFB::TYPE,
+            next: std::ptr::null(),
+            base_space: jogo.as_raw(),
+            time: tempo,
+        };
+        let mut saida = xr::sys::BodyJointLocationsFB {
+            ty: xr::sys::BodyJointLocationsFB::TYPE,
+            next: if self.com_medida {
+                (&raw mut medida).cast()
+            } else {
+                std::ptr::null_mut()
+            },
+            is_active: xr::sys::FALSE,
+            confidence: 0.0,
+            joint_count: self.quantas as u32,
+            joint_locations: lugares.as_mut_ptr(),
+            skeleton_changed_count: 0,
+            time: tempo,
+        };
+        // SAFETY: `lugares` tem pelo menos `joint_count` lugares, e tudo vive até o fim da chamada.
+        let r = unsafe { (self.funcoes.locate_body_joints)(self.rastreio, &info, &mut saida) };
+        conferir("xrLocateBodyJointsFB", r)?;
+        let ativo: bool = saida.is_active.into();
+        let vale = ativo
+            && saida.confidence > 0.0
+            && medida.status != xr::BodyTrackingCalibrationStateMETA::INVALID;
+        if !vale {
+            return Ok(nada);
+        }
+        Ok(JUNTAS.map(|i| {
+            let l = lugares[..self.quantas].get(i)?;
+            l.location_flags
+                .contains(xr::SpaceLocationFlags::POSITION_VALID)
+                .then(|| para_vec(l.pose.position))
+        }))
+    }
+}
+
+impl Drop for Corpo {
+    fn drop(&mut self) {
+        // SAFETY: criado por este objeto, e a sessão ainda existe (ver a ordem em `SessaoXr`).
+        let _ = unsafe { (self.funcoes.destroy_body_tracker)(self.rastreio) };
+    }
+}
+
 /// Os controles. Perfil principal: Touch (Quest 3). Reserva: o perfil simples da Khronos, que
 /// todo runtime aceita, com gatilho, menu, poses e vibração.
 struct Acoes {
+    /// Os presos ao corpo, na ordem de [`tracker`]. `None` = o runtime não os aceita.
+    rastreadores: Option<[xr::Space; tracker::COUNT]>,
     punho: [xr::Space; 2],
     mira: [xr::Space; 2],
     gatilho: xr::Action<f32>,
@@ -1005,6 +1234,14 @@ impl Acoes {
         }
         // Um dos dois basta.
         sugerir("/interaction_profiles/khr/simple_controller", &simples).or(com_touch)?;
+        let presos = instancia
+            .exts()
+            .htcx_vive_tracker_interaction
+            .and_then(|_| {
+                Self::rastreadores(instancia, &conjunto)
+                    .inspect_err(|e| tracing::warn!("sem rastreadores no corpo: {e}"))
+                    .ok()
+            });
         sessao
             .attach_action_sets(&[&conjunto])
             .map_err(falha("xrAttachSessionActionSets"))?;
@@ -1015,7 +1252,21 @@ impl Acoes {
             };
             Ok([criar(maos[0])?, criar(maos[1])?])
         };
+        let rastreadores = presos.and_then(|(acao, papeis)| {
+            let mut criados = Vec::with_capacity(tracker::COUNT);
+            for papel in papeis {
+                match acao.create_space(sessao, papel, xr::Posef::IDENTITY) {
+                    Ok(e) => criados.push(e),
+                    Err(e) => {
+                        tracing::warn!("sem rastreadores no corpo: {e:?}");
+                        return None;
+                    }
+                }
+            }
+            criados.try_into().ok()
+        });
         Ok(Self {
+            rastreadores,
             punho: espacos(&punho)?,
             mira: espacos(&mira)?,
             gatilho,
@@ -1034,6 +1285,32 @@ impl Acoes {
             maos,
             conjunto,
         })
+    }
+
+    /// A ação dos rastreadores e o papel de cada um.
+    fn rastreadores(
+        instancia: &xr::Instance,
+        conjunto: &xr::ActionSet,
+    ) -> Result<(xr::Action<xr::Posef>, [xr::Path; tracker::COUNT])> {
+        let caminho = |s: &str| instancia.string_to_path(s).map_err(falha("xrStringToPath"));
+        let mut papeis = [xr::Path::NULL; tracker::COUNT];
+        let mut poses = papeis;
+        for (i, papel) in PAPEIS.iter().enumerate() {
+            let papel = format!("/user/vive_tracker_htcx/role/{papel}");
+            papeis[i] = caminho(&papel)?;
+            poses[i] = caminho(&format!("{papel}/input/grip/pose"))?;
+        }
+        let acao: xr::Action<xr::Posef> = conjunto
+            .create_action("body_tracker", "Rastreador no corpo", &papeis)
+            .map_err(falha("xrCreateAction"))?;
+        let ligacoes = poses.map(|p| xr::Binding::new(&acao, p));
+        instancia
+            .suggest_interaction_profile_bindings(
+                caminho("/interaction_profiles/htc/vive_tracker_htcx")?,
+                &ligacoes,
+            )
+            .map_err(falha("xrSuggestInteractionProfileBindings"))?;
+        Ok((acao, papeis))
     }
 
     fn ler(

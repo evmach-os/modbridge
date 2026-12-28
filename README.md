@@ -23,6 +23,7 @@ its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The int
 | Baldur's Gate 3 | planejado – fase 9 (hoje: só input virtual e captura, sem shim) | [docs/jogos/bg3](docs/jogos/bg3/README.md) |
 | The Witcher 3 | planejado – fase 10 (idem) | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) |
 | Cyberpunk 2077 (só a versão 2.51) | **em desenvolvimento**: DLL própria, sem outros mods. Funciona no jogo real: ler o jogador e os NPCs; criar personagens, mandar andar, seguir, olhar, atacar e falar (legenda); teleportar, ler o inventário e sacar arma. O VR ainda está em teste | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) |
+| Dark Souls III 1.15.2 (Steam) | **funciona, só offline**: DLL própria. Ler e comandar o jogador e os personagens por perto, trocar de arma, usar itens, teleportar, avisar na tela, reagir a chefes derrotados e fogueiras; DLSS, quadros gerados e baixa latência do ModBridge em DirectX 11 | [docs/jogos/darksouls3](docs/jogos/darksouls3/README.md) |
 | ModBridge Studio (IDE) + `ModBridge.exe` | **v0.2.0 verificado**: IDE com Monaco e Roslyn, bandeja, bridge supervisionado, "Jogos e mods", mídia (prints, clipes, replay) | [docs/STUDIO.md](docs/STUDIO.md) |
 | IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
 
@@ -116,6 +117,7 @@ Edite e salve um arquivo de `host/scripts/`: o host recarrega em menos de 1 s. P
 | [docs/jogos/bg3](docs/jogos/bg3/README.md) | Situação, input e captura sem shim, plano do shim, o que testar primeiro |
 | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) | Idem |
 | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) | Situação, uso com e sem a DLL, VR |
+| [docs/jogos/darksouls3](docs/jogos/darksouls3/README.md) | Instalar, por que só offline, opções de imagem, mods |
 
 Documentação técnica dos shims (para quem implementa): [games/README.md](games/README.md).
 
@@ -127,14 +129,15 @@ modbridge/
 ├── proto/motorllm/v1/         motorllm.proto (cópia exata do contrato do motor-llm, a IA local)
 ├── bridge/                    workspace Rust
 │   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer · mb-gesture · mb-vr* · mb-framegen · …
-│   ├── adapters/              mock · minecraft · skyrim · vrchat · cyberpunk* · bg3 · witcher3
+│   ├── adapters/              mock · minecraft · skyrim · vrchat · cyberpunk* · darksouls3 · bg3 · witcher3
 │   └── bridge-app/            binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)
 ├── games/                     shims que rodam dentro de cada jogo (ver games/README.md)
 │   ├── minecraft/             mod Fabric (Java 25, Minecraft 26.4.1, nomes oficiais Mojang)
 │   ├── skyrim/                plugin SKSE64 (C++ + mb-shim), Papyrus, ModBridge.esp, scripts/fetch-deps.ps1 (fase 8)
 │   ├── bg3/                   Osiris + templates do Larian Toolkit (fase 9)
 │   ├── witcher3/              WitcherScript próprio (fase 10)
-│   └── cyberpunk/             só DLL própria + RTTI (fase 11)
+│   ├── cyberpunk/             só DLL própria + RTTI (fase 11)
+│   └── darksouls3/            só DLL própria (fase 12)
 ├── host/                      solução .NET 10 (ModBridge.sln)
 │   ├── src/ModBridge.Sdk/              cliente gRPC, API tipada, leitores de memória compartilhada
 │   ├── src/ModBridge.Scripting/        Roslyn, AssemblyLoadContext coletável, modo projeto, biblioteca de comandos, cérebros
@@ -153,7 +156,7 @@ modbridge/
 │   └── examples/                       projetos de exemplo: geral/ (8), minecraft/ (5), vrchat/ (5), midia/ (3), ia/ (5)
 ├── blockbench/                modelo do companheiro (.bbmodel) e ferramentas Python que o geram
 ├── docs/                      guias gerais, contratos, protocolo, roadmap, testes, benchmarks
-│   └── jogos/                 um guia por jogo (minecraft · vrchat · skyrim · bg3 · witcher3 · cyberpunk)
+│   └── jogos/                 um guia por jogo (minecraft · vrchat · skyrim · bg3 · witcher3 · cyberpunk · darksouls3)
 ├── global.json                fixa o .NET SDK 10 e o Microsoft Testing Platform
 └── .github/workflows/ci.yml   cargo build/test · dotnet build/test · gradle build · lint de TODO
 ```
@@ -161,7 +164,7 @@ modbridge/
 ## Convenções rápidas
 
 - Todo TODO segue `TODO(fase-N, jogo): descrição` (jogo: `comum`, `minecraft`, `bg3`,
-  `witcher3`, `cyberpunk`). O CI recusa TODO fora do formato.
+  `witcher3`, `cyberpunk`, `darksouls3`). O CI recusa TODO fora do formato.
 - Nenhum nome, tipo ou constante do Minecraft em `mb-core`, `mb-server`, nos protos ou no
   `ModBridge.Sdk`. O que for de um jogo só vai em `extra` ou fica no adaptador.
 - Unidades neutras no protocolo: milissegundos, metros, graus, IDs como string.
