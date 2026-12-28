@@ -5,8 +5,11 @@ use std::sync::{Mutex, PoisonError};
 
 use mb_dlss::{Camera, D3d11, Frame, Mode, Noise, Runtime, Setup, Upscaler};
 use mb_vr_d3d12::capture::Image;
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::core::{Interface, Result};
 
 use crate::feed::{loose, made, readable};
@@ -117,23 +120,59 @@ unsafe impl Send for Open {}
 
 static OPEN: Mutex<Open> = Mutex::new(Open(None));
 
-/// Leva um tempo: fora da thread do jogo.
-fn runtime(device: &ID3D11Device) -> std::result::Result<&'static Runtime<D3d11>, String> {
-    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let id = device.as_raw() as usize;
-    if let Some((_, ready)) = open.0.as_ref().filter(|(d, _)| *d == id) {
-        return ready.clone();
+/// Carrega a biblioteca num device só nosso, fora da thread do jogo: a primeira vez leva segundos.
+fn warm(game: &ID3D11Device) -> std::result::Result<(), String> {
+    static WARM: Mutex<Option<std::result::Result<(), String>>> = Mutex::new(None);
+    let mut done = WARM.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(done) = &*done {
+        return done.clone();
     }
+    let own = || {
+        let mut own = None;
+        // SAFETY: device vivo; a saída é nossa.
+        unsafe {
+            let adapter = game.cast::<IDXGIDevice>()?.GetAdapter()?;
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut own),
+                None,
+                None,
+            )?;
+        }
+        made(own)
+    };
+    let own = own().map_err(|e| e.to_string());
+    let result = own.and_then(|own| open(&own).map(drop));
+    *done = Some(result.clone());
+    result
+}
+
+fn open(device: &ID3D11Device) -> std::result::Result<Runtime<D3d11>, String> {
     let folders = mb_dlss::service::folders();
     let folders: Vec<_> = folders.iter().map(|p| p.as_path()).collect();
-    let ready =
-        Runtime::open(device, &folders, &std::env::temp_dir()).map(|r| &*Box::leak(Box::new(r)));
-    open.0 = Some((id, ready.clone()));
+    Runtime::open(device, &folders, &std::env::temp_dir())
+}
+
+/// Só na thread do contexto principal: a biblioteca usa o contexto, e aberta fora dela, com o jogo desenhando, trava os dois.
+fn runtime(device: &ID3D11Device) -> std::result::Result<&'static Runtime<D3d11>, String> {
+    let mut last = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    let id = device.as_raw() as usize;
+    if let Some((_, ready)) = last.0.as_ref().filter(|(d, _)| *d == id) {
+        return ready.clone();
+    }
+    let ready = open(device).map(|r| &*Box::leak(Box::new(r)));
+    last.0 = Some((id, ready.clone()));
     ready
 }
 
+/// Solte na thread do contexto principal, como [`Self::draw`].
 pub(crate) struct Grow {
-    runtime: &'static Runtime<D3d11>,
+    device: ID3D11Device,
     upscaler: Option<Upscaler<'static, D3d11>>,
     mode: Mode,
     from: [u32; 2],
@@ -159,12 +198,12 @@ impl Grow {
         image: Image,
         mode: Mode,
     ) -> std::result::Result<Self, String> {
-        let runtime = runtime(device)?;
+        warm(device)?;
         let from = [image.width, image.height];
         let to = mode.output(from);
         let make = || {
             Ok::<_, windows::core::Error>(Self {
-                runtime,
+                device: device.clone(),
                 upscaler: None,
                 mode,
                 from,
@@ -207,7 +246,7 @@ impl Grow {
         let fresh = !self.upscaler.as_ref().is_some_and(|u| u.setup() == setup);
         if fresh {
             self.upscaler = None;
-            self.upscaler = Some(self.runtime.upscaler(context, setup)?);
+            self.upscaler = Some(runtime(&self.device)?.upscaler(context, setup)?);
         }
         let Some(upscaler) = &mut self.upscaler else {
             return Ok(());

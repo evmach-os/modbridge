@@ -368,6 +368,8 @@ struct Inner {
     window: Option<Window>,
     image: Option<Image>,
     work: Option<Work>,
+    /// Já não serve, e espera a thread do jogo para ser solto.
+    old: Vec<Grow>,
     turn: usize,
     making: Making,
     copies: Copies,
@@ -376,6 +378,15 @@ struct Inner {
     jitter: [f32; 2],
     /// O que deu errado na thread do jogo.
     failed: Option<Error>,
+}
+
+impl Inner {
+    /// O que resta pode ser solto em qualquer thread.
+    fn retire(&mut self) -> Option<Work> {
+        let mut work = self.work.take()?;
+        self.old.extend(work.grow.take());
+        Some(work)
+    }
 }
 
 // SAFETY: os objetos do D3D11 e do D3D12 são livres entre threads; o contexto principal só é usado na thread que apresenta.
@@ -874,6 +885,7 @@ fn on_present(swapchain: &IDXGISwapChain) {
         };
     }
     let making = std::mem::take(&mut inner.making);
+    views::ours(|| inner.old.clear());
     inner.frames += 1;
     let grow = inner.work.as_ref().and_then(|w| w.grow.as_ref());
     inner.jitter = grow.map_or([0.0; 2], |g| g.jitter(inner.frames));
@@ -1014,7 +1026,7 @@ impl Feed for Game {
             views::turn(false);
             let old = inner().as_mut().and_then(|inner| {
                 inner.copies = Copies::default();
-                inner.work.take()
+                inner.retire()
             });
             // Fora da trava: espera a placa.
             drop(old);
@@ -1039,7 +1051,7 @@ impl Feed for Game {
                 return Ok(());
             }
             inner.turn += 1;
-            (game, image, inner.turn, inner.work.take())
+            (game, image, inner.turn, inner.retire())
         };
         drop(old);
         // Fora da trava: leva décimos de segundo, e o jogo não pode esperar.
