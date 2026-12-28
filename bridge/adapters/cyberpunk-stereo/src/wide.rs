@@ -12,6 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::InlineHook;
 use mb_vr::head::FOLLOWING;
+use mb_vr::lens::zoomed;
 use mb_vr::math::Fov;
 
 use crate::eyes::{Window, camera, window};
@@ -262,14 +263,6 @@ unsafe fn wider(data: *const Data) -> Option<Data> {
     Some(ours)
 }
 
-/// O campo de visão que a mira deixa. O zoom vem à parte.
-fn zoomed(fov: f32, zoom: f32) -> f32 {
-    if !(zoom.is_finite() && zoom > 0.0) {
-        return fov;
-    }
-    2.0 * ((fov / 2.0).to_radians().tan() / zoom).atan().to_degrees()
-}
-
 /// # Safety
 /// `plane` é uma lente e `this` uma câmera de desenho, as duas legíveis.
 pub(crate) unsafe fn plane_lens(plane: *const PlaneLens, this: *const u8) -> Option<PlaneLens> {
@@ -293,17 +286,4 @@ pub(crate) unsafe fn plane_lens(plane: *const PlaneLens, this: *const u8) -> Opt
     ours.shift = [w.shift_x, w.shift_y];
     PLANES.fetch_add(1, Relaxed);
     Some(ours)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn o_zoom_da_mira_fecha_a_lente() {
-        let tangent = |fov: f32| (fov / 2.0).to_radians().tan();
-        assert!((zoomed(59.2, 1.0) - 59.2).abs() < 1e-3);
-        assert!((tangent(zoomed(59.2, 1.2)) * 1.2 - tangent(59.2)).abs() < 1e-5);
-        assert_eq!(zoomed(59.2, 0.0), 59.2);
-    }
 }

@@ -205,16 +205,17 @@ internal static partial class CyberpunkVrConfig
         try
         {
             var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
-            return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'");
+            return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
+                ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkVrPlay(false, false);
+            return new CyberpunkVrPlay(false, false, false);
         }
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -225,6 +226,11 @@ internal static partial class CyberpunkVrConfig
         if (walkByHand is { } hand)
         {
             changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        if (hudOnScreen is { } screen)
+        {
+            changes.Add(("comfort", "hud", screen ? "\"screen\"" : "\"wrist\""));
         }
 
         Put(file, [.. changes]);
@@ -385,7 +391,8 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <summary>Como se joga em VR: <c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>.</summary>
 /// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
 /// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand);
+/// <param name="HudOnScreen">O HUD fica sempre à vista; senão, no pulso, como um relógio.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen);
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>
 /// <param name="At">Quando a proxy foi carregada.</param>

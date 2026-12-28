@@ -16,7 +16,18 @@
 | Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
 | Quadros gerados pelo ModBridge | `mb-vr-d3d12` (`ahead`, `pace`) |
 | Controlar a geração de quadros do jogo (DLSS, FSR, XeSS) e histórico do DLSS por olho | `mb-framegen` |
-| Gestos, coldres, dedos, andar pela cabeça ou pela mão, braço e postura | `mb-vr-hands` |
+| Câmera do jogo com a cabeça, sem o balanço da respiração, e com que cabeça cada imagem foi feita | `mb-vr` (`camera`, `history`) |
+| Contas das lentes, painel do HUD e marcadores, e de que quadro é cada HUD | `mb-vr` (`lens`, `hud`, `pairs`) |
+| Trocar entre qualidade e desempenho sem misturar imagens | `mb-vr-d3d12` (`two_eyes`, `one_eye`) |
+| Recusar uma imagem com partes de quadros diferentes | `mb-vr-d3d12` (`whole`) |
+| Luneta que amplia só no vidro | `mb-vr-d3d12` (`scope`) |
+| Da abertura do jogo ao mundo sem teclado | `mb-vr-d3d12` (`begin`) |
+| HUD no pulso, como um relógio | `mb-vr-d3d12` (`wrist`) |
+| Gestos, coldres (sacar segurando, guardar ao soltar ou ao levar de volta), dedos, andar pela cabeça ou pela mão | `mb-vr-hands` |
+| Braço, tronco fora do rosto, seguir a arma, canhoto, mira pela mão, arma pronta, ameaçar | `mb-vr-hands` |
+| Tocar telas com o dedo | `mb-vr-hands` (`touch`) |
+| Escolher o que a mão quer e responder diálogos apontando | `mb-vr-hands` (`reach`) |
+| O VR na API `vr.*` dos mods | `mb-vr-api` |
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |
 
@@ -49,11 +60,11 @@ Só o que as funcionalidades escolhidas pedirem.
 - [ ] As opções e os saves da pessoa ficam idênticos depois do teste.
 - [ ] Numa versão desconhecida do jogo, nada liga e o motivo aparece no log.
 
-## Ainda preso ao Cyberpunk
+## O que fica em cada jogo
 
-Vai para o compartilhado antes do segundo jogo:
+No Cyberpunk já não há conta ou regra que serviria a outro jogo. Ficam lá:
 
-- `TODO(fase-11, comum)`: tronco fora do rosto, dedos desenhados e seguir a arma (`cyberpunk-hands`).
-- `TODO(fase-11, comum)`: toque com o dedo e escolha do objeto perto da mão (`cyberpunk-touch`, `cyberpunk-reach`).
-- `TODO(fase-11, comum)`: juntar o HUD ao quadro certo e trocar entre qualidade e desempenho (`cyberpunk-hud`, `cyberpunk/dll`).
-- `TODO(fase-11, comum)`: HUD no pulso, como um relógio: aparece com as costas da mão viradas para a pessoa e o olhar nela.
+- os ganchos, os endereços e a conferência da versão;
+- os nomes (ossos, peças da arma, telas) e as medidas tiradas do jogo (vidro da luneta, partes do HUD);
+- que botão ou pedido cada gesto vira, e as respostas às perguntas das partes comuns;
+- esconder os efeitos de tela, e ler o save, o menu e as opções dele.

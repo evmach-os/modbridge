@@ -419,13 +419,14 @@ internal sealed record CyberpunkCardDto(
     bool MenuOnMonitor = false,
     IReadOnlyList<string>? People = null,
     bool Performance = false,
-    bool WalkByHand = false);
+    bool WalkByHand = false,
+    bool HudOnScreen = false);
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, bool? HudOnScreen = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

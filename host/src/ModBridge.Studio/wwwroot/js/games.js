@@ -433,6 +433,10 @@ export async function openPlayPage(page) {
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',
           onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
         })),
+        setRow('Vida, munição e mapa', 'No pulso: aparecem quando você olha para as costas da mão sem arma', select({
+          options: [['wrist', 'No pulso'], ['screen', 'Sempre à vista']], value: cp.hudOnScreen ? 'screen' : 'wrist', label: 'Vida, munição e mapa',
+          onChange: (value) => setPlay({ hudOnScreen: value === 'screen' }),
+        })),
         toggleRow('Continuar do último save', cp.menuOnMonitor ? 'Só com o menu no headset' : 'Cinco segundos para escolher outro', cp.continueLast && !cp.menuOnMonitor, (value) => setStart({ continueLast: value }), { disabled: working() || cp.menuOnMonitor }),
         setRow('No menu do jogo', 'O 3D entra só dentro da fase', select({
           options: [['headset', 'Tela grande no headset'], ['monitor', 'Só no monitor']], value: cp.menuOnMonitor ? 'monitor' : 'headset', label: 'No menu do jogo',

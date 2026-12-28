@@ -153,6 +153,14 @@ pub fn metres(view_to_clip: &[[f32; 4]; 4], depth: f32) -> Option<f32> {
     (distance.is_finite() && distance > 0.0).then_some(distance)
 }
 
+/// O campo de visão (graus) que sobra com o zoom de uma mira.
+pub fn zoomed(fov: f32, zoom: f32) -> f32 {
+    if !(zoom.is_finite() && zoom > 0.0) {
+        return fov;
+    }
+    2.0 * ((fov / 2.0).to_radians().tan() / zoom).atan().to_degrees()
+}
+
 /// O perto e o longe (`None` = infinito), em metros, de uma projeção (vetor em linha) com o perto em 1. `None` = não é uma.
 pub fn planes(view_to_clip: &[[f32; 4]; 4]) -> Option<(f32, Option<f32>)> {
     // `p = a + b / z`.
@@ -290,5 +298,13 @@ mod tests {
         // Perto em zero.
         (m[2][2], m[3][2]) = (1.0, -0.1);
         assert_eq!(planes(&m), None);
+    }
+
+    #[test]
+    fn o_zoom_da_mira_fecha_a_lente() {
+        let tangent = |fov: f32| (fov / 2.0).to_radians().tan();
+        assert!((zoomed(59.2, 1.0) - 59.2).abs() < 1e-3);
+        assert!((tangent(zoomed(59.2, 1.2)) * 1.2 - tangent(59.2)).abs() < 1e-5);
+        assert_eq!(zoomed(59.2, 0.0), 59.2);
     }
 }

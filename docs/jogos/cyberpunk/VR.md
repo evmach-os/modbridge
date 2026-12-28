@@ -85,6 +85,11 @@ botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
 Para a frente é para onde você olha. Em **Jogar**, na linha **Andar para onde**, ou no painel, em Conforto, dá para trocar para
 onde a mão sem arma aponta.
 
+## Vida, munição e mapa
+
+Ficam no pulso da mão sem arma, como um relógio: vire as costas da mão para você e olhe para ela. Em **Jogar**, na linha
+**Vida, munição e mapa**, dá para deixá-los sempre à vista.
+
 ## Conforto
 
 O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
@@ -96,6 +101,7 @@ turn_step = 30         # gira em passos de 30 graus; 0 = suave
 vignette = 0.4         # escurece as bordas ao andar e girar; 0 = desligada
 walk = "hand"          # andar para onde a mão aponta; "head" = para onde você olha
 weapon_hand = "left"   # canhoto
+hud = "screen"         # vida, munição e mapa sempre à vista; "wrist" = no pulso
 posture = "seated"     # jogar sentado
 body_height = 0.95     # se a mão não achar os coldres
 ```
