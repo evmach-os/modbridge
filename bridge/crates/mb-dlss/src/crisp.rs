@@ -316,6 +316,7 @@ mod tests {
     use windows::core::Interface;
 
     use super::*;
+    use crate::layers::tests::alone;
 
     const SIZE: [u32; 2] = [64, 16];
 
@@ -371,6 +372,7 @@ mod tests {
 
     /// Uma linha do meio, depois da nitidez, no Direct3D por software. `at` dá o brilho de cada coluna.
     fn row(at: impl Fn(u32) -> f32, views: u32, hdr: bool, strength: f32) -> Vec<f32> {
+        let _alone = alone();
         // SAFETY: tudo vive até a placa terminar, e as leituras ficam dentro de cada memória.
         unsafe {
             let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
