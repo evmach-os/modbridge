@@ -88,6 +88,8 @@ pub mod two_eyes;
 pub mod whole;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod window;
+#[cfg(windows)]
+pub use window::Window;
 
 pub mod wrist;
 

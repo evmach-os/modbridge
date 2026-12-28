@@ -1,10 +1,14 @@
 //! # mb-d3d11
 //!
-//! Acompanha a imagem de um jogo em DirectX 11: avisa a cada quadro mostrado ([`present`]) e copia a imagem para a memória
-//! ([`picture`]) e mostra como o quadro é feito ([`trace`]). Nada aqui conhece um jogo.
+//! Um jogo em DirectX 11 no monitor: quadros gerados e baixa latência ([`service`]), com a imagem entregue à geração, que é em
+//! DirectX 12 ([`feed`]). Para conhecer um jogo novo: cada quadro mostrado ([`present`]), a imagem na memória ([`picture`]) e como o
+//! quadro é feito ([`trace`]). Nada aqui conhece um jogo.
 
 #![cfg(windows)]
 
+pub mod feed;
 pub mod picture;
 pub mod present;
+pub mod service;
+pub mod targets;
 pub mod trace;

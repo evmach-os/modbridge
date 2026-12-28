@@ -271,6 +271,36 @@ pub struct Taken {
     index: usize,
 }
 
+impl Taken {
+    /// Uma imagem que não passou por esta captura, como a de um jogo em DirectX 11. `index` volta em [`Self::index`].
+    pub fn from_elsewhere(
+        texture: ID3D12Resource,
+        image: Image,
+        color: Color,
+        read: (ID3D12Fence, u64),
+        index: usize,
+    ) -> Self {
+        Self {
+            texture,
+            image,
+            color,
+            head: None,
+            shot: None,
+            at: Instant::now(),
+            before: None,
+            depth: None,
+            overlay: None,
+            read: read.0,
+            value: read.1,
+            index,
+        }
+    }
+
+    pub fn index(&self) -> usize {
+        self.index
+    }
+}
+
 #[cfg(test)]
 impl Taken {
     pub(crate) fn de_teste(

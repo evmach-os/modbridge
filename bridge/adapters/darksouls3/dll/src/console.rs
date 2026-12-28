@@ -91,18 +91,15 @@ static HOOKED: std::sync::Once = std::sync::Once::new();
 /// Texturas a copiar no fim do quadro, e onde gravar.
 static RAWS: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
 
-fn follow_trace(swapchain: &mb_d3d11::present::IDXGISwapChain) {
+fn follow_trace() {
     use mb_d3d11::trace;
     match TRACE.load(Acquire) {
         1 => {
-            // SAFETY: objeto do jogo, vivo durante a chamada.
-            if let Ok(device) = unsafe { swapchain.GetDevice() } {
-                HOOKED.call_once(|| {
-                    if let Err(e) = trace::install(&device) {
-                        tracing::error!("rastreio: {e}");
-                    }
-                });
-            }
+            HOOKED.call_once(|| {
+                if let Err(e) = trace::install() {
+                    tracing::error!("rastreio: {e}");
+                }
+            });
             trace::start();
             TRACE.store(2, Release);
         }
@@ -150,7 +147,7 @@ fn trace_report() -> String {
 }
 
 fn on_present(swapchain: &mb_d3d11::present::IDXGISwapChain) {
-    follow_trace(swapchain);
+    follow_trace();
     if WINDOW.load(Relaxed) == 0 {
         // SAFETY: objeto do jogo, vivo durante a chamada.
         if let Ok(desc) = unsafe { swapchain.GetDesc() } {
@@ -221,6 +218,34 @@ fn run(line: &str) -> String {
             "apertado".into()
         }
         ["quadro"] => trace_report(),
+        // O que chegou à tela num segundo.
+        ["ritmo"] => {
+            let count = || {
+                let shown = mb_vr_d3d12::flat::SHOWN.each_ref().map(|n| n.load(Relaxed));
+                (mb_d3d11::present::frames(), shown)
+            };
+            let (from, began) = (count(), std::time::Instant::now());
+            let _ = mb_d3d11::feed::given();
+            std::thread::sleep(Duration::from_secs(3));
+            let (to, s) = (count(), began.elapsed().as_secs_f64());
+            let rate = |a: f64, b: f64| (b - a) / s;
+            format!(
+                "jogo {:.1}/s, mostrados {:.1} reais + {:.1} gerados, [entregues, sem lugar] {:?}\n{}",
+                rate(from.0 as f64, to.0 as f64),
+                rate(from.1[0].into(), to.1[0].into()),
+                rate(from.1[1].into(), to.1[1].into()),
+                mb_d3d11::feed::given(),
+                mb_latency::service::summary()
+            )
+        }
+        ["fita", count, path] => {
+            let patience = Duration::from_secs(8);
+            let count = count.parse().unwrap_or(8);
+            match mb_vr_d3d12::tape::record(path.into(), count, 1, patience) {
+                Ok(text) => format!("gravado: {text}"),
+                Err(e) => format!("ERRO {e}"),
+            }
+        }
         ["crua", id, path] => {
             let texture = hex(id).unwrap_or(0) as usize;
             let known = PASSES.lock().unwrap_or_else(PoisonError::into_inner);

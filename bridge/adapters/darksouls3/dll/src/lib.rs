@@ -9,19 +9,25 @@
 mod console;
 mod objects;
 mod pad;
+mod scene;
 mod session;
 mod texts;
 mod world;
 
 use std::path::{Path, PathBuf};
 
+use mb_d3d11::feed::{Marks, Options};
 use mb_loader::filelog::FileLog;
 use mb_loader::offline;
 use mb_loader::pe::{Pe, Version};
+use mb_vr_d3d12::Log;
 
 const EXECUTABLE: &str = "DarkSoulsIII.exe";
 /// Versão do arquivo e nome das versões que conhecemos.
 const KNOWN_VERSIONS: &[([u16; 4], &str)] = &[([1, 15, 2, 0], "1.15.2")];
+
+/// O jogo desenha a cena em seis imagens de uma vez, e a última diz quem é personagem.
+const MARKS: Marks = Marks { of: 6, index: 5 };
 
 const ON: u32 = 0;
 const OFF: u32 = 1;
@@ -65,6 +71,21 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
         log.line(format!("sem os comandos de andar e atacar: {e}"));
     }
     session::start(&dir, version)?;
+    // Os arquivos da NVIDIA: na pasta do jogo ou na nossa.
+    let folders = (exe.parent().map(Path::to_path_buf).into_iter())
+        .chain([dir.clone()])
+        .collect();
+    let dlss_log = log.clone();
+    mb_dlss::service::configure(folders, move |text| dlss_log.line(text));
+    let vr_log = log.clone();
+    let options = Options {
+        scene: scene::look,
+        marks: Some(MARKS),
+    };
+    let to_log = Log::new(move |text| vr_log.line(text));
+    if let Err(e) = mb_d3d11::service::start(&dir, options, to_log) {
+        log.line(format!("sem os quadros gerados e a baixa latência: {e}"));
+    }
     #[cfg(debug_assertions)]
     console::start(log, &dir);
     Ok(())

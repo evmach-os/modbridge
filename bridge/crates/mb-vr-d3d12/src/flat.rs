@@ -22,10 +22,16 @@ use crate::ahead::Ahead;
 use crate::capture::{Capture, Picture, Taken};
 use crate::config::MonitorFrames;
 use crate::halfway::{Halfway, half};
-use crate::hooks;
 use crate::over::Over;
 use crate::stereo::Shot;
+use crate::window::Window;
+use crate::{Log, hooks};
 
+/// De quanto em quanto tempo ver se o jogo entregou uma imagem.
+const TICK: Duration = Duration::from_micros(500);
+/// Uma falha dos quadros gerados não pode virar uma por quadro.
+const CALM_DOWN: Duration = Duration::from_secs(3);
+const MAX_FAILURES: u32 = 3;
 /// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
 const SLOWEST: Duration = Duration::from_millis(45);
 /// Quanto o último intervalo pesa na média: um engasgo não muda o ritmo.
@@ -33,6 +39,53 @@ const WEIGHT: f32 = 0.15;
 
 /// Mostrados desde o começo: os do jogo e os gerados.
 pub static SHOWN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// De onde vêm as imagens do jogo, em qualquer versão do DirectX. Chamado só na thread do monitor.
+pub trait Feed: Send + Sync {
+    /// O device em que as imagens estão. `None` = ainda não se sabe.
+    fn device(&self) -> Option<ID3D12Device>;
+    fn window(&self) -> Option<Window>;
+    /// Alguém usa as imagens?
+    fn set_want(&self, want: bool);
+    /// O que falta fazer fora da thread do jogo.
+    fn prepare(&self) -> Result<()>;
+    /// A imagem pronta mais nova.
+    fn take(&self) -> Option<Picture>;
+    /// `used`: a leitura dela foi mandada à placa.
+    fn give_back(&self, picture: Picture, used: bool);
+    /// Faz `f` sem os nossos ganchos no DXGI: ver [`hooks`].
+    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String>;
+}
+
+impl Feed for Arc<Capture> {
+    fn device(&self) -> Option<ID3D12Device> {
+        self.source().map(|(d, _)| d)
+    }
+
+    fn window(&self) -> Option<Window> {
+        Capture::window(self)
+    }
+
+    fn set_want(&self, want: bool) {
+        Capture::set_want(self, want);
+    }
+
+    fn prepare(&self) -> Result<()> {
+        Capture::prepare(self)
+    }
+
+    fn take(&self) -> Option<Picture> {
+        Capture::take(self)
+    }
+
+    fn give_back(&self, picture: Picture, used: bool) {
+        Capture::give_back(self, picture, used);
+    }
+
+    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String> {
+        hooks::untouched(self, f)
+    }
+}
 
 enum Maker {
     Nvidia(Box<Halfway>),
@@ -70,6 +123,8 @@ pub fn takes_layer() -> bool {
     crate::over::TAKES_LAYER.load(Acquire)
 }
 
+pub use crate::over::answer;
+
 /// De onde a câmera vai estar vendo daqui a meio intervalo, se continuar como vinha.
 fn later(old: Shot, new: Shot) -> Option<Shot> {
     let ([a, _], [b, _]) = match (old, new) {
@@ -85,14 +140,17 @@ fn later(old: Shot, new: Shot) -> Option<Shot> {
 }
 
 impl Flat {
-    fn new(capture: &Arc<Capture>, taken: &Taken, frames: MonitorFrames) -> Result<Option<Self>> {
-        let (Some((device, _)), Some(window)) = (capture.source(), capture.window()) else {
+    fn new(feed: &dyn Feed, taken: &Taken, frames: MonitorFrames) -> Result<Option<Self>> {
+        let (Some(device), Some(window)) = (feed.device(), feed.window()) else {
             return Ok(None);
         };
-        let over = hooks::untouched(capture, || {
-            Over::new(&device, window.handle(), taken.image, taken.color)
+        let mut over = None;
+        feed.untouched(&mut || {
+            let made = Over::new(&device, window.handle(), taken.image, taken.color);
+            over = Some(made);
         })
-        .map_err(|e| Error::new(E_FAIL, e))??;
+        .map_err(|e| Error::new(E_FAIL, e))?;
+        let over = over.ok_or_else(Error::empty)??;
         let maker = match frames {
             MonitorFrames::Game => return Ok(None),
             MonitorFrames::Nvidia => Maker::Nvidia(Box::new(Halfway::new(&device, over.queue())?)),
@@ -110,9 +168,9 @@ impl Flat {
         }))
     }
 
-    fn serves(&self, capture: &Capture, taken: &Taken) -> bool {
-        let device = capture.source().is_some_and(|(d, _)| d == self.device);
-        let window = capture.window().map(|w| w.handle());
+    fn serves(&self, feed: &dyn Feed, taken: &Taken) -> bool {
+        let device = feed.device().is_some_and(|d| d == self.device);
+        let window = feed.window().map(|w| w.handle());
         device && window.is_some_and(|w| self.over.fits(w, taken.image))
     }
 
@@ -131,10 +189,10 @@ impl Flat {
     }
 
     /// Uma imagem nova do jogo.
-    fn arrive(&mut self, capture: &Capture, picture: Picture) -> Result<()> {
+    fn arrive(&mut self, feed: &dyn Feed, picture: Picture) -> Result<()> {
         // Atrasada: a nova vale mais.
         self.next = None;
-        self.give_back(capture)?;
+        self.give_back(feed)?;
         let taken = &self.held.insert(picture).left;
         let now = Instant::now();
         let gap = (taken.before)
@@ -170,7 +228,7 @@ impl Flat {
         }
     }
 
-    fn give_back(&mut self, capture: &Capture) -> Result<()> {
+    fn give_back(&mut self, feed: &dyn Feed) -> Result<()> {
         let Some(old) = self.held.take() else {
             return Ok(());
         };
@@ -178,7 +236,7 @@ impl Flat {
             // SAFETY: fila e fence vivas; tudo o que lê a imagem já foi mandado.
             unsafe { self.over.queue().Signal(&t.read, t.value) }
         });
-        capture.give_back(old, done.is_ok());
+        feed.give_back(old, done.is_ok());
         done
     }
 
@@ -200,36 +258,74 @@ impl Flat {
 }
 
 /// Um passo da thread do monitor. Devolve quando há o que mostrar.
-pub fn step(
+fn step(
     flat: &mut Option<Flat>,
-    capture: &Arc<Capture>,
+    feed: &dyn Feed,
     frames: MonitorFrames,
 ) -> Result<Option<Instant>> {
-    capture.set_want(true);
-    capture.prepare()?;
-    if let Some(picture) = capture.take() {
-        if !(flat.as_ref()).is_some_and(|f| f.serves(capture, &picture.left)) {
-            stop(flat, capture);
-            match Flat::new(capture, &picture.left, frames) {
+    feed.set_want(true);
+    feed.prepare()?;
+    if let Some(picture) = feed.take() {
+        if !(flat.as_ref()).is_some_and(|f| f.serves(feed, &picture.left)) {
+            stop(flat, feed);
+            match Flat::new(feed, &picture.left, frames) {
                 Ok(new) => *flat = new,
                 Err(e) => {
-                    capture.give_back(picture, false);
+                    feed.give_back(picture, false);
                     return Err(e);
                 }
             }
         }
         match flat {
-            Some(f) => f.arrive(capture, picture)?,
-            None => capture.give_back(picture, false),
+            Some(f) => f.arrive(feed, picture)?,
+            None => feed.give_back(picture, false),
         }
     }
     flat.as_mut().map_or(Ok(None), Flat::due)
 }
 
-pub fn stop(flat: &mut Option<Flat>, capture: &Capture) {
+fn stop(flat: &mut Option<Flat>, feed: &dyn Feed) {
     if let Some(mut f) = flat.take() {
         // Falhou ao avisar a placa: soltar a saída espera por ela.
-        let _ = f.give_back(capture);
+        let _ = f.give_back(feed);
+    }
+}
+
+/// Os quadros gerados na thread do monitor, com as falhas contadas.
+#[derive(Default)]
+pub struct Show {
+    flat: Option<Flat>,
+    failures: u32,
+}
+
+impl Show {
+    /// Um passo, e a espera até o próximo. `false` = falhou demais: só aparece a imagem do jogo.
+    pub fn turn(&mut self, feed: &dyn Feed, frames: MonitorFrames, log: &Log) -> bool {
+        if self.failures >= MAX_FAILURES {
+            std::thread::park_timeout(CALM_DOWN);
+            return false;
+        }
+        match step(&mut self.flat, feed, frames) {
+            Ok(next) => {
+                let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
+                std::thread::sleep(rest.min(TICK));
+            }
+            Err(e) => {
+                self.failures += 1;
+                log.line(format!("sem VR: os quadros gerados pararam: {e}"));
+                stop(&mut self.flat, feed);
+                feed.set_want(false);
+                std::thread::park_timeout(CALM_DOWN);
+            }
+        }
+        true
+    }
+
+    /// Volta a aparecer só a imagem do jogo.
+    pub fn stop(&mut self, feed: &dyn Feed) {
+        stop(&mut self.flat, feed);
+        feed.set_want(false);
+        self.failures = 0;
     }
 }
 

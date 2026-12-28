@@ -14,8 +14,12 @@ doctest = false
 
 [target.'cfg(windows)'.dependencies]
 mb-d3d11.workspace = true
+mb-dlss.workspace = true
+mb-latency.workspace = true
 mb-loader.workspace = true
 mb-shim.workspace = true
+mb-vr.workspace = true
+mb-vr-d3d12.workspace = true
 tracing.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",

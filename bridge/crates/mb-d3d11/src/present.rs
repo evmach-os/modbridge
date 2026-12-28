@@ -4,9 +4,8 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{OnceLock, PoisonError, RwLock};
 
-use mb_loader::hooks::VtableHook;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -14,6 +13,8 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 pub use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{HRESULT, Interface, Result};
+
+use crate::targets;
 
 /// Chamado na thread do jogo, com a imagem pronta e ainda não mostrada: não espere por nada.
 pub type Listener = Box<dyn Fn(&IDXGISwapChain) + Send + Sync>;
@@ -27,8 +28,8 @@ type Present1Fn = unsafe extern "system" fn(
 ) -> HRESULT;
 
 static ORIGINALS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
-static LISTENER: OnceLock<Listener> = OnceLock::new();
-static HOOKS: Mutex<Vec<VtableHook>> = Mutex::new(Vec::new());
+static LISTENERS: RwLock<Vec<Listener>> = RwLock::new(Vec::new());
+static INSTALLED: OnceLock<std::result::Result<(), String>> = OnceLock::new();
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
@@ -78,62 +79,71 @@ fn sample() -> Result<IDXGISwapChain1> {
     }
 }
 
-/// Passa a avisar `listener`, até o processo acabar. Só o primeiro vale. Não chame da thread de desenho do jogo.
+/// Passa a avisar `listener`, até o processo acabar. Não chame da thread de desenho do jogo.
 pub fn watch(listener: Listener) -> std::result::Result<(), String> {
-    LISTENER
-        .set(listener)
-        .map_err(|_| "a imagem do jogo já está sendo acompanhada".to_string())?;
-    let sample = sample().map_err(|e| format!("não criei a swapchain de exemplo: {e}"))?;
-    let index = |at: usize| at / size_of::<usize>();
-    let all = [
-        (
-            index(std::mem::offset_of!(IDXGISwapChain_Vtbl, Present)),
-            present as *const () as usize,
-        ),
-        (
-            index(std::mem::offset_of!(IDXGISwapChain1_Vtbl, Present1)),
-            present1 as *const () as usize,
-        ),
-    ];
-    let mut hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
-    for ((index, detour), original) in all.into_iter().zip(&ORIGINALS) {
-        // SAFETY: objeto vivo, com mais de `index` funções (posição tirada do tipo dele); os desvios têm a mesma assinatura, e o
-        // DXGI nunca é descarregado com o jogo aberto.
-        let mut hook = unsafe { VtableHook::new(sample.as_raw(), index, detour) }
-            .map_err(|e| e.to_string())?;
-        original.store(hook.original(), Release);
-        // SAFETY: o original foi guardado na linha acima.
-        unsafe { hook.install() }.map_err(|e| e.to_string())?;
-        hooks.push(hook);
-    }
-    Ok(())
+    (LISTENERS.write().unwrap_or_else(PoisonError::into_inner)).push(listener);
+    INSTALLED.get_or_init(install).clone()
 }
 
-/// Avisa, se este é o `Present` de fora e um quadro de verdade. Devolve se é o de fora.
-fn tell(this: *mut c_void, flags: DXGI_PRESENT) -> bool {
-    let outer = !INSIDE.replace(true);
-    if outer && flags.0 & DXGI_PRESENT_TEST.0 == 0 {
-        FRAMES.fetch_add(1, Relaxed);
-        // SAFETY: o jogo está usando este objeto agora.
+/// Os ganchos ficam nas funções, e não na tabela do DXGI. A sobreposição da Steam olha a tabela quando uma swapchain nasce, prende-se à
+/// função que estiver lá e só lembra da última: com o nosso desvio na tabela, a nossa saída o faria sumir do caminho do jogo.
+fn install() -> std::result::Result<(), String> {
+    let sample = sample().map_err(|e| format!("não criei a swapchain de exemplo: {e}"))?;
+    let table = Interface::vtable(&sample);
+    let shown = table.base__.Present as usize;
+    let shown1 = table.Present1 as usize;
+    targets::hook(shown, present as *const () as usize, &ORIGINALS[0])?;
+    targets::hook(shown1, present1 as *const () as usize, &ORIGINALS[1])
+}
+
+/// O que fazer depois do `Present`.
+struct Outer {
+    /// É o de fora.
+    outer: bool,
+    /// E um quadro do jogo.
+    frame: bool,
+}
+
+impl Outer {
+    fn before(this: *mut c_void, flags: DXGI_PRESENT) -> Self {
+        let outer = !INSIDE.replace(true);
+        // SAFETY: quem chamou está usando este objeto agora.
         let swapchain = unsafe { IDXGISwapChain::from_raw_borrowed(&this) };
-        if let Some((s, listener)) = swapchain.zip(LISTENER.get()) {
+        // Uma em DirectX 12 é a nossa saída, e não o jogo.
+        // SAFETY: idem.
+        let game = |s: &IDXGISwapChain| unsafe { s.GetDevice::<ID3D11Device>() }.is_ok();
+        let frame = outer && flags.0 & DXGI_PRESENT_TEST.0 == 0 && swapchain.is_some_and(game);
+        if let Some(s) = swapchain.filter(|_| frame) {
+            FRAMES.fetch_add(1, Relaxed);
             // Um pânico nosso não pode derrubar o jogo.
-            let _ = catch_unwind(AssertUnwindSafe(|| listener(s)));
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                for l in &*LISTENERS.read().unwrap_or_else(PoisonError::into_inner) {
+                    l(s);
+                }
+                mb_latency::service::before_present();
+            }));
+        }
+        Self { outer, frame }
+    }
+
+    fn after(self) {
+        if self.frame {
+            let _ = catch_unwind(mb_latency::service::after_present);
+        }
+        if self.outer {
+            INSIDE.set(false);
         }
     }
-    outer
 }
 
 unsafe extern "system" fn present(this: *mut c_void, sync: u32, flags: DXGI_PRESENT) -> HRESULT {
-    let outer = tell(this, flags);
+    let outer = Outer::before(this, flags);
     // SAFETY: gravado antes de o gancho existir; os argumentos são os do jogo.
     let result = unsafe {
         std::mem::transmute::<usize, PresentFn>(ORIGINALS[0].load(Acquire))(this, sync, flags)
     };
-    if outer {
-        INSIDE.set(false);
-    }
-    result
+    outer.after();
+    mb_vr_d3d12::flat::answer(result)
 }
 
 unsafe extern "system" fn present1(
@@ -142,22 +152,20 @@ unsafe extern "system" fn present1(
     flags: DXGI_PRESENT,
     parameters: *const DXGI_PRESENT_PARAMETERS,
 ) -> HRESULT {
-    let outer = tell(this, flags);
+    let outer = Outer::before(this, flags);
     // SAFETY: idem.
     let result = unsafe {
         std::mem::transmute::<usize, Present1Fn>(ORIGINALS[1].load(Acquire))(
             this, sync, flags, parameters,
         )
     };
-    if outer {
-        INSIDE.set(false);
-    }
-    result
+    outer.after();
+    mb_vr_d3d12::flat::answer(result)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 

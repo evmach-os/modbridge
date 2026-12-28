@@ -5,19 +5,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::capture::Capture;
 use crate::config::MonitorFrames;
+use crate::flat::Show;
 use crate::session::QueueWatch;
-use crate::{Log, flat, hooks};
+use crate::{Log, hooks};
 
 const POLL: Duration = Duration::from_millis(20);
-/// De quanto em quanto tempo ver se o jogo entregou uma imagem, quando geramos quadros.
-const TICK: Duration = Duration::from_micros(500);
-/// Uma falha dos quadros gerados não pode virar uma por quadro.
-const CALM_DOWN: Duration = Duration::from_secs(3);
-const MAX_FAILURES: u32 = 3;
 /// Com a fila do jogo já conhecida só resta ver se ele trocou de device.
 const CALM: Duration = Duration::from_millis(250);
 
@@ -68,8 +64,7 @@ fn follow(
 ) -> Result<(), String> {
     hooks::install(capture)?;
     let mut watch = QueueWatch::default();
-    let mut shown = None;
-    let mut failures = 0;
+    let mut show = Show::default();
     while !stop.load(Acquire) {
         if let Some(reason) = capture.failure() {
             return Err(reason);
@@ -79,25 +74,11 @@ fn follow(
         }
         watch.update(capture)?;
         let known = capture.source().is_some();
-        if known && frames != MonitorFrames::Game && failures < MAX_FAILURES {
-            match flat::step(&mut shown, capture, frames) {
-                Ok(next) => {
-                    let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
-                    std::thread::sleep(rest.min(TICK));
-                    continue;
-                }
-                Err(e) => {
-                    // Sem a nossa saída, aparece a imagem do jogo.
-                    failures += 1;
-                    log.line(format!("sem VR: os quadros gerados pararam: {e}"));
-                    flat::stop(&mut shown, capture);
-                    capture.set_want(false);
-                    std::thread::park_timeout(CALM_DOWN);
-                }
-            }
+        if known && frames != MonitorFrames::Game && show.turn(capture, frames, log) {
+            continue;
         }
         std::thread::park_timeout(if known { CALM } else { POLL });
     }
-    flat::stop(&mut shown, capture);
+    show.stop(capture);
     Ok(())
 }

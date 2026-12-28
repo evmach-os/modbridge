@@ -5,10 +5,11 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 
-use mb_loader::hooks::VtableHook;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
-use windows::core::{Interface, Result};
+use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::core::Interface;
+
+use crate::targets::{self, Bound};
 
 /// Uma imagem usada pelo jogo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,14 +33,11 @@ pub struct Pass {
 /// Ligado = guardando este quadro.
 static ON: AtomicBool = AtomicBool::new(false);
 static PASSES: Mutex<Vec<Pass>> = Mutex::new(Vec::new());
-static HOOKS: Mutex<Vec<VtableHook>> = Mutex::new(Vec::new());
 
 /// Do contexto principal e dos que montam listas: são tabelas de funções diferentes.
-static TARGETS: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 static DRAW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 static DRAW_INDEXED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
-type TargetsFn = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void, *mut c_void);
 type DrawFn = unsafe extern "system" fn(*mut c_void, u32, u32);
 type DrawIndexedFn = unsafe extern "system" fn(*mut c_void, u32, u32, i32);
 
@@ -91,31 +89,19 @@ fn drew(context: *mut c_void) {
     }
 }
 
-unsafe extern "system" fn set_targets<const K: usize>(
-    this: *mut c_void,
-    count: u32,
-    views: *const *mut c_void,
-    depth: *mut c_void,
-) {
+fn on_targets(bound: &Bound) {
     if ON.load(Relaxed) {
-        let views = if views.is_null() {
-            &[]
-        } else {
-            // SAFETY: o jogo passa `count` vistas.
-            unsafe { std::slice::from_raw_parts(views, count as usize) }
-        };
-        let targets = views.iter().filter_map(|v| image(*v, target_format));
+        let targets = bound
+            .targets
+            .iter()
+            .filter_map(|v| image(*v, target_format));
         let pass = Pass {
-            context: this as usize,
+            context: bound.context.as_raw() as usize,
             targets: targets.collect(),
-            depth: image(depth, depth_format),
+            depth: image(bound.depth, depth_format),
             draws: 0,
         };
         passes().push(pass);
-    }
-    // SAFETY: gravado antes de o gancho existir; argumentos do jogo.
-    unsafe {
-        std::mem::transmute::<usize, TargetsFn>(TARGETS[K].load(Acquire))(this, count, views, depth)
     }
 }
 
@@ -140,57 +126,27 @@ unsafe extern "system" fn draw_indexed<const K: usize>(
     }
 }
 
-fn hook<const K: usize>(context: &ID3D11DeviceContext) -> std::result::Result<(), String> {
-    let index = |at: usize| at / size_of::<usize>();
+/// Põe os ganchos. Chame uma vez.
+pub fn install() -> std::result::Result<(), String> {
+    targets::listen(targets::TRACE, on_targets)?;
+    let [now, later] = targets::samples()?;
+    let (n, l) = (Interface::vtable(&now), Interface::vtable(&later));
     let all = [
+        (n.Draw as usize, draw::<0> as *const () as usize, &DRAW[0]),
+        (l.Draw as usize, draw::<1> as *const () as usize, &DRAW[1]),
         (
-            index(std::mem::offset_of!(
-                ID3D11DeviceContext_Vtbl,
-                OMSetRenderTargets
-            )),
-            set_targets::<K> as *const () as usize,
-            &TARGETS[K],
+            n.DrawIndexed as usize,
+            draw_indexed::<0> as *const () as usize,
+            &DRAW_INDEXED[0],
         ),
         (
-            index(std::mem::offset_of!(ID3D11DeviceContext_Vtbl, Draw)),
-            draw::<K> as *const () as usize,
-            &DRAW[K],
-        ),
-        (
-            index(std::mem::offset_of!(ID3D11DeviceContext_Vtbl, DrawIndexed)),
-            draw_indexed::<K> as *const () as usize,
-            &DRAW_INDEXED[K],
+            l.DrawIndexed as usize,
+            draw_indexed::<1> as *const () as usize,
+            &DRAW_INDEXED[1],
         ),
     ];
-    for (index, detour, original) in all {
-        // SAFETY: objeto vivo; posição tirada do tipo dele e desvio com a mesma assinatura.
-        let mut hook = unsafe { VtableHook::new(context.as_raw(), index, detour) }
-            .map_err(|e| e.to_string())?;
-        original.store(hook.original(), Release);
-        // SAFETY: o original foi guardado na linha acima.
-        unsafe { hook.install() }.map_err(|e| e.to_string())?;
-        (HOOKS.lock().unwrap_or_else(PoisonError::into_inner)).push(hook);
-    }
-    Ok(())
-}
-
-/// Põe os ganchos no contexto do jogo. Chame uma vez.
-pub fn install(device: &ID3D11Device) -> std::result::Result<(), String> {
-    // SAFETY: objeto vivo.
-    let made: Result<_> = unsafe {
-        device.GetImmediateContext().and_then(|now| {
-            let mut later = None;
-            device.CreateDeferredContext(0, Some(&mut later))?;
-            Ok((now, later))
-        })
-    };
-    let (now, later) = made.map_err(|e| e.to_string())?;
-    hook::<0>(&now)?;
-    let own = |c: &ID3D11DeviceContext| Interface::vtable(c) as *const _ as usize;
-    match later {
-        Some(later) if own(&later) != own(&now) => hook::<1>(&later),
-        _ => Ok(()),
-    }
+    all.into_iter()
+        .try_for_each(|(target, detour, original)| targets::hook(target, detour, original))
 }
 
 /// Começa a guardar.
@@ -203,4 +159,68 @@ pub fn start() {
 pub fn stop() -> Vec<Pass> {
     ON.store(false, Release);
     std::mem::take(&mut *passes())
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+
+    use super::*;
+
+    #[test]
+    fn sees_what_is_drawn_on_any_device() {
+        // SAFETY: objetos vivos, nesta thread.
+        unsafe {
+            let mut device = None;
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+            .unwrap();
+            let device: ID3D11Device = device.unwrap();
+            install().unwrap();
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: 32,
+                Height: 8,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R16G16_FLOAT,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                ..Default::default()
+            };
+            let (mut texture, mut view) = (None, None);
+            device
+                .CreateTexture2D(&desc, None, Some(&mut texture))
+                .unwrap();
+            device
+                .CreateRenderTargetView(texture.as_ref().unwrap(), None, Some(&mut view))
+                .unwrap();
+            let mut later = None;
+            device.CreateDeferredContext(0, Some(&mut later)).unwrap();
+            let now = device.GetImmediateContext().unwrap();
+            start();
+            for context in [&now, later.as_ref().unwrap()] {
+                context.OMSetRenderTargets(Some(std::slice::from_ref(&view)), None);
+                context.Draw(3, 0);
+            }
+            let seen = stop();
+            assert_eq!(seen.len(), 2);
+            for p in seen {
+                assert_eq!((p.draws, p.targets.len()), (1, 1));
+                assert_eq!((p.targets[0].width, p.targets[0].height), (32, 8));
+            }
+        }
+    }
 }

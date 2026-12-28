@@ -3,13 +3,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering::*};
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, HWND, RECT, S_OK};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
-use windows::core::{Error, Interface, Result};
+use windows::core::{Error, HRESULT, Interface, Result};
 
 use crate::capture::Image;
 use crate::color::Source as Color;
@@ -21,6 +21,18 @@ const WAIT_MS: u32 = 1000;
 
 /// Há uma saída nossa na tela que sabe pôr a camada: quem a tira da imagem do jogo só pode fazê-lo agora.
 pub static TAKES_LAYER: AtomicBool = AtomicBool::new(false);
+
+/// Há uma saída nossa na janela do jogo.
+static COVERS: AtomicBool = AtomicBool::new(false);
+
+/// O que o `Present` do jogo deve responder. Coberto pela nossa saída, o Windows diz que ele não está visível, e há jogo que então
+/// para de desenhar.
+pub fn answer(result: HRESULT) -> HRESULT {
+    if result == DXGI_STATUS_OCCLUDED && COVERS.load(Acquire) {
+        return S_OK;
+    }
+    result
+}
 
 /// Só para testes: a fita grava a nossa saída, e não a do jogo embaixo dela.
 #[cfg(debug_assertions)]
@@ -34,13 +46,40 @@ struct Frame {
     source: [Option<ID3D12Resource>; 2],
 }
 
-pub struct Over {
-    queue: ID3D12CommandQueue,
-    swapchain: IDXGISwapChain3,
+/// A saída presa à janela.
+struct Attached {
     composition: IDCompositionDevice,
     visual: IDCompositionVisual,
     /// Soltar tira a nossa imagem da janela.
     _target: IDCompositionTarget,
+}
+
+impl Attached {
+    /// Fora de [`hooks::untouched`]: o `Present` do jogo que cair aqui já precisa de [`answer`].
+    fn new(window: HWND, swapchain: &IDXGISwapChain3) -> Result<Self> {
+        COVERS.store(true, Release);
+        // SAFETY: a janela pode ter sumido: aí a chamada só falha. Os objetos vivem durante as chamadas.
+        unsafe {
+            let composition: IDCompositionDevice = DCompositionCreateDevice(None)?;
+            let target = composition.CreateTargetForHwnd(window, true)?;
+            let visual = composition.CreateVisual()?;
+            visual.SetContent(swapchain)?;
+            visual.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
+            target.SetRoot(&visual)?;
+            Ok(Self {
+                composition,
+                visual,
+                _target: target,
+            })
+        }
+    }
+}
+
+pub struct Over {
+    queue: ID3D12CommandQueue,
+    swapchain: IDXGISwapChain3,
+    /// Só a partir da primeira imagem.
+    place: Option<Attached>,
     layer: Option<Layer>,
     frames: Vec<Frame>,
     fence: ID3D12Fence,
@@ -93,12 +132,6 @@ impl Over {
             if let Some(space) = color.declared {
                 hooks::quietly(|| swapchain.SetColorSpace1(space))?;
             }
-            let composition: IDCompositionDevice = DCompositionCreateDevice(None)?;
-            let target = composition.CreateTargetForHwnd(window, true)?;
-            let visual = composition.CreateVisual()?;
-            visual.SetContent(&swapchain)?;
-            visual.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
-            target.SetRoot(&visual)?;
             let frames = (0..BUFFERS)
                 .map(|_| {
                     gpu::command_list(device).map(|(allocator, list)| Frame {
@@ -113,9 +146,7 @@ impl Over {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 queue,
                 swapchain,
-                composition,
-                visual,
-                _target: target,
+                place: None,
                 layer: layer::blended(plain(image.format))
                     .map(|format| Layer::new(device, format, BUFFERS))
                     .transpose()?,
@@ -202,14 +233,20 @@ impl Over {
         }
         let image = [self.image.width, self.image.height];
         let [x, y] = [0, 1].map(|i| now[i] as f32 / image[i] as f32);
+        let place = match &self.place {
+            Some(p) => p,
+            None => self
+                .place
+                .insert(Attached::new(self.window, &self.swapchain)?),
+        };
         // SAFETY: objetos vivos.
         unsafe {
-            self.visual.SetTransform2(&windows_numerics::Matrix3x2 {
+            place.visual.SetTransform2(&windows_numerics::Matrix3x2 {
                 m11: x,
                 m22: y,
                 ..Default::default()
             })?;
-            self.composition.Commit()?;
+            place.composition.Commit()?;
         }
         self.fits = now;
         Ok(())
@@ -219,6 +256,7 @@ impl Over {
 impl Drop for Over {
     fn drop(&mut self) {
         TAKES_LAYER.store(false, Release);
+        COVERS.store(false, Release);
         #[cfg(debug_assertions)]
         LIVE.store(false, Relaxed);
         if gpu::wait(&self.fence, self.sent, 2 * WAIT_MS) {

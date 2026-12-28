@@ -30,6 +30,7 @@ use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::core::{GUID, HRESULT, HSTRING, IUnknown, Interface, PCSTR, s};
 
 use crate::capture::Capture;
+use crate::over;
 
 /// Função original de cada desvio.
 struct Original(AtomicUsize);
@@ -215,7 +216,7 @@ unsafe extern "system" fn present(this: *mut c_void, sync: u32, flags: DXGI_PRES
         }
         let result = PRESENT.get::<PresentFn>()(this, sync, flags);
         after_present(&outer, this, result);
-        result
+        over::answer(result)
     }
 }
 
@@ -234,7 +235,7 @@ unsafe extern "system" fn present1(
         }
         let result = PRESENT1.get::<Present1Fn>()(this, sync, flags, parameters);
         after_present(&outer, this, result);
-        result
+        over::answer(result)
     }
 }
 

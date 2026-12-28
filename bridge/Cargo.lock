@@ -1320,7 +1320,10 @@ dependencies = [
 name = "mb-d3d11"
 version = "0.0.0"
 dependencies = [
+ "mb-latency",
  "mb-loader",
+ "mb-vr",
+ "mb-vr-d3d12",
  "windows",
 ]
 
@@ -1329,8 +1332,12 @@ name = "mb-darksouls3-dll"
 version = "0.0.0"
 dependencies = [
  "mb-d3d11",
+ "mb-dlss",
+ "mb-latency",
  "mb-loader",
  "mb-shim",
+ "mb-vr",
+ "mb-vr-d3d12",
  "tracing",
  "windows-sys 0.101.0",
 ]

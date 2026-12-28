@@ -25,6 +25,7 @@ const CLASSES: [&str; 6] = [
 
 pub const WORLD: usize = 0;
 pub const GAME_DATA: usize = 1;
+pub const FIELD: usize = 3;
 pub const TEXTS: usize = 4;
 
 /// Onde está a variável com o endereço de cada um; 0 = ainda não achada.
