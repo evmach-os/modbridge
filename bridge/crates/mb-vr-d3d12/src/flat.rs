@@ -60,6 +60,16 @@ fn smooth(mean: Option<Duration>, now: Duration) -> Duration {
     mean.map_or(now, |m| m.mul_f32(1.0 - WEIGHT) + now.mul_f32(WEIGHT))
 }
 
+/// O HUD que o jogo entregou à parte. No monitor ele cobre a imagem inteira.
+fn layer_of(taken: &Taken) -> Option<&ID3D12Resource> {
+    taken.overlay.as_ref().map(|o| &o.texture)
+}
+
+/// A nossa saída está na tela e põe a camada por cima? Só então o jogo pode deixar de desenhá-la.
+pub fn takes_layer() -> bool {
+    crate::over::TAKES_LAYER.load(Acquire)
+}
+
 /// De onde a câmera vai estar vendo daqui a meio intervalo, se continuar como vinha.
 fn later(old: Shot, new: Shot) -> Option<Shot> {
     let ([a, _], [b, _]) = match (old, new) {
@@ -108,7 +118,7 @@ impl Flat {
 
     fn real(&mut self) -> Result<()> {
         if let Some(p) = &self.held {
-            self.over.show(&p.left.texture)?;
+            self.over.show(&p.left.texture, layer_of(&p.left))?;
             SHOWN[0].fetch_add(1, Relaxed);
         }
         Ok(())
@@ -116,7 +126,8 @@ impl Flat {
 
     fn made(&mut self, texture: &ID3D12Resource) -> Result<()> {
         SHOWN[1].fetch_add(1, Relaxed);
-        self.over.show(texture)
+        let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
+        self.over.show(texture, layer)
     }
 
     /// Uma imagem nova do jogo.

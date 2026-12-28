@@ -8,11 +8,11 @@ use mb_cyberpunk_stereo::{depth, wide};
 use mb_vr::View;
 use mb_vr::lens::{fov_of, planes};
 use mb_vr::math::{Pose, Vec3};
-use mb_vr_d3d12::Log;
 use mb_vr_d3d12::keep::DepthCopies;
-use mb_vr_d3d12::stereo::{Depth, Hands, Motion, Shot};
+use mb_vr_d3d12::stereo::{Depth, Hands, Motion, Overlay, Place, Shot};
+use mb_vr_d3d12::{Log, flat};
 
-use crate::{hud_layer, wish};
+use crate::{hud_layer, menu, wish};
 
 /// Depois de desligar ainda chegam imagens feitas antes.
 const LINGER: Duration = Duration::from_millis(500);
@@ -201,6 +201,17 @@ pub fn monitor_shot() -> Option<Shot> {
         fov: fov_of(&camera.view_to_clip)?,
     };
     Some(Shot::Same { views: [view; 2] })
+}
+
+/// Idem, para o HUD. Ele só sai da imagem do jogo enquanto a nossa saída o põe por cima. Um menu usa a mesma superfície: fica no jogo.
+pub fn monitor_hud() -> Option<Overlay> {
+    let ours = flat::takes_layer() && !menu::open() && !menu::on_loading_screen();
+    hud_layer::take(ours);
+    Some(Overlay {
+        texture: hud_layer::hud_of(mb_framegen::presenting_frame()?)?,
+        place: Place::Image,
+        wrist: None,
+    })
 }
 
 /// `p' = escala * (perto / z) + soma`, ao contrário.

@@ -7,6 +7,7 @@
 //! próprios.
 //!
 //! - [`pattern_scan`]: busca por assinaturas;
+//! - [`classes`]: classes e objetos únicos de um jogo em C++, pelo nome;
 //! - [`hooks`]: gancho inline e de tabela virtual (Windows x86-64);
 //! - [`reloc`]: cópia do começo de uma função para outro endereço;
 //! - [`pe`]: exports, imports e versão de um executável ou DLL;
@@ -15,6 +16,7 @@
 //!
 //! Nada aqui conhece um jogo específico.
 
+pub mod classes;
 #[cfg(windows)]
 pub mod filelog;
 pub mod hooks;

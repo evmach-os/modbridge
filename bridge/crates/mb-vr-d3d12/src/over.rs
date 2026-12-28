@@ -1,6 +1,8 @@
 //! Uma saída de imagem nossa por cima da janela do jogo, no nosso ritmo. O jogo continua mostrando a dele embaixo e nunca espera por
 //! nós. Só vale para jogo em janela ou sem bordas: a tela cheia exclusiva não deixa nada por cima.
 
+use std::sync::atomic::{AtomicBool, Ordering::*};
+
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -11,21 +13,25 @@ use windows::core::{Error, Interface, Result};
 
 use crate::capture::Image;
 use crate::color::Source as Color;
+use crate::layer::{self, Layer};
 use crate::{gpu, hooks};
 
 const BUFFERS: usize = 3;
 const WAIT_MS: u32 = 1000;
 
+/// Há uma saída nossa na tela que sabe pôr a camada: quem a tira da imagem do jogo só pode fazê-lo agora.
+pub static TAKES_LAYER: AtomicBool = AtomicBool::new(false);
+
 /// Só para testes: a fita grava a nossa saída, e não a do jogo embaixo dela.
 #[cfg(debug_assertions)]
-pub static LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static LIVE: AtomicBool = AtomicBool::new(false);
 
 struct Frame {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
     done: u64,
     /// O que este quadro lê, vivo até a GPU terminar.
-    source: Option<ID3D12Resource>,
+    source: [Option<ID3D12Resource>; 2],
 }
 
 pub struct Over {
@@ -35,6 +41,7 @@ pub struct Over {
     visual: IDCompositionVisual,
     /// Soltar tira a nossa imagem da janela.
     _target: IDCompositionTarget,
+    layer: Option<Layer>,
     frames: Vec<Frame>,
     fence: ID3D12Fence,
     sent: u64,
@@ -98,7 +105,7 @@ impl Over {
                         allocator,
                         list,
                         done: 0,
-                        source: None,
+                        source: [None, None],
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -109,6 +116,9 @@ impl Over {
                 composition,
                 visual,
                 _target: target,
+                layer: layer::blended(plain(image.format))
+                    .map(|format| Layer::new(device, format, BUFFERS))
+                    .transpose()?,
                 frames,
                 sent: 0,
                 window,
@@ -127,8 +137,8 @@ impl Over {
         self.window == window && self.image == image
     }
 
-    /// Mostra já. `texture`: do tamanho e formato da imagem do jogo, em `COMMON`.
-    pub fn show(&mut self, texture: &ID3D12Resource) -> Result<()> {
+    /// Mostra já. `texture`: do tamanho e formato da imagem do jogo, em `COMMON`. `layer`: ver [`Layer::draw`].
+    pub fn show(&mut self, texture: &ID3D12Resource, layer: Option<&ID3D12Resource>) -> Result<()> {
         // SAFETY: objetos deste device; cada lista só é reusada depois que a placa terminou com ela.
         unsafe {
             let i = self.swapchain.GetCurrentBackBufferIndex() as usize;
@@ -152,13 +162,21 @@ impl Over {
             gpu::transition(list, &buffer, rest, to);
             let [a, b] = [&buffer, texture].map(gpu::first_subresource);
             list.CopyTextureRegion(&a, 0, 0, 0, &b, None);
-            gpu::transition(list, &buffer, to, rest);
+            if let Some((paint, layer)) = self.layer.as_ref().zip(layer) {
+                let target = D3D12_RESOURCE_STATE_RENDER_TARGET;
+                gpu::transition(list, &buffer, to, target);
+                let size = (self.image.width, self.image.height);
+                paint.draw(list, i, layer, &buffer, size);
+                gpu::transition(list, &buffer, target, rest);
+            } else {
+                gpu::transition(list, &buffer, to, rest);
+            }
             gpu::transition(list, texture, from, rest);
             list.Close()?;
             self.queue.ExecuteCommandLists(&[Some(frame.list.cast()?)]);
             #[cfg(debug_assertions)]
             {
-                LIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+                LIVE.store(true, Relaxed);
                 if crate::tape::is_armed() {
                     crate::tape::shown(&self.queue, &buffer);
                 }
@@ -167,8 +185,9 @@ impl Over {
             self.sent += 1;
             self.queue.Signal(&self.fence, self.sent)?;
             frame.done = self.sent;
-            frame.source = Some(texture.clone());
+            frame.source = [Some(texture.clone()), layer.cloned()];
         }
+        TAKES_LAYER.store(self.layer.is_some(), Release);
         self.follow_window()
     }
 
@@ -199,8 +218,9 @@ impl Over {
 
 impl Drop for Over {
     fn drop(&mut self) {
+        TAKES_LAYER.store(false, Release);
         #[cfg(debug_assertions)]
-        LIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+        LIVE.store(false, Relaxed);
         if gpu::wait(&self.fence, self.sent, 2 * WAIT_MS) {
             return;
         }
@@ -210,7 +230,7 @@ impl Drop for Over {
         for f in &self.frames {
             gpu::leak(&f.allocator);
             gpu::leak(&f.list);
-            f.source.iter().for_each(gpu::leak);
+            f.source.iter().flatten().for_each(gpu::leak);
         }
     }
 }

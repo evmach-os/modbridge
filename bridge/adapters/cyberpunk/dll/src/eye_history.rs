@@ -114,6 +114,12 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             mb_framegen::reflex::summary(),
             mb_latency::service::summary()
         ),
+        // Sem headset: andar X Y e virar X Y, de -1 a 1.
+        ["analogico", a, b, c, d] => {
+            let sticks = [a, b, c, d].map(|s| s.parse().unwrap_or(0.0));
+            mb_cyberpunk_hands::hook::pushed::set(sticks);
+            "empurrado".into()
+        }
         // Quadros por segundo no monitor desde a última pergunta: os do jogo e os gerados.
         ["monitor"] => {
             use std::sync::atomic::Ordering::Relaxed;

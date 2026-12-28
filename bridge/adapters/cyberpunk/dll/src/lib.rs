@@ -269,7 +269,12 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.game_latency = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
-    options.image_overlay = Arc::new(depth_eye::image_overlay);
+    options.image_overlay = Arc::new(|| {
+        if buffers::on_monitor() {
+            return buffers::monitor_hud();
+        }
+        depth_eye::image_overlay()
+    });
     options.image_whole = Arc::new(pairing::whole);
     options.image_scope = Arc::new(scope::of_image);
     match mb_vr_d3d12::start(options) {
@@ -330,11 +335,18 @@ fn monitor_frames(on: bool, log: &Log) -> Result<(), String> {
     buffers::set_on_monitor(on);
     if !on {
         buffers::turn_off();
+        hud_layer::turn_off(log);
+        menu::stop();
         mb_framegen::stop_watching_cameras();
         return Ok(());
     }
     mb_framegen::watch_cameras()?;
-    buffers::turn_on(false, log)
+    buffers::turn_on(false, log)?;
+    // Sem saber se há menu, ou sem o HUD à parte, ele fica na imagem: os quadros gerados ainda servem.
+    if let Err(e) = menu::watch().and_then(|()| hud_layer::turn_on(false)) {
+        log.line(format!("sem VR: o HUD fica na imagem: {e}"));
+    }
+    Ok(())
 }
 
 /// Com que olhar foi feita a imagem que o jogo está mostrando.

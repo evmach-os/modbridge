@@ -53,6 +53,7 @@ pub mod hotkeys;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod keep;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod layer;
 pub mod lost;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod monitor;
