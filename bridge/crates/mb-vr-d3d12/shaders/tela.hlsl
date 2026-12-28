@@ -6,7 +6,7 @@
 //   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo tela_ps.cso tela.hlsl
 
 #define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL)," \
-           "RootConstants(num32BitConstants=32, b0, visibility=SHADER_VISIBILITY_PIXEL)," \
+           "RootConstants(num32BitConstants=60, b0, visibility=SHADER_VISIBILITY_PIXEL)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP, visibility=SHADER_VISIBILITY_PIXEL)"
 
@@ -32,7 +32,25 @@ cbuffer Cor : register(b0)
     float curva;    // quanto os lados do vidro descem. 0 = elipse
     float ponto;    // quanto a marca do tiro aparece
     float2 sobra;
+    float4 relogio[3];  // da direção para o mostrador do pulso. a: quanto ele aparece; b: 1 = os pedaços dele saem da tela
+    uint4 pedacos[4];   // dois por linha: de onde, na camada, e para onde, no mostrador; canto e tamanho em 8 bits
 };
+
+float4 em_oito(uint v)
+{
+    return float4(v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24) / 255;
+}
+
+uint2 pedaco(uint i)
+{
+    uint4 par = pedacos[i >> 1];
+    return i & 1 ? par.zw : par.xy;
+}
+
+bool dentro(float2 p, float4 r)
+{
+    return all(p >= r.xy) && all(p <= r.xy + r.zw);
+}
 
 struct Ponto
 {
@@ -215,6 +233,51 @@ float3 pela_luneta(float3 c, float2 uv, float2 por_ponto, float2 onde)
     return lerp(c, perto * aro, mirado.z * saturate(borda / abs(lente.z)));
 }
 
+// Este ponto da camada foi para o pulso?
+float saiu(float2 uv)
+{
+    if (metade > 0)
+        uv.y = uv.y * 2 - (metade - 1);
+    float foi = 0;
+    [unroll] for (uint i = 0; i < 8; i++)
+        foi = max(foi, dentro(uv, em_oito(pedaco(i).x)));
+    return foi * relogio[1].w;
+}
+
+// O mostrador: vidro escuro com uma beira clara, e os pedaços do HUD nos lugares deles.
+float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y)
+{
+    static const float2 lados = float2(1.08, 1);
+    float2 canto = abs(uv - 0.5) * lados - (0.5 * lados - 0.06);
+    float fora = length(max(canto, 0)) + min(max(canto.x, canto.y), 0) - 0.06;
+    float fino = max(length(por_x), length(por_y));
+    float vidro_ = saturate(-fora / fino);
+    float beira = vidro_ * saturate(1 - (-fora - 0.004) / fino);
+    float4 cima = float4(float3(0.10, 0.75, 0.85) * beira * 0.6, lerp(0.62, 0.9, beira) * vidro_);
+    float2 tamanho;
+    camada.GetDimensions(tamanho.x, tamanho.y);
+    [loop] for (uint i = 0; i < 8; i++)
+    {
+        uint2 qual = pedaco(i);
+        float4 de = em_oito(qual.x), para = em_oito(qual.y);
+        if (qual.y == 0 || !dentro(uv, para))
+            continue;
+        float2 escala = de.zw / para.zw;
+        float2 fonte = de.xy + (uv - para.xy) * escala;
+        float4 soma = 0;
+        [unroll] for (int k = 0; k < 4; k++)
+        {
+            float2 s = fonte + ((k & 1) - 0.5) * 0.5 * por_x * escala + ((k >> 1) - 0.5) * 0.5 * por_y * escala;
+            if (metade > 0)
+                s.y = (s.y + metade - 1) / 2;
+            float4 aqui = da_camada(s, tamanho.y);
+            soma += float4(pow(abs(aqui.rgb), 1 / 2.2), aqui.a) / 4;
+        }
+        cima = float4(soma.rgb + cima.rgb * (1 - soma.a), soma.a + cima.a * (1 - soma.a));
+    }
+    return cobrir(c, cima * relogio[0].w);
+}
+
 float4 ps(Ponto p) : SV_Target
 {
     float3 c = jogo.Sample(filtro, p.uv).rgb;
@@ -245,7 +308,19 @@ float4 ps(Ponto p) : SV_Target
     if (painel.z != 0)
     {
         float4 cima = ler_camada(onde);
-        c = cobrir(c * (1 - 0.85 * sombra(onde, cima.a)), cima);
+        float fica = 1 - saiu(painel.xy + onde * painel.zw);
+        c = cobrir(c * (1 - 0.85 * fica * sombra(onde, cima.a)), cima * fica);
+    }
+    [branch] if (relogio[0].w > 0)
+    {
+        float3 raio = float3(onde, 1);
+        float3 q = float3(dot(relogio[0].xyz, raio), dot(relogio[1].xyz, raio), dot(relogio[2].xyz, raio));
+        float2 uv = q.xy / q.z;
+        // Quanto o mostrador anda por ponto da imagem.
+        float2 por_x = (float2(relogio[0].x, relogio[1].x) - uv * relogio[2].x) * lente.z / q.z;
+        float2 por_y = (float2(relogio[0].y, relogio[1].y) - uv * relogio[2].y) * lente.w / q.z;
+        if (q.z > 0 && dentro(uv, float4(0, 0, 1, 1)))
+            c = no_pulso(c, uv, por_x, por_y);
     }
     c = marcar(c, onde, alvo, 0.022, 0.028);
     c = marcar(c, onde, ponta, -1, 0.009);

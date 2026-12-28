@@ -71,6 +71,8 @@ pub struct ComfortConfig {
     pub turn_step: f32,
     pub weapon_hand: Eye,
     pub walk: Walk,
+    /// Vida, minimapa, munição e atalhos no pulso, como um relógio, em vez de na tela.
+    pub hud_on_wrist: bool,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
     pub body_height: f32,
@@ -89,6 +91,7 @@ impl Default for ComfortConfig {
             turn_step: 0.0,
             weapon_hand: Eye::Right,
             walk: Walk::Head,
+            hud_on_wrist: true,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -493,6 +496,13 @@ impl VrConfig {
                             .find(|w| w.name() == name)
                     })
                     .unwrap_or(comfort.walk),
+                hud_on_wrist: r
+                    .get(("comfort", "hud"), |v| match v.as_str()? {
+                        "wrist" => Some(true),
+                        "screen" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(comfort.hud_on_wrist),
                 seated: r
                     .get(("comfort", "posture"), |v| match v.as_str()? {
                         "standing" => Some(false),
@@ -675,6 +685,7 @@ mod tests {
             turn_step: 45.0,
             weapon_hand: Eye::Left,
             walk: Walk::Hand,
+            hud_on_wrist: false,
             seated: true,
             body_height: 0.9,
             body_width: 1.2,
@@ -682,17 +693,16 @@ mod tests {
             vignette: 0.6,
             drop_weapon: true,
         };
-        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nposture = \"seated\"\n\
+        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nhud = \"screen\"\nposture = \"seated\"\n\
                      body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
                      drop_weapon = true\n";
         assert_eq!(ler(texto), (c, 0));
-        let ruim =
-            "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nposture = 1\n";
+        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nhud = 2\nposture = 1\n";
         let limite = ComfortConfig {
             turn_step: 90.0,
             ..Default::default()
         };
-        assert_eq!(ler(ruim), (limite, 4));
+        assert_eq!(ler(ruim), (limite, 5));
     }
 
     /// O exemplo do README é o que o usuário copia: tem de ser válido e igual aos padrões.
@@ -723,6 +733,7 @@ mod tests {
             "turn_step",
             "weapon_hand",
             "walk",
+            "hud",
             "posture",
             "body_height",
             "body_width",

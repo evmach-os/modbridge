@@ -69,6 +69,8 @@ mod whole;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod window;
 
+pub mod wrist;
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use config::Walk;
 #[cfg(all(windows, target_arch = "x86_64"))]

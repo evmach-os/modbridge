@@ -36,6 +36,7 @@ use crate::scope::{ImageScope, Scope};
 use crate::settle::Settle;
 use crate::sheet;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
+use crate::wrist::{self, Dial, Glance};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
 
 /// Falhas seguidas, sem nenhum quadro no headset entre elas, até desistir.
@@ -330,6 +331,9 @@ struct Look {
     scope: Option<Scope>,
     /// Sem painel = [`Place::Image`].
     overlay: Option<(ID3D12Resource, Option<Panel>)>,
+    /// Os pedaços do HUD que estão no pulso, e o mostrador, quando a pessoa olha para ele.
+    wrist: &'static [wrist::Patch],
+    dial: Option<Dial>,
 }
 
 /// Onde a camada fica, no espaço da sessão.
@@ -433,8 +437,19 @@ impl Look {
                 Some((_, Some(panel))) => panel.seen_by(seen.pose),
                 Some((_, None)) => on_image(part, fov),
             },
+            dial: self.dial_seen(seen.pose),
+            patches: wrist::packed(self.wrist),
             ..scope.unwrap_or_default()
         }
+    }
+
+    fn dial_seen(&self, eye: Pose) -> [[f32; 4]; 3] {
+        if self.wrist.is_empty() {
+            return Default::default();
+        }
+        let mut rows = self.dial.map(|d| d.seen_by(eye)).unwrap_or_default();
+        rows[1][3] = 1.0;
+        rows
     }
 }
 
@@ -729,6 +744,7 @@ fn show(
     let mut poses = Poses::default();
     let mut motion = Motion::default();
     let mut board = Board::default();
+    let mut glance = Glance::default();
     let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
     let _pace = Paced;
@@ -807,6 +823,7 @@ fn show(
             // Vale no próximo quadro.
             shared.recenter.store(true, Release);
         }
+        let hands = frame.input;
         // Antes de o jogo ver os botões.
         let seen = frame.should_render && *shown > 0;
         board.step(shared, &mut frame.input, frame.head, seen);
@@ -815,6 +832,13 @@ fn show(
         poses.push(Instant::now(), gaze);
         let regular = clock.tick(Instant::now(), frame.display_time_ns);
         shared.capture.set_want(frame.should_render);
+        // O pulso é o da mão que não segura a arma.
+        let wrist_side = match config.comfort.weapon_hand {
+            Eye::Left => Eye::Right,
+            Eye::Right => Eye::Left,
+        };
+        let dial = glance.step(Instant::now(), frame.head, &hands, wrist_side);
+        let wrist_hand = hands.hands[usize::from(wrist_side == Eye::Right)];
         let moving = motion.step(Instant::now(), (shared.ground)());
         let mut layers: Vec<Layer> = Vec::new();
         if frame.should_render {
@@ -926,7 +950,13 @@ fn show(
                                     game.0, game.1, size.0, size.1
                                 ));
                             }
+                            // Sem a mão à vista, o HUD fica todo na tela.
+                            let on_wrist = config.comfort.hud_on_wrist && wrist_hand.grip.is_some();
                             let look = Look {
+                                wrist: overlay
+                                    .filter(|o| on_wrist && o.place != Place::Image)
+                                    .map_or(&[], |o| o.wrist),
+                                dial,
                                 color,
                                 white_nits: config.image.white_nits,
                                 size,

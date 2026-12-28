@@ -15,6 +15,7 @@ use windows::core::Result;
 use crate::capture::Picture;
 use crate::config::StereoMode;
 use crate::rebuild::Rebuild;
+use crate::wrist::Patch;
 
 /// Como o jogo fez a imagem que está mostrando. A imagem inteira ocupa o campo de visão informado.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,6 +84,8 @@ pub struct Overlay {
     /// Textura 2D RGBA de 8 bits em sRGB, sem MSAA, em `COMMON`, no device do jogo. A cor já vem multiplicada pelo alfa.
     pub texture: ID3D12Resource,
     pub place: Place,
+    /// Os pedaços que vão para o pulso, se a pessoa quiser: ver [`crate::wrist`].
+    pub wrist: &'static [Patch],
 }
 
 /// Onde fica a [`Overlay`].

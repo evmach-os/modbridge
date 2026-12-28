@@ -103,6 +103,9 @@ turn_step = 0
 weapon_hand = "right"
 # Para onde é "em frente" no analógico de andar: "head" (para onde você olha) ou "hand" (para onde aponta a mão do analógico).
 walk = "head"
+# Vida, minimapa, missão, munição e atalhos: "wrist" (no pulso da mão sem arma, como um relógio: vire as costas da mão para você e
+# olhe para ela) ou "screen" (sempre na tela).
+hud = "wrist"
 # "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
 posture = "standing"
 # Medidas do corpo em relação às comuns. Mude se a mão não achar os coldres.
@@ -144,6 +147,7 @@ white_nits = 200.0
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
 | `comfort.walk` | `head` ou `hand` |
+| `comfort.hud` | `wrist` ou `screen` |
 | `comfort.posture` | `standing` ou `seated` |
 | `comfort.body_height`, `comfort.body_width` | 0,5 a 1,5 |
 | `comfort.finger_ahead` | -0,1 a 0,1 |

@@ -188,6 +188,15 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 },
             ),
             row(
+                Act::Change(Command::Hud),
+                "Vida, mapa e munição",
+                if c.hud_on_wrist {
+                    "no pulso"
+                } else {
+                    "na tela"
+                },
+            ),
+            row(
                 Act::Change(Command::Vignette),
                 "Bordas ao andar",
                 match c.vignette {
@@ -507,6 +516,7 @@ mod tests {
             turn_step: 0.0,
             weapon_hand: mb_vr::Eye::Right,
             walk: Walk::Head,
+            hud_on_wrist: true,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,

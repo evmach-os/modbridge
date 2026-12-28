@@ -976,6 +976,7 @@ fn entre_as_imagens_do_jogo_os_olhos_andam() {
     *mesa.camada.lock().unwrap() = Some(Overlay {
         texture: jogo::camada(&jogo.device, branca),
         place: Place::Image,
+        wrist: &[],
     });
     for _ in 0..20 {
         jogo.andar(2);
@@ -1262,6 +1263,7 @@ fn o_outro_olho_sai_da_profundidade() {
             distance: 1.0,
             width: 1.0,
         },
+        wrist: &[],
     });
     for _ in 0..20 {
         seguir();

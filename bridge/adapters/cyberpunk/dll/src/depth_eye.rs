@@ -17,6 +17,7 @@ use mb_vr::{Eye, View};
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::lens_for;
 use mb_vr_d3d12::stereo::{Depth, Overlay, Place, Shot};
+use mb_vr_d3d12::wrist::Patch;
 
 use crate::{buffers, hud_layer, menu, scope};
 
@@ -311,6 +312,35 @@ pub fn image_depth() -> Option<Depth> {
     found
 }
 
+/// O que vai para o pulso. O resto (mira, marcadores, legendas, avisos e dicas de botões) continua na tela.
+static WRIST: [Patch; 5] = [
+    // Vida e reflexos.
+    Patch {
+        from: [0.063, 0.080, 0.225, 0.075],
+        to: [0.08, 0.04, 0.84, 0.16],
+    },
+    // Minimapa.
+    Patch {
+        from: [0.810, 0.085, 0.125, 0.225],
+        to: [0.04, 0.22, 0.46, 0.48],
+    },
+    // Arma e munição.
+    Patch {
+        from: [0.785, 0.845, 0.150, 0.060],
+        to: [0.52, 0.22, 0.45, 0.10],
+    },
+    // Telefone, veículo, itens rápidos.
+    Patch {
+        from: [0.063, 0.735, 0.112, 0.170],
+        to: [0.55, 0.34, 0.39, 0.34],
+    },
+    // Missão.
+    Patch {
+        from: [0.700, 0.325, 0.235, 0.130],
+        to: [0.08, 0.72, 0.84, 0.25],
+    },
+];
+
 /// O HUD da imagem que o jogo está mostrando, se ele não está nela.
 pub fn image_overlay() -> Option<Overlay> {
     if !LAYER.load(Acquire) {
@@ -326,6 +356,7 @@ pub fn image_overlay() -> Option<Overlay> {
                 distance: Panel::DISTANCE,
                 width: Panel::WIDTH,
             },
+            wrist: &WRIST,
         });
     }
     // A altura do painel sai da textura.
@@ -336,6 +367,7 @@ pub fn image_overlay() -> Option<Overlay> {
             distance: panel.distance,
             width: panel.width,
         },
+        wrist: &WRIST,
     })
 }
 

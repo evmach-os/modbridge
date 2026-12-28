@@ -14,6 +14,7 @@ use crate::capture::Taken;
 use crate::color::InputColor;
 use crate::gpu;
 use crate::stereo::Part;
+use crate::wrist::PATCHES;
 
 static VERTEX: &[u8] = include_bytes!("../shaders/tela_vs.cso");
 static PIXEL: &[u8] = include_bytes!("../shaders/tela_ps.cso");
@@ -58,6 +59,10 @@ pub struct Over {
     /// Quanto a marca do tiro aparece, de 0 a 1.
     pub dot: f32,
     pub rest: [f32; 2],
+    /// O mostrador do pulso: ver `wrist::Dial::seen_by`. O quarto valor da segunda linha: 1 = os pedaços saem da tela.
+    pub dial: [[f32; 4]; 3],
+    /// Os pedaços do mostrador: ver `wrist::packed`.
+    pub patches: [[u32; 2]; PATCHES],
 }
 
 pub struct Painter {

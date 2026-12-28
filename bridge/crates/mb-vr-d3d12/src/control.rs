@@ -417,7 +417,11 @@ impl Control {
                 }
                 return;
             }
-            Command::TurnStep | Command::Walk | Command::Vignette | Command::Posture => {
+            Command::TurnStep
+            | Command::Walk
+            | Command::Hud
+            | Command::Vignette
+            | Command::Posture => {
                 return self.other_comfort(command);
             }
             Command::Enter | Command::Leave => {
@@ -568,6 +572,11 @@ impl Control {
                     Walk::Hand => Walk::Head,
                 };
                 ("walk", format!("\"{}\"", c.walk.name()))
+            }
+            Command::Hud => {
+                c.hud_on_wrist = !c.hud_on_wrist;
+                let place = if c.hud_on_wrist { "wrist" } else { "screen" };
+                ("hud", format!("\"{place}\""))
             }
             Command::Vignette => {
                 c.vignette = panel::next(&panel::VIGNETTES, c.vignette);

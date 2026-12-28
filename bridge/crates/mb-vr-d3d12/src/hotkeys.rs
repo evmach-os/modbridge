@@ -60,6 +60,7 @@ pub enum Command {
     /// O próximo valor de cada escolha de conforto. Vai para o `vr.toml`.
     TurnStep,
     Walk,
+    Hud,
     Vignette,
     Posture,
 }
