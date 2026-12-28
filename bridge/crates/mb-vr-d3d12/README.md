@@ -103,6 +103,8 @@ ratio = "off"
 from = "mod"
 # "game" (o do menu do jogo), "dlaa", "quality", "balanced", "performance" ou "ultra".
 mode = "game"
+# A nitidez posta depois do DLSS do ModBridge, de 0 a 1. Soma-se à do menu do jogo, se ele a fizer.
+sharpness = 0.0
 
 [latency]
 # O jogo lê os comandos mais tarde, e eles aparecem mais cedo: "on" (a do ModBridge), "boost" (ela, com a placa sempre na
@@ -153,7 +155,10 @@ frames = "game"
 dlss_from = "game"
 # Como em `latency.mode`.
 latency = "game"
-# Só nos jogos em DirectX 11: "fill" deixa a janela sem bordas, do tamanho do monitor, sem mudar a resolução em que o jogo desenha.
+# Como em `dlss.sharpness`. Sem a chave: 0.3 nos jogos sem nitidez própria (Dark Souls III), 0 nos outros.
+# sharpness = 0.3
+# Só nos jogos em DirectX 11: "fill" deixa a janela sem bordas, do tamanho do monitor, e fecha a tela cheia exclusiva. No Dark Souls III,
+# o jogo também abre na resolução do monitor ou, com o DLSS ampliando, na que o modo pede.
 window = "game"
 ```
 

@@ -390,6 +390,16 @@ export async function openPlayPage(page) {
   };
 
   const DLSS_MODES = [['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']];
+  const SHARPNESS = [0, 15, 30, 45, 60, 80, 100];
+  const nearest = (all, value) => all.reduce((best, v) => (Math.abs(v - value) < Math.abs(best - value) ? v : best));
+  const sharpnessRow = (now, none, hint, change) => setRow('Nitidez', hint, select({
+    options: SHARPNESS.map((v) => [String(v), v ? `${v}%` : none]), value: String(nearest(SHARPNESS, Math.round(now * 100))), label: 'Nitidez',
+    onChange: (value) => change(Number(value) / 100),
+  }));
+  // O jogo tem a dele, que soma com a nossa. Com o DLSS do jogo, só a dele vale.
+  const cyberpunkSharpness = (own, now, change) => (own
+    ? sharpnessRow(now, 'Só a do menu do jogo', 'Realça os detalhes depois do DLSS do ModBridge. O jogo tem a dele no menu de vídeo; use uma das duas', change)
+    : setRow('Nitidez', 'Com o DLSS do jogo, ela fica no menu de vídeo dele', h('span', { class: 'muted small', text: 'No menu do jogo' })));
 
   // ---------------------------------------------------------------- Dark Souls III
 
@@ -433,14 +443,15 @@ export async function openPlayPage(page) {
       ds.conflicts.length ? checkLine(false, 'Outro mod de imagem', `${ds.conflicts.join(' e ')} na pasta do jogo; se a imagem falhar, teste sem ele`) : null,
       h('p', { class: 'muted small', text: ds.files === 'none' ? ds.offlineNotice : 'Só offline: o ModBridge fecha a internet para o jogo. Se ele mostrar o acordo do serviço online, recuse. Para voltar ao online, remova o mod. O save daqui é separado do seu save normal.' }),
       modRow(card),
-      setRow('Tela', 'Sem bordas, a imagem enche o monitor em qualquer resolução. No jogo, deixe o modo de tela em janela', select({
+      setRow('Tela', 'Sem bordas, o jogo abre na resolução do monitor, e a do Windows não muda. Vale por completo ao abrir o jogo de novo', select({
         options: [['game', 'Como no menu do jogo'], ['fill', 'Cheia, sem bordas']], value: image.fill ? 'fill' : 'game', label: 'Tela',
         onChange: (value) => set({ fill: value === 'fill' }),
       })),
-      setRow('DLSS', 'O jogo desenha na resolução do menu dele e a NVIDIA amplia: 1,5 vez em Qualidade, 2 vezes em Desempenho. Escolha no jogo uma resolução menor que a do monitor. Pede uma placa RTX', select({
+      setRow('DLSS', image.fill ? 'O jogo desenha menor e a NVIDIA amplia até a resolução do monitor; em DLAA, ele já desenha nela. Vale por completo ao abrir o jogo de novo. Pede uma placa RTX' : 'O jogo desenha na resolução do menu dele e a NVIDIA amplia: 1,5 vez em Qualidade, 2 vezes em Desempenho. Escolha no jogo uma resolução menor que a do monitor. Pede uma placa RTX', select({
         options: [['off', 'Desligado'], ...DLSS_MODES], value: image.ownDlss && image.dlss !== 'game' ? image.dlss : 'off', label: 'DLSS',
         onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
       })),
+      image.ownDlss && image.dlss !== 'game' ? sharpnessRow(image.sharpness ?? 0.3, 'Desligada', 'Realça os detalhes depois do DLSS, sem mexer no HUD', (sharpness) => set({ sharpness })) : null,
       setRow('Quadros gerados', 'O jogo para em 60 por segundo; com um a mais para cada um, chega a 120. A da NVIDIA pede uma RTX 40 ou mais nova. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. Só em janela ou sem bordas', select({
         options: [['game', 'Desligados'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: image.frames || 'game', label: 'Quadros gerados',
         onChange: (value) => set({ frames: value }),
@@ -525,6 +536,7 @@ export async function openPlayPage(page) {
           options: dlssModes,
           value: cp.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
         })),
+        cyberpunkSharpness(cp.ownDlss !== false, cp.sharpness ?? 0, (sharpness) => setPlay({ sharpness })),
         setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
           options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada'], ['game', 'Do jogo (Reflex)']], value: cp.latency || 'on', label: 'Baixa latência',
           onChange: (value) => setPlay({ latency: value }),
@@ -556,6 +568,7 @@ export async function openPlayPage(page) {
         setRow('Modo do DLSS', 'O menu do jogo fica como está', select({
           options: dlssModes, value: flat.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setFlat({ dlss: value }),
         })),
+        cyberpunkSharpness(Boolean(flat.ownDlss), flat.sharpness ?? 0, (sharpness) => setFlat({ sharpness })),
         setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
           options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: flat.latency || 'game', label: 'Baixa latência',
           onChange: (value) => setFlat({ latency: value }),

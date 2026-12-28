@@ -53,6 +53,8 @@ pub enum Command {
     Frames,
     /// O próximo modo do DLSS. Idem.
     Dlss,
+    /// A nitidez depois do DLSS do ModBridge. Idem.
+    Sharpness,
     /// O DLSS do ModBridge ou o do jogo. Idem.
     DlssFrom,
     /// A próxima escolha da baixa latência. Idem.

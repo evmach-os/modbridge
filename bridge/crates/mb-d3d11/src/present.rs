@@ -43,7 +43,7 @@ pub fn frames() -> u64 {
 }
 
 /// Uma swapchain nossa, sem janela, só para mostrar a tabela de funções. A do jogo usa a mesma.
-fn sample() -> Result<IDXGISwapChain1> {
+pub(crate) fn sample() -> Result<IDXGISwapChain1> {
     // SAFETY: estruturas completas, vivas durante as chamadas.
     unsafe {
         let mut device = None;

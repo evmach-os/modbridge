@@ -16,7 +16,7 @@
 | Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
 | Reprojeção: quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
 | Geração de quadros da NVIDIA (o modelo dela, chamado pelo ModBridge), um gerador por olho, sem a do jogo | `mb-dlss` (`middle`), `mb-vr-d3d12` (`halfway`) |
-| DLSS do ModBridge, com Ray Reconstruction e um histórico por olho, em DirectX 11 e 12 | `mb-dlss` |
+| DLSS do ModBridge, com Ray Reconstruction, um histórico por olho e nitidez ajustável, em DirectX 11 e 12 | `mb-dlss` |
 | Baixa latência do ModBridge, em DirectX 11 e 12: pelo driver (Reflex) na NVIDIA, com a nossa espera nas outras placas | `mb-latency` |
 | Pôr a nossa no lugar do Reflex do jogo, e devolver o dele ao sair | `mb-framegen::reflex` |
 | Controlar a geração de quadros do jogo (DLSS, FSR, XeSS) e histórico do DLSS por olho | `mb-framegen` |

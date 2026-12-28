@@ -7,7 +7,7 @@
 #![cfg(windows)]
 
 pub mod feed;
-mod full;
+pub mod full;
 mod grow;
 pub mod notice;
 pub mod picture;

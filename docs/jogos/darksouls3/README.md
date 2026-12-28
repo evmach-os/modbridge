@@ -15,23 +15,28 @@ Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga,
 
 1. No ModBridge, abra **Jogar** e escolha **Dark Souls III**.
 2. Aperte **Instalar e jogar** e confirme o aviso do offline.
-3. No jogo, em Sistema › Configurações do PC, deixe o modo de tela em **janela**.
+3. Em **Tela**, escolha "Cheia, sem bordas". Para usar a tela como no menu do jogo, deixe nele o modo em **janela**.
 
 A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs: o jogo volta ao seu save normal, e os saves do mod e as escolhas
 de imagem ficam guardados.
 
 ## Imagem
 
-As escolhas ficam na tela **Jogar** e valem na hora, mesmo com o jogo aberto.
+As escolhas ficam na tela **Jogar** e valem na hora, mesmo com o jogo aberto; só a resolução do jogo espera ele abrir de novo.
 
 | Opção | O que faz |
 | --- | --- |
-| Tela | "Cheia, sem bordas" enche o monitor em qualquer resolução do jogo |
-| DLSS | O jogo desenha na resolução do menu dele, e a NVIDIA amplia. **DLAA** mantém a resolução e deixa a imagem mais nítida. Pede uma placa RTX |
+| Tela | "Cheia, sem bordas": o jogo abre na resolução do monitor, e a do Windows não muda. A tela cheia exclusiva do jogo fica fechada |
+| DLSS | O jogo desenha menor, e a NVIDIA amplia. **DLAA** mantém a resolução e deixa a imagem mais limpa. Pede uma placa RTX |
+| Nitidez | Realça os detalhes depois do DLSS, sem mexer no HUD. O padrão é 30% |
 | Quadros gerados | Um a mais para cada um do jogo, que para em 60 por segundo. **NVIDIA** pede uma RTX 40 ou mais nova; **Reprojeção** é do ModBridge e serve a qualquer placa |
 | Baixa latência | O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. "Automática" liga com os quadros gerados |
 
-Que resolução escolher no jogo, com o DLSS ligado:
+Com "Cheia, sem bordas", o ModBridge escolhe a resolução do jogo quando ele abre: a do monitor ou, com o DLSS ampliando, a mais próxima do
+que o modo pede (num monitor 2560x1440, Qualidade desenha em 1680x945). Mudou a tela ou o DLSS com o jogo aberto? Abra-o de novo para a
+resolução acompanhar. O que estava no menu do jogo volta quando você desliga a opção.
+
+Sem ela, que resolução escolher no jogo, com o DLSS ligado:
 
 | Monitor | DLAA | Qualidade | Desempenho |
 | --- | --- | --- | --- |
@@ -100,5 +105,5 @@ existir, os saves vão junto.
 | --- | --- |
 | "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
 | O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
-| Nada muda na imagem | O jogo está em tela cheia. Passe para janela |
+| Nada muda na imagem | O jogo está em tela cheia. Escolha "Cheia, sem bordas" e abra-o de novo |
 | O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `darksouls3\modbridge-darksouls3.log`, na pasta de dados |

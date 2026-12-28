@@ -329,14 +329,14 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
     public MonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(ConfigFile);
 
     /// <summary>Muda a imagem; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
-    public Task<InstallResult> SetMonitorPlayAsync(string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? fill = null, CancellationToken ct = default) =>
+    public Task<InstallResult> SetMonitorPlayAsync(string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? fill = null, double? sharpness = null, CancellationToken ct = default) =>
         Task.Run(() =>
         {
             lock (_writing)
             {
                 try
                 {
-                    CyberpunkVrConfig.SetMonitor(ConfigFile, frames, dlss, ownDlss, latency, fill);
+                    CyberpunkVrConfig.SetMonitor(ConfigFile, frames, dlss, ownDlss, latency, fill, sharpness);
                     return new InstallResult(true, "Escolha guardada.", ConfigFile);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)

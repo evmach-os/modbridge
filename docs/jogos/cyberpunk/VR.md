@@ -66,6 +66,9 @@ alcançar o ritmo da proporção, use a reprojeção 1 para cada 1 ou a automát
 são equivalentes. Vale na hora e só em VR; o menu do jogo continua com o que você deixou, e é isso que volta ao sair do
 VR. "Escala de resolução" precisa estar em DLSS no jogo. Um ajuste do DLSS no NVIDIA App só vale com a escolha em "o do jogo".
 
+**Nitidez:** nos mesmos lugares, com o DLSS do ModBridge, no headset e no monitor. O jogo tem a dele no menu de vídeo; se a imagem ficar
+marcada demais, deixe só uma das duas.
+
 ## As mãos
 
 "Lateral" é o botão do dedo médio. A tabela vale para destros; no modo canhoto tudo troca de lado.

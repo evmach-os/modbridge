@@ -23,6 +23,7 @@ mod scene;
 mod session;
 mod story;
 mod texts;
+mod video;
 mod walk;
 mod world;
 
@@ -81,15 +82,18 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     let home = home::find(exe.parent().unwrap_or(Path::new(".")))?;
     saves::keep_apart(&home, log)?;
     let dir = data_dir(&home);
+    // Os arquivos da NVIDIA: na pasta do jogo ou na nossa.
+    let folders: Vec<_> = (exe.parent().map(Path::to_path_buf).into_iter())
+        .chain([dir.clone()])
+        .collect();
+    if let Some(saves) = saves::folder() {
+        video::prepare(saves, &dir, &folders, log);
+    }
     objects::watch(log.clone())?;
     if let Err(e) = pad::start() {
         log.line(format!("sem os comandos de andar e atacar: {e}"));
     }
     session::start(&dir, version)?;
-    // Os arquivos da NVIDIA: na pasta do jogo ou na nossa.
-    let folders = (exe.parent().map(Path::to_path_buf).into_iter())
-        .chain([dir.clone()])
-        .collect();
     let dlss_log = log.clone();
     mb_dlss::service::configure(folders, move |text| dlss_log.line(text));
     let vr_log = log.clone();

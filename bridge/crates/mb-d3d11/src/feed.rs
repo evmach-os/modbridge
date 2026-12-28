@@ -339,7 +339,7 @@ struct Work {
     shown: Image,
     grow: Option<Grow>,
     /// O que foi pedido, mesmo que o DLSS não abra.
-    mode: Option<Mode>,
+    wish: Wish,
     /// A profundidade comum e o movimento do quadro que o jogo está fazendo.
     depth: Paper,
     motion: Paper,
@@ -456,8 +456,9 @@ fn shared(here: &ID3D11Device1, there: &ID3D12Device, image: Image, write: bool)
 }
 
 impl Work {
-    fn new(game: &ID3D11Device, image: Image, turn: usize, mode: Option<Mode>) -> Result<Self> {
-        let grow = mode.and_then(|m| Grow::new(game, image, m).map_err(refuse).ok());
+    fn new(game: &ID3D11Device, image: Image, turn: usize, wish: Wish) -> Result<Self> {
+        let open = |m| Grow::new(game, image, m, wish.screen).map_err(refuse).ok();
+        let grow = wish.mode.and_then(open);
         let small = [image.width, image.height];
         let [width, height] = grow.as_ref().map_or(small, Grow::size);
         let shown = Image {
@@ -541,7 +542,7 @@ impl Work {
                 image,
                 shown,
                 grow,
-                mode,
+                wish,
                 depth: Paper::new(game, small, DXGI_FORMAT_R32_FLOAT)?,
                 motion: Paper::new(game, small, DXGI_FORMAT_R16G16_FLOAT)?,
                 stretched: Paper::new(game, [width, height], image.format)?,
@@ -653,6 +654,7 @@ impl Work {
                 reversed: scene.reversed,
                 jitter: making.jitter,
                 reset: old.is_none(),
+                sharpness: mb_dlss::service::sharpness(),
             };
             g.draw(context, &small).map(|()| true)
         });
@@ -785,8 +787,19 @@ pub fn upscale(mode: Option<Mode>) {
     *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner) = mode;
 }
 
-fn wanted() -> Option<Mode> {
-    *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner)
+/// O DLSS pedido, e o tamanho do monitor se a janela o ocupa.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+struct Wish {
+    mode: Option<Mode>,
+    screen: Option<[u32; 2]>,
+}
+
+fn wanted() -> Wish {
+    let mode = *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner);
+    Wish {
+        mode,
+        screen: crate::full::filled().filter(|_| mode.is_some()),
+    }
 }
 
 fn shot(s: &Scene) -> Shot {
@@ -1056,7 +1069,7 @@ impl Feed for Game {
     }
 
     fn prepare(&self) -> Result<()> {
-        let mode = wanted();
+        let wish = wanted();
         let (game, image, turn, old) = {
             let mut guard = inner();
             let Some(inner) = guard.as_mut() else {
@@ -1068,7 +1081,7 @@ impl Feed for Game {
             let (Some(game), Some(image)) = (inner.game.clone(), inner.image) else {
                 return Ok(());
             };
-            let same = |w: &Work| w.image == image && w.game == game && w.mode == mode;
+            let same = |w: &Work| w.image == image && w.game == game && w.wish == wish;
             if inner.work.as_ref().is_some_and(same) {
                 return Ok(());
             }
@@ -1077,7 +1090,7 @@ impl Feed for Game {
         };
         drop(old);
         // Fora da trava: leva décimos de segundo, e o jogo não pode esperar.
-        let work = Work::new(&game, image, turn, mode)?;
+        let work = Work::new(&game, image, turn, wish)?;
         views::turn(work.grow.is_some());
         if let Some(inner) = inner().as_mut().filter(|i| i.turn == turn) {
             inner.work = Some(work);
@@ -1318,7 +1331,8 @@ mod tests {
             mb_dlss::service::configure(folder.iter().map(Into::into).collect(), |_| {});
             let modes = [None, folder.is_some().then_some(Mode::Quality)];
             for mode in modes {
-                let mut work = Work::new(&device, size, 1, mode).unwrap();
+                let wish = Wish { mode, screen: None };
+                let mut work = Work::new(&device, size, 1, wish).unwrap();
                 assert_eq!(refused(), None);
                 assert_eq!(work.grow.is_some(), mode.is_some());
                 let (old, new) = (old.clone(), new.clone());

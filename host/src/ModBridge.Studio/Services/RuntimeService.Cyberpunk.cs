@@ -28,11 +28,11 @@ internal sealed partial class RuntimeService
 
     /// <summary>Muda como se joga em VR (<c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>).</summary>
     public async Task<InstallResultDto> SetCyberpunkVrPlayAsync(CyberpunkVrPlayParams p, CancellationToken ct) =>
-        await LoggedAsync(await Cyberpunk.SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.FollowBody, ct));
+        await LoggedAsync(await Cyberpunk.SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.FollowBody, p.Sharpness, ct));
 
     /// <summary><c>cyberpunk/setMonitorPlay</c>.</summary>
     public async Task<InstallResultDto> SetCyberpunkMonitorPlayAsync(MonitorPlayParams p, CancellationToken ct) =>
-        await LoggedAsync(await Cyberpunk.SetMonitorPlayAsync(p.Frames, p.Dlss, p.OwnDlss, p.Latency, ct));
+        await LoggedAsync(await Cyberpunk.SetMonitorPlayAsync(p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.Sharpness, ct));
 
     /// <summary>Volta ao VR com o jogo aberto.</summary>
     public async Task<InstallResultDto> EnterCyberpunkVrAsync(CancellationToken ct) => await LoggedAsync(await Cyberpunk.EnterVrAsync(ct));
@@ -144,6 +144,7 @@ internal sealed partial class RuntimeService
                 play.Frames,
                 play.Dlss,
                 play.OwnDlss,
+                play.Sharpness,
                 play.Latency,
                 installer.MonitorPlay,
                 play.FollowBody);

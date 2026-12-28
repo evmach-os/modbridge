@@ -147,6 +147,7 @@ impl Shared {
             comfort: config.comfort,
             frames: config.frames,
             dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
+            sharpness: config.sharpness,
             latency: self.latency.then_some(config.latency),
         }
     }

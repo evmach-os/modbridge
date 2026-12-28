@@ -18,6 +18,8 @@ static FRAMES: AtomicBool = AtomicBool::new(false);
 static OWN: [AtomicBool; 2] = [AtomicBool::new(true), AtomicBool::new(false)];
 /// O lugar em [`Dlss::ALL`], mais 1. 0 = o do menu do jogo.
 static MODE: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+/// A nitidez depois do nosso, nos bits de um `f32`. O jogo tem a dele no menu: sem escolha, não pomos outra.
+static SHARP: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static IN_VR: AtomicBool = AtomicBool::new(false);
 /// Só para testes: 0 = o arquivo decide.
 static FORCED: AtomicU32 = AtomicU32::new(0);
@@ -32,6 +34,7 @@ pub fn configure(config: &VrConfig) {
     FRAMES.store(config.frames.is_ours(), Release);
     OWN[0].store(config.own_dlss, Release);
     MODE[0].store(place(config.dlss), Release);
+    SHARP[0].store(config.sharpness.to_bits(), Release);
 }
 
 /// E para o monitor, sem VR. `None` = tudo como o jogo faz.
@@ -39,6 +42,7 @@ pub fn on_monitor(config: Option<&MonitorConfig>, log: &Log) {
     let config = config.copied().unwrap_or_default();
     OWN[1].store(config.own_dlss, Release);
     MODE[1].store(place(config.dlss), Release);
+    SHARP[1].store(config.sharpness.unwrap_or(0.0).to_bits(), Release);
     if config.own_dlss || config.dlss.is_some() {
         follow(log);
     }
@@ -89,6 +93,7 @@ fn follow(log: &Log) {
             }
             last = Some(Instant::now());
             let here = usize::from(!IN_VR.load(Acquire));
+            mb_dlss::service::sharpen(f32::from_bits(SHARP[here].load(Acquire)));
             if let Err(e) = crate::own_dlss::turn(OWN[here].load(Acquire), &log)
                 && !std::mem::replace(&mut own_failed, true)
             {
