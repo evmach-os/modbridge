@@ -680,6 +680,10 @@ public sealed class CyberpunkInstallerTests : IDisposable
         File.WriteAllText(VrToml, "[dlss]\nmode = \"outro\"\n");
         Assert.Equal("game", New().VrPlay.Dlss);
         Assert.Equal("on", New().VrPlay.Latency);
+        Assert.True(New().VrPlay.FollowBody);
+        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, followBody: false);
+        Assert.False(New().VrPlay.FollowBody);
+        Assert.Contains("[comfort]\nbody_tracking = false", File.ReadAllText(VrToml), StringComparison.Ordinal);
         CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "game");
         Assert.Equal("game", New().VrPlay.Latency);
         Assert.Contains("[latency]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);

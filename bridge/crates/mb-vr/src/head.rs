@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*, fence};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::body::{Body, BodyFilter, BodyInput, BodySlot, BodySource};
 use crate::coords::EngineAxes;
 use crate::hands::{self, HandsSlot};
 use crate::math::{Fov, Pose, Quat, Vec3};
@@ -228,6 +229,12 @@ pub struct Following {
 /// O aviso deste processo.
 pub static FOLLOWING: Following = Following::new();
 
+impl Default for Following {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Following {
     pub const fn new() -> Self {
         Self {
@@ -304,6 +311,12 @@ pub struct HeadTracker<'a> {
     slot: &'a HeadSlot,
     eyes: Option<&'a EyesSlot>,
     hands: Option<&'a HandsSlot>,
+    body: Option<&'a BodySlot>,
+    filter: BodyFilter,
+    /// Do último quadro, para o tempo entre eles.
+    last_ns: Option<i64>,
+    /// Usa o corpo que o headset ou os rastreadores veem. Desligar tira aos poucos.
+    pub follow_body: bool,
     /// Vai junto com os olhos, em [`Eyes::main`].
     pub main_eye: Eye,
     /// Usa o eixo do headset, sem a correção do olhar. Para imagens que cobrem a visão toda.
@@ -330,6 +343,10 @@ impl<'a> HeadTracker<'a> {
             slot,
             eyes: None,
             hands: None,
+            body: None,
+            filter: BodyFilter::default(),
+            last_ns: None,
+            follow_body: true,
             main_eye: Eye::Right,
             real_axis: false,
             neutral: None,
@@ -359,6 +376,18 @@ impl<'a> HeadTracker<'a> {
         self
     }
 
+    /// Passa também o corpo, quando alguém o vê.
+    pub fn with_body(mut self, body: &'a BodySlot) -> Self {
+        body.publish(None);
+        self.body = Some(body);
+        self
+    }
+
+    /// De onde vem o corpo, quando isso muda. Para o log.
+    pub fn body_changed(&mut self) -> Option<BodySource> {
+        self.filter.changed()
+    }
+
     /// Chame a cada quadro, logo depois de [`VrSession::begin_frame`]. Devolve o olhar no espaço da sessão, para pôr
     /// imagens na frente dele.
     pub fn update(&mut self, session: &VrSession, frame: &Frame) -> Option<Pose> {
@@ -367,6 +396,9 @@ impl<'a> HeadTracker<'a> {
         if let Some(slot) = self.hands {
             let height = self.neutral.map_or(0.0, |n| n.height);
             slot.publish(Some(hands::from_neutral(frame.input, height)));
+        }
+        if let Some(slot) = self.body {
+            slot.publish(self.see_body(frame));
         }
         let gaze = gaze?;
         if let (Some(slot), Some(n)) = (self.eyes, self.neutral) {
@@ -379,6 +411,21 @@ impl<'a> HeadTracker<'a> {
             }));
         }
         Some(gaze)
+    }
+
+    fn see_body(&mut self, frame: &Frame) -> Option<Body> {
+        let ns = frame.display_time_ns;
+        let dt = self.last_ns.replace(ns).map_or(0, |last| ns - last);
+        let nobody = BodyInput::default();
+        let input = if self.follow_body {
+            &frame.body
+        } else {
+            &nobody
+        };
+        let hands = frame.input.hands.map(|h| Some(h.grip?.pose.position));
+        let height = self.neutral.map_or(0.0, |n| n.height);
+        let dt = dt as f32 / 1e9;
+        self.filter.step(input, frame.head, height, hands, dt)
     }
 
     /// Onde ficam os olhos de quem está com este olhar (no espaço da sessão). Olham para onde ele olha: é a câmera de
@@ -396,12 +443,13 @@ impl<'a> HeadTracker<'a> {
 
     fn track(&mut self, posture: Posture, origin: Origin, head: Option<Pose>) -> Option<Pose> {
         let Some(head) = head else {
-            self.lost();
+            self.blind();
             return None;
         };
         let neutral = match self.neutral {
             Some(n) if n.origin == origin => n,
             _ => {
+                self.filter.recentered();
                 let up = head
                     .rotation
                     .rotate(Vec3::FORWARD)
@@ -435,6 +483,16 @@ impl<'a> HeadTracker<'a> {
 
     /// Sem quadro: headset dormindo ou sessão parada.
     pub fn lost(&mut self) {
+        self.blind();
+        if let Some(body) = self.body {
+            body.publish(None);
+        }
+        self.filter.lost();
+        self.last_ns = None;
+    }
+
+    /// Um quadro sem a cabeça. O corpo sai aos poucos.
+    fn blind(&mut self) {
         self.slot.publish(None);
         if let Some(eyes) = self.eyes {
             eyes.publish(None);

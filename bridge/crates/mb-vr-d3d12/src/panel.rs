@@ -242,6 +242,11 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 },
             ),
             row(
+                Act::Change(Command::Body),
+                "Acompanhar seu corpo",
+                if c.body_tracking { "sim" } else { "não" },
+            ),
+            row(
                 Act::Change(Command::Hud),
                 "Vida, mapa e munição",
                 match c.hud {
@@ -579,6 +584,7 @@ mod tests {
             finger_ahead: 0.0,
             vignette: 0.0,
             drop_weapon: false,
+            body_tracking: true,
         },
         frames: Choice::Off,
         dlss: Some((true, None)),

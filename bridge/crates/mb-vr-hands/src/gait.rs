@@ -12,6 +12,7 @@
 use mb_vr::math::{Pose, Quat, Vec3};
 
 use crate::limb::{Arm, Bone, between, model, put, reach_within};
+use crate::person::Steps;
 
 const UP: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 const AHEAD: Vec3 = Vec3::new(0.0, 1.0, 0.0);
@@ -46,7 +47,7 @@ const LEAN: f32 = 0.12;
 const CATCH_UP: f32 = 0.22;
 const STILL: f32 = 0.01;
 /// Mais longe que isto do personagem, a pessoa saiu do lugar dela: o corpo não a segue.
-const LEASH: f32 = 1.5;
+pub(crate) const LEASH: f32 = 1.5;
 /// Quem se curva desce a cabeça enquanto a leva à frente: duas vezes o tamanho do tronco, e o quanto isso vale, em metros.
 const BOW: f32 = 1.3;
 const BOW_MOST: f32 = 0.35;
@@ -124,6 +125,11 @@ const BLEND: f32 = 0.2;
 const LEARN: f32 = 0.4;
 /// Do tornozelo à ponta do pé.
 const TOE: f32 = 0.16;
+/// Dos nossos pés aos da pessoa, em segundos.
+const ENTER: f32 = 0.25;
+/// Mais alto que isto, em metros, o pé da pessoa saiu do chão; no chão, ele só anda o que passar disto.
+const RAISED: f32 = 0.04;
+const STICK: f32 = 0.02;
 /// Radianos por segundo.
 const ROLL: f32 = 8.0;
 
@@ -163,6 +169,9 @@ pub struct Gait {
     since: f32,
     last: usize,
     weight: f32,
+    /// Quanto dos pés da pessoa já vale, e onde eles foram postos.
+    seen: f32,
+    shown: Option<[Foot; 2]>,
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -203,16 +212,37 @@ impl Gait {
             since: 1.0,
             last: 0,
             weight: 0.0,
+            seen: 0.0,
+            shown: None,
         }
     }
 
-    /// Um quadro. `hip`: o quadril agora, e `animated`: os tornozelos e o quadril da animação, tudo a partir do corpo.
-    /// `grounded`: com os pés no chão. Devolve onde pôr cada tornozelo e quanto disso vale.
+    /// Quanto dos pés da pessoa vale agora, de 0 a 1.
+    pub fn seen(&self) -> f32 {
+        self.seen
+    }
+
+    /// [`Self::step_as`] sem ninguém vendo os pés.
     pub fn step(
         &mut self,
         ground: &Ground,
         hip: Vec3,
+        animated: ([Pose; 2], Vec3),
+        grounded: bool,
+        dt: f32,
+    ) -> Option<([Pose; 2], f32)> {
+        self.step_as(ground, hip, animated, None, grounded, dt)
+    }
+
+    /// Um quadro. `hip`: o quadril agora, e `animated`: os tornozelos e o quadril da animação, tudo a partir do corpo.
+    /// `grounded`: com os pés no chão. `person`: os pés da pessoa, que só valem com o jogo parado: andando pelo analógico, as
+    /// pernas dela não dizem nada. Devolve onde pôr cada tornozelo e quanto disso vale.
+    pub fn step_as(
+        &mut self,
+        ground: &Ground,
+        hip: Vec3,
         (animated, under): ([Pose; 2], Vec3),
+        person: Option<Steps>,
         grounded: bool,
         dt: f32,
     ) -> Option<([Pose; 2], f32)> {
@@ -244,14 +274,24 @@ impl Gait {
                     ..Foot::default()
                 };
             }
+            self.shown = None;
         }
         if self.weight <= 0.0 {
+            self.seen = 0.0;
             return None;
+        }
+        let person = person.filter(|_| grounded && self.pushed < WALKING);
+        if person.is_none() {
+            self.take_over(heading);
         }
         self.lift_off(homes, heading, dt);
         self.travel(homes, heading, ground, dt);
+        let feet = match person {
+            Some(steps) => self.copy(steps, at, ground, dt),
+            None => self.feet,
+        };
         let place = [0, 1].map(|i| {
-            let foot = &self.feet[i];
+            let foot = &feet[i];
             let mut p = ground.inside(foot.at);
             p.z = rest[i].position.z + foot.lift;
             let turn = Quat::from_axis_angle(UP, wrap(foot.heading - heading));
@@ -259,6 +299,52 @@ impl Gait {
             Pose::new(p, (turn * tip * rest[i].rotation).normalized())
         });
         Some((place, smooth(self.weight)))
+    }
+
+    /// Os pés da pessoa, entrando aos poucos no lugar dos nossos.
+    fn copy(&mut self, steps: Steps, hip: Vec3, ground: &Ground, dt: f32) -> [Foot; 2] {
+        self.seen = (self.seen + dt / ENTER).min(1.0);
+        let part = smooth(self.seen);
+        let heading = ground.heading();
+        let mut feet = self.feet;
+        for (i, foot) in feet.iter_mut().enumerate() {
+            let to = steps.feet[i];
+            let mut at = foot.at.lerp(hip + flat(ground.turn.rotate(to)), part);
+            // No chão, o tremor do rastreio não arrasta o pé.
+            if let Some(last) = self.shown.map(|s| s[i]).filter(|_| to.z < RAISED) {
+                let far = last.at.distance(at);
+                at = at.lerp(last.at, (STICK / far.max(STICK)).min(1.0));
+            }
+            let turn = steps.toes[i].map_or(0.0, |t| (-t.x).atan2(t.y).clamp(-1.2, 1.2));
+            *foot = Foot {
+                at,
+                heading: foot.heading + wrap(heading + turn - foot.heading) * part,
+                lift: foot.lift + (to.z - foot.lift) * part,
+                tip: foot.tip * (1.0 - part),
+                swing: None,
+            };
+        }
+        self.shown = Some(feet);
+        feet
+    }
+
+    /// Ninguém mais vê os pés, ou o jogo anda: os nossos seguem de onde os da pessoa ficaram.
+    fn take_over(&mut self, heading: f32) {
+        self.seen = 0.0;
+        let Some(shown) = self.shown.take() else {
+            return;
+        };
+        self.feet = shown.map(|foot| Foot {
+            heading: heading + wrap(foot.heading - heading),
+            swing: (foot.lift > RAISED).then_some(Swing {
+                from: foot.at,
+                heading: foot.heading,
+                lift: foot.lift,
+                tip: foot.tip,
+                done: 0.0,
+            }),
+            ..foot
+        });
     }
 
     /// Parado no jogo, a animação mostra onde os pés gostam de ficar.
@@ -572,6 +658,80 @@ mod tests {
             last = out.map(|o| o.1);
         }
         assert_eq!(last, None);
+    }
+
+    fn person(feet: [Vec3; 2]) -> Option<Steps> {
+        Some(Steps {
+            feet,
+            toes: [None; 2],
+        })
+    }
+
+    impl Walker {
+        /// Um quadro com os pés da pessoa.
+        fn with(&mut self, steps: Option<Steps>) -> [Vec3; 2] {
+            let rest = [-0.1, 0.1].map(|x| Pose::new(Vec3::new(x, -0.1, 0.1), Quat::IDENTITY));
+            self.ground.origin = self.ground.origin + self.speed * DT;
+            let animated = (rest, HIP);
+            let out = self
+                .gait
+                .step_as(&self.ground, HIP, animated, steps, true, DT);
+            out.unwrap().0.map(|p| self.ground.outside(p.position))
+        }
+    }
+
+    const STANDING: [Vec3; 2] = [Vec3::new(-0.15, 0.0, 0.0), Vec3::new(0.15, 0.0, 0.0)];
+
+    #[test]
+    fn the_persons_feet_come_in_and_leave_without_a_jump() {
+        let mut w = Walker::new();
+        let mut frames = w.walk(0.5);
+        let raised = [STANDING[0], Vec3::new(0.15, 0.3, 0.25)];
+        for n in 0..90 {
+            // O pé sobe em meio segundo.
+            let up = ((n - 40) as f32 / 45.0).clamp(0.0, 1.0);
+            let feet = [STANDING[0], STANDING[1].lerp(raised[1], up)];
+            frames.push(w.with(person(feet)));
+        }
+        assert_eq!(w.gait.seen(), 1.0);
+        let hip = w.hip();
+        let up = frames.last().unwrap()[1];
+        assert!((up.z - 12.1 - 0.25).abs() < 0.01, "{up:?}");
+        assert!((up.y - hip.y - 0.3).abs() < 0.03, "{up:?}");
+        // Perdeu o rastreio com o pé no ar: ele desce como num passo.
+        for _ in 0..90 {
+            frames.push(w.with(None));
+        }
+        let down = frames.last().unwrap();
+        assert!(down.iter().all(|f| f.z < 12.102), "{down:?}");
+        assert!(slid(&frames).1 < 0.06, "{}", slid(&frames).1);
+    }
+
+    #[test]
+    fn walking_by_the_stick_uses_our_steps() {
+        let mut w = Walker::new();
+        for _ in 0..60 {
+            w.with(person(STANDING));
+        }
+        w.speed = AHEAD * 1.4;
+        let mut frames = Vec::new();
+        for _ in 0..180 {
+            frames.push(w.with(person(STANDING)));
+        }
+        assert_eq!(w.gait.seen(), 0.0);
+        assert!(steps(&frames) >= 4);
+        assert!(slid(&frames[60..]).0 < 0.01);
+    }
+
+    #[test]
+    fn tracking_noise_does_not_drag_a_planted_foot() {
+        let mut w = Walker::new();
+        let mut frames = Vec::new();
+        for n in 0..180 {
+            let noise = Vec3::new((n as f32).sin(), (n as f32 * 1.7).cos(), 0.0) * 0.008;
+            frames.push(w.with(person(STANDING.map(|f| f + noise))));
+        }
+        assert!(slid(&frames[60..]).0 < 1e-3, "{}", slid(&frames[60..]).0);
     }
 
     #[test]

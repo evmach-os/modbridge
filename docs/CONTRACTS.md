@@ -2407,3 +2407,10 @@ só é verdadeiro com o jogador a pé e no comando. `Rules::gesture` diz se um g
 TypeScript). Exemplos: `geral/10-RegrasNoVr`, `linguagens/13-RegrasNoVr-*` e `cyberpunk/02-MeusGestosNoVr`. No `mock`, o gesto padrão é `draw` (lateral no quadril saca
 e guarda a arma) e as ações são `weapon.draw` e `jump`; `/mb vr at <lugar> [left|right] [press|hold|move]` leva a mão a um lugar e
 aperta o lateral. `TODO(fase-7, comum)`: conferir o lugar `back` com pessoas no headset.
+
+### 27.7 Corpo da pessoa
+
+`[comfort] body_tracking` do `vr.toml` (`true` ou `false`; falta = `true`) usa o tronco, os cotovelos e as pernas vistos pelo headset
+(`XR_FB_body_tracking`, com `XR_META_body_tracking_full_body`, `_fidelity` e `_calibration`) ou por rastreadores
+(`XR_HTCX_vive_tracker_interaction`). O que ninguém vê sai das contas do ModBridge; sem nenhuma fonte, a opção não muda nada. Vale na hora.
+Nenhuma mensagem do protocolo muda: o corpo fica no processo do jogo (`mb_vr::body::BODY`), em medidas relativas, e não vai ao host nem aos mods.

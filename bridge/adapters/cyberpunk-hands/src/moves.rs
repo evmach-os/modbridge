@@ -187,6 +187,11 @@ impl Moves {
         self.moves.yaw()
     }
 
+    /// Para onde o tronco está virado, se alguém o vê. Vale até a próxima chamada.
+    pub fn see_torso(&mut self, torso: Option<(f32, f32)>) {
+        self.moves.torso = torso;
+    }
+
     pub fn step(&mut self, now: Instant, head: Pose, input: &InputState, around: &Around) -> Out {
         self.moves.off = self.rules.off();
         let seen = self.moves.step(now, head, input, around);

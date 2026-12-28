@@ -195,6 +195,11 @@ impl Player {
         seen
     }
 
+    /// Como em [`crate::moves::Moves::see_torso`]: regras e gestos concordam sobre onde ficam os coldres.
+    pub fn see_torso(&mut self, torso: Option<(f32, f32)>) {
+        self.reader.torso = torso;
+    }
+
     /// Um gesto padrão que agora é do projeto saiu.
     pub fn fired(&self, rule: usize, hand: usize) {
         let hand = [Hand::Left, Hand::Right][hand];

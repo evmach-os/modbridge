@@ -13,6 +13,8 @@ o headset na cabeça. **Só para testes: não entra no pacote do ModBridge.**
 2. Criar `runtime.json` com o caminho da DLL:
    `{"file_format_version":"1.0.0","runtime":{"library_path":"C:\\...\\mb_vr_sim.dll"}}`
 3. Abrir o jogo com `XR_RUNTIME_JSON` apontando para ele e `MODBRIDGE_SIM_DIR` para uma pasta vazia.
+   Para ele ver o corpo, `MODBRIDGE_SIM_CORPO`: `tronco` e `inteiro` (como o Virtual Desktop), `rastreadores` (como o SteamVR,
+   com cintura e pés) ou `tudo`. Sem ela, só a cabeça e as mãos.
 4. Escrever `comando.txt` nessa pasta. Ele é lido e apagado.
 
 | Comando (um por linha) | Efeito |
@@ -24,6 +26,10 @@ o headset na cabeça. **Só para testes: não entra no pacote do ModBridge.**
 | `botao e\|d NOME VALOR [MS]` | Aperta por MS (sem MS, até soltar). Nomes: `trigger`, `squeeze`, `primary`, `secondary`, `menu`, `stick_click`; só encostar: `trigger_touch`, `primary_touch`, `secondary_touch`, `stick_touch`, `thumbrest_touch` |
 | `analogico e\|d X Y [MS]` | De -1 a 1; cima e direita positivos |
 | `soltar` | Solta todos os botões |
+| `corpo inteiro\|tronco\|perdido\|invalido` | O que ele vê do corpo a partir de agora: tudo, sem as pernas, nada, ou números sem sentido |
+| `tronco GRAUS` | Vira o tronco em relação à cabeça; positivo = esquerda |
+| `cotovelos 0..1` | 0 = para baixo, 1 = abertos |
+| `pe e\|d DIREITA CIMA FRENTE` | Tira o pé de baixo do quadril, em metros. Para agachar, desça a cabeça com `cabeca` |
 | `atraso X Y Z GIRO INCLINACAO VEZES` | A mão direita salta entre onde está e ali; `atraso.csv` traz, por salto: se foi visto, ms até a imagem mudar, quanto mudou, o ruído de antes, o maior intervalo entre dois quadros do headset e o maior tempo com a imagem igual |
 | `gravar N [PULO]` | Grava N quadros, um a cada `PULO`, sem segurar o headset. Começa uns 0,4 s depois; acima de 24 a memória é criada na hora e pode atrasar |
 | `travar MS` | O headset para uma vez por esse tempo |

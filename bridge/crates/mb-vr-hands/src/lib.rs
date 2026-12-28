@@ -19,6 +19,7 @@
 //! | [`hand`] | a mão desenhada: cada dedo, e a ponta do indicador |
 //! | [`torso`] | o tronco fora do rosto, agachar e virar o corpo |
 //! | [`gait`] | o quadril embaixo da cabeça e os pés fincados no chão |
+//! | [`person`] | o corpo da pessoa, visto pelo headset ou por rastreadores, no do personagem |
 //! | [`aim`] | o tiro sai pela mão |
 //! | [`ready`] | a arma pronta quando a pessoa quer atirar |
 //! | [`touch`] | tocar uma tela do mundo com o dedo |
@@ -38,6 +39,7 @@ pub mod holster;
 pub mod limb;
 pub mod moves;
 pub mod pad;
+pub mod person;
 pub mod reach;
 pub mod ready;
 pub mod skeleton;

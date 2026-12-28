@@ -26,6 +26,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::body::BodyInput;
 use crate::error::{Result, VrError};
 use crate::gesture::VelocityTracker;
 use crate::math::Pose;
@@ -86,6 +87,8 @@ pub struct Frame {
     pub views: Option<[View; 2]>,
     pub head: Option<Pose>,
     pub input: InputState,
+    /// Vazio se o runtime não vê o corpo ou se os controles são do menu do headset.
+    pub body: BodyInput,
 }
 
 /// Imagem para desenhar. Entregue em estado `RENDER_TARGET`, e devolvida no mesmo.
@@ -173,6 +176,8 @@ pub struct VrSession {
     /// Recentralizar no primeiro quadro com cabeça a partir deste instante.
     recentrar_em: Option<i64>,
     velocidade: [VelocityTracker; 2],
+    /// A leitura do corpo falhou: não tenta de novo nesta sessão.
+    sem_corpo: bool,
 }
 
 impl VrSession {
@@ -206,6 +211,7 @@ impl VrSession {
             origem,
             recentrar_em: Some(i64::MIN),
             velocidade: Default::default(),
+            sem_corpo: !info.body.any(),
         })
     }
 
@@ -405,6 +411,7 @@ impl VrSession {
             Phase::Focused => self.backend.read_input(t)?,
             _ => InputState::default(),
         };
+        let body = self.ler_corpo(t)?;
         for (mao, medidor) in input.hands.iter_mut().zip(&mut self.velocidade) {
             match &mut mao.grip {
                 Some(g) => {
@@ -421,7 +428,23 @@ impl VrSession {
             views,
             head,
             input,
+            body,
         })
+    }
+
+    /// O corpo é um extra: uma falha dele não acaba com o quadro.
+    fn ler_corpo(&mut self, t: i64) -> Result<BodyInput> {
+        if self.sem_corpo || self.fase != Phase::Focused {
+            return Ok(BodyInput::default());
+        }
+        match self.backend.read_body(t) {
+            Err(e) if !e.is_lost() => {
+                tracing::warn!("o corpo da pessoa deixou de ser lido: {e}");
+                self.sem_corpo = true;
+                Ok(BodyInput::default())
+            }
+            r => r,
+        }
     }
 
     /// Pega a imagem do olho para desenhar. Uma vez por quadro.

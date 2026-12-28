@@ -5,6 +5,7 @@ use std::ffi::{CStr, c_char};
 use std::sync::{Mutex, MutexGuard};
 
 use mb_vr::View;
+use mb_vr::body::{BodyInput, joint, tracker};
 use mb_vr::fake::quest3_fov;
 use mb_vr::math::{Fov, Pose, Quat, Vec3};
 use openxr::sys::{self, Handle, Result as R};
@@ -20,6 +21,7 @@ pub enum Objeto {
     Espaco,
     Conjunto,
     Acao,
+    Corpo,
 }
 
 struct Cadeia {
@@ -37,6 +39,7 @@ enum Espaco {
     Fixo(Pose),
     Cabeca,
     Mao(usize),
+    Rastreador(usize),
 }
 
 #[derive(Default)]
@@ -46,6 +49,17 @@ pub struct Estado {
     pub espera_estoura: bool,
     /// Oferece a camada curva.
     pub cilindro: bool,
+    /// Oferece o corpo pelo headset: só o tronco, ou com as pernas (`true`).
+    pub corpo: Option<bool>,
+    /// Aceita a extensão do corpo, mas este headset não o vê.
+    pub corpo_sem_suporte: bool,
+    /// Oferece os rastreadores do SteamVR.
+    pub rastreadores: bool,
+    /// Oferece o corpo e recusa a conexão que o pede.
+    pub recusa_o_corpo: bool,
+    /// Qualidade pedida para o corpo.
+    pub fidelidade: Option<sys::BodyTrackingFidelityMETA>,
+    juntas: u32,
     /// Headset fora da cabeça: `should_render` falso.
     pub sem_render: bool,
     /// `xrWaitFrame` não volta enquanto estiver ligado.
@@ -193,6 +207,65 @@ pub fn avisar(estado_novo: sys::SessionState) {
 /// Onde está cada mão. `None` = à frente da cabeça.
 pub static MAOS: Mutex<[Option<Pose>; 2]> = Mutex::new([None; 2]);
 
+/// O corpo que o headset e os rastreadores veem, no espaço de [`CABECA`].
+pub static CORPO: Mutex<Corpo> = Mutex::new(Corpo {
+    pontos: BodyInput {
+        joints: [None; joint::COUNT],
+        trackers: [None; tracker::COUNT],
+    },
+    ativo: true,
+    confianca: 1.0,
+    medida: 1,
+});
+
+#[derive(Clone, Copy)]
+pub struct Corpo {
+    pub pontos: BodyInput,
+    pub ativo: bool,
+    pub confianca: f32,
+    /// `XrBodyTrackingCalibrationStateMETA`: 1 = vale, 2 = medindo, 3 = não vale.
+    pub medida: i32,
+}
+
+pub fn corpo() -> MutexGuard<'static, Corpo> {
+    CORPO.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Onde cada ponto fica na lista do OpenXR.
+fn junta(ponto: usize) -> usize {
+    use sys::FullBodyJointMETA as J;
+    let j = [
+        J::HIPS,
+        J::NECK,
+        J::LEFT_ARM_UPPER,
+        J::RIGHT_ARM_UPPER,
+        J::LEFT_ARM_LOWER,
+        J::RIGHT_ARM_LOWER,
+        J::LEFT_HAND_WRIST,
+        J::RIGHT_HAND_WRIST,
+        J::LEFT_UPPER_LEG,
+        J::RIGHT_UPPER_LEG,
+        J::LEFT_LOWER_LEG,
+        J::RIGHT_LOWER_LEG,
+        J::LEFT_FOOT_ANKLE,
+        J::RIGHT_FOOT_ANKLE,
+        J::LEFT_FOOT_BALL,
+        J::RIGHT_FOOT_BALL,
+    ];
+    j[ponto].into_raw() as usize
+}
+
+const PAPEIS: [&str; tracker::COUNT] = [
+    "waist",
+    "chest",
+    "left_elbow",
+    "right_elbow",
+    "left_knee",
+    "right_knee",
+    "left_foot",
+    "right_foot",
+];
+
 /// Quanto cada mão anda (m/s) e gira (rad/s, em volta do eixo). `None` = (1, 2, 3) e sem giro.
 pub static RAPIDEZ: Mutex<[Option<(Vec3, Vec3)>; 2]> = Mutex::new([None; 2]);
 
@@ -223,7 +296,7 @@ impl Estado {
         self.exigir(certo, &format!("destruiu {o:?} que não existe"));
         let filhos: &[Objeto] = match o {
             Objeto::Instancia => &[Objeto::Sessao, Objeto::Conjunto, Objeto::Acao],
-            Objeto::Sessao => &[Objeto::Swapchain, Objeto::Espaco],
+            Objeto::Sessao => &[Objeto::Swapchain, Objeto::Espaco, Objeto::Corpo],
             Objeto::Conjunto => &[Objeto::Acao],
             _ => &[],
         };
@@ -239,6 +312,28 @@ impl Estado {
         let achou = self.caminhos.get(i.wrapping_sub(1)).cloned();
         self.exigir(achou.is_some(), "caminho inválido");
         achou.unwrap_or_default()
+    }
+
+    /// Os nomes das extensões, na ordem em que o runtime os diz.
+    fn extensoes(&self) -> Vec<&'static str> {
+        let mut nomes = vec!["XR_KHR_D3D12_enable"];
+        if self.cilindro {
+            nomes.push("XR_KHR_composition_layer_cylinder");
+        }
+        if let Some(pernas) = self.corpo {
+            nomes.push("XR_FB_body_tracking");
+            if pernas {
+                nomes.extend([
+                    "XR_META_body_tracking_full_body",
+                    "XR_META_body_tracking_fidelity",
+                    "XR_META_body_tracking_calibration",
+                ]);
+            }
+        }
+        if self.rastreadores {
+            nomes.push("XR_HTCX_vive_tracker_interaction");
+        }
+        nomes
     }
 
     fn mao(&mut self, p: sys::Path) -> usize {
@@ -264,6 +359,7 @@ impl Estado {
                 let x = [-0.2, 0.2][i];
                 cabeca() * Pose::new(Vec3::new(x, 0.0, -0.4), Quat::IDENTITY)
             }
+            Espaco::Rastreador(i) => corpo().pontos.trackers[i].unwrap_or(Pose::IDENTITY),
         }
     }
 
@@ -423,10 +519,7 @@ funcoes! {
 "xrEnumerateInstanceExtensionProperties" extensoes(
     _camada: *const c_char, cabem: u32, quantos: *mut u32, saida: *mut sys::ExtensionProperties
 ) {
-    let mut nomes = vec!["XR_KHR_D3D12_enable"];
-    if estado().cilindro {
-        nomes.push("XR_KHR_composition_layer_cylinder");
-    }
+    let nomes = estado().extensoes();
     *quantos = nomes.len() as u32;
     if cabem as usize >= nomes.len() {
         for (i, nome) in nomes.iter().enumerate() {
@@ -440,7 +533,15 @@ funcoes! {
     let mut e = estado();
     let nomes = std::slice::from_raw_parts((*i).enabled_extension_names, (*i).enabled_extension_count as usize);
     let nomes: Vec<String> = nomes.iter().map(|n| texto(*n)).collect();
-    let ok = nomes.iter().any(|n| n == "XR_KHR_D3D12_enable") && nomes.len() == 1 + e.cilindro as usize;
+    let corpo = nomes.iter().any(|n| n.contains("body_tracking") || n.contains("tracker"));
+    if e.recusa_o_corpo && corpo {
+        return R::ERROR_RUNTIME_FAILURE;
+    }
+    let mut pede = e.extensoes();
+    if e.recusa_o_corpo {
+        pede.retain(|n| n.contains("KHR"));
+    }
+    let ok = nomes.len() == pede.len() && pede.iter().all(|p| nomes.iter().any(|n| n == p));
     e.exigir(ok, "extensões pedidas");
     *saida = sys::Instance::from_raw(e.criar(Objeto::Instancia));
     R::SUCCESS
@@ -463,6 +564,25 @@ funcoes! {
 }
 "xrGetSystemProperties" do_sistema(_i: sys::Instance, _s: sys::SystemId, p: *mut sys::SystemProperties) {
     copiar(&mut (*p).system_name, "Headset C");
+    let mut e = estado();
+    let sim = !e.corpo_sem_suporte;
+    let mut n = (*p).next.cast::<sys::BaseOutStructure>();
+    while !n.is_null() {
+        match (*n).ty {
+            sys::SystemBodyTrackingPropertiesFB::TYPE => {
+                let ok = e.corpo.is_some();
+                e.exigir(ok, "corpo sem a extensão");
+                (*n.cast::<sys::SystemBodyTrackingPropertiesFB>()).supports_body_tracking = sim.into();
+            }
+            sys::SystemPropertiesBodyTrackingFullBodyMETA::TYPE => {
+                let ok = e.corpo == Some(true);
+                e.exigir(ok, "pernas sem a extensão");
+                (*n.cast::<sys::SystemPropertiesBodyTrackingFullBodyMETA>()).supports_full_body_tracking = sim.into();
+            }
+            _ => e.exigir(false, "propriedade desconhecida"),
+        }
+        n = (*n).next.cast();
+    }
     R::SUCCESS
 }
 "xrEnumerateViewConfigurations" configuracoes(
@@ -612,9 +732,18 @@ funcoes! {
     _s: sys::Session, c: *const sys::ActionSpaceCreateInfo, saida: *mut sys::Space
 ) {
     let mut e = estado();
-    let mao = e.mao((*c).subaction_path);
+    let nome = e.acoes.get(&(*c).action.into_raw()).cloned();
+    let espaco = if nome.as_deref() == Some("body_tracker") {
+        let papel = e.caminho((*c).subaction_path);
+        let papel = papel.strip_prefix("/user/vive_tracker_htcx/role/").unwrap_or_default();
+        let i = PAPEIS.iter().position(|p| *p == papel);
+        e.exigir(i.is_some(), "papel do rastreador");
+        Espaco::Rastreador(i.unwrap_or_default())
+    } else {
+        Espaco::Mao(e.mao((*c).subaction_path))
+    };
     let id = e.criar(Objeto::Espaco);
-    e.espacos.insert(id, Espaco::Mao(mao));
+    e.espacos.insert(id, espaco);
     *saida = sys::Space::from_raw(id);
     R::SUCCESS
 }
@@ -633,6 +762,11 @@ funcoes! {
     (*l).pose = para_xr(volta * e.pose(s));
     (*l).location_flags =
         sys::SpaceLocationFlags::POSITION_VALID | sys::SpaceLocationFlags::ORIENTATION_VALID;
+    // Um rastreador escondido fica com a última pose, sem o aviso de que está à vista.
+    if !matches!(s, Espaco::Rastreador(i) if corpo().pontos.trackers[i].is_none()) {
+        (*l).location_flags |=
+            sys::SpaceLocationFlags::POSITION_TRACKED | sys::SpaceLocationFlags::ORIENTATION_TRACKED;
+    }
     let v = (*l).next.cast::<sys::SpaceVelocity>();
     if !v.is_null() {
         e.exigir((*v).ty == sys::SpaceVelocity::TYPE, "estrutura de velocidade");
@@ -902,7 +1036,8 @@ funcoes! {
     let valido = nome.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b));
     let repetido = e.acoes.values().any(|n| *n == nome);
     e.exigir(valido && !repetido, "nome da ação");
-    e.exigir((*c).count_subaction_paths == 2, "ação sem as duas mãos");
+    let papeis = if nome == "body_tracker" { PAPEIS.len() } else { 2 };
+    e.exigir((*c).count_subaction_paths == papeis as u32, "ação sem as duas mãos");
     let id = e.criar(Objeto::Acao);
     e.acoes.insert(id, nome);
     *saida = sys::Action::from_raw(id);
@@ -935,6 +1070,12 @@ funcoes! {
         let ok = match perfil.as_str() {
             "/interaction_profiles/oculus/touch_controller" => TOUCH.contains(&fim) || lista.contains(&fim),
             "/interaction_profiles/khr/simple_controller" => SIMPLES.contains(&fim),
+            "/interaction_profiles/htc/vive_tracker_htcx" => {
+                let papel = caminho
+                    .strip_prefix("/user/vive_tracker_htcx/role/")
+                    .and_then(|c| c.strip_suffix("/input/grip/pose"));
+                e.rastreadores && papel.is_some_and(|p| PAPEIS.contains(&p))
+            }
             _ => false,
         };
         e.exigir(ok, &format!("{perfil} não tem {caminho}"));
@@ -944,7 +1085,8 @@ funcoes! {
 }
 "xrAttachSessionActionSets" anexar(_s: sys::Session, _a: *const sys::SessionActionSetsAttachInfo) {
     let mut e = estado();
-    let ok = !e.anexado && e.ligacoes.len() == 2;
+    let perfis = if e.rastreadores && !e.recusa_o_corpo { 3 } else { 2 };
+    let ok = !e.anexado && e.ligacoes.len() == perfis;
     e.exigir(ok, "ações anexadas sem os dois perfis");
     e.anexado = true;
     R::SUCCESS
@@ -986,6 +1128,72 @@ funcoes! {
     R::SUCCESS
 }
 "xrStopHapticFeedback" parar_vibracao(_s: sys::Session, _i: *const sys::HapticActionInfo) {
+    R::SUCCESS
+}
+"xrCreateBodyTrackerFB" criar_corpo(
+    _s: sys::Session, c: *const sys::BodyTrackerCreateInfoFB, saida: *mut sys::BodyTrackerFB
+) {
+    let mut e = estado();
+    e.exigir((*c).ty == sys::BodyTrackerCreateInfoFB::TYPE, "tipo do corpo");
+    let inteiro = (*c).body_joint_set == sys::BodyJointSetFB::FULL_BODY_M;
+    let ok = e.corpo.is_some_and(|pernas| pernas || !inteiro);
+    e.exigir(ok, "conjunto de juntas");
+    e.juntas = if inteiro { 84 } else { 70 };
+    *saida = sys::BodyTrackerFB::from_raw(e.criar(Objeto::Corpo));
+    R::SUCCESS
+}
+"xrDestroyBodyTrackerFB" destruir_corpo(c: sys::BodyTrackerFB) {
+    estado().destruir(c.into_raw(), Objeto::Corpo);
+    R::SUCCESS
+}
+"xrRequestBodyTrackingFidelityMETA" pedir_fidelidade(
+    _c: sys::BodyTrackerFB, f: sys::BodyTrackingFidelityMETA
+) {
+    estado().fidelidade = Some(f);
+    R::SUCCESS
+}
+"xrLocateBodyJointsFB" ler_corpo(
+    c: sys::BodyTrackerFB, i: *const sys::BodyJointsLocateInfoFB, l: *mut sys::BodyJointLocationsFB
+) {
+    let mut e = estado();
+    let vivo = e.vivos.get(&c.into_raw()) == Some(&Objeto::Corpo);
+    e.exigir(vivo, "corpo que não existe");
+    let tempo = (*i).time.as_nanos() == e.tempo;
+    e.exigir(tempo, "tempo de outro quadro no corpo");
+    let cabem = (*l).joint_count == e.juntas;
+    e.exigir(cabem, "quantas juntas");
+    if !cabem {
+        return R::ERROR_VALIDATION_FAILURE;
+    }
+    let base = e.espaco((*i).base_space);
+    let volta = e.pose(base).inverse();
+    let corpo = *corpo();
+    (*l).is_active = corpo.ativo.into();
+    (*l).confidence = corpo.confianca;
+    let medida = (*l).next.cast::<sys::BodyTrackingCalibrationStatusMETA>();
+    if !medida.is_null() {
+        let ok = e.corpo == Some(true) && (*medida).ty == sys::BodyTrackingCalibrationStatusMETA::TYPE;
+        e.exigir(ok, "medida da pessoa");
+        (*medida).status = sys::BodyTrackingCalibrationStateMETA::from_raw(corpo.medida);
+    }
+    // Lixo nas que não valem: ninguém pode ler sem olhar o aviso.
+    let lixo = Pose::new(Vec3::new(f32::NAN, 1e9, 0.0), Quat::new(0.0, 0.0, 0.0, 0.0));
+    for n in 0..(*l).joint_count as usize {
+        (*l).joint_locations.add(n).write(sys::BodyJointLocationFB {
+            location_flags: sys::SpaceLocationFlags::EMPTY,
+            pose: para_xr(lixo),
+        });
+    }
+    for (ponto, onde) in corpo.pontos.joints.iter().enumerate() {
+        let n = junta(ponto);
+        if let Some(onde) = onde && n < e.juntas as usize {
+            (*l).joint_locations.add(n).write(sys::BodyJointLocationFB {
+                location_flags: sys::SpaceLocationFlags::POSITION_VALID
+                    | sys::SpaceLocationFlags::ORIENTATION_VALID,
+                pose: para_xr(volta * Pose::new(*onde, Quat::IDENTITY)),
+            });
+        }
+    }
     R::SUCCESS
 }
 }

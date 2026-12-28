@@ -72,7 +72,8 @@ internal static partial class CyberpunkVrConfig
             return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
                 OneOf(ReadKey(lines, "comfort", "hud"), CyberpunkVrPlay.HudChoices),
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
-                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices));
+                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices),
+                ReadKey(lines, "comfort", "body_tracking") != "false");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
@@ -137,7 +138,7 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -148,6 +149,11 @@ internal static partial class CyberpunkVrConfig
         if (walkByHand is { } hand)
         {
             changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        if (followBody is { } body)
+        {
+            changes.Add(("comfort", "body_tracking", body ? "true" : "false"));
         }
 
         if (hud is not null)
@@ -338,7 +344,8 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency)
+/// <param name="FollowBody">Usa o corpo visto pelo headset ou por rastreadores; o que faltar sai das contas do ModBridge.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> HudChoices { get; } = ["wrist", "hologram", "watch", "screen"];

@@ -736,7 +736,7 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
     `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
   - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
     Steam), `cyberpunk/setVrStart { continueLast?, menuOnMonitor? }`,
-    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
+    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
     `{ state: connected | missing | unknown, name }` e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
     Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
   - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,

@@ -31,6 +31,7 @@
 | HUD na mão, em holograma ou como relógio, com layout que muda e itens que se tocam com o dedo | `mb-vr-d3d12` (`wrist`) |
 | Gestos, coldres (sacar segurando, guardar ao soltar ou ao levar de volta), dedos, andar pela cabeça ou pela mão | `mb-vr-hands` |
 | Braço, tronco fora do rosto, seguir a arma, canhoto, mira pela mão, arma pronta, ameaçar | `mb-vr-hands` |
+| O corpo da pessoa (tronco, cotovelos e pernas), pelo headset ou por rastreadores, completado pelas nossas contas | `mb-vr` (`body`), `mb-vr-hands` (`person`) |
 | Tocar telas com o dedo | `mb-vr-hands` (`touch`) |
 | Escolher o que a mão quer e responder diálogos apontando | `mb-vr-hands` (`reach`) |
 | O VR na API `vr.*` dos mods | `mb-vr-api` |
@@ -51,6 +52,24 @@ Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e
 | Reprojeção (quadros gerados, sem o modelo da NVIDIA) | pronto | pronto | pronto com profundidade e câmera; melhor com vetores de movimento |
 | Geração da NVIDIA (DLSS Frame Generation) | pronto; placa RTX 40 ou mais nova | pronto: a NVIDIA só a oferece em DirectX 12, então o `mb-d3d11` leva a imagem para lá | pronto, com `nvngx_dlssg.dll` |
 | Baixa latência (o que o Reflex faz) | pronto | pronto | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
+
+## O corpo da pessoa no VR
+
+Usa o que o runtime oferecer e completa o resto. Sem nenhuma fonte, tudo fica com as nossas contas, a partir da cabeça e das mãos.
+
+| Fonte | Extensão do OpenXR | O que dá |
+| --- | --- | --- |
+| Virtual Desktop (Quest) | `XR_FB_body_tracking` | tronco, ombros e cotovelos |
+| o mesmo, com corpo inteiro | `XR_META_body_tracking_full_body`, `_fidelity` e `_calibration` | também as pernas, que o Quest estima |
+| SteamVR | `XR_HTCX_vive_tracker_interaction` | cada parte com um rastreador: cintura, peito, cotovelos, joelhos e pés |
+
+- Com as duas fontes, o rastreador vale na parte dele e o headset no resto.
+- O tronco e os cotovelos seguem a pessoa. As pernas dela só valem com o jogo parado no analógico e em pé: andando, os passos são os nossos.
+- Cada parte tem um peso que sobe e desce em 0,3 s. Perda, salto e valor inválido contam como "não visto" e nunca chegam ao jogo.
+- Um rastreador aprende como está preso quando a pessoa fica meio segundo de frente, em pé, ao começar e a cada **Centralizar**.
+
+Para ligar num jogo: `HeadTracker::with_body(&BODY)` já vem do `mb-vr-d3d12`. O adaptador lê `BODY`, passa `Body::yaw` aos gestos e às regras, e
+monta um `Person` para o quadril (`hip`, `settle_as`), os pés (`step_as`) e os cotovelos e joelhos (`swivel`).
 
 ## O que cada jogo entrega para usar
 

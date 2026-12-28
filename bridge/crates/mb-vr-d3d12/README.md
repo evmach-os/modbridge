@@ -130,6 +130,9 @@ finger_ahead = 0.0
 vignette = 0.0
 # Largar a arma no chão: mão abaixo do quadril e à frente, lateral apertado e o botão de cima (B ou Y) segurado por 1 s.
 drop_weapon = false
+# Tronco, cotovelos e pernas da pessoa no personagem, quando o headset (Virtual Desktop) ou rastreadores (SteamVR) os veem.
+# O que ninguém vê sai das contas do ModBridge. false = sempre as contas.
+body_tracking = true
 
 [image]
 # Largura máxima da imagem enviada ao headset, em pixels. Acima disso ela é reduzida.
@@ -150,6 +153,8 @@ frames = "game"
 dlss_from = "game"
 # Como em `latency.mode`.
 latency = "game"
+# Só nos jogos em DirectX 11: "fill" deixa a janela sem bordas, do tamanho do monitor, sem mudar a resolução em que o jogo desenha.
+window = "game"
 ```
 
 | Chave | Aceita |
@@ -182,6 +187,7 @@ latency = "game"
 | `comfort.finger_ahead` | -0,1 a 0,1 |
 | `comfort.vignette` | 0 a 1 |
 | `comfort.drop_weapon` | `true` ou `false` |
+| `comfort.body_tracking` | `true` ou `false`. Vale na hora; não muda nada se o headset não vê o corpo |
 | `image.max_width` | 640 a 7680 (o runtime também tem um limite) |
 | `image.hdr` | `auto`, `sdr`, `hdr10`, `scrgb` |
 | `image.white_nits` | 80 a 1000 |

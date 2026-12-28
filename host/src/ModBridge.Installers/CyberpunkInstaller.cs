@@ -408,8 +408,8 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     public CyberpunkVrPlay VrPlay => CyberpunkVrConfig.GetPlay(VrConfigFile);
 
     /// <summary>Muda como se joga em VR; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
-    public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, CancellationToken ct = default) =>
-        WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency), ct);
+    public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, CancellationToken ct = default) =>
+        WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency, followBody), ct);
 
     /// <summary>O que vale com o jogo no monitor.</summary>
     public MonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(VrConfigFile);

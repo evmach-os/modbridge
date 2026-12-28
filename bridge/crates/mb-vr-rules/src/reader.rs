@@ -83,6 +83,9 @@ struct HandState {
 /// Reconhece as regras nas duas mãos. Um por jogador.
 #[derive(Debug, Clone, Default)]
 pub struct Reader {
+    /// Para onde o tronco está virado, em radianos (positivo = esquerda), e quanto isso vale, de 0 a 1. `None` = ninguém o vê,
+    /// e vale a estimativa pela cabeça.
+    pub torso: Option<(f32, f32)>,
     /// A tabela a que os apertos em andamento pertencem.
     table: u64,
     last_s: Option<f64>,
@@ -125,7 +128,7 @@ impl Reader {
         let Some(head) = head else {
             return Out::default();
         };
-        self.body.step(&head, dt.unwrap_or(0.0) as f32);
+        self.body.step(&head, self.torso, dt.unwrap_or(0.0) as f32);
         if rules.triggers.is_empty() || !frame.playing {
             for (state, hand) in self.hands.iter_mut().zip(&frame.hands) {
                 state.down = down(state.down, hand);

@@ -398,7 +398,8 @@ impl Reach {
         if self.talk.hand().is_some() {
             return None;
         }
-        self.body.step(view.head, dt.as_secs_f32());
+        let torso = mb_vr::body::BODY.read().and_then(|b| b.yaw());
+        self.body.step(view.head, torso, dt.as_secs_f32());
         let left = input.hands[0].grip;
         let left = left.map(|g| self.body.local(view.head, g.pose.position));
         self.unloading = self.unload.step(self.carrying, left, self.squeezed[0]);

@@ -426,7 +426,8 @@ internal sealed record CyberpunkCardDto(
     string Dlss = "game",
     bool OwnDlss = true,
     string Latency = "on",
-    ModBridge.Installers.MonitorPlay? Monitor = null);
+    ModBridge.Installers.MonitorPlay? Monitor = null,
+    bool FollowBody = true);
 
 /// <summary>Parte do cartão do Dark Souls III (<c>DarkSouls3Installer.Inspect</c>).</summary>
 internal sealed record DarkSouls3CardDto(
@@ -454,7 +455,7 @@ internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = n
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

@@ -530,6 +530,7 @@ export async function openPlayPage(page) {
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',
           onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
         })),
+        toggleRow('Acompanhar o meu corpo', 'Usa o tronco, os cotovelos e as pernas vistos pelo headset ou por rastreadores. O que faltar, o ModBridge calcula', cp.followBody !== false, (value) => setPlay({ followBody: value }), { disabled: working() }),
         setRow('Vida, munição e mapa', 'Na mão sem arma, os itens aceitam o toque do dedo. Holograma: vire a palma para você. Relógio: vire as costas da mão', select({
           options: [['hologram', 'Na mão, em holograma'], ['watch', 'Na mão, como relógio'], ['screen', 'Sempre à vista']], value: !cp.hud || cp.hud === 'wrist' ? 'hologram' : cp.hud, label: 'Vida, munição e mapa',
           onChange: (value) => setPlay({ hud: value }),
