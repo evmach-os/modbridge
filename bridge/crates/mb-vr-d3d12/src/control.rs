@@ -90,6 +90,9 @@ pub struct Options {
     pub on_config: OnConfig,
     /// Para `start.menu = "monitor"`: enquanto for `false`, o VR pedido pelo arquivo espera. Roda na thread de controle.
     pub in_world: InWorld,
+    /// O jogo terminou de abrir? Enquanto for `false`, o VR pedido pelo arquivo espera: um runtime de verdade aberto junto com o
+    /// jogo pode derrubá-lo. Roda na thread de controle.
+    pub ready: InWorld,
     /// Mostra na tela o que um atalho mudou. Roda na thread de controle: não pode esperar. Falhar não muda o atalho.
     pub notice: Notice,
     /// Onde o jogo põe a pessoa parada, para a vinheta de conforto. Roda na thread de VR: rápido e sem espera.
@@ -127,6 +130,7 @@ impl Options {
             on_comfort: Arc::new(|_| {}),
             on_config: Arc::new(|_| {}),
             in_world: Arc::new(|| true),
+            ready: Arc::new(|| true),
             notice: Arc::new(|_| {}),
             ground: Arc::new(|| None),
             image_scope: Arc::new(|_| None),
@@ -275,6 +279,8 @@ struct Control {
     panel: (Sender<Command>, Arc<Mutex<Option<Offer>>>),
     /// A pessoa já entrou na partida, ou pediu o VR sem esperar por ela.
     entered: bool,
+    /// O aviso de que espera o jogo abrir já foi para o log.
+    said_wait: bool,
     /// O arquivo já foi lido uma vez.
     read: bool,
 }
@@ -321,6 +327,7 @@ impl Control {
             frames: None,
             panel,
             entered: false,
+            said_wait: false,
             read: false,
         }
     }
@@ -382,9 +389,15 @@ impl Control {
         self.tell_missing();
     }
 
-    /// Com `start.menu = "monitor"`, o headset espera a pessoa entrar na partida.
+    /// O headset espera o jogo abrir e, com `start.menu = "monitor"`, a pessoa entrar na partida.
     fn may_start(&mut self) -> bool {
-        self.entered |= !self.config.start.only_world || (self.options.in_world)();
+        if !self.entered && (self.options.ready)() {
+            self.entered = !self.config.start.only_world || (self.options.in_world)();
+        } else if !self.entered && !std::mem::replace(&mut self.said_wait, true) {
+            self.options
+                .log
+                .line("esperando o jogo abrir para procurar o headset");
+        }
         self.entered
     }
 

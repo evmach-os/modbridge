@@ -189,6 +189,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     let line = Log::clone(&options.log);
     options.on_config = Arc::new(move |config| begin::configure(config, &line));
     options.in_world = Arc::new(begin::in_world);
+    options.ready = Arc::new(begin::ready);
     options.on_comfort = Arc::new(|c| {
         mb_cyberpunk_hands::act::set_turn_step(c.turn_step);
         mb_cyberpunk_touch::set_finger_ahead(c.finger_ahead);

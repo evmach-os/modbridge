@@ -84,6 +84,8 @@ pub struct Mesa {
     pub andando: Arc<AtomicBool>,
     /// A pessoa está dentro da partida.
     pub na_partida: Arc<AtomicBool>,
+    /// O jogo terminou de abrir.
+    pub abriu: Arc<AtomicBool>,
     pub arquivo: PathBuf,
     _vez: MutexGuard<'static, ()>,
 }
@@ -169,6 +171,7 @@ impl Mesa {
             mais: Arc::default(),
             andando: Arc::default(),
             na_partida: Arc::default(),
+            abriu: Arc::new(AtomicBool::new(true)),
             arquivo: pasta.join("vr.toml"),
             _vez: vez,
         }
@@ -234,6 +237,8 @@ impl Mesa {
         });
         let na_partida = self.na_partida.clone();
         o.in_world = Arc::new(move || na_partida.load(SeqCst));
+        let abriu = self.abriu.clone();
+        o.ready = Arc::new(move || abriu.load(SeqCst));
         o.default_stereo = self.padrao;
         let travado = self.travado.clone();
         o.stereo_locked = Arc::new(move |m| Some(m) == *travado.lock().unwrap());

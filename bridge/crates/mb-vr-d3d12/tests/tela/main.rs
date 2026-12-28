@@ -584,6 +584,24 @@ fn o_painel_pede_e_o_arquivo_guarda() {
 }
 
 #[test]
+fn espera_o_jogo_abrir() {
+    let mesa = Mesa::nova("abertura");
+    let jogo = Jogo::abrir(Video::default());
+    mesa.abriu.store(false, SeqCst);
+    mesa.configurar("enabled = true\n");
+    let vr = mesa.iniciar();
+    jogo.andar(30);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(vr.status(), Status::Off);
+    assert_eq!(mesa.conexoes.load(SeqCst), 0, "nem procura o headset");
+    mesa.abriu.store(true, SeqCst);
+    mesa.mostrando(&vr, &jogo);
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
+}
+
+#[test]
 fn so_no_monitor_espera_a_partida() {
     let mesa = Mesa::nova("partida");
     let jogo = Jogo::abrir(Video::default());

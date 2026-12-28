@@ -29,6 +29,11 @@ const PASS: Duration = Duration::from_secs(1);
 /// O mundo precisa ficar este tempo sem a tela de carregamento.
 const SURE: Duration = Duration::from_millis(500);
 
+/// O menu precisa ficar este tempo na tela antes de o VR abrir.
+const SETTLED: Duration = Duration::from_secs(2);
+
+/// O jogo terminou de abrir: chegou ao menu, ou a uma partida.
+static READY: AtomicBool = AtomicBool::new(false);
 /// A pessoa já esteve dentro da partida nesta abertura do jogo.
 static IN_WORLD: AtomicBool = AtomicBool::new(false);
 /// A resposta à pergunta: 0 = nenhuma, 1 = entrar, 2 = ficar no menu.
@@ -43,6 +48,11 @@ thread_local! {
 
 pub fn in_world() -> bool {
     IN_WORLD.load(Acquire)
+}
+
+/// Já dá para abrir o VR? Com o headset conectado, abri-lo no primeiro instante do jogo o derrubava (Virtual Desktop).
+pub fn ready() -> bool {
+    READY.load(Acquire)
 }
 
 /// O arquivo mudou. Só passa a perguntar ao jogo se ele pede o VR: no monitor, nada disto existe.
@@ -85,6 +95,8 @@ struct Begin {
     log: Log,
     at: At,
     asked: Option<Instant>,
+    /// Desde quando o menu está na tela.
+    opened: Option<Instant>,
     world: Option<Instant>,
     passed: Option<Instant>,
     said: &'static str,
@@ -96,6 +108,7 @@ impl Begin {
             log,
             at: At::Menu,
             asked: None,
+            opened: None,
             world: None,
             passed: None,
             said: "",
@@ -110,6 +123,7 @@ impl Begin {
         self.asked = Some(now);
         if self.entered(inside, now) {
             self.at = At::Done;
+            READY.store(true, Release);
             IN_WORLD.store(true, Release);
             if let Some(vr) = VR.get() {
                 vr.offer(None);
@@ -117,6 +131,10 @@ impl Begin {
             }
             self.log.line("a pessoa entrou na partida");
             return;
+        }
+        if !ready() && save::at_main_menu(inside).unwrap_or(false) {
+            let ready = now - *self.opened.get_or_insert(now) >= SETTLED;
+            READY.store(ready, Release);
         }
         self.pass(inside, now);
         match self.at {
