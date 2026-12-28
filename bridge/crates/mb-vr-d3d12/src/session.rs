@@ -261,15 +261,14 @@ fn attempt(shared: &Shared, shown: &mut u64) -> Result<Next, Problem> {
 
 /// O gancho que mostra as filas em uso, só enquanto a captura procura a da swapchain.
 #[derive(Default)]
-struct QueueWatch(bool);
+pub(crate) struct QueueWatch(bool);
 
 impl QueueWatch {
-    fn update(&mut self, shared: &Shared) -> Result<(), Problem> {
-        match shared.capture.searching() {
+    pub(crate) fn update(&mut self, capture: &Capture) -> Result<(), String> {
+        match capture.searching() {
             Some(Some(device)) if !self.0 => {
-                hooks::watch_queues(&shared.capture, &device).map_err(|e| {
-                    Problem::Fatal(format!("não achei a fila de imagem do jogo: {e}"))
-                })?;
+                hooks::watch_queues(capture, &device)
+                    .map_err(|e| format!("não achei a fila de imagem do jogo: {e}"))?;
                 self.0 = true;
             }
             Some(None) if self.0 => {
@@ -303,7 +302,7 @@ fn wait_for_game(shared: &Shared) -> Result<Option<ID3D12Device>, Problem> {
         if let Some((device, _)) = shared.capture.source() {
             return Ok(Some(device));
         }
-        watch.update(shared)?;
+        watch.update(&shared.capture).map_err(Problem::Fatal)?;
         std::thread::sleep(POLL);
     }
     Ok(None)
@@ -826,7 +825,7 @@ fn show(
                 .line("o jogo trocou de device; reabrindo a sessão");
             break Next::Again;
         }
-        watch.update(shared)?;
+        watch.update(&shared.capture).map_err(Problem::Fatal)?;
         shared.capture.prepare().map_err(graphics)?;
 
         let config = shared.config();

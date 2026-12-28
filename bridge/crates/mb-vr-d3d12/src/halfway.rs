@@ -227,7 +227,7 @@ fn times(a: &Matrix, b: &Matrix) -> Matrix {
     std::array::from_fn(|i| std::array::from_fn(|j| (0..4).map(|k| a[i][k] * b[k][j]).sum()))
 }
 
-fn half(a: Pose, b: Pose) -> Pose {
+pub(crate) fn half(a: Pose, b: Pose) -> Pose {
     let (p, q) = (a.rotation, b.rotation);
     // As duas metades do mesmo giro: soma do lado mais curto.
     let dot = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
@@ -515,6 +515,14 @@ impl Halfway {
         drawn.map_err(failed)?;
         self.middle = middle;
         Ok(())
+    }
+
+    /// O instante entre a imagem de antes e esta, visto do meio do caminho. `None` = não há, ou os geradores ainda não estão prontos.
+    /// Vale até a próxima imagem.
+    pub(crate) fn between(&mut self, taken: &Taken) -> Result<Option<ID3D12Resource>> {
+        self.feed(taken)?;
+        let output = self.work.as_ref().and_then(|w| w.outputs.first());
+        Ok(self.middle.and(output.cloned()))
     }
 
     /// A do meio, com a profundidade dela. As texturas valem até a próxima imagem do jogo.

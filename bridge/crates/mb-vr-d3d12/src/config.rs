@@ -31,6 +31,52 @@ pub struct VrConfig {
     pub own_dlss: bool,
     /// De quem é a baixa latência, e como.
     pub latency: Latency,
+    /// As mesmas escolhas para o jogo no monitor, com o VR desligado.
+    pub monitor: MonitorConfig,
+}
+
+/// O jogo sem VR. O padrão não muda nada nele.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorConfig {
+    pub frames: MonitorFrames,
+    pub dlss: Option<Dlss>,
+    pub own_dlss: bool,
+    pub latency: Latency,
+}
+
+/// Quem faz os quadros entre os do jogo, no monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MonitorFrames {
+    /// Como no menu dele.
+    #[default]
+    Game,
+    /// A geração da NVIDIA, pedida por nós.
+    Nvidia,
+    /// A do ModBridge.
+    Reprojection,
+}
+
+impl Default for MonitorConfig {
+    fn default() -> Self {
+        Self {
+            frames: MonitorFrames::Game,
+            dlss: None,
+            own_dlss: false,
+            latency: Latency::Game,
+        }
+    }
+}
+
+impl MonitorConfig {
+    /// Alguma coisa aqui é diferente do que o jogo faria?
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+
+    /// Precisa acompanhar a imagem do jogo?
+    pub fn follows_image(&self) -> bool {
+        self.latency != Latency::Game || self.frames != MonitorFrames::Game
+    }
 }
 
 impl Default for VrConfig {
@@ -50,6 +96,7 @@ impl Default for VrConfig {
             dlss: None,
             own_dlss: true,
             latency: Latency::default(),
+            monitor: MonitorConfig::default(),
         }
     }
 }
@@ -696,6 +743,35 @@ impl VrConfig {
                     Latency::ALL.into_iter().find(|m| m.name() == name)
                 })
                 .unwrap_or_default(),
+            monitor: MonitorConfig {
+                frames: r
+                    .get(("monitor", "frames"), |v| match v.as_str()? {
+                        "game" => Some(MonitorFrames::Game),
+                        "nvidia" => Some(MonitorFrames::Nvidia),
+                        "reprojection" => Some(MonitorFrames::Reprojection),
+                        _ => None,
+                    })
+                    .unwrap_or_default(),
+                dlss: r
+                    .get(("monitor", "dlss"), |v| match v.as_str()? {
+                        "game" => Some(None),
+                        name => Dlss::ALL.into_iter().find(|d| d.name() == name).map(Some),
+                    })
+                    .unwrap_or_default(),
+                own_dlss: r
+                    .get(("monitor", "dlss_from"), |v| match v.as_str()? {
+                        "mod" => Some(true),
+                        "game" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(false),
+                latency: r
+                    .get(("monitor", "latency"), |v| {
+                        let name = v.as_str()?;
+                        Latency::ALL.into_iter().find(|m| m.name() == name)
+                    })
+                    .unwrap_or(Latency::Game),
+            },
             hud_scale: r.number(("hud", "size"), 1.0, 0.6, 1.6),
             hud_places: r.places(),
             comfort: ComfortConfig {
@@ -1005,6 +1081,21 @@ mod tests {
         assert!(own(""));
         assert!(own("[dlss]\nfrom = \"mod\"\n"));
         assert!(!own("[dlss]\nfrom = \"game\"\n"));
+    }
+
+    #[test]
+    fn sem_vr_nada_muda_sem_ser_pedido() {
+        let read = |text: &str| VrConfig::parse(text).unwrap().0.monitor;
+        assert!(!read("").any());
+        // As escolhas do VR não valem no monitor.
+        assert!(!read("[dlss]\nmode = \"quality\"\n[latency]\nmode = \"boost\"\n").any());
+        let m = read("[monitor]\ndlss = \"quality\"\ndlss_from = \"mod\"\nlatency = \"on\"\n");
+        assert_eq!((m.dlss, m.own_dlss), (Some(Dlss::Quality), true));
+        assert!(m.latency == Latency::On && m.follows_image());
+        assert!(!read("[monitor]\ndlss = \"dlaa\"\n").follows_image());
+        let m = read("[monitor]\nframes = \"reprojection\"\n");
+        assert!(m.frames == MonitorFrames::Reprojection && m.follows_image());
+        assert!(!read("[monitor]\nframes = \"outro\"\n").any());
     }
 
     #[test]

@@ -159,6 +159,12 @@ impl Drop for Outer {
 }
 
 /// Avisa a captura. Um erro nosso nunca chega ao jogo.
+/// O que `f` pede ao DXGI é nosso, e não do jogo: os desvios só repassam.
+pub(crate) fn quietly<T>(f: impl FnOnce() -> T) -> T {
+    let _inside = Outer::enter();
+    f()
+}
+
 fn tell(outer: &Outer, wait: bool, f: impl FnOnce(&Capture)) {
     if !outer.0 {
         return;
@@ -409,10 +415,24 @@ fn system_function(dll: &str, name: PCSTR) -> Result<unsafe extern "system" fn()
     unsafe { GetProcAddress(module, name) }.ok_or_else(|| format!("{dll} sem uma função esperada"))
 }
 
+/// A do Windows, mesmo com outra `dxgi.dll` na pasta do jogo.
+pub(crate) fn factory() -> Result<IDXGIFactory2, String> {
+    type CreateFactory = unsafe extern "system" fn(u32, *const GUID, *mut *mut c_void) -> HRESULT;
+    let create = system_function("dxgi.dll", s!("CreateDXGIFactory2"))?;
+    // SAFETY: função exportada pelo DXGI com esta assinatura; `raw` só é usado se ela deu certo.
+    unsafe {
+        let create: CreateFactory = transmute(create);
+        let mut raw = std::ptr::null_mut();
+        create(0, &IDXGIFactory2::IID, &mut raw)
+            .ok()
+            .map_err(|e| format!("CreateDXGIFactory2: {e}"))?;
+        Ok(IDXGIFactory2::from_raw(raw))
+    }
+}
+
 /// As tabelas do DXGI, por uma swapchain descartável: Direct3D 11 por software e sem janela. É a mesma classe da
 /// swapchain do jogo, e assim nada toca no Direct3D 12 nem na placa antes dele.
 fn dxgi_tables() -> Result<(IDXGIFactory2, IDXGISwapChain3), String> {
-    type CreateFactory = unsafe extern "system" fn(u32, *const GUID, *mut *mut c_void) -> HRESULT;
     type CreateDevice = unsafe extern "system" fn(
         *mut c_void,
         i32,
@@ -426,17 +446,11 @@ fn dxgi_tables() -> Result<(IDXGIFactory2, IDXGISwapChain3), String> {
         *mut *mut c_void,
     ) -> HRESULT;
     let failed = |what: &'static str| move |e: windows::core::Error| format!("{what}: {e}");
-    let create_factory = system_function("dxgi.dll", s!("CreateDXGIFactory2"))?;
+    let factory = factory()?;
     let create_device = system_function("d3d11.dll", s!("D3D11CreateDevice"))?;
     // SAFETY: assinaturas documentadas; todos os destinos são válidos e cada objeto é conferido antes do uso.
     unsafe {
-        let create_factory: CreateFactory = transmute(create_factory);
         let create_device: CreateDevice = transmute(create_device);
-        let mut raw = std::ptr::null_mut();
-        create_factory(0, &IDXGIFactory2::IID, &mut raw)
-            .ok()
-            .map_err(failed("CreateDXGIFactory2"))?;
-        let factory = IDXGIFactory2::from_raw(raw);
         let mut raw = std::ptr::null_mut();
         create_device(
             std::ptr::null_mut(),
@@ -592,6 +606,16 @@ pub fn install(capture: &Arc<Capture>) -> Result<(), String> {
         remove_all(&mut entries);
     }
     done
+}
+
+/// Faz `f` com as tabelas do DXGI como o jogo as deixou. Uma sobreposição (a da Steam) olha a tabela quando uma swapchain nasce e
+/// quando aparece pela primeira vez: se visse o nosso desvio ali, passaria a chamá-lo como se fosse a função do Windows, e ele a
+/// ela, sem fim. Os quadros do jogo deste intervalo passam sem nós.
+pub(crate) fn untouched<T>(capture: &Arc<Capture>, f: impl FnOnce() -> T) -> Result<T, String> {
+    remove();
+    let done = f();
+    install(capture)?;
+    Ok(done)
 }
 
 /// Liga o gancho que mostra quais filas do D3D12 estão em uso. Temporário: sai com [`unwatch_queues`].

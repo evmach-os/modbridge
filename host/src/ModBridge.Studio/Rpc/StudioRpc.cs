@@ -248,6 +248,7 @@ internal sealed partial class StudioRpc
         _rpc.Handle<InstallResultDto>("skyrim/launch", ct => _runtime.LaunchSkyrimAsync(ct));
         _rpc.Handle<CyberpunkVrParams, InstallResultDto>("cyberpunk/setVr", (p, ct) => _runtime.SetCyberpunkVrAsync(p.Enabled, ct));
         _rpc.Handle<CyberpunkVrStartParams, InstallResultDto>("cyberpunk/setVrStart", (p, ct) => _runtime.SetCyberpunkVrStartAsync(p, ct));
+        _rpc.Handle<CyberpunkMonitorPlayParams, InstallResultDto>("cyberpunk/setMonitorPlay", (p, ct) => _runtime.SetCyberpunkMonitorPlayAsync(p, ct));
         _rpc.Handle<CyberpunkVrPlayParams, InstallResultDto>("cyberpunk/setVrPlay", (p, ct) => _runtime.SetCyberpunkVrPlayAsync(p, ct));
         _rpc.Handle<InstallResultDto>("cyberpunk/enterVr", ct => _runtime.EnterCyberpunkVrAsync(ct));
         _rpc.Handle<VrHeadsetDto>("cyberpunk/headset", ct => _runtime.FindHeadsetAsync(ct));

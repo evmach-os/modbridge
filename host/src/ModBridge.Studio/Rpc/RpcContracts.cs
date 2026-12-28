@@ -424,7 +424,11 @@ internal sealed record CyberpunkCardDto(
     string Frames = "off",
     string Dlss = "game",
     bool OwnDlss = true,
-    string Latency = "on");
+    string Latency = "on",
+    ModBridge.Installers.CyberpunkMonitorPlay? Monitor = null);
+
+/// <summary><c>cyberpunk/setMonitorPlay</c>: nulo = não muda.</summary>
+internal sealed record CyberpunkMonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null);
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);

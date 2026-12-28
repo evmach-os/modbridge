@@ -669,6 +669,7 @@ impl Capture {
             unsafe { swapchain.GetBuffer(swapchain.GetCurrentBackBufferIndex()) }?;
         #[cfg(debug_assertions)]
         if crate::tape::is_armed()
+            && !crate::over::LIVE.load(Relaxed)
             && let Some(source) = &inner.source
         {
             crate::tape::shown(&source.queue, &buffer);
@@ -994,9 +995,11 @@ impl Capture {
         if self.lost.swap(true, AcqRel) {
             return;
         }
+        let mut inner = self.lock();
+        let why = (inner.source.as_ref()).map_or(String::new(), |s| crate::lost::why(&s.device));
         self.log
-            .line(format!("o jogo perdeu a placa de vídeo: {reason}"));
-        self.forget(&mut self.lock());
+            .line(format!("o jogo perdeu a placa de vídeo: {reason} {why}"));
+        self.forget(&mut inner);
     }
 
     // ---- chamado pela thread de VR ----
@@ -1132,6 +1135,11 @@ impl Capture {
             inner.slots.take()
         };
         retire(old, &self.log);
+    }
+
+    /// A janela em que o jogo mostra a imagem.
+    pub fn window(&self) -> Option<Window> {
+        (self.window.lock().unwrap_or_else(PoisonError::into_inner)).clone()
     }
 
     /// A janela do jogo, se ela existia e foi destruída.

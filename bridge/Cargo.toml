@@ -129,6 +129,7 @@ mdns-sd = "0.23.1"
 
 # --- Windows / mídia (usados pelo mb-media; sem features aqui) ---
 windows = "0.101.0"
+windows-numerics = "0.101.0"
 vigem-client = "0.1.4"
 sha2 = "0.10.9"
 

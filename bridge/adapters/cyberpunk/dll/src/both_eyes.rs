@@ -20,6 +20,10 @@ static EYES: TwoEyes = TwoEyes::new();
 /// Deixa os dois olhos prontos para F8 + V. Só vale na abertura do jogo, então roda mesmo com o VR desligado; quem não
 /// quer escreve `mode = "mono"` no `vr.toml`.
 pub fn prepare(log: &FileLog, config: &Path) {
+    #[cfg(debug_assertions)]
+    if let Err(e) = mb_vr_d3d12::lost::keep_details() {
+        log.line(format!("sem os detalhes de uma perda da placa: {e}"));
+    }
     let text = std::fs::read_to_string(config).unwrap_or_default();
     let config = VrConfig::parse(&text).ok().map(|(c, _)| c);
     if config.as_ref().is_some_and(refused) {

@@ -623,6 +623,13 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, CancellationToken ct = default) =>
         WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency), ct);
 
+    /// <summary>O que vale com o jogo no monitor.</summary>
+    public CyberpunkMonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(VrConfigFile);
+
+    /// <summary>Muda o que vale no monitor; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
+    public Task<InstallResult> SetMonitorPlayAsync(string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, CancellationToken ct = default) =>
+        WriteVrAsync(() => CyberpunkVrConfig.SetMonitor(VrConfigFile, frames, dlss, ownDlss, latency), ct);
+
     private Task<InstallResult> WriteVrAsync(Action write, CancellationToken ct) => Task.Run(() =>
     {
         lock (_writing)

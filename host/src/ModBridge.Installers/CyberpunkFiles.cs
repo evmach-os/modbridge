@@ -152,6 +152,7 @@ internal sealed class CyberpunkManifest
 internal static partial class CyberpunkVrConfig
 {
     private const string StartSection = "start";
+    private const string MonitorSection = "monitor";
 
     private const string NewFile = "# VR do ModBridge no Cyberpunk 2077: true = VR, false = monitor. O Studio muda esta linha.\r\n";
 
@@ -214,10 +215,56 @@ internal static partial class CyberpunkVrConfig
         {
             return new CyberpunkVrPlay(false, false, CyberpunkVrPlay.HudChoices[0], CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0]);
         }
+    }
 
-        // Um valor que a DLL não conhece vale o padrão, como nela.
-        static string OneOf(string? value, IReadOnlyList<string> choices) =>
-            value?.Trim('"', '\'') is { } name && choices.Contains(name) ? name : choices[0];
+    /// <summary>Um valor que a DLL não conhece vale o padrão, como nela.</summary>
+    private static string OneOf(string? value, IReadOnlyList<string> choices) =>
+        value?.Trim('"', '\'') is { } name && choices.Contains(name) ? name : choices[0];
+
+    private static string Known(string value, IReadOnlyList<string> choices) =>
+        choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
+
+    /// <summary>O que vale com o jogo no monitor (<c>[monitor]</c>). Sem arquivo ou sem a chave, tudo como o jogo faz.</summary>
+    public static CyberpunkMonitorPlay GetMonitor(string file)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            string? Value(string key) => ReadKey(lines, MonitorSection, key);
+            return new CyberpunkMonitorPlay(OneOf(Value("frames"), CyberpunkMonitorPlay.FrameChoices), OneOf(Value("dlss"), CyberpunkVrPlay.DlssChoices),
+                Value("dlss_from") is "\"mod\"" or "'mod'", OneOf(Value("latency"), CyberpunkMonitorPlay.LatencyChoices));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return new CyberpunkMonitorPlay();
+        }
+    }
+
+    /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
+    public static void SetMonitor(string file, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    {
+        List<(string, string, string)> changes = [];
+        if (frames is not null)
+        {
+            changes.Add((MonitorSection, "frames", Known(frames, CyberpunkMonitorPlay.FrameChoices)));
+        }
+
+        if (dlss is not null)
+        {
+            changes.Add((MonitorSection, "dlss", Known(dlss, CyberpunkVrPlay.DlssChoices)));
+        }
+
+        if (ownDlss is { } own)
+        {
+            changes.Add((MonitorSection, "dlss_from", own ? "\"mod\"" : "\"game\""));
+        }
+
+        if (latency is not null)
+        {
+            changes.Add((MonitorSection, "latency", Known(latency, CyberpunkMonitorPlay.LatencyChoices)));
+        }
+
+        Put(file, [.. changes]);
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
@@ -260,9 +307,6 @@ internal static partial class CyberpunkVrConfig
         }
 
         Put(file, [.. changes]);
-
-        static string Known(string value, IReadOnlyList<string> choices) =>
-            choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
     }
 
     private static string? ReadKey(List<string> lines, string section, string key) =>
@@ -438,6 +482,20 @@ public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string H
 
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> LatencyChoices { get; } = ["on", "boost", "off", "game"];
+}
+
+/// <summary>O jogo no monitor, com o VR desligado. O padrão é tudo como o jogo faz.</summary>
+/// <param name="Frames">Um quadro gerado para cada um do jogo: pela NVIDIA, pela Reprojeção do ModBridge ou como no menu do jogo.</param>
+/// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
+/// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
+/// <param name="Latency">Baixa latência: a do jogo, a do ModBridge, ela com Boost ou nenhuma.</param>
+public sealed record CyberpunkMonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game")
+{
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> FrameChoices { get; } = ["game", "nvidia", "reprojection"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> LatencyChoices { get; } = ["game", "on", "boost", "off"];
 }
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>

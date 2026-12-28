@@ -687,6 +687,22 @@ public sealed class CyberpunkInstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task MonitorPlay_StartsAsTheGameAndDoesNotTouchVr()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
+        File.WriteAllText(VrToml, "enabled = false\n[dlss]\nmode = \"quality\"\n");
+        Assert.Equal(new CyberpunkMonitorPlay("game", "game", false, "game"), New().MonitorPlay);
+
+        var vr = New().VrPlay;
+        Assert.True((await New().SetMonitorPlayAsync("nvidia", "dlaa", true, "on", TestUtil.Ct)).Success);
+        Assert.Equal(new CyberpunkMonitorPlay("nvidia", "dlaa", true, "on"), New().MonitorPlay);
+        Assert.Equal(vr, New().VrPlay);
+        Assert.True((await New().SetMonitorPlayAsync(frames: "reprojection", ct: TestUtil.Ct)).Success);
+        Assert.Equal(new CyberpunkMonitorPlay("reprojection", "dlaa", true, "on"), New().MonitorPlay);
+        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetMonitor(VrToml, frames: "1:1"));
+    }
+
+    [Fact]
     public async Task EnterVr_OnlyWithTheGameOpen()
     {
         Game();

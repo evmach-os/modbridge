@@ -408,6 +408,9 @@ export async function openPlayPage(page) {
     const waits = vr && vrProgram && !cp.running && headset.state === 'missing';
     const setStart = (params) => act('vr', 'cyberpunk/setVrStart', params, true);
     const setPlay = (params) => act('vr', 'cyberpunk/setVrPlay', params, true);
+    const flat = cp.monitor || {};
+    const setFlat = (params) => act('vr', 'cyberpunk/setMonitorPlay', params, true);
+    const dlssModes = [['game', 'O do menu do jogo'], ['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']];
     const text = cp.running ? 'Jogo aberto' : busy.has('install') ? 'Instalando o mod…' : busy.has('launch') ? 'Abrindo…'
       : complete ? (waits ? 'Abrir e esperar o headset' : `Jogar ${place}`) : `${{ none: 'Instalar', incomplete: 'Reparar', outdated: 'Atualizar' }[cp.files]} e jogar`;
     const play = async () => {
@@ -438,7 +441,7 @@ export async function openPlayPage(page) {
           onChange: (value) => setPlay({ ownDlss: value === 'mod' }),
         })),
         setRow('Modo do DLSS', 'Vale só em VR; ao sair, volta o do menu do jogo', select({
-          options: [['game', 'O do menu do jogo'], ['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']],
+          options: dlssModes,
           value: cp.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
         })),
         setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
@@ -459,7 +462,23 @@ export async function openPlayPage(page) {
           onChange: (value) => setStart({ menuOnMonitor: value === 'monitor' }),
         })),
         h('p', { class: 'muted small', text: 'No headset: segure Menu e aperte o analógico esquerdo para abrir o painel; segure os dois por 2 segundos para sair do VR.' }),
-      ] : null,
+      ] : [
+        setRow('Quadros gerados', 'Uma imagem a mais para cada uma do jogo. A da NVIDIA pede uma RTX 40 ou mais nova. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. Use o jogo em janela ou sem bordas', select({
+          options: [['game', 'Como no menu do jogo'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: flat.frames || 'game', label: 'Quadros gerados',
+          onChange: (value) => setFlat({ frames: value }),
+        })),
+        setRow('DLSS', 'Quem amplia a imagem', select({
+          options: [['game', 'Do jogo'], ['mod', 'Do ModBridge']], value: flat.ownDlss ? 'mod' : 'game', label: 'DLSS',
+          onChange: (value) => setFlat({ ownDlss: value === 'mod' }),
+        })),
+        setRow('Modo do DLSS', 'O menu do jogo fica como está', select({
+          options: dlssModes, value: flat.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setFlat({ dlss: value }),
+        })),
+        setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
+          options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: flat.latency || 'game', label: 'Baixa latência',
+          onChange: (value) => setFlat({ latency: value }),
+        })),
+      ],
       missingPackage(inst),
       startLine(cp),
       launchBar(card, vr && cp.running ? button('Ligar o VR de novo', () => act('launch', 'cyberpunk/enterVr', {}), { disabled: working(), title: 'Para quem saiu do VR com o jogo aberto' }) : null, button(text, play, { primary: true, disabled: working() || cp.running || (!complete && (!usable || !inst.bundledModFile)) })),

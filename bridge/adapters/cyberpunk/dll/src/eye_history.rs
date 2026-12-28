@@ -114,6 +114,20 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             mb_framegen::reflex::summary(),
             mb_latency::service::summary()
         ),
+        // Quadros por segundo no monitor desde a última pergunta: os do jogo e os gerados.
+        ["monitor"] => {
+            use std::sync::atomic::Ordering::Relaxed;
+            static LAST: std::sync::Mutex<Option<(std::time::Instant, [u32; 2])>> =
+                std::sync::Mutex::new(None);
+            let shown = [0, 1].map(|i| mb_vr_d3d12::flat::SHOWN[i].load(Relaxed));
+            let now = (std::time::Instant::now(), shown);
+            let old = LAST.lock().unwrap_or_else(|e| e.into_inner()).replace(now);
+            old.map_or("contando".into(), |(at, n)| {
+                let seconds = at.elapsed().as_secs_f32();
+                let [real, made] = [0, 1].map(|i| (shown[i] - n[i]) as f32 / seconds);
+                format!("{real:.1} do jogo e {made:.1} gerados por segundo")
+            })
+        }
         // Processador, placa e resposta, por quadro.
         ["tempos"] => mb_framegen::reflex::times::ask(),
         // `vr9 fita IMAGENS TIPOS PASTA`: as próximas apresentadas, com fundo, vetores e, com a geração do jogo, a sem HUD.

@@ -138,6 +138,18 @@ max_width = 3840
 hdr = "auto"
 # Jogo em HDR: brilho, em nits, que vira o branco do headset. Menor = imagem mais clara.
 white_nits = 200.0
+
+[monitor]
+# As mesmas escolhas para o jogo no monitor, com o VR desligado. Sem estas chaves nada muda no jogo.
+# Um quadro gerado para cada um do jogo: "game" (como no menu dele), "nvidia" (a geração da NVIDIA, com uma RTX 40 ou mais
+# nova) ou "reprojection" (a do ModBridge). Só em janela ou sem bordas.
+frames = "game"
+# O DLSS: como em `dlss.mode`.
+# dlss = "quality"
+# De quem ele é: "game" (o do jogo) ou "mod" (o do ModBridge).
+dlss_from = "game"
+# Como em `latency.mode`.
+latency = "game"
 ```
 
 | Chave | Aceita |
