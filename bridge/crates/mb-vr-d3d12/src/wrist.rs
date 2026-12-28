@@ -15,6 +15,8 @@ use mb_vr::math::{Pose, Vec3};
 use mb_vr::runtime::{HandInput, InputState};
 use mb_vr::{Eye, Hand};
 
+use crate::news::Found;
+
 /// Um pedaço do HUD: canto, largura e altura, de 0 a 1, na camada e no mostrador.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Patch {
@@ -436,6 +438,26 @@ pub(crate) fn flush(patches: &[Patch]) -> f32 {
     at.map_or(0.0, |i| (i + 1) as f32)
 }
 
+/// Até onde o mostrador tem algo, e quanto o pedaço alinhado à esquerda anda na camada. Missões têm uma ou várias linhas, e a
+/// janela acompanha. `found`: o que há em cada pedaço, por nome.
+pub(crate) fn used(patches: &[Patch], found: &[(&'static str, Found)]) -> [f32; 2] {
+    let of = |p: &Patch| found.iter().find(|f| f.0 == p.name).map(|f| f.1);
+    let shown = patches.iter().filter(|p| p.to[2] > 0.0);
+    let ends = shown.filter_map(|p| {
+        of(p)
+            .filter(|f| f.end > 0.0)
+            .map(|f| p.to[1] + p.to[3] * f.end)
+    });
+    let flush = patches.iter().find(|p| p.flush);
+    // Uma folga: uma letra fina pode ter escapado.
+    let empty = flush.and_then(|p| {
+        of(p)
+            .filter(|f| f.end > 0.0)
+            .map(|f| p.from[2] * (f.start - 0.02))
+    });
+    [ends.fold(0.0, f32::max), empty.unwrap_or(0.0).max(0.0)]
+}
+
 /// Um ponto do mostrador em 16 bits por eixo, para o pintor. 0 = nenhum.
 pub(crate) fn spot(at: Option<[f32; 2]>) -> u32 {
     at.map_or(0, |at| {
@@ -596,6 +618,35 @@ mod tests {
         assert_eq!(tapped(&now, [0.6, 0.65]), None);
         assert_eq!(tapped(&now, [0.1, 0.1]), None);
         assert_eq!(arranged(&[MAP, life], &[]), [MAP, life]);
+    }
+
+    #[test]
+    fn the_window_ends_where_the_pieces_do() {
+        let piece = |name, y, flush| Patch {
+            name,
+            from: [0.0, 0.0, 0.5, 0.2],
+            to: [0.0, y, 1.0, 0.4],
+            flush,
+            over: &[],
+            taps: &[],
+        };
+        let mut all = [piece("map", 0.0, false), piece("mission", 0.5, true)];
+        let there = |start, end| Found {
+            start,
+            end,
+            ..Found::default()
+        };
+        assert_eq!(used(&all, &[]), [0.0; 2]);
+        let found = [("map", there(0.0, 1.0)), ("mission", there(0.42, 0.5))];
+        let [end, empty] = used(&all, &found);
+        assert!((end - 0.7).abs() < 1e-5 && (empty - 0.2).abs() < 1e-5);
+        assert_eq!(
+            used(&all, &[found[0], ("mission", there(1.0, 0.0))]),
+            [0.4, 0.0]
+        );
+        // Coberto por um aviso, ele não conta.
+        all[1].to = [0.0; 4];
+        assert_eq!(used(&all, &found)[0], 0.4);
     }
 
     #[test]

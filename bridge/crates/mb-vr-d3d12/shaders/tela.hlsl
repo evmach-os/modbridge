@@ -6,7 +6,7 @@
 //   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo tela_ps.cso tela.hlsl
 
 #define RS "DescriptorTable(SRV(t0, numDescriptors=2))," \
-           "RootConstants(num32BitConstants=60, b0)," \
+           "RootConstants(num32BitConstants=62, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP)"
 
@@ -35,6 +35,7 @@ cbuffer Cor : register(b0)
     float2 raiz;    // onde o pulso fica no mostrador: dali nasce o holograma
     float4 relogio[3];  // da direção para o mostrador do pulso. a: quanto ele aparece; b: 1 = os pedaços dele saem da tela; w: o que começa na esquerda, de 1 em diante
     uint4 pedacos[4];   // dois por linha: de onde, na camada, e para onde, no mostrador; canto e tamanho em 8 bits
+    float2 usado;       // do mostrador: até onde há algo, e quanto o pedaço da esquerda anda
 };
 
 float4 em_oito(uint v)
@@ -57,7 +58,6 @@ struct Ponto
 {
     float4 posicao : SV_Position;
     float2 uv : TEXCOORD0;
-    nointerpolation float2 usado : USADO; // do mostrador: até onde há algo, e quanto o pedaço da esquerda anda
 };
 
 // O alfa e a cor da camada num ponto; zero fora da parte que vale.
@@ -70,49 +70,12 @@ float4 da_camada(float2 uv, float altura)
     return camada.SampleLevel(filtro, uv, 0) * dentro;
 }
 
-// O último lugar do mostrador com algo do HUD: missões têm uma ou várias linhas, e a janela acompanha. E quanto vazio há
-// à esquerda do pedaço que começa ali.
-float2 o_que_ha()
-{
-    const uint linhas = 48, colunas = 96;
-    float2 tamanho;
-    camada.GetDimensions(tamanho.x, tamanho.y);
-    float fim = 0, vazio = 0;
-    [loop] for (uint i = 0; i < 8; i++)
-    {
-        uint2 qual = pedaco(i);
-        float4 de = em_oito(qual.x), para = em_oito(qual.y);
-        if (qual.y == 0)
-            continue;
-        float primeira = colunas;
-        [loop] for (uint k = 0; k < linhas * colunas; k++)
-        {
-            float2 em = (float2(k % colunas, k / colunas) + 0.5) / float2(colunas, linhas);
-            float2 s = de.xy + em * de.zw;
-            if (metade > 0)
-                s.y = (s.y + metade - 1) / 2;
-            if (da_camada(s, tamanho.y).a > 0.35)
-            {
-                fim = max(fim, para.y + para.w * (k / colunas + 1) / linhas);
-                primeira = min(primeira, k % colunas);
-            }
-        }
-        // Duas colunas de folga: uma letra fina pode ter escapado.
-        if (i + 1 == (uint)relogio[2].w && primeira < colunas)
-            vazio = de.z * max(primeira - 2, 0) / colunas;
-    }
-    return float2(fim, vazio);
-}
-
 [RootSignature(RS)]
 Ponto vs(uint i : SV_VertexID)
 {
     Ponto p;
     p.uv = float2((i << 1) & 2, i & 2);
     p.posicao = float4(p.uv * float2(2, -2) + float2(-1, 1), 0, 1);
-    p.usado = 0;
-    [branch] if (relogio[0].w > 0)
-        p.usado = o_que_ha();
     return p;
 }
 
@@ -284,7 +247,7 @@ float saiu(float2 uv)
 }
 
 // Os pedaços do HUD num ponto do mostrador, na escala em que foram gravados.
-float4 os_pedacos(float2 uv, float2 por_x, float2 por_y, float2 usado)
+float4 os_pedacos(float2 uv, float2 por_x, float2 por_y)
 {
     float2 tamanho;
     camada.GetDimensions(tamanho.x, tamanho.y);
@@ -325,7 +288,7 @@ float toque(float2 uv, float fino)
 
 // Um quadro de luz fina que nasce de um facho no pulso. Quase tudo é brilho por cima da cena; só um pouco de escuro atrás das
 // letras, para elas aparecerem de dia.
-float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usado)
+float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y)
 {
     static const float3 luz = float3(0.20, 0.85, 1.0);
     float fim = min(usado.x + 0.03, 1), hora = holograma - 1;
@@ -343,7 +306,7 @@ float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usad
         // A beira brilha mais nos quatro cantos.
         float2 ao_canto = (abs(uv - meio) - meio) * -1;
         float canto = 1 - smoothstep(0.08, 0.13, max(ao_canto.x, ao_canto.y));
-        float4 soma = os_pedacos(uv, por_x, por_y, usado);
+        float4 soma = os_pedacos(uv, por_x, por_y);
         float claro = dot(soma.rgb, float3(0.3, 0.6, 0.1));
         float3 letra = lerp(soma.rgb, claro * float3(0.55, 1.05, 1.15), 0.35) * linhas * 1.1;
         float fundo = 0.05 + 0.08 * (1 - uv.y / fim);
@@ -371,7 +334,7 @@ float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usad
 }
 
 // O mostrador: vidro escuro com uma beira clara, e os pedaços do HUD nos lugares deles.
-float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usado)
+float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y)
 {
     float2 meio = float2(0.5, min(usado.x + 0.03, 1) / 2);
     float2 canto = abs(uv - meio) - (meio - 0.045);
@@ -380,7 +343,7 @@ float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usado)
     float vidro_ = saturate(-fora / fino);
     float beira = vidro_ * saturate(1 - (-fora - 0.004) / fino);
     float4 cima = float4(float3(0.10, 0.75, 0.85) * beira * 0.6, lerp(0.35, 0.8, beira) * vidro_);
-    float4 soma = os_pedacos(uv, por_x, por_y, usado);
+    float4 soma = os_pedacos(uv, por_x, por_y);
     cima = float4(soma.rgb + cima.rgb * (1 - soma.a), soma.a + cima.a * (1 - soma.a));
     cima.rgb += float3(0.5, 0.95, 1) * toque(uv, fino) * vidro_;
     return cobrir(c, cima * relogio[0].w);
@@ -427,12 +390,12 @@ float4 ps(Ponto p) : SV_Target
         // Quanto o mostrador anda por ponto da imagem.
         float2 por_x = (float2(relogio[0].x, relogio[1].x) - uv * relogio[2].x) * lente.z / q.z;
         float2 por_y = (float2(relogio[0].y, relogio[1].y) - uv * relogio[2].y) * lente.w / q.z;
-        if (q.z > 0 && p.usado.x > 0 && (holograma > 0 || dentro(uv, float4(0, 0, 1, 1))))
+        if (q.z > 0 && usado.x > 0 && (holograma > 0 || dentro(uv, float4(0, 0, 1, 1))))
         {
             [branch] if (holograma > 0)
-                c = no_holograma(c, uv, por_x, por_y, p.usado);
+                c = no_holograma(c, uv, por_x, por_y);
             else
-                c = no_pulso(c, uv, por_x, por_y, p.usado);
+                c = no_pulso(c, uv, por_x, por_y);
         }
     }
     c = marcar(c, onde, alvo, 0.022, 0.028);

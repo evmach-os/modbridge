@@ -30,7 +30,7 @@ use crate::comfort::Motion;
 use crate::config::{ScreenConfig, StereoMode, VrConfig};
 use crate::halfway::Halfway;
 use crate::hotkeys::Command;
-use crate::news::WHOLE;
+use crate::news::{Found, WHOLE};
 use crate::pace::{self, Choice, PACE};
 use crate::painter::{self, Glow, Over, Painter};
 use crate::panel::{self, Offer, Panel as Menu};
@@ -344,6 +344,7 @@ struct Look {
     /// Os pedaços do HUD que estão no pulso, e o mostrador, quando a pessoa olha para ele.
     wrist: Vec<wrist::Patch>,
     dial: Option<Dial>,
+    used: [f32; 2],
 }
 
 /// Onde a camada fica, no espaço da sessão.
@@ -449,6 +450,7 @@ impl Look {
             },
             dial: self.dial_seen(seen.pose),
             patches: wrist::packed(&self.wrist),
+            used: self.used,
             root: self.dial.map_or([0.0; 2], |d| d.root()),
             ..scope.unwrap_or_default()
         }
@@ -785,6 +787,8 @@ fn show(
     let mut notices = Notices::default();
     // O celular ou uma loja por cima de tudo: o HUD inteiro fica na tela, para eles não saírem aos pedaços.
     let mut covered = false;
+    // O que a camada tem em cada pedaço.
+    let mut found: Vec<(&'static str, Found)> = Vec::new();
     let opened_at = Instant::now();
     let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
@@ -895,14 +899,22 @@ fn show(
         let pieces = hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
             wrist::arranged(h.patches, &config.hud_places)
         });
-        let watched = || pieces.iter().filter(|p| !p.over.is_empty());
         let whole = pieces.first().map(|_| WHOLE);
-        painter
-            .news
-            .watch(whole.into_iter().chain(watched().map(|p| p.from)).collect());
+        painter.news.watch(
+            whole
+                .into_iter()
+                .chain(pieces.iter().map(|p| p.from))
+                .collect(),
+        );
         let seen = painter.news.take().and_then(|seen| {
             covered = seen.first().is_some_and(|all| all.covered);
-            let there = watched().zip(&seen[1..]).filter(|(_, found)| found.notice);
+            found = pieces
+                .iter()
+                .map(|p| p.name)
+                .zip(seen.into_iter().skip(1))
+                .collect();
+            let there = pieces.iter().zip(&found);
+            let there = there.filter(|(p, (_, f))| !p.over.is_empty() && f.notice);
             (!covered).then(|| there.map(|(p, _)| p.name).collect::<Vec<_>>())
         });
         if notices.step(Instant::now(), seen.as_deref()) {
@@ -1048,6 +1060,7 @@ fn show(
                                 .and_then(|o| o.wrist);
                             let look = Look {
                                 wrist: hud.map_or(Vec::new(), |_| patches.clone()),
+                                used: wrist::used(&patches, &found),
                                 dial,
                                 color,
                                 white_nits: config.image.white_nits,
