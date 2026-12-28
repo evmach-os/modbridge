@@ -38,7 +38,14 @@ pub const MAX_TOTAL: usize = 64;
 pub const NONE: &str = "none";
 pub const EVENT: &str = "vr.rule";
 /// Sem elas o jogador fica preso: um gesto padrão com uma destas ações não muda nem desliga.
-pub const PROTECTED: [&str; 6] = ["menu", "pause", "back", "vehicle.exit", "recenter", "vr.off"];
+pub const PROTECTED: [&str; 6] = [
+    "menu",
+    "pause",
+    "back",
+    "vehicle.exit",
+    "recenter",
+    "vr.off",
+];
 
 const MAX_NAME: usize = 64;
 const DEFAULT_HOLD_MS: u32 = 500;
@@ -198,13 +205,17 @@ impl Rules {
             if before().count() >= MAX_RULES {
                 return Err(format!("um projeto pode ter até {MAX_RULES} regras"));
             }
-            let spot = check(catalog, spec).map_err(|why| format!("regra {}: {why}", title(i, spec)))?;
+            let spot =
+                check(catalog, spec).map_err(|why| format!("regra {}: {why}", title(i, spec)))?;
             if let Some((_, other)) = before().find(|(_, o)| label(o) == label(spec)) {
-                return Err(format!("duas regras com o nome \"{}\"; dê um nome a cada uma", label(other)));
+                return Err(format!(
+                    "duas regras com o nome \"{}\"; dê um nome a cada uma",
+                    label(other)
+                ));
             }
-            if let Some((_, other)) = before().find(|(_, o)| {
-                o.when == spec.when && (same_input(o, spec) || same_input(spec, o))
-            }) {
+            if let Some((_, other)) = before()
+                .find(|(_, o)| o.when == spec.when && (same_input(o, spec) || same_input(spec, o)))
+            {
                 return Err(format!(
                     "as regras \"{}\" e \"{}\" pedem o mesmo movimento",
                     label(other),
@@ -218,7 +229,10 @@ impl Rules {
         order.sort_by_key(|&i| -rules[i].1.priority);
         let mut out = Rules {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
-            rules: rules.iter().map(|(owner, s)| compiled(catalog, *owner, s)).collect(),
+            rules: rules
+                .iter()
+                .map(|(owner, s)| compiled(catalog, *owner, s))
+                .collect(),
             triggers: Vec::with_capacity(rules.len()),
             gestures: vec![None; catalog.gestures.len()],
             blocked: vec![None; rules.len()],
@@ -230,7 +244,11 @@ impl Rules {
                 other != owner && same_input(first, spec)
             });
             out.blocked[i] = winner;
-            if let Some(g) = catalog.gestures.iter().position(|(name, _)| *name == spec.gesture) {
+            if let Some(g) = catalog
+                .gestures
+                .iter()
+                .position(|(name, _)| *name == spec.gesture)
+            {
                 out.gestures[g] = out.gestures[g].or(Some(i));
             }
             let Some(spot) = spots[i] else { continue };
@@ -246,7 +264,11 @@ impl Rules {
                 button: spec.button,
                 when: spec.when,
                 hold_s: f64::from(or(spec.hold_ms, DEFAULT_HOLD_MS)) / 1000.0,
-                distance: if spec.distance == 0.0 { DEFAULT_DISTANCE } else { spec.distance },
+                distance: if spec.distance == 0.0 {
+                    DEFAULT_DISTANCE
+                } else {
+                    spec.distance
+                },
             });
         }
         Ok(out)
@@ -273,7 +295,11 @@ impl Rules {
 
 /// O nome que vai no evento: numa mudança de gesto, o do gesto serve.
 pub fn label(spec: &RuleSpec) -> &str {
-    if spec.name.is_empty() { &spec.gesture } else { &spec.name }
+    if spec.name.is_empty() {
+        &spec.gesture
+    } else {
+        &spec.name
+    }
 }
 
 fn title(i: usize, spec: &RuleSpec) -> String {
@@ -320,7 +346,11 @@ fn same_input(a: &RuleSpec, b: &RuleSpec) -> bool {
 fn check(catalog: &Catalog, s: &RuleSpec) -> Result<Option<Spot>, String> {
     let list = |names: &mut dyn Iterator<Item = &str>| {
         let all: Vec<_> = names.collect();
-        if all.is_empty() { "nenhum".into() } else { all.join(", ") }
+        if all.is_empty() {
+            "nenhum".into()
+        } else {
+            all.join(", ")
+        }
     };
     let range = |what: &str, v: f32, min: f32, max: f32| {
         if (min..=max).contains(&v) {
@@ -331,7 +361,12 @@ fn check(catalog: &Catalog, s: &RuleSpec) -> Result<Option<Spot>, String> {
     if s.name.chars().count() > MAX_NAME {
         return Err(format!("o nome passa de {MAX_NAME} letras"));
     }
-    range("priority", s.priority as f32, -PRIORITY as f32, PRIORITY as f32)?;
+    range(
+        "priority",
+        s.priority as f32,
+        -PRIORITY as f32,
+        PRIORITY as f32,
+    )?;
     if !matches!(s.action.as_str(), "" | NONE) && !catalog.actions.contains(&s.action) {
         return Err(format!(
             "este jogo não tem a ação \"{}\"; tem: {}",
@@ -368,7 +403,10 @@ fn check(catalog: &Catalog, s: &RuleSpec) -> Result<Option<Spot>, String> {
             ..RuleSpec::default()
         };
         if *s != kept {
-            return Err("com `gesture` só valem name, action e priority; lugar, mão e botão são os do jogo".into());
+            return Err(
+                "com `gesture` só valem name, action e priority; lugar, mão e botão são os do jogo"
+                    .into(),
+            );
         }
         return Ok(None);
     }

@@ -8,72 +8,6 @@ using ModBridge.Studio.Settings;
 namespace ModBridge.Studio;
 
 /// <summary>
-/// Opções da linha de comando (CONTRACTS §8.4): <c>--tray</c> (inicia só na bandeja, sem abrir a janela) e
-/// <c>--project &lt;pasta&gt;</c> (abre o projeto no Studio).
-/// </summary>
-internal sealed record StartupOptions(bool Tray, string? ProjectDirectory)
-{
-    public static StartupOptions Parse(IReadOnlyList<string> args)
-    {
-        var tray = false;
-        string? project = null;
-        for (var i = 0; i < args.Count; i++)
-        {
-            var arg = (args[i] ?? string.Empty).Trim();
-            if (string.Equals(arg, "--tray", StringComparison.OrdinalIgnoreCase))
-            {
-                tray = true;
-            }
-            else if (string.Equals(arg, "--project", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
-            {
-                project = args[++i];
-            }
-            else if (arg.StartsWith("--project=", StringComparison.OrdinalIgnoreCase))
-            {
-                project = arg["--project=".Length..];
-            }
-        }
-
-        return new StartupOptions(tray, NormalizeDirectory(project));
-    }
-
-    /// <summary>Argumentos normalizados (caminho absoluto) para repassar à instância que já está aberta.</summary>
-    public string[] ToArgs()
-    {
-        var list = new List<string>();
-        if (Tray)
-        {
-            list.Add("--tray");
-        }
-
-        if (ProjectDirectory is not null)
-        {
-            list.Add("--project");
-            list.Add(ProjectDirectory);
-        }
-
-        return list.ToArray();
-    }
-
-    private static string? NormalizeDirectory(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim().Trim('"')));
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
-    }
-}
-
-/// <summary>
 /// Aplicativo WPF do ModBridge (um único <c>ModBridge.exe</c>): instância única, bridge supervisionado + projeto
 /// ativo em segundo plano (<see cref="RuntimeService"/>), status da IA local (<see cref="AiService"/>), ícone na
 /// bandeja (<see cref="TrayIcon"/>) e a janela do Studio (<see cref="global::ModBridge.Studio.MainWindow"/>), que pode
@@ -122,6 +56,24 @@ public partial class App : Application, ITrayHost, IAppHost
         }
     }
 
+    /// <summary><c>ModBridge.exe compilar &lt;pasta&gt;</c>: compila o mod, guarda e sai, sem janela (RuntimeService.CompileElsewhereAsync).</summary>
+    internal const string CompileCommand = "compilar";
+
+    private async Task CompileAndExitAsync(string project)
+    {
+        var done = false;
+        try
+        {
+            done = await Task.Run(() => ModBridge.Scripting.ProjectHost.CompileAheadAsync(project, RuntimeService.CompiledDirectory));
+        }
+        catch (Exception ex)
+        {
+            StudioDiagnostics.Write("compilar o mod", ex);
+        }
+
+        Shutdown(done ? 0 : 1);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // A pasta de dados já escolhida ("dados" ao lado do ModBridge.exe ou a do ProgramData): antes de tudo — log, configurações e o bridge filho
@@ -145,12 +97,23 @@ public partial class App : Application, ITrayHost, IAppHost
             return;
         }
 
+        if (e.Args is [CompileCommand, var project])
+        {
+            _ = CompileAndExitAsync(project);
+            return;
+        }
+
         var startup = StartupOptions.Parse(e.Args);
+        using (var self = System.Diagnostics.Process.GetCurrentProcess())
+        {
+            ProcessResponsiveness.Keep(self);
+        }
+
 
         // 1. Instância única: a segunda repassa os argumentos (mostrar a janela / abrir o projeto) e sai.
         try
         {
-            _instance = SingleInstance.TryAcquire("default", startup.ToArgs(), OnSecondInstance);
+            _instance = SingleInstance.TryAcquire(RuntimeService.TestInstance ?? "default", startup.ToArgs(), OnSecondInstance);
             if (_instance is null)
             {
                 Shutdown(0);
@@ -191,25 +154,26 @@ public partial class App : Application, ITrayHost, IAppHost
             _tray = null;
         }
 
-        _window = new global::ModBridge.Studio.MainWindow(_settings, _runtime, _ai, _audio, this, startup.ProjectDirectory);
+        _window = new global::ModBridge.Studio.MainWindow(_settings, _runtime, _ai, _audio, this, startup.ProjectDirectory, startup.Mode ?? (startup.Play is null ? null : StudioMode.Play));
         this.MainWindow = _window;
         _window.Closed += OnMainWindowClosed;
 
         _runtime.StatusChanged += () => OnUi(() => _tray?.Refresh());
         _runtime.GamesChanged += _ => OnUi(() => _tray?.Refresh());
         _runtime.GameConnected += status => OnUi(() => _tray?.NotifyGame(status, connected: true, GameNotificationsEnabled()));
+        _runtime.GameConnected += _ => OnUi(() => _window?.OnGameConnected());
         _runtime.GameDisconnected += status => OnUi(() => _tray?.NotifyGame(status, connected: false, GameNotificationsEnabled()));
         _ai.StatusChanged += _ => OnUi(() => _tray?.Refresh());
         _audio.Changed += () => OnUi(() => _tray?.Refresh());
 
         // --tray: só a bandeja (a janela e o WebView2 só são criados ao abrir o Studio).
-        if (!startup.Tray || _tray is null)
+        if ((!startup.Tray && startup.Play is null) || _tray is null)
         {
             _window.Show();
         }
 
         // 2–4. Bridge (processo filho), monitor de jogos e agente do projeto ativo, em segundo plano.
-        _ = StartRuntimeAsync(_runtime);
+        _ = StartRuntimeAsync(_runtime, startup.Play);
 
         // 5. IA local: status do motor-llm (e abrir o motor junto, se configurado).
         _ = StartAiAsync(_ai);
@@ -232,7 +196,7 @@ public partial class App : Application, ITrayHost, IAppHost
         base.OnExit(e);
     }
 
-    private static async Task StartRuntimeAsync(RuntimeService runtime)
+    private async Task StartRuntimeAsync(RuntimeService runtime, string? play)
     {
         try
         {
@@ -242,6 +206,39 @@ public partial class App : Application, ITrayHost, IAppHost
         {
             StudioDiagnostics.Write("iniciar o segundo plano", ex);
         }
+
+        if (play is not null)
+        {
+            await PlayAsync(play);
+        }
+    }
+
+    /// <summary>O atalho de um jogo: abre sem janela. O que faltar aparece na tela Jogar.</summary>
+    private async Task PlayAsync(string game)
+    {
+        string problem;
+        try
+        {
+            var result = await _runtime!.PlayAsync(game, CancellationToken.None);
+            if (result.Success)
+            {
+                OnUi(() => _tray?.ShowNotification("ModBridge", result.Message));
+                return;
+            }
+
+            problem = result.Message;
+        }
+        catch (Exception ex)
+        {
+            StudioDiagnostics.Write("abrir o jogo pelo atalho", ex);
+            problem = Rpc.JsonRpcHost.Describe(ex);
+        }
+
+        OnUi(() =>
+        {
+            _window?.OpenPageFromShell("jogar");
+            _tray?.ShowNotification("O jogo não abriu", problem, System.Windows.Forms.ToolTipIcon.Warning);
+        });
     }
 
     private static async Task StartAiAsync(AiService ai)
@@ -289,9 +286,17 @@ public partial class App : Application, ITrayHost, IAppHost
                 return;
             }
 
-            if (options.ProjectDirectory is not null)
+            if (options.Play is { } game)
+            {
+                _ = PlayAsync(game);
+            }
+            else if (options.ProjectDirectory is not null)
             {
                 _window.OpenProjectFromShell(options.ProjectDirectory);
+            }
+            else if (options.Mode is { } mode)
+            {
+                _window.RequestMode(mode);
             }
             else if (!options.Tray)
             {

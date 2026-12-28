@@ -9,18 +9,20 @@
 
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
-import { h, clear, errorMessage, isInside, nativeTitle, relativeTo, samePath } from './util.js';
+import { h, clear, debounce, errorMessage, isInside, nativeTitle, relativeTo, samePath } from './util.js';
 import { icons } from './icons.js';
 import * as editor from './editor.js';
 import * as dialogs from './dialogs.js';
 import * as project from './project.js';
-import { openAiDialog, defaultModelLabel } from './ai.js';
+import { defaultModelLabel } from './ai.js';
+import { aiActive } from './ai-choice.js';
 import { modelPicker } from './ai-picker.js';
 import { openProfilesDialog } from './ai-profiles.js';
 import * as projectAi from './project-ai.js';
-import { gameFilter, filterItems, ALL, GENERIC } from './game-filter.js';
-
-const AI_REQUIRED_HINT = 'Precisa da IA local ativa (IA e modelos…)';
+import { gameFilter, filterItems, gameName, ALL } from './game-filter.js';
+import { aiMissing, more, setRow, toggle } from './ui.js';
+import { go } from './pages.js';
+import { hasCharacter, isCharacterOption } from './character-page.js';
 
 /** Silêncio depois de um "Não" no "Tornar este projeto seu?" (não pergunta de novo a cada tecla). */
 const DECLINE_QUIET_MS = 30000;
@@ -53,12 +55,6 @@ export async function listNatives({ refresh = false } = {}) {
   return nativesLoading;
 }
 
-/** IA local ativa: ligada e o motor-llm respondendo (a mesma regra que o .NET confere em natives/link). */
-function isAiActive() {
-  const s = state.ai;
-  return !!(s && s.enabled && s.available);
-}
-
 /** O caminho é de um arquivo do nativo usado pelo projeto aberto (pasta do app, só leitura)? */
 export function isNativePath(path) {
   const native = state.project && state.project.native;
@@ -67,146 +63,76 @@ export function isNativePath(path) {
 
 // ---------------------------------------------------------------- galeria
 
-/** Galeria "Nativos…": escolhe um nativo e o usa no projeto vazio aberto (ou num projeto novo). */
-export async function openNatives() {
-  const choice = await nativesDialog();
-  if (!choice) return;
-  if (choice.mode === 'new') {
-    await useInNewProject(choice.id);
-  } else if (choice.mode === 'replace') {
-    const native = (await listNatives()).find((n) => samePath(n.id, choice.id));
-    await project.replaceProject('natives/replace', choice.id, native ? nativeTitle(native, currentGame()) : choice.id);
-  } else {
-    await linkNative(choice.id);
-  }
-}
-
-/** O projeto aberto pode usar um nativo agora (vazio ou já vinculado)? */
+/** O projeto aberto pode usar um projeto pronto agora (vazio ou já ligado a um)? */
 function canLinkHere() {
   const p = state.project;
   return !!(p && (p.isEmpty || p.native));
 }
 
-async function nativesDialog() {
-  // Os jogos de um nativo são os do `native.titles`; sem títulos, qualquer jogo.
+/** Tela "Projetos prontos": os mods mantidos com o app. No Studio viram projeto; no modo jogar entram nos mods da pessoa. */
+export async function openNativesPage(page) {
+  // Os jogos de um projeto pronto são os do `native.titles`; sem títulos, qualquer jogo.
   const list = (await listNatives({ refresh: true })).map((n) => ({ ...n, native: true, games: Object.keys(n.titles || {}) }));
-  const grid = h('div', { class: 'examples-grid natives-grid' });
-  let updaters = [];
-  let resolveChoice = null;
-  if (!list.length) {
-    grid.appendChild(h('div', { class: 'empty', text: 'Nenhum nativo encontrado na pasta "nativos" do Studio. Recompile o ModBridge.Studio para copiá-los de host/nativos.' }));
-  }
-
-  const body = ({ close }) => {
-    resolveChoice = close;
-    const show = (game) => {
-      clear(grid);
-      updaters = [];
-      const found = filterItems(list, game);
-      for (const native of found) {
-        const card = nativeCard(native, (choice) => resolveChoice(choice), game === ALL || game === GENERIC ? currentGame() : game);
-        updaters.push(card.update);
-        grid.appendChild(card.el);
-      }
-
-      if (!found.length) grid.appendChild(h('div', { class: 'empty', text: dialogs.emptyGallery('nativo', game) }));
-    };
-    const filter = list.length ? gameFilter({ items: list, connected: currentGame(), onChange: show }) : null;
-    if (filter) show(filter.value());
-
-    const p = state.project;
-    const where = !p
-      ? 'Sem projeto aberto: o Studio cria um projeto novo (vazio) e o liga ao nativo.'
-      : canLinkHere()
-        ? `O nativo passa a rodar no projeto aberto ("${p.name}").`
-        : `O projeto aberto ("${p.name}") já tem código: crie um projeto novo com o nativo ou substitua o atual (o Studio guarda uma cópia dele antes).`;
-    return h('div', { class: 'gallery' },
-      filter && filter.el,
-      h('p', { class: 'modal-detail', text: 'Projetos prontos, que se atualizam junto com o ModBridge. O código fica só leitura; você ajusta pelas Opções. Quer editar? O Studio copia tudo para o seu projeto.' }),
-      h('p', { class: 'modal-detail', text: where }),
-      grid);
+  const grid = h('div', { class: 'cards' });
+  const filter = gameFilter({ items: list, connected: currentGame(), generic: false, onChange: () => render() });
+  const render = () => {
+    const game = filter.value();
+    const found = filterItems(list, game);
+    clear(grid);
+    grid.append(...found.map((native) => nativeCard(native, game === ALL ? currentGame() : game)));
+    if (!found.length) grid.append(h('p', { class: 'muted', text: list.length ? `Nenhum projeto pronto para ${gameName(game)} ainda.` : 'Nenhum projeto pronto veio nesta cópia do ModBridge.' }));
   };
-
-  const off = on('ai', () => updaters.forEach((update) => update()));
-  try {
-    return await dialogs.modal({
-      title: 'Nativos',
-      body,
-      width: 820,
-      className: 'modal-large',
-      buttons: [{ label: 'Fechar', value: null }],
-    });
-  } finally {
-    off();
-  }
+  render();
+  const off = [on('ai', render), on('project', render)];
+  await page.show({
+    title: 'Projetos prontos',
+    actions: filter.el,
+    intro: state.mode === 'studio' ? 'Atualizam junto com o ModBridge. Você ajusta pelas opções; para mexer no código, o Studio faz uma cópia sua.' : 'Atualizam junto com o ModBridge. Escolha um, e ele aparece nos seus mods.',
+    body: grid,
+  });
+  off.forEach((stop) => stop());
 }
 
-const GAME_NAMES = { minecraft: 'no Minecraft', skyrim: 'no Skyrim', vrchat: 'no VRChat' };
-
-/** Jogo da sessão conectada (id), ou nulo: escolhe o título por jogo dos nativos. */
+/** Jogo da sessão conectada (id), ou nulo: escolhe o título por jogo dos projetos prontos. */
 function currentGame() {
   return state.session ? state.session.game : null;
 }
 
 /** game: o jogo escolhido no filtro (ou o conectado), que decide o título mostrado. */
-function nativeCard(native, choose, game) {
+function nativeCard(native, game) {
   const p = state.project;
   const linkedHere = !!(p && p.native && samePath(p.native.id, native.id));
-  const mode = canLinkHere() ? 'link' : 'new';
-  const blocked = () => !!native.requiresAi && !isAiActive();
-  const openBtn = h('button', {
-    class: 'btn primary',
-    type: 'button',
-    text: linkedHere ? 'Em uso' : mode === 'link' ? 'Usar neste projeto' : 'Novo projeto com ele…',
-    disabled: linkedHere,
-    onclick: () => {
-      if (!blocked() && !linkedHere) choose({ id: native.id, mode });
-    },
-  });
-  // Projeto aberto com código: também dá para trocar o conteúdo dele pelo nativo (com cópia de segurança).
-  const replaceBtn = p && mode === 'new' ? h('button', {
-    class: 'btn',
-    type: 'button',
-    text: 'Substituir o atual…',
-    title: `Troca o conteúdo de "${p.name}" por este nativo; o projeto como está fica guardado numa pasta ao lado`,
-    onclick: () => {
-      if (!blocked()) choose({ id: native.id, mode: 'replace' });
-    },
-  }) : null;
-  const openWrap = h('span', { class: 'example-open' }, replaceBtn, openBtn);
-  const hint = h('div', { class: 'example-ai-hint', attrs: { role: 'note' } },
-    h('span', { text: 'Precisa da IA local ativa' }),
-    h('button', { type: 'button', class: 'link-btn', text: 'IA e modelos…', onclick: () => openAiDialog() }));
-  const facts = [`${native.fileCount ?? 0} arquivo(s) de código`];
-  if (native.optionCount) facts.push(`${native.optionCount} opção(ões)`);
-  // Nome próprio em outros jogos (native.titles): o cartão mostra o do jogo conectado e lista os que mudam.
-  const shown = nativeTitle(native, game);
-  const others = Object.entries(native.titles || {}).filter(([, title]) => title !== shown);
-  if (others.length) facts.push(others.map(([game, title]) => `${GAME_NAMES[game.toLowerCase()] || game}: ${title}`).join(' · '));
-
-  const el = h('div', { class: 'example-card native-card' },
-    h('div', { class: 'example-head' },
-      h('span', { class: 'example-name', text: shown }),
-      h('span', { class: 'example-badges' },
-        native.requiresAi ? h('span', { class: 'badge ai', text: 'IA', title: 'Usa a IA local (motor-llm)' }) : null,
-        h('span', { class: 'badge native', text: 'nativo' }),
-        native.version ? h('span', { class: 'badge', text: `v${native.version}` }) : null)),
-    h('div', { class: 'example-id mono', text: native.id }),
-    h('p', { class: 'example-summary', text: native.description || '' }),
-    hint,
-    h('div', { class: 'example-foot' }, h('span', { class: 'muted', text: facts.join(' · ') }), openWrap));
-
-  function update() {
-    const needsAi = blocked();
-    openBtn.disabled = linkedHere || needsAi;
-    if (replaceBtn) replaceBtn.disabled = needsAi;
-    openWrap.title = needsAi ? AI_REQUIRED_HINT : '';
-    hint.hidden = !needsAi;
-    el.classList.toggle('needs-ai', needsAi);
+  const blocked = !!native.requiresAi && !aiActive(state.ai);
+  const title = nativeTitle(native, game);
+  const button = (text, onclick, primary) => h('button', { type: 'button', class: `btn${primary ? ' primary' : ''}`, text, disabled: blocked || linkedHere, onclick });
+  const buttons = [];
+  if (state.mode === 'jogar') buttons.push(button('Usar', () => addToMods(native.id, title), true));
+  else if (linkedHere) buttons.push(button('Em uso neste projeto', null));
+  else if (canLinkHere()) buttons.push(button('Usar neste projeto', () => linkNative(native.id), true));
+  else {
+    if (p) buttons.push(button('Substituir o atual', () => project.replaceProject('natives/replace', native.id, title)));
+    buttons.push(button('Criar projeto', () => useInNewProject(native.id), true));
   }
 
-  update();
-  return { el, update };
+  const names = Object.entries(native.titles || {}).filter(([, name]) => name !== title).map(([id, name]) => `${gameName(id.toLowerCase())}: ${name}`);
+  const need = aiMissing(() => go('ia'));
+  need.hidden = !blocked;
+  return h('div', { class: 'card' },
+    h('h3', { text: title }),
+    h('div', { class: 'card-text' }, h('p', { text: native.description || '' }), names.length ? h('p', { text: `Em outros jogos: ${names.join('; ')}` }) : null, need),
+    h('div', { class: 'card-foot' },
+      h('span', { class: 'tag', text: [native.version, native.requiresAi ? 'usa a IA' : ''].filter(Boolean).join(', ') }), h('span', { class: 'acts' }, buttons)));
+}
+
+/** Modo jogar: cria (sem perguntar pasta) o projeto que usa o pronto; ele passa a aparecer em Mods. */
+async function addToMods(id, title) {
+  try {
+    await rpc.request('mods/useReady', { id });
+    dialogs.toast(`${title} está nos seus mods.`, 'success');
+    go('mods');
+  } catch (error) {
+    await dialogs.errorDialog(title, errorMessage(error));
+  }
 }
 
 // ---------------------------------------------------------------- vincular
@@ -246,8 +172,8 @@ export async function linkNative(id) {
 /** Sem projeto (ou com um projeto que já tem código): cria um projeto novo (vazio) e o liga ao nativo. */
 async function useInNewProject(id) {
   const native = (await listNatives()).find((n) => samePath(n.id, id));
-  if (native && native.requiresAi && !isAiActive()) {
-    await dialogs.errorDialog('Nativos', `O nativo "${nativeTitle(native, currentGame())}" usa a IA local: ela precisa estar ativa (IA ligada e motor-llm aberto, em "IA e modelos…").`);
+  if (native && native.requiresAi && !aiActive(state.ai)) {
+    await dialogs.errorDialog('Projetos prontos', `"${nativeTitle(native, currentGame())}" usa a IA. Ligue-a na tela IA e tente de novo.`);
     return null;
   }
 
@@ -310,11 +236,11 @@ export function nativeChoices() {
     }
 
     for (const native of list) {
-      const needsAi = !!native.requiresAi && !isAiActive();
+      const needsAi = !!native.requiresAi && !aiActive(state.ai);
       box.appendChild(h('button', {
         type: 'button',
         class: 'btn block native-choice',
-        title: needsAi ? AI_REQUIRED_HINT : (native.description || native.id),
+        title: needsAi ? 'Precisa da IA ligada' : (native.description || native.id),
         disabled: needsAi,
         onclick: () => linkNative(native.id),
       },
@@ -409,93 +335,107 @@ on('nativeOwnRequest', () => {
 
 // ---------------------------------------------------------------- opções
 
-/** Painel "Opções": formulário a partir das opções declaradas; grava em "optionValues" do manifesto do projeto. */
-export async function openOptions() {
-  if (!state.project) {
-    dialogs.toast('Abra um projeto primeiro.', 'warning');
+/** Tela "Opções": os ajustes declarados pelo projeto. Cada mudança é gravada (em "optionValues" do manifesto) logo depois. */
+export async function openOptionsPage(page) {
+  const p = state.project;
+  if (!p) {
+    go(state.mode === 'studio' ? 'inicio' : 'mods');
     return;
   }
 
-  let data;
-  try {
-    data = await rpc.request('project/options');
-  } catch (error) {
-    await dialogs.errorDialog('Opções', errorMessage(error));
-    return;
-  }
-
+  let data = await rpc.request('project/options');
   // O manifesto aberto com alterações não salvas seria sobrescrito: salva antes.
-  const manifestTab = editor.findTab(state.project.manifestPath);
-  if (manifestTab && editor.isDirty(manifestTab) && !(await editor.saveTab(manifestTab))) return;
-
+  const manifestTab = editor.findTab(p.manifestPath);
+  if (manifestTab && editor.isDirty(manifestTab)) await editor.saveTab(manifestTab);
   await projectAi.refresh();
+
+  const status = h('span', { class: 'tag', attrs: { 'aria-live': 'polite' } });
+  const show = (kind, text) => {
+    status.className = `tag ${kind}`;
+    status.textContent = text;
+  };
+  const idle = () => (data.running ? 'Cada mudança recarrega o mod' : 'As mudanças valem na próxima vez que ligar');
+  show('', idle());
+
+  let saving = Promise.resolve();
+  const save = () => { saving = saving.then(saveNow); return saving; };
+  const saveNow = async () => {
+    const values = {};
+    const changed = [];
+    for (const row of rows) {
+      const change = row.change();
+      if (change.error) {
+        show('warn', `${row.option.label}: ${change.error}`);
+        return;
+      }
+
+      if (change.changed) {
+        values[row.option.key] = change.value;
+        changed.push(row);
+      }
+    }
+
+    try {
+      if (changed.length) data = await rpc.request('project/saveOptions', { values });
+      changed.forEach((row) => row.saved());
+      if (!projectOption) await aiRow.save();
+      await projectAi.refresh();
+      // O manifesto foi gravado pelo .NET (fora do editor): a aba dele, se aberta, relê do disco.
+      await editor.onExternalChanges([p.manifestPath]);
+      show('ok', data.running ? 'Salvo, e o mod recarregou' : 'Salvo');
+    } catch (error) {
+      show('warn', errorMessage(error));
+    }
+  };
+  const touched = debounce(save, 500);
+
   const projectOption = data.options.find((o) => o.type === 'ai-model');
-  const rows = data.options.filter((o) => o !== projectOption).map((option) => optionRow(option, data.values || {}));
-  const aiRow = projectOption ? optionRow({ ...projectOption, label: 'IA deste projeto' }, data.values || {}) : projectAiRow();
+  // O personagem do Cyberpunk tem a tela dele.
+  const character = hasCharacter(data.options);
+  const rows = data.options.filter((o) => o !== projectOption && !(character && isCharacterOption(o))).map((option) => optionRow(option, data.values || {}, touched));
+  const aiRow = projectOption ? optionRow({ ...projectOption, label: 'Modelo de IA' }, data.values || {}, touched) : projectAiRow(touched);
   if (projectOption) rows.unshift(aiRow);
   const others = (state.projectAi && state.projectAi.others) || [];
-  const source = data.source === 'native' ? `Projeto pronto: ${data.nativeTitle || data.nativeId}.` : '';
-  const saved = await dialogs.modal({
-    title: 'Opções',
-    width: 600,
-    className: 'options-modal',
-    body: h('div', { class: 'options-form' },
-      source ? h('p', { class: 'modal-detail', text: source }) : null,
+  const title = data.source === 'native' ? data.nativeTitle || data.nativeId : p.name;
+
+  await page.show({
+    title: `Opções: ${title}`,
+    actions: [status, rows.length ? h('button', { type: 'button', class: 'btn', text: 'Voltar ao padrão', onclick: async () => {
+      const ok = await dialogs.confirmDialog({ title: 'Voltar ao padrão', message: 'Todas as opções deste mod voltam ao valor original. A memória e o aprendizado não mudam.', okLabel: 'Voltar ao padrão' });
+      if (!ok) return;
+      rows.forEach((row) => row.reset());
+      save();
+    } }) : null],
+    body: h('div', { class: 'options' },
       projectOption ? null : aiRow.el,
+      character ? setRow('Personagem no Cyberpunk 2077', 'Aparência, jeito de falar e o que fazer na história', h('button', { type: 'button', class: 'btn', text: 'Escolher', onclick: () => go('personagem') })) : null,
       rows.map((row) => row.el),
-      h('details', { class: 'more' }, h('summary', { text: 'Avançado' }),
-        h('div', { class: 'field-hint', text: others.length
-          ? `O código também usa: ${others.map((p) => `${p.name} (${p.model || 'a padrão'})`).join(', ')}.`
-          : 'Para scripts que usam mais de uma IA, com instruções, limites e reservas próprios.' }),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn small', text: 'Perfis de IA do código…', onclick: () => openProfilesDialog() }))),
-      h('p', { class: 'modal-detail small', text: data.running ? 'Ao salvar, o projeto recarrega com os valores novos.' : 'Vale na próxima execução.' })),
-    buttons: [
-      {
-        label: 'Salvar',
-        primary: true,
-        validate: async () => {
-          const values = {};
-          for (const row of rows) {
-            const change = row.change();
-            if (change.error) return `${row.option.label}: ${change.error}`;
-            if (change.changed) values[row.option.key] = change.value;
-          }
-
-          try {
-            if (Object.keys(values).length) data = await rpc.request('project/saveOptions', { values });
-            if (!projectOption) await aiRow.save();
-          } catch (error) {
-            return errorMessage(error);
-          }
-
-          return true;
-        },
-        value: true,
-      },
-      { label: 'Cancelar', value: null },
-    ],
+      rows.length ? null : h('p', { class: 'muted', text: 'Este projeto não declara outras opções.' }),
+      state.mode === 'studio' ? more('Avançado', setRow('Outros modelos no código', others.length
+        ? `O código também usa: ${others.map((o) => `${o.name} (${o.model || 'o padrão'})`).join(', ')}`
+        : 'Para scripts com mais de uma IA, cada uma com instruções e limites próprios',
+      h('button', { type: 'button', class: 'btn', text: 'Perfis de IA', onclick: () => openProfilesDialog() }))) : null),
   });
+  // Saiu logo depois de mexer: grava o que ainda não foi.
+  await save();
   for (const row of [aiRow, ...rows]) if (row.dispose) row.dispose();
-  if (!saved) return;
-  await projectAi.refresh();
-
-  // O manifesto foi gravado pelo .NET (fora do editor): a aba dele, se aberta, relê do disco.
-  await editor.onExternalChanges([state.project.manifestPath]);
-  dialogs.toast(data && data.running ? 'Opções salvas: o projeto em execução recarrega.' : 'Opções salvas.', 'success');
 }
 
-/** "IA deste projeto" quando ele não tem uma opção ai-model: o modelo do perfil padrão. */
-function projectAiRow() {
+/** O modelo de IA do projeto quando ele não tem uma opção ai-model: o do perfil padrão. */
+function projectAiRow(onTouch) {
   let touched = false;
   const saved = () => (state.projectAi && state.projectAi.model) || '';
   const picker = modelPicker({
-    value: saved(), first: () => defaultModelLabel(state.ai), label: 'IA deste projeto', onTouch: () => { touched = true; },
+    value: saved(), first: () => defaultModelLabel(state.ai), label: 'Modelo de IA', onTouch: () => { touched = true; onTouch(); },
   });
   // Mudou nos perfis do código, com as Opções abertas: mostra o novo, a não ser que a pessoa já tenha mexido aqui.
   const off = on('projectAi', () => { if (!touched) picker.set(saved()); });
   return {
-    el: h('div', { class: 'field option-row' }, h('span', { class: 'field-label', text: 'IA deste projeto' }), picker.el),
-    save: async () => { if (touched && picker.value() !== saved()) await projectAi.saveProjectModel(picker.value()); },
+    el: setRow('Modelo de IA', 'Só deste mod', picker.el, 'option-wide'),
+    save: async () => {
+      if (touched && picker.value() !== saved()) await projectAi.saveProjectModel(picker.value());
+      touched = false;
+    },
     dispose: () => { off(); picker.dispose(); },
   };
 }
@@ -513,10 +453,12 @@ function displayValue(option, value) {
   return String(value);
 }
 
-/** Uma linha do formulário: {el, option, change() → {changed, value, error}}. */
-function optionRow(option, values) {
-  const hasSaved = Object.prototype.hasOwnProperty.call(values, option.key);
+/** Uma linha das opções: {el, option, change() → {changed, value, error}, saved(), reset(), dispose()}. onTouch: a pessoa mexeu. */
+function optionRow(option, values, onTouch) {
+  let hasSaved = Object.prototype.hasOwnProperty.call(values, option.key);
   const initial = hasSaved ? values[option.key] : option.default;
+  const label = option.label || option.key;
+  const missing = (value) => value === null || value === undefined;
   let reset = false;
   let touched = false;
   let input;
@@ -526,88 +468,71 @@ function optionRow(option, values) {
     touched = true;
     reset = false;
     resetBtn.hidden = false;
+    onTouch();
   };
 
   switch (option.type) {
     case 'bool':
-      input = h('input', { type: 'checkbox', checked: initial === true, onchange: markTouched });
+      input = toggle({ checked: initial === true, label, onChange: markTouched });
       break;
     case 'choice':
-      input = h('select', { class: 'input', onchange: markTouched },
-        initial === null || initial === undefined ? h('option', { value: '', text: '(sem valor)' }) : null,
+      input = h('select', { class: 'input', attrs: { 'aria-label': label }, onchange: markTouched },
+        missing(initial) ? h('option', { value: '', text: '(sem valor)' }) : null,
         (option.choices || []).map((c) => h('option', { value: c.value, text: c.label || c.value, selected: c.value === initial })));
       break;
     case 'ai-model':
       picker = modelPicker({
-        value: initial, first: () => defaultModelLabel(state.ai), label: option.label, suggestions: (option.choices || []).map((c) => c.value), onTouch: markTouched,
+        value: initial, first: () => defaultModelLabel(state.ai), label, suggestions: (option.choices || []).map((c) => c.value), onTouch: markTouched,
       });
       input = picker.el;
       break;
     case 'ai-voice':
-      picker = voicePicker(initial, () => markTouched());
+      picker = voicePicker(initial, markTouched);
       input = picker.el;
       break;
-    case 'int':
-    case 'double':
+    default: {
+      const number = option.type === 'int' || option.type === 'double';
       input = h('input', {
-        type: 'number',
-        class: 'input',
-        step: option.type === 'int' ? '1' : 'any',
-        value: initial === null || initial === undefined ? '' : String(initial),
-        placeholder: option.default === null || option.default === undefined ? '' : String(option.default),
-        oninput: markTouched,
-      });
-      if (option.min !== null && option.min !== undefined) input.min = String(option.min);
-      if (option.max !== null && option.max !== undefined) input.max = String(option.max);
-      break;
-    default:
-      input = h('input', {
-        type: 'text',
+        type: number ? 'number' : 'text',
         class: 'input',
         spellcheck: false,
-        value: initial === null || initial === undefined ? '' : String(initial),
-        placeholder: option.default === null || option.default === undefined ? '' : String(option.default),
+        value: missing(initial) ? '' : String(initial),
+        placeholder: missing(option.default) ? '' : String(option.default),
+        attrs: { 'aria-label': label },
         oninput: markTouched,
       });
-      break;
+      if (number) {
+        input.step = option.type === 'int' ? '1' : 'any';
+        if (!missing(option.min)) input.min = String(option.min);
+        if (!missing(option.max)) input.max = String(option.max);
+      }
+    }
   }
 
   const resetBtn = h('button', {
     type: 'button',
-    class: 'link-btn small',
+    class: 'link-btn inline',
     text: 'Voltar ao padrão',
     title: `Padrão: ${displayValue(option, option.default)}`,
     hidden: !hasSaved,
-    onclick: () => {
-      reset = true;
-      touched = false;
-      resetBtn.hidden = true;
-      setInput(option.default);
+    onclick: (event) => {
+      event.preventDefault(); // dentro do rótulo da chave
+      toDefault();
+      onTouch();
     },
   });
 
-  function setInput(value) {
-    if (option.type === 'bool') {
-      input.checked = value === true;
-    } else if (picker) {
-      picker.set(value);
-    } else if (option.type === 'choice') {
-      input.value = value === null || value === undefined ? '' : String(value);
-    } else {
-      input.value = value === null || value === undefined ? '' : String(value);
-    }
+  function toDefault() {
+    reset = true;
+    touched = false;
+    resetBtn.hidden = true;
+    if (option.type === 'bool') input.checked = option.default === true;
+    else if (picker) picker.set(option.default);
+    else input.value = missing(option.default) ? '' : String(option.default);
   }
 
-  const defaultText = `padrão: ${displayValue(option, option.default)}`;
-  const labelEl = option.type === 'bool'
-    ? h('label', { class: 'check option-check' }, input, h('span', null, h('span', { class: 'field-label', text: option.label || option.key })))
-    : h('span', { class: 'field-label', text: option.label || option.key });
-  const el = h('div', { class: `field option-row option-${option.type}`, title: `No código: ctx.Options.Get<T>("${option.key}") · ${option.type} · ${defaultText}` },
-    labelEl,
-    option.type === 'bool' ? null : input,
-    h('div', { class: 'option-meta' },
-      option.help ? h('span', { class: 'field-hint', text: option.help }) : null,
-      resetBtn));
+  const el = setRow(label, h('span', null, option.help ? `${option.help} ` : '', resetBtn), input, picker || option.type === 'string' ? 'option-wide' : '');
+  if (state.mode === 'studio') el.title = `No código: ctx.Options.Get<T>("${option.key}"), padrão ${displayValue(option, option.default)}`;
 
   function change() {
     if (reset) return { changed: hasSaved, value: null };
@@ -621,8 +546,7 @@ function optionRow(option, values) {
         // "" = a IA padrão: igual ao padrão declarado ("" sem "default") volta ao padrão em vez de gravar.
         const value = picker.value();
         if (value.length > 200) return { error: 'nome de modelo longo demais (máximo 200 caracteres).' };
-        const fallback = option.default === null || option.default === undefined ? '' : String(option.default);
-        return value === '' && fallback === '' ? { changed: hasSaved, value: null } : { changed: true, value };
+        return value === '' && (missing(option.default) || option.default === '') ? { changed: hasSaved, value: null } : { changed: true, value };
       }
       case 'ai-voice': {
         const value = picker.value();
@@ -631,10 +555,12 @@ function optionRow(option, values) {
       case 'int':
       case 'double': {
         const text = String(input.value || '').trim();
-        if (!text) return { changed: hasSaved, value: null };
+        if (!text) return input.validity.badInput ? { error: 'precisa ser um número.' } : { changed: hasSaved, value: null };
         const number = Number(text.replace(',', '.'));
         if (!Number.isFinite(number)) return { error: 'precisa ser um número.' };
         if (option.type === 'int' && !Number.isInteger(number)) return { error: 'precisa ser um número inteiro.' };
+        if (!missing(option.min) && number < option.min) return { error: `o mínimo é ${option.min}.` };
+        if (!missing(option.max) && number > option.max) return { error: `o máximo é ${option.max}.` };
         return { changed: true, value: number };
       }
       default:
@@ -642,7 +568,19 @@ function optionRow(option, values) {
     }
   }
 
-  return { el, option, change, dispose: picker ? picker.dispose : null };
+  return {
+    el,
+    option,
+    change,
+    reset: toDefault,
+    /** O que está na tela foi gravado: a próxima gravação só leva o que mudar daqui em diante. */
+    saved: () => {
+      hasSaved = change().value !== null;
+      reset = false;
+      touched = false;
+    },
+    dispose: picker ? picker.dispose : null,
+  };
 }
 
 const VOICE_PROFILES = [['masculino', 'Masculino'], ['feminino', 'Feminino'], ['outros', 'Outros']];

@@ -10,7 +10,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("modbridge-proxy-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("modbridge-proxy-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let this = Self(dir);
@@ -19,7 +20,8 @@ impl Folder {
     }
 
     fn copy(&self, from: &Path, name: &str) {
-        std::fs::copy(from, self.0.join(name)).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+        std::fs::copy(from, self.0.join(name))
+            .unwrap_or_else(|e| panic!("{}: {e}", from.display()));
     }
 
     fn with_proxy(name: &str) -> Self {
@@ -36,11 +38,18 @@ impl Folder {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        assert!(out.status.success(), "o jogo não abriu: {:?}\n{text}", out.status);
+        assert!(
+            out.status.success(),
+            "o jogo não abriu: {:?}\n{text}",
+            out.status
+        );
         let log = std::fs::read_to_string(self.0.join("modbridge.log")).unwrap_or_default();
         println!("{text}{log}");
-        let values: HashMap<_, _> =
-            text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let values: HashMap<_, _> = text
+            .lines()
+            .filter_map(|l| l.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         assert_eq!(values["fim"], "ok");
         (values, log)
     }
@@ -58,7 +67,10 @@ impl Drop for Folder {
 
 fn profile_dir() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
-    exe.ancestors().find(|a| a.join("examples").is_dir()).expect("pasta do perfil").to_path_buf()
+    exe.ancestors()
+        .find(|a| a.join("examples").is_dir())
+        .expect("pasta do perfil")
+        .to_path_buf()
 }
 
 /// Programa ou DLL de `examples/`, compilado junto com este teste.
@@ -69,7 +81,10 @@ fn example(name: &str) -> PathBuf {
 /// A proxy compilada por último. O lugar depende da versão do cargo: `deps/` ou `build/mb-proxy/<hash>/out/`.
 fn proxy_dll() -> PathBuf {
     let profile = profile_dir();
-    let hashed = std::fs::read_dir(profile.join("build/mb-proxy")).into_iter().flatten().flatten();
+    let hashed = std::fs::read_dir(profile.join("build/mb-proxy"))
+        .into_iter()
+        .flatten()
+        .flatten();
     hashed
         .map(|d| d.path().join("out"))
         .chain([profile.join("deps"), profile])
@@ -90,7 +105,10 @@ const HID_GUID: &str = "b2551e4d6ff1cf1188cb001111000030";
 
 fn assert_forwards(values: &HashMap<String, String>, folder: &Folder) {
     let hid = values["hid"].to_lowercase();
-    assert!(hid.ends_with("\\hid.dll") && !hid.contains("system32"), "carregou {hid}, não a proxy");
+    assert!(
+        hid.ends_with("\\hid.dll") && !hid.contains("system32"),
+        "carregou {hid}, não a proxy"
+    );
     assert!(folder.0.join("hid.dll").exists());
     assert_eq!(values["guid"], HID_GUID);
     let (same, total) = values["exports"].split_once('/').unwrap();
@@ -122,7 +140,10 @@ fn missing_payload_only_writes_the_reason() {
     let folder = Folder::with_proxy("falta");
     let (values, log) = folder.run(&[]);
     assert_forwards(&values, &folder);
-    assert!(log.contains("segue sem o ModBridge") && log.contains("não está na pasta"), "{log}");
+    assert!(
+        log.contains("segue sem o ModBridge") && log.contains("não está na pasta"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -160,9 +181,15 @@ fn proxies_of_other_mods_are_reported() {
     folder.copy(&proxy_dll(), "userenv.dll");
     // Cópia legítima da Microsoft, como a que vários jogos trazem.
     let root = std::env::var("SystemRoot").unwrap();
-    folder.copy(&Path::new(&root).join("System32/dbghelp.dll"), "dbghelp.dll");
+    folder.copy(
+        &Path::new(&root).join("System32/dbghelp.dll"),
+        "dbghelp.dll",
+    );
     let (_, log) = folder.run(&[]);
-    assert!(!log.contains("aviso"), "nem a homônima nem a da Microsoft são proxies: {log}");
+    assert!(
+        !log.contains("aviso"),
+        "nem a homônima nem a da Microsoft são proxies: {log}"
+    );
 
     // Rodando de uma pasta em que a nossa tem outro nome, a que imita hid.dll aparece no aviso.
     let system32 = Path::new(&root).join("System32");

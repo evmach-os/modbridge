@@ -43,7 +43,9 @@ impl Player for PlayerService {
     ) -> Result<Response<CommandReply>, Status> {
         let req = request.into_inner();
         if !req.forward.is_finite() || !req.strafe.is_finite() {
-            return Err(Status::invalid_argument("forward/strafe devem ser números finitos"));
+            return Err(Status::invalid_argument(
+                "forward/strafe devem ser números finitos",
+            ));
         }
         let session = req.session.clone();
         self.ctx.reply(&session, Op::SetMovement(req)).await

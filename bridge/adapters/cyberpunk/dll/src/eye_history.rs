@@ -6,18 +6,7 @@ use mb_framegen::per_eye::{self, Lens};
 #[cfg(debug_assertions)]
 use std::ffi::c_void;
 
-use crate::both_eyes::Lenses;
-
-/// Só para comparar em testes: a geração de quadros do jogo continua com o VR ligado.
-#[cfg(debug_assertions)]
-static NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn keeps_game_frames() -> bool {
-    #[cfg(debug_assertions)]
-    return NATIVE.load(std::sync::atomic::Ordering::Acquire);
-    #[cfg(not(debug_assertions))]
-    false
-}
+use mb_vr_d3d12::two_eyes::{Lenses, sides};
 
 /// O jogo entrega a imagem sem HUD ao gerador dele: a mesma, ponto a ponto, prova qual das apresentadas é a de verdade.
 ///
@@ -50,12 +39,7 @@ unsafe fn record_clean(
 
 /// Os olhos que o jogo desenha agora. `None` = um só.
 pub fn set(eyes: Option<&Lenses>) {
-    per_eye::set_eyes(eyes.map(|e| {
-        e.map(|(pose, f)| Lens {
-            aside: pose.position.x,
-            tangents: [f.left, f.right, f.up, f.down].map(f32::tan),
-        })
-    }));
+    per_eye::set_eyes(eyes.map(|e| sides(e).map(|(aside, tangents)| Lens { aside, tangents })));
 }
 
 #[cfg(debug_assertions)]
@@ -123,17 +107,15 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             })
         }
         ["ritmo"] => format!(
-            "{:?}\n{:?}, {} chamadas\n{}",
+            "{:?}\n{:?}, {} chamadas\n{}\n{}",
             mb_vr_d3d12::pace::PACE.ratio(),
             mb_vr_d3d12::pace::PACE.take_seen(),
             mb_vr_d3d12::pace::PACE.calls(),
-            mb_framegen::reflex::summary()
+            mb_framegen::reflex::summary(),
+            mb_latency::service::summary()
         ),
-        // Antes de ligar o VR.
-        ["nativo", which] => {
-            NATIVE.store(which == "sim", std::sync::atomic::Ordering::Release);
-            format!("a geração do jogo continua com o VR: {which}")
-        }
+        // Processador, placa e resposta, por quadro.
+        ["tempos"] => mb_framegen::reflex::times::ask(),
         // `vr9 fita IMAGENS TIPOS PASTA`: as próximas apresentadas, com fundo, vetores e, com a geração do jogo, a sem HUD.
         ["fita", count, kinds, ..] => {
             let dir = line.splitn(4, ' ').nth(3).unwrap_or_default();
@@ -167,6 +149,38 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
                 crate::pairing::set_stall(&place, ms);
             });
             crate::pairing::summary()
+        }
+        ["nosso", which] => {
+            crate::wish::own(which == "sim");
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            format!("{} | {}", mb_dlss::service::summary(), per_eye::summary())
+        }
+        // `vr9 espera propria|driver`
+        ["espera", which] => {
+            mb_latency::service::prefer_own(which == "propria");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            mb_latency::service::summary()
+        }
+        // `vr9 resposta on|boost|off|game`
+        ["resposta", which] => {
+            let all = mb_vr_d3d12::config::Latency::ALL;
+            let Some(choice) = all.into_iter().find(|r| r.name() == which) else {
+                return "ERRO vr9 resposta on|boost|off|game".into();
+            };
+            crate::own_latency::configure(choice);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            mb_latency::service::summary()
+        }
+        ["dlss", _] => {
+            let mode = number(1).filter(|n| *n >= 0.0).map(|n| n as u32);
+            let size = mb_framegen::scale::honor(mode.is_some());
+            let asked = mb_cyberpunk_stereo::resolution::ask_dlss(mode);
+            format!("{size:?} {asked:?} {}", mb_framegen::scale::changed())
+        }
+        ["video"] => {
+            let all = mb_cyberpunk_stereo::resolution::options();
+            let line = |(i, v): (usize, &u32)| format!("{:x}={v:x}", i * 4);
+            all.iter().enumerate().map(line).collect::<Vec<_>>().join(" ")
         }
         ["partes"] => crate::pairing::summary(),
         ["alcance", _] => match number(1) {

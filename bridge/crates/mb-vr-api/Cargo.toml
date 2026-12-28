@@ -1,0 +1,16 @@
+[package]
+name = "mb-vr-api"
+description = "ModBridge: o VR de qualquer jogo na API vr.* (CONTRACTS §27)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mb-shim.workspace = true
+mb-vr.workspace = true
+mb-vr-d3d12.workspace = true

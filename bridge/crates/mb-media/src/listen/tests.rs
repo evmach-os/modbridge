@@ -80,7 +80,13 @@ fn sound(kind: &str, seconds: usize, seed: u32) -> Vec<f32> {
                 let t = i as f32 / 16_000.0;
                 let root = [110.0, 146.8, 164.8, 130.8][(i / (beat * 4)) % 4];
                 let mut v = 0.0;
-                for (ratio, gain) in [(1.0, 0.12), (1.26, 0.08), (1.5, 0.08), (2.0, 0.05), (3.0, 0.03)] {
+                for (ratio, gain) in [
+                    (1.0, 0.12),
+                    (1.26, 0.08),
+                    (1.5, 0.08),
+                    (2.0, 0.05),
+                    (3.0, 0.03),
+                ] {
                     v += gain * (TAU * root * ratio * t).sin();
                 }
                 let note = (-((i % (beat / 2)) as f32) / 3_000.0).exp();
@@ -88,7 +94,9 @@ fn sound(kind: &str, seconds: usize, seed: u32) -> Vec<f32> {
                     v += 0.1 / h as f32 * note * (TAU * melody * h as f32 * t).sin();
                 }
                 let hit = i % beat;
-                v += 0.25 * (-(hit as f32) / 900.0).exp() * (TAU * 60.0 * hit as f32 / 16_000.0).sin();
+                v += 0.25
+                    * (-(hit as f32) / 900.0).exp()
+                    * (TAU * 60.0 * hit as f32 / 16_000.0).sin();
                 let snare = (i + beat) % (beat * 2);
                 v += 0.12 * (-(snare as f32) / 700.0).exp() * rng.noise();
                 out[i] = v;
@@ -148,13 +156,17 @@ fn gate(source: ListenSource, sensitivity: SpeechSensitivity) -> GateSettings {
         sensitivity: sensitivity as i32,
         ..Default::default()
     };
-    ListenSettings::from_config(&config).expect("padrões válidos").gate
+    ListenSettings::from_config(&config)
+        .expect("padrões válidos")
+        .gate
 }
 
 fn run(settings: GateSettings, audio: &[f32]) -> Vec<GateEvent> {
     let mut gate = Gate::new(settings);
-    let mut events: Vec<GateEvent> =
-        audio.chunks_exact(FRAME).filter_map(|f| gate.push(f, false)).collect();
+    let mut events: Vec<GateEvent> = audio
+        .chunks_exact(FRAME)
+        .filter_map(|f| gate.push(f, false))
+        .collect();
     events.extend(gate.finish());
     events
 }
@@ -173,11 +185,18 @@ fn segments(events: &[GateEvent]) -> Vec<&Segment> {
 fn speech_becomes_one_segment_with_its_beginning() {
     let speech = samples(SPEECH);
     let audio = padded(&speech, 1_000, 1_500);
-    let events = run(gate(ListenSource::Microphone, SpeechSensitivity::Medium), &audio);
+    let events = run(
+        gate(ListenSource::Microphone, SpeechSensitivity::Medium),
+        &audio,
+    );
     let found = segments(&events);
     assert!(!found.is_empty(), "{events:?}");
     let total: usize = found.iter().map(|s| s.samples.len()).sum();
-    assert!(total as f32 > speech.len() as f32 * 0.8, "{total} de {}", speech.len());
+    assert!(
+        total as f32 > speech.len() as f32 * 0.8,
+        "{total} de {}",
+        speech.len()
+    );
     assert_eq!(found[0].reason, EndReason::Silence);
     assert!(found[0].probability > 0.7);
 }
@@ -188,8 +207,14 @@ fn noise_is_discarded_with_a_reason() {
         for kind in ["teclado", "ventilador", "música", "tiros", "respiração"] {
             let audio = padded(&scaled(&sound(kind, 8, 7), -25.0), 200, 1_500);
             let events = run(gate(source, SpeechSensitivity::Medium), &audio);
-            assert!(segments(&events).is_empty(), "{source:?}: {kind} virou fala");
-            assert!(!events.is_empty(), "{source:?}: {kind} sem registro do descarte");
+            assert!(
+                segments(&events).is_empty(),
+                "{source:?}: {kind} virou fala"
+            );
+            assert!(
+                !events.is_empty(),
+                "{source:?}: {kind} sem registro do descarte"
+            );
         }
     }
 }
@@ -199,10 +224,16 @@ fn speech_ends_even_with_continuous_noise_below() {
     // O ventilador nunca para: o fim precisa vir do silêncio de FALA.
     let speech = padded(&scaled(&samples(SPEECH), -20.0), 1_000, 4_000);
     let fan = scaled(&sound("ventilador", speech.len() / SECOND + 1, 3), -38.0);
-    let events = run(gate(ListenSource::Microphone, SpeechSensitivity::Medium), &mix(&speech, &fan));
+    let events = run(
+        gate(ListenSource::Microphone, SpeechSensitivity::Medium),
+        &mix(&speech, &fan),
+    );
     let found = segments(&events);
     assert!(!found.is_empty());
-    assert!(found.iter().all(|s| s.reason == EndReason::Silence), "não encerrou sozinho");
+    assert!(
+        found.iter().all(|s| s.reason == EndReason::Silence),
+        "não encerrou sozinho"
+    );
 }
 
 #[test]
@@ -210,7 +241,10 @@ fn quiet_room_never_runs_the_detector() {
     let mut gate = Gate::new(gate(ListenSource::Microphone, SpeechSensitivity::High));
     for frame in scaled(&sound("ventilador", 5, 9), -60.0).chunks_exact(FRAME) {
         assert_eq!(gate.push(frame, false), None);
-        assert_eq!((gate.state(), gate.probability()), (GateState::Silence, 0.0));
+        assert_eq!(
+            (gate.state(), gate.probability()),
+            (GateState::Silence, 0.0)
+        );
     }
 }
 
@@ -223,10 +257,16 @@ fn push_to_talk_follows_the_key() {
     let audio = padded(&samples(SPEECH), 500, 500);
     let frames: Vec<&[f32]> = audio.chunks_exact(FRAME).collect();
     let mut g = Gate::new(settings);
-    assert!(frames.iter().all(|f| g.push(f, false).is_none()), "sem a tecla nada é captado");
+    assert!(
+        frames.iter().all(|f| g.push(f, false).is_none()),
+        "sem a tecla nada é captado"
+    );
     let mut g = Gate::new(settings);
-    let events: Vec<_> =
-        frames.iter().enumerate().filter_map(|(i, f)| g.push(f, i + 1 < frames.len())).collect();
+    let events: Vec<_> = frames
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| g.push(f, i + 1 < frames.len()))
+        .collect();
     assert_eq!(segments(&events).len(), 1);
     assert_eq!(segments(&events)[0].reason, EndReason::KeyReleased);
     // apertou e não falou
@@ -274,14 +314,22 @@ impl Input for Counted {
 async fn device_reopens_after_loss_and_is_released_by_mute_and_drop() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/teste-fala/fala-pt.wav");
     let listening = Listening::default();
-    let mut config =
-        ListenConfig { source: ListenSource::Microphone as i32, ..Default::default() };
+    let mut config = ListenConfig {
+        source: ListenSource::Microphone as i32,
+        ..Default::default()
+    };
     let opener: Opener = Box::new(move |_| {
         OPENED.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(Counted(WavInput::open(&path)?, 0)))
     });
-    let mut listener = listening.listen_to(&config, opener, |_| false).expect("abre");
-    assert!(listening.listen_to(&config, Box::new(|_| unreachable!()), |_| false).is_err());
+    let mut listener = listening
+        .listen_to(&config, opener, |_| false)
+        .expect("abre");
+    assert!(
+        listening
+            .listen_to(&config, Box::new(|_| unreachable!()), |_| false)
+            .is_err()
+    );
 
     // Caiu, reabriu e ainda assim ouviu a frase.
     let segment = loop {
@@ -291,7 +339,10 @@ async fn device_reopens_after_loss_and_is_released_by_mute_and_drop() {
         }
     };
     assert!(segment.duration_ms > 1_000);
-    assert_eq!((OPENED.load(Ordering::SeqCst), CLOSED.load(Ordering::SeqCst)), (2, 1));
+    assert_eq!(
+        (OPENED.load(Ordering::SeqCst), CLOSED.load(Ordering::SeqCst)),
+        (2, 1)
+    );
 
     config.muted = true;
     listener.configure(&config).expect("mudo");
@@ -302,7 +353,11 @@ async fn device_reopens_after_loss_and_is_released_by_mute_and_drop() {
             break;
         }
     }
-    assert_eq!(CLOSED.load(Ordering::SeqCst), 2, "o mudo solta o dispositivo");
+    assert_eq!(
+        CLOSED.load(Ordering::SeqCst),
+        2,
+        "o mudo solta o dispositivo"
+    );
 
     config.muted = false;
     listener.configure(&config).expect("volta");
@@ -312,7 +367,10 @@ async fn device_reopens_after_loss_and_is_released_by_mute_and_drop() {
     drop(listener);
     let since = Instant::now();
     while CLOSED.load(Ordering::SeqCst) < 3 {
-        assert!(since.elapsed() < Duration::from_secs(1), "desligar precisa soltar na hora");
+        assert!(
+            since.elapsed() < Duration::from_secs(1),
+            "desligar precisa soltar na hora"
+        );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
@@ -321,7 +379,10 @@ async fn device_reopens_after_loss_and_is_released_by_mute_and_drop() {
 fn key_is_required() {
     let none = ListeningConfig::default();
     assert!(!none.allows(None) && !none.allows(Some("")));
-    let some = ListeningConfig { key: Some("abc".into()), ..Default::default() };
+    let some = ListeningConfig {
+        key: Some("abc".into()),
+        ..Default::default()
+    };
     assert!(some.allows(Some("abc")));
     assert!(!some.allows(Some("abd")) && !some.allows(Some("ab")) && !some.allows(None));
     assert!(!format!("{some:?}").contains("abc"));
@@ -363,12 +424,17 @@ fn medir_deteccao() {
             .collect()
     };
     let at = |speech: &[(PathBuf, Vec<f32>)], db: f32| -> Vec<Vec<f32>> {
-        speech.iter().map(|(_, s)| padded(&scaled(s, db), 1_000, 1_500)).collect()
+        speech
+            .iter()
+            .map(|(_, s)| padded(&scaled(s, db), 1_000, 1_500))
+            .collect()
     };
     for source in [ListenSource::Microphone, ListenSource::Game] {
-        for sensitivity in
-            [SpeechSensitivity::Low, SpeechSensitivity::Medium, SpeechSensitivity::High]
-        {
+        for sensitivity in [
+            SpeechSensitivity::Low,
+            SpeechSensitivity::Medium,
+            SpeechSensitivity::High,
+        ] {
             let settings = gate(source, sensitivity);
             println!("== {source:?} {sensitivity:?} ({:?})", settings.thresholds);
             // Ouvidas = virou trecho; captado = quanto da frase entrou (as bordas de 1 s e 1,5 s fora).
@@ -380,7 +446,11 @@ fn medir_deteccao() {
                     let length = audio.len() - 2_500 * 16;
                     hits += usize::from(!found.is_empty());
                     pieces += found.len();
-                    captured += found.iter().map(|s| s.samples.len()).sum::<usize>().min(length);
+                    captured += found
+                        .iter()
+                        .map(|s| s.samples.len())
+                        .sum::<usize>()
+                        .min(length);
                     spoken += length;
                 }
                 println!(
@@ -394,8 +464,16 @@ fn medir_deteccao() {
             heard("fala baixa (-40 dBFS)", &at(&human, -40.0));
             heard("fala baixa (-48 dBFS)", &at(&human, -48.0));
             heard("fala curta", &at(&short, -23.0));
-            for (kind, snr) in [("teclado", 5.0), ("ventilador", 5.0), ("tiros", 5.0), ("música", 10.0)] {
-                heard(&format!("fala + {kind} ({snr} dB)"), &over(&human, kind, snr));
+            for (kind, snr) in [
+                ("teclado", 5.0),
+                ("ventilador", 5.0),
+                ("tiros", 5.0),
+                ("música", 10.0),
+            ] {
+                heard(
+                    &format!("fala + {kind} ({snr} dB)"),
+                    &over(&human, kind, snr),
+                );
             }
             heard("fala + música (0 dB)", &over(&human, "música", 0.0));
             heard("fala + música (-5 dB)", &over(&human, "música", -5.0));
@@ -414,6 +492,12 @@ fn medir_deteccao() {
     let audio = &human[0].1;
     let mut vad = vad::Vad::new();
     let started = Instant::now();
-    let frames = audio.chunks_exact(FRAME).map(|f| vad.probability(f)).count();
-    println!("detector: {:.3} ms por janela de 32 ms", started.elapsed().as_secs_f64() * 1e3 / frames as f64);
+    let frames = audio
+        .chunks_exact(FRAME)
+        .map(|f| vad.probability(f))
+        .count();
+    println!(
+        "detector: {:.3} ms por janela de 32 ms",
+        started.elapsed().as_secs_f64() * 1e3 / frames as f64
+    );
 }

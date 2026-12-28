@@ -180,6 +180,20 @@ impl EyesSlot {
         }));
     }
 
+    /// Espera o headset dizer onde estão os olhos.
+    pub fn wait(&self, limit: Duration) -> Result<Eyes, String> {
+        let start = Instant::now();
+        loop {
+            if let Some(eyes) = self.read() {
+                return Ok(eyes);
+            }
+            if start.elapsed() > limit {
+                return Err("o headset não disse onde estão os olhos".into());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Os olhos, se forem recentes. Não espera nem aloca.
     pub fn read(&self) -> Option<Eyes> {
         let v = self.0.read_within(HOLD)?;

@@ -7,7 +7,8 @@ import { basename, dirname, errorMessage, extname, samePath, debounce } from './
 import * as editor from './editor.js';
 import * as dialogs from './dialogs.js';
 import * as panels from './panels.js';
-import { openAiDialog } from './ai.js';
+import { showEditor } from './pages.js';
+import { askReplacement } from './state-transfer.js';
 import * as natives from './natives.js';
 
 function setProject(info) {
@@ -112,7 +113,9 @@ export async function newProject() {
   const options = await dialogs.newProjectDialog();
   if (!options) return;
   const ok = await switchProject(() => rpc.request('project/create', options), 'O projeto atual será fechado.');
-  if (ok) dialogs.toast(`Projeto "${options.name}" criado.`, 'success');
+  if (!ok) return;
+  showEditor();
+  dialogs.toast(`Projeto "${options.name}" criado.`, 'success');
 }
 
 export async function openProjectDialog() {
@@ -128,7 +131,7 @@ export async function openProjectDialog() {
     return;
   }
 
-  if (folder) await openProject(folder);
+  if (folder && await openProject(folder)) showEditor();
 }
 
 export async function openProject(directory, { silent = false } = {}) {
@@ -183,20 +186,31 @@ export async function refreshProject() {
 
 // ---------------------------------------------------------------- exemplos
 
-export async function openExamples() {
-  // Atalho dos exemplos que precisam da IA local: "IA e modelos" abre por cima da galeria (que atualiza sozinha).
-  const choice = await dialogs.examplesDialog({ openAi: () => openAiDialog() });
-  if (!choice) return;
-  const { id, mode } = choice;
-  if (mode === 'replace') {
-    await replaceProject('examples/replace', id, id);
-    return;
+/** Abre um exemplo: uma cópia numa pasta nova ou, com um projeto aberto, no lugar dele. O original nunca muda. */
+export async function useExample(id, name) {
+  const p = state.project;
+  if (p) {
+    const where = await dialogs.choiceDialog({
+      title: `Abrir uma cópia de "${name}"`,
+      message: 'Onde a cópia deve ficar?',
+      detail: `Numa pasta nova, "${p.name}" continua como está. No lugar dele, o projeto de hoje fica guardado inteiro numa pasta ao lado.`,
+      buttons: [
+        { label: 'Numa pasta nova', value: 'copy', primary: true },
+        { label: 'No lugar do atual', value: 'replace' },
+        { label: 'Cancelar', value: null },
+      ],
+    });
+    if (!where) return;
+    if (where === 'replace') {
+      if (await replaceProject('examples/replace', id, name)) showEditor();
+      return;
+    }
   }
 
   let target;
   try {
     target = await rpc.request('dialog/pickFolder', {
-      title: `Onde salvar a cópia do exemplo "${id}"?`,
+      title: `Onde salvar a cópia de "${name}"?`,
       initialDirectory: (state.settings.recentProjects || [])[0] ? dirname(state.settings.recentProjects[0]) : null,
     });
   } catch (error) {
@@ -209,6 +223,7 @@ export async function openExamples() {
     () => rpc.request('examples/copy', { id, targetDirectory: target }),
     'O projeto atual será fechado para abrir a cópia do exemplo.');
   if (ok && state.project) {
+    showEditor();
     dialogs.toast(`Cópia do exemplo aberta em ${state.project.directory}`, 'success', 5000);
   }
 }
@@ -220,20 +235,19 @@ export async function openExamples() {
 export async function replaceProject(method, id, title) {
   const p = state.project;
   if (!p) return false;
-  const choice = await dialogs.choiceDialog({
-    title: 'Substituir o projeto atual?',
-    message: `O conteúdo de "${p.name}" será trocado por "${title}".`,
-    detail: `Antes, o Studio guarda o projeto inteiro (código e memória) numa pasta ao lado de ${p.directory}, com a data no nome. Para voltar, é só abrir essa pasta.`,
-    buttons: [
-      { label: 'Substituir', value: 'yes', primary: true, danger: true },
-      { label: 'Cancelar', value: null },
-    ],
-  });
-  if (choice !== 'yes') return false;
+  let take;
+  try {
+    take = await askReplacement(p.name, title, await rpc.request('state/summary'));
+  } catch (error) {
+    await dialogs.errorDialog('Substituir o projeto', errorMessage(error));
+    return false;
+  }
+
+  if (!take) return false;
   if (!(await editor.confirmDiscardAll('O projeto será substituído.'))) return false;
   let result;
   try {
-    result = await rpc.request(method, { id });
+    result = await rpc.request(method, { id, ...take });
   } catch (error) {
     await dialogs.errorDialog('Substituir o projeto', errorMessage(error));
     await refreshProject();
@@ -243,7 +257,7 @@ export async function replaceProject(method, id, title) {
   editor.closeAllTabs({ skipDocClose: true });
   await applyProject(result.project);
   const memory = result.stateBrought
-    ? ' A memória veio junto.'
+    ? ' O que você escolheu veio junto.'
     : result.stateLeftBehind ? ' A memória antiga ficou só na cópia.' : '';
   dialogs.toast(`"${p.name}" agora é "${title}".${memory} O anterior está em ${result.backupDirectory}`, 'success', 12000);
   return true;

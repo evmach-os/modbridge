@@ -53,6 +53,17 @@ pub(crate) fn turn_step() -> f32 {
     f32::from_bits(TURN_STEP.load(Relaxed))
 }
 
+/// Andar para onde a mão do analógico aponta; senão, para onde a pessoa olha. Vale na hora.
+static WALK_BY_HAND: AtomicBool = AtomicBool::new(false);
+
+pub fn set_walk_by_hand(on: bool) {
+    WALK_BY_HAND.store(on, Relaxed);
+}
+
+pub(crate) fn walk_by_hand() -> bool {
+    WALK_BY_HAND.load(Relaxed)
+}
+
 pub(crate) fn turn(steps: i32) {
     TURNS.fetch_add(steps, Relaxed);
 }

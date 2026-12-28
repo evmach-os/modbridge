@@ -4,10 +4,12 @@
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use mb_cyberpunk_call::{Arg, Inside, run, script, turn_on};
 use mb_cyberpunk_rtti::names::cname;
+use mb_cyberpunk_rtti::session::ActionSource;
 use mb_loader::filelog::FileLog;
 
 const LOOK: Duration = Duration::from_millis(200);
@@ -26,7 +28,7 @@ fn shortcut(letter: &str) -> Result<String, String> {
         "f8" => Recenter,
         _ => return Err("atalho t, v, d, g, o, p ou f8".into()),
     };
-    let vr = crate::vr_api::VR.get().ok_or("o VR não começou")?;
+    let vr = crate::VR.get().ok_or("o VR não começou")?;
     vr.command(command);
     Ok(format!("pedido; antes: {:?}", vr.status()))
 }
@@ -79,8 +81,8 @@ fn block_saving(inside: &Inside) -> Result<bool, String> {
     if inside.player().is_none() {
         return Ok(false);
     }
-    let blocked = || crate::enter::reasons(inside).map(|r| r.iter().any(|r| r == "Script"));
-    let mut before = crate::enter::reasons(inside)?;
+    let blocked = || crate::save::reasons(inside).map(|r| r.iter().any(|r| r == "Script"));
+    let mut before = crate::save::reasons(inside)?;
     if before.iter().any(|r| r == "Script") {
         return Ok(true);
     }
@@ -104,6 +106,49 @@ fn block_saving(inside: &Inside) -> Result<bool, String> {
     }
 }
 
+/// `pedido {"spawn_companion":{"name":"Ana"}}` = o mesmo que um script pediria pelo bridge.
+fn order(json: &str) -> Result<String, String> {
+    use mb_shim::json::{from_json, to_json};
+    let command: mb_shim::v1::Command = from_json(json, "Command")?;
+    let source = ACTIONS.get().ok_or("as ações não começaram")?;
+    let result = source.execute(&command).ok_or("isto não é uma ação")?;
+    Ok(to_json(&result))
+}
+
+/// As ações da sessão, para `pedido`.
+pub static ACTIONS: OnceLock<Arc<dyn ActionSource>> = OnceLock::new();
+
+/// Quem está em volta: registro, aparência, distância e atitude.
+fn people(inside: &Inside) -> Result<String, String> {
+    let me = inside.player().ok_or("sem jogador")?;
+    let at = inside.call(me, "GetWorldPosition", &[])?.value()?.floats();
+    let at = [at[0], at[1], at[2]].map(f64::from);
+    inside.game().scan();
+    let mut out = String::new();
+    for e in inside.game().npcs(at, 0, 60.0, 64) {
+        let found = inside.call_static("ScriptGameInstance", "FindEntityByID", &[Arg::Id(e.id)])?;
+        let held = found.value()?;
+        let Some(body) = held.object() else { continue };
+        let ask = |name: &str| inside.call(body, name, &[]).and_then(|r| r.value());
+        let look = ask("GetCurrentAppearanceName").and_then(|n| {
+            let text = inside.call_global("NameToString", &[Arg::Id(n.id())])?;
+            Ok(text.value()?.text().unwrap_or_default())
+        });
+        let yes = |name: &str| ask(name).is_ok_and(|v| v.is_true());
+        let _ = writeln!(
+            out,
+            "{:#018x} registro={:#x} {:.0} m aparencia={} hostil={} estado={}",
+            e.id,
+            e.record,
+            mb_cyberpunk_rtti::space::distance(at, e.position),
+            look.unwrap_or_default(),
+            yes("IsHostile"),
+            ask("GetHighLevelStateFromBlackboard").map_or(-1, |v| v.int()),
+        );
+    }
+    Ok(out)
+}
+
 /// Olha o arquivo até o jogo fechar. O gancho só entra na primeira vez que ele aparece.
 pub fn start(log: &FileLog, dir: &Path) {
     let (log, dir) = (log.clone(), dir.to_path_buf());
@@ -124,6 +169,21 @@ pub fn start(log: &FileLog, dir: &Path) {
                 let answer = shortcut(letter).unwrap_or_else(|e| format!("ERRO {e}"));
                 log.line(format!("console: {}: {answer}", text.trim()));
                 let _ = std::fs::write(dir.join("respostas.txt"), answer + "\n");
+                continue;
+            }
+            if text.trim_start().starts_with("pedido ") {
+                let asked = text
+                    .lines()
+                    .filter_map(|l| l.trim().strip_prefix("pedido "));
+                let answers: Vec<_> = asked
+                    .map(|a| order(a).unwrap_or_else(|e| format!("ERRO {e}")))
+                    .collect();
+                log.line(format!(
+                    "console: {} -> {}",
+                    text.trim(),
+                    answers.join(" | ")
+                ));
+                let _ = std::fs::write(dir.join("respostas.txt"), answers.join("\n") + "\n");
                 continue;
             }
             if let Some(rest) = text.trim().strip_prefix("vr9 ") {
@@ -165,6 +225,7 @@ pub fn start(log: &FileLog, dir: &Path) {
                     // As telas em volta e onde os dedos estão nelas.
                     "telas" => Ok(mb_cyberpunk_touch::world::describe(inside)),
                     // O que as mãos poderiam pegar.
+                    "gente" => people(inside),
                     "maos" => mb_cyberpunk_reach::world::describe(inside),
                     // O pulso pedido pelo controle, o desenhado e a ponta do indicador.
                     "braços" => Ok(format!("{:?}", mb_cyberpunk_hands::reaches())),
@@ -180,6 +241,12 @@ pub fn start(log: &FileLog, dir: &Path) {
                         let ours = owned.ends_with("nosso");
                         mb_cyberpunk_hands::arm_hook::TORSO.store(ours, SeqCst);
                         Ok(format!("tronco nosso: {ours}"))
+                    }
+                    // Com arma, a postura de mãos vazias ou a da animação do jogo.
+                    "postura nossa" | "postura do jogo" => {
+                        let ours = owned.ends_with("nossa");
+                        mb_cyberpunk_hands::arm_hook::STANCE.store(ours, SeqCst);
+                        Ok(format!("postura nossa: {ours}"))
                     }
                     line => match (line.strip_prefix("aparelhos"), line.strip_prefix("luneta")) {
                         (Some(part), _) => mb_cyberpunk_touch::world::devices(inside, part.trim()),

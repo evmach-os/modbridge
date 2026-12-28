@@ -140,7 +140,8 @@ public sealed class PartnerBrain : ModScript
 
     public override async Task OnTick(ScriptContext ctx)
     {
-        if (!ctx.Time.Every("pensar", ThinkEvery))
+        var ordered = Partner.TakeOrder(); // ordem do dono: agora, não na próxima rodada
+        if (!ctx.Time.Every("pensar", ThinkEvery) && !ordered)
         {
             return;
         }
@@ -243,6 +244,11 @@ public sealed class PartnerBrain : ModScript
         // queda)? Não manda NADA — toda ordem voltaria UNAVAILABLE. Quando ele soltar, entra de novo no modo e retoma.
         if (PartnerControl.Sync(ctx, companion))
         {
+            if (await CyberpunkScenes.LeaveAsync(ctx, id, ct))
+            {
+                return;
+            }
+
             ctx.Actions.Cancel(Partner.CollectAction);
             ctx.Actions.Cancel(Partner.DefendAction);
             ctx.Actions.Cancel(Partner.GoToAction);
@@ -549,7 +555,7 @@ public sealed class PartnerBrain : ModScript
     private static async Task<EntityState?> FindThreatAsync(ScriptContext ctx, EntityState companion, EntityState owner, CancellationToken ct)
     {
         var caps = ctx.Session.Capabilities;
-        if (!caps.Has(CapabilityNames.NpcQuery) || owner.Position is null)
+        if (!caps.Has(CapabilityNames.NpcQuery) || owner.Position is null || !CyberpunkScenes.Fights(ctx))
         {
             return null;
         }

@@ -1,0 +1,52 @@
+using ModBridge.Studio.Services;
+using ModBridge.Studio.Settings;
+using Xunit;
+
+namespace ModBridge.Studio.Tests;
+
+/// <summary>Os dois modos (argumentos do atalho) e o mod de cada jogo.</summary>
+public sealed class StudioModeTests
+{
+    [Theory]
+    [InlineData("--jogar", "jogar")]
+    [InlineData("--studio", "studio")]
+    [InlineData("--STUDIO", "studio")]
+    [InlineData("--tray", null)]
+    public void Atalho_diz_o_modo(string argument, string? mode) => Assert.Equal(mode, StartupOptions.Parse([argument]).Mode);
+
+    [Fact]
+    public void Abrir_projeto_e_sempre_no_Studio() =>
+        Assert.Equal(StudioMode.Studio, StartupOptions.Parse(["--jogar", "--project", Path.GetTempPath()]).Mode);
+
+    [Fact]
+    public void Atalho_do_jogo_passa_inteiro_para_a_instancia_aberta()
+    {
+        var parsed = StartupOptions.Parse(["--play", "cyberpunk", "--jogar"]);
+        Assert.Equal("cyberpunk", parsed.Play);
+        Assert.Equal(parsed, StartupOptions.Parse(parsed.ToArgs()));
+    }
+
+    private static string Folder(string name) => Path.Combine(Path.GetTempPath(), "mods-teste", name);
+
+    private static StudioSettings Settings() => new()
+    {
+        ActiveProject = Folder("geral"),
+        GameMods = { ["cyberpunk"] = Folder("rua"), ["skyrim"] = "" },
+    };
+
+    [Fact]
+    public void Cada_jogo_usa_o_mod_escolhido_e_sem_escolha_o_ativo()
+    {
+        Assert.Equal(Folder("rua"), GameMods.For(Settings(), "Cyberpunk"));
+        Assert.Null(GameMods.For(Settings(), "skyrim"));
+        Assert.Equal(Folder("geral"), GameMods.For(Settings(), "minecraft"));
+    }
+
+    [Fact]
+    public void Com_dois_jogos_abertos_o_que_ja_roda_continua()
+    {
+        Assert.Equal(Folder("rua"), GameMods.Wanted(Settings(), ["minecraft", "cyberpunk"], "cyberpunk"));
+        Assert.Equal(Folder("geral"), GameMods.Wanted(Settings(), ["minecraft", "cyberpunk"], "minecraft"));
+        Assert.Equal(Folder("geral"), GameMods.Wanted(Settings(), [], null));
+    }
+}

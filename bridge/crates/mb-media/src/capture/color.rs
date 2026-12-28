@@ -68,7 +68,9 @@ pub(crate) fn bgra_to_nv12(src: &[u8], w: u32, h: u32, stride: usize, out: &mut 
         for cx in 0..w / 2 {
             let a = cx * 8;
             let b = a + 4;
-            let sum = |c: usize| r0[a + c] as i32 + r0[b + c] as i32 + r1[a + c] as i32 + r1[b + c] as i32;
+            let sum = |c: usize| {
+                r0[a + c] as i32 + r0[b + c] as i32 + r1[a + c] as i32 + r1[b + c] as i32
+            };
             let (bb, gg, rr) = ((sum(0) + 2) >> 2, (sum(1) + 2) >> 2, (sum(2) + 2) >> 2);
             let u = 128 + ((-26 * rr - 87 * gg + 113 * bb + 128) >> 8);
             let v = 128 + ((112 * rr - 102 * gg - 10 * bb + 128) >> 8);
@@ -96,13 +98,17 @@ mod tests {
         let mut out = Vec::new();
         for (bgra, y, u, v) in [
             ([255u8, 255, 255, 255], 235u8, 128u8, 128u8), // branco
-            ([0, 0, 0, 255], 16, 128, 128),                 // preto
-            ([0, 0, 255, 255], 63, 102, 240),               // vermelho
+            ([0, 0, 0, 255], 16, 128, 128),                // preto
+            ([0, 0, 255, 255], 63, 102, 240),              // vermelho
         ] {
             let src = solid(4, 2, bgra);
             assert!(bgra_to_nv12(&src, 4, 2, 16, &mut out));
             assert_eq!(out.len(), 4 * 2 + 4);
-            assert!(out[..8].iter().all(|&p| p == y), "Y de {bgra:?}: {:?}", &out[..8]);
+            assert!(
+                out[..8].iter().all(|&p| p == y),
+                "Y de {bgra:?}: {:?}",
+                &out[..8]
+            );
             assert_eq!(&out[8..], &[u, v, u, v], "UV de {bgra:?}");
         }
     }
@@ -125,7 +131,9 @@ mod tests {
 
     #[test]
     fn bgr_drops_alpha() {
-        let src = [1u8, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, 7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9];
+        let src = [
+            1u8, 2, 3, 0, 4, 5, 6, 0, 9, 9, 9, 9, 7, 8, 9, 0, 10, 11, 12, 0, 9, 9, 9, 9,
+        ];
         let mut out = Vec::new();
         assert!(bgra_to_bgr(&src, 2, 2, 12, &mut out));
         assert_eq!(out, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);

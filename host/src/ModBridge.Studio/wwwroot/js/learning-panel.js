@@ -225,7 +225,7 @@ function projectRunning() {
   const run = state.run || {};
   if (run.state === 'running' && (!run.projectDirectory || samePath(run.projectDirectory, p.directory))) return true;
   const rt = state.runtime;
-  return !!rt && rt.agentState === 'running' && (!rt.activeProject || samePath(rt.activeProject, p.directory));
+  return !!rt && rt.agentState === 'running' && samePath(rt.agentProject || rt.activeProject, p.directory);
 }
 
 function resetReflexData() {

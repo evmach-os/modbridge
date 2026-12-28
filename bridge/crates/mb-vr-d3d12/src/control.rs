@@ -24,10 +24,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, KeysConfig, Mode, StereoMode, VrConfig, has_main_eye, with_main_eye,
+    ComfortConfig, Dlss, KeysConfig, Latency, Mode, StereoMode, VrConfig, Walk, has_main_eye,
+    with_main_eye, with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
 use crate::pace::{Choice, PACE};
+use crate::panel::{self, Offer};
 use crate::scope::ImageScope;
 use crate::session::{self, Shared};
 use crate::stereo::{ImageDepth, ImageOverlay, ImageShot, OnStereo, StereoLocked};
@@ -44,10 +46,14 @@ const WINDOW_POLL: Duration = Duration::from_millis(50);
 /// Sem nenhuma tecla por este tempo, o teste do olho principal termina sem escolha.
 const TRIAL: Duration = Duration::from_secs(90);
 
-/// Avisa o jogo das preferências de conforto.
 /// Mostra uma frase curta na tela do jogo.
 pub type Notice = Arc<dyn Fn(&str) + Send + Sync>;
+/// Avisa o jogo das preferências de conforto.
 pub type OnComfort = Arc<dyn Fn(ComfortConfig) + Send + Sync>;
+/// Avisa o jogo do que o arquivo diz.
+pub type OnConfig = Arc<dyn Fn(&VrConfig) + Send + Sync>;
+/// A pessoa já está dentro da partida?
+pub type InWorld = Arc<dyn Fn() -> bool + Send + Sync>;
 
 pub struct Options {
     /// O `vr.toml`. Pode não existir: VR desligado.
@@ -81,6 +87,13 @@ pub struct Options {
     pub stereo_locked: StereoLocked,
     /// Recebe `[comfort]` quando ele muda. Roda na thread de controle.
     pub on_comfort: OnComfort,
+    /// Recebe o arquivo na primeira leitura e a cada mudança. Roda na thread de controle.
+    pub on_config: OnConfig,
+    /// Para `start.menu = "monitor"`: enquanto for `false`, o VR pedido pelo arquivo espera. Roda na thread de controle.
+    pub in_world: InWorld,
+    /// O jogo terminou de abrir? Enquanto for `false`, o VR pedido pelo arquivo espera: um runtime de verdade aberto junto com o
+    /// jogo pode derrubá-lo. Roda na thread de controle.
+    pub ready: InWorld,
     /// Mostra na tela o que um atalho mudou. Roda na thread de controle: não pode esperar. Falhar não muda o atalho.
     pub notice: Notice,
     /// Onde o jogo põe a pessoa parada, para a vinheta de conforto. Roda na thread de VR: rápido e sem espera.
@@ -89,6 +102,14 @@ pub struct Options {
     pub image_scope: ImageScope,
     /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
     pub more_frames: MoreFrames,
+    /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
+    pub dlss: bool,
+    /// Alguém chama a baixa latência do mod a cada quadro do jogo, conforme [`VrConfig::latency`].
+    pub latency: bool,
+    /// O jogo tem a dele, como o Reflex da NVIDIA, e quem usa segue [`Latency::Game`].
+    pub game_latency: bool,
+    /// O jogo tem geração de quadros própria, e quem usa segue [`Choice::Game`].
+    pub game_frames: bool,
     /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
     pub default_stereo: StereoMode,
     /// Escutar o teclado.
@@ -116,10 +137,17 @@ impl Options {
             on_stereo: Arc::new(|mode| mode == StereoMode::Mono),
             stereo_locked: Arc::new(|_| false),
             on_comfort: Arc::new(|_| {}),
+            on_config: Arc::new(|_| {}),
+            in_world: Arc::new(|| true),
+            ready: Arc::new(|| true),
             notice: Arc::new(|_| {}),
             ground: Arc::new(|| None),
             image_scope: Arc::new(|_| None),
             more_frames: Arc::new(|| false),
+            dlss: false,
+            latency: false,
+            game_latency: false,
+            game_frames: false,
             default_stereo: StereoMode::Mono,
             hotkeys: true,
             sounds: true,
@@ -133,6 +161,7 @@ pub struct Vr {
     status: Arc<Mutex<Status>>,
     thread: Option<JoinHandle<()>>,
     commands: Sender<Command>,
+    offer: Arc<Mutex<Option<Offer>>>,
     hotkeys: Option<Hotkeys>,
 }
 
@@ -142,12 +171,14 @@ pub fn start(options: Options) -> std::io::Result<Vr> {
     let status = Arc::new(Mutex::new(Status::Off));
     let (commands, inbox) = channel();
     let keys = Arc::new(Mutex::new(KeysConfig::default()));
+    let offer = Arc::new(Mutex::new(None));
     let hotkeys = options.hotkeys;
     let thread = {
         let (stop, status, keys) = (stop.clone(), status.clone(), keys.clone());
+        let panel = (commands.clone(), offer.clone());
         std::thread::Builder::new()
             .name("modbridge-vr-controle".into())
-            .spawn(move || Control::new(options, status, inbox, keys).run(&stop))?
+            .spawn(move || Control::new(options, status, inbox, keys, panel).run(&stop))?
     };
     let hotkeys = if hotkeys {
         let (commands, control) = (commands.clone(), thread.thread().clone());
@@ -165,6 +196,7 @@ pub fn start(options: Options) -> std::io::Result<Vr> {
         status,
         thread: Some(thread),
         commands,
+        offer,
         hotkeys,
     })
 }
@@ -176,6 +208,11 @@ impl Vr {
         if let Some(t) = &self.thread {
             t.thread().unpark();
         }
+    }
+
+    /// Mostra uma pergunta no headset, no lugar da que houver. `None` tira. Sem ninguém vendo, ela espera.
+    pub fn offer(&self, offer: Option<Offer>) {
+        *self.offer.lock().unwrap_or_else(PoisonError::into_inner) = offer;
     }
 
     pub fn status(&self) -> Status {
@@ -249,8 +286,14 @@ struct Control {
     chosen: Option<StereoMode>,
     /// Já avisou que o modo pedido está desligado por segurança.
     warned_lock: bool,
-    /// Idem, a proporção de quadros gerados.
-    frames: Option<Choice>,
+    /// O que o painel do headset usa: por onde pede, e a pergunta à vista.
+    panel: (Sender<Command>, Arc<Mutex<Option<Offer>>>),
+    /// A pessoa já entrou na partida, ou pediu o VR sem esperar por ela.
+    entered: bool,
+    /// O aviso de que espera o jogo abrir já foi para o log.
+    said_wait: bool,
+    /// O arquivo já foi lido uma vez.
+    read: bool,
 }
 
 /// O nome que quem joga vê.
@@ -268,6 +311,7 @@ impl Control {
         status: Arc<Mutex<Status>>,
         inbox: Receiver<Command>,
         keys: Arc<Mutex<KeysConfig>>,
+        panel: (Sender<Command>, Arc<Mutex<Option<Offer>>>),
     ) -> Self {
         Self {
             options,
@@ -291,7 +335,10 @@ impl Control {
             trial: None,
             chosen: None,
             warned_lock: false,
-            frames: None,
+            panel,
+            entered: false,
+            said_wait: false,
+            read: false,
         }
     }
 
@@ -344,14 +391,27 @@ impl Control {
         if self.wanted == Active::Off {
             self.blocked = false;
             self.turn_off();
-        } else if self.session.is_none() && !self.blocked && self.gone.is_none() {
+        } else if self.session.is_none() && !self.blocked && self.gone.is_none() && self.may_start()
+        {
             self.turn_on();
         }
         self.tell();
         self.tell_missing();
     }
 
-    /// Um atalho. O mesmo de novo desliga; depois de uma falha, tenta outra vez.
+    /// O headset espera o jogo abrir e, com `start.menu = "monitor"`, a pessoa entrar na partida.
+    fn may_start(&mut self) -> bool {
+        if !self.entered && (self.options.ready)() {
+            self.entered = !self.config.start.only_world || (self.options.in_world)();
+        } else if !self.entered && !std::mem::replace(&mut self.said_wait, true) {
+            self.options
+                .log
+                .line("esperando o jogo abrir para procurar o headset");
+        }
+        self.entered
+    }
+
+    /// Um atalho, ou uma linha do painel. O mesmo de novo desliga; depois de uma falha, tenta outra vez.
     fn obey(&mut self, command: Command) {
         let target = match command {
             Command::Recenter => {
@@ -360,14 +420,47 @@ impl Control {
                 }
                 return;
             }
+            Command::Settle => {
+                if let Some(s) = &self.session {
+                    s.shared.settle.store(true, Release);
+                }
+                return;
+            }
+            Command::TurnStep
+            | Command::Walk
+            | Command::Hud
+            | Command::Vignette
+            | Command::Posture => {
+                return self.other_comfort(command);
+            }
+            Command::Enter | Command::Leave => {
+                let to = if command == Command::Enter {
+                    Active::Vr
+                } else {
+                    Active::Off
+                };
+                self.blocked = false;
+                if self.wanted == to {
+                    return;
+                }
+                // Daqui em diante é o caminho do atalho.
+                if to == Active::Off {
+                    self.wanted = Active::Vr;
+                }
+                Active::Vr
+            }
             Command::Stereo => return self.other_stereo(),
             Command::Frames => return self.other_frames(),
+            Command::Dlss => return self.other_dlss(),
+            Command::DlssFrom => return self.whose_dlss(),
+            Command::Latency => return self.other_latency(),
             Command::Eye => return self.compare(),
             Command::PickEye => return self.pick(),
             Command::Screen => Active::Screen,
             Command::Vr => Active::Vr,
         };
         self.announce = true;
+        self.entered = true;
         let retry = std::mem::take(&mut self.blocked);
         self.wanted = if self.wanted == target && !retry {
             Active::Off
@@ -439,24 +532,61 @@ impl Control {
         self.sound(if worked { MB_OK } else { MB_ICONHAND });
     }
 
-    /// A próxima proporção de quadros gerados, com o VR ligado e a geração escolhida no jogo.
+    /// A próxima proporção de quadros gerados.
     fn other_frames(&mut self) {
-        if self.told != Active::Vr || !(self.options.more_frames)() {
-            self.options
-                .log
-                .line("o atalho dos quadros gerados só vale com o VR ligado e a geração de quadros ligada no jogo");
+        let mut next = self.config.frames.next();
+        if next == Choice::Game && !self.options.game_frames {
+            next = next.next();
+        }
+        self.config.frames = next;
+        self.keep("frames", "ratio", next.name());
+        (self.options.notice)(&in_words(next));
+        self.unproven = matches!(next, Choice::Fixed(_)).then_some(next);
+        self.sound(MB_OK);
+    }
+
+    fn other_dlss(&mut self) {
+        if !self.options.dlss {
             return self.sound(MB_ICONHAND);
         }
-        let next = self.frames.unwrap_or(self.config.frames).next();
-        self.frames = Some(next);
-        self.share_config();
-        self.options.log.line(format!(
-            "quadros gerados para cada tantos do jogo: {}",
-            next.name()
-        ));
-        (self.options.notice)(&in_words(next));
-        self.unproven = Some(next);
+        self.config.dlss = Dlss::next(self.config.dlss);
+        let name = self.config.dlss.map_or("game", Dlss::name);
+        self.keep("dlss", "mode", name);
         self.sound(MB_OK);
+    }
+
+    fn whose_dlss(&mut self) {
+        if !self.options.dlss {
+            return self.sound(MB_ICONHAND);
+        }
+        self.config.own_dlss = !self.config.own_dlss;
+        let name = if self.config.own_dlss { "mod" } else { "game" };
+        self.keep("dlss", "from", name);
+        self.sound(MB_OK);
+    }
+
+    fn other_latency(&mut self) {
+        if !self.options.latency {
+            return self.sound(MB_ICONHAND);
+        }
+        let mut next = self.config.latency.next();
+        if next == Latency::Game && !self.options.game_latency {
+            next = next.next();
+        }
+        self.config.latency = next;
+        self.keep("latency", "mode", next.name());
+        self.sound(MB_OK);
+    }
+
+    /// Faz valer o que já está em `config`, e o grava.
+    fn keep(&mut self, section: &str, key: &str, name: &str) {
+        self.share_config();
+        (self.options.on_config)(&self.config);
+        let saved = self.rewrite(|text| with_value(text, section, key, &format!("\"{name}\"")));
+        self.options.log.line(match saved {
+            Ok(()) => format!("{section}: {name}"),
+            Err(e) => format!("{section}: {name}, mas não gravei no vr.toml: {e}"),
+        });
     }
 
     /// Uns segundos depois da escolha já se sabe se o jogo dá conta.
@@ -475,6 +605,45 @@ impl Control {
             (self.options.notice)(&text);
             self.options.log.line(text);
         }
+    }
+
+    /// O próximo valor de uma escolha de conforto, que fica no `vr.toml`.
+    fn other_comfort(&mut self, command: Command) {
+        let c = &mut self.config.comfort;
+        let (name, value) = match command {
+            Command::TurnStep => {
+                c.turn_step = panel::next(&panel::TURNS, c.turn_step);
+                ("turn_step", c.turn_step.to_string())
+            }
+            Command::Walk => {
+                c.walk = match c.walk {
+                    Walk::Head => Walk::Hand,
+                    Walk::Hand => Walk::Head,
+                };
+                ("walk", format!("\"{}\"", c.walk.name()))
+            }
+            Command::Hud => {
+                c.hud_on_wrist = !c.hud_on_wrist;
+                let place = if c.hud_on_wrist { "wrist" } else { "screen" };
+                ("hud", format!("\"{place}\""))
+            }
+            Command::Vignette => {
+                c.vignette = panel::next(&panel::VIGNETTES, c.vignette);
+                ("vignette", format!("{:.1}", c.vignette))
+            }
+            _ => {
+                c.seated = !c.seated;
+                let name = if c.seated { "seated" } else { "standing" };
+                ("posture", format!("\"{name}\""))
+            }
+        };
+        (self.options.on_comfort)(self.config.comfort);
+        self.share_config();
+        let saved = self.rewrite(|text| with_value(text, "comfort", name, &value));
+        self.options.log.line(match saved {
+            Ok(()) => format!("conforto: {name} = {value}"),
+            Err(e) => format!("conforto: {name} = {value}, mas não gravei no vr.toml: {e}"),
+        });
     }
 
     /// Começa o teste do olho principal, ou mostra a outra opção. Um som para a primeira e outro para a segunda.
@@ -578,13 +747,17 @@ impl Control {
     }
 
     fn save_main_eye(&self, eye: Eye) -> std::io::Result<()> {
+        self.rewrite(|text| with_main_eye(text, eye))
+    }
+
+    fn rewrite(&self, change: impl FnOnce(&str) -> String) -> std::io::Result<()> {
         let path = &self.options.config_path;
         match std::fs::read_to_string(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             text => {
                 // Arquivo novo e troca de nome: ninguém lê pela metade.
                 let new = path.with_extension("novo");
-                std::fs::write(&new, with_main_eye(&text.unwrap_or_default(), eye))
+                std::fs::write(&new, change(&text.unwrap_or_default()))
                     .and_then(|()| std::fs::rename(&new, path))
             }
         }
@@ -626,7 +799,6 @@ impl Control {
 
     fn current_config(&self) -> VrConfig {
         let mut config = self.config.clone();
-        config.frames = self.frames.unwrap_or(config.frames);
         if let Some(t) = self.trial {
             config.stereo.main_eye = t.now;
         }
@@ -641,6 +813,9 @@ impl Control {
                 Status::Showing | Status::Asleep
             );
         let now = if live { self.wanted } else { Active::Off };
+        if let Some(s) = &self.session {
+            s.shared.flat.store(self.wanted == Active::Screen, Release);
+        }
         if now != self.told {
             self.told = now;
             (self.options.on_change)(now);
@@ -716,7 +891,7 @@ impl Control {
         let now = std::fs::metadata(path)
             .and_then(|m| Ok((m.modified()?, m.len())))
             .ok();
-        if now == self.seen {
+        if now == self.seen && self.read {
             return;
         }
         let config = if now.is_none() {
@@ -742,8 +917,14 @@ impl Control {
             }
         };
         self.seen = now;
+        let first = !std::mem::replace(&mut self.read, true);
+        // Pedido de voltar, com o jogo aberto: não espera a partida, porque a pessoa está pedindo agora.
+        let again = !first && config.enabled && config.start.enter != self.config.start.enter;
+        if again {
+            (self.blocked, self.entered) = (false, true);
+        }
         // O atalho vale até o arquivo pedir outra coisa.
-        if (config.enabled, config.mode) != (self.config.enabled, self.config.mode) {
+        if again || (config.enabled, config.mode) != (self.config.enabled, self.config.mode) {
             self.wanted = match (config.enabled, config.mode) {
                 (false, _) => Active::Off,
                 (true, Mode::Screen) => Active::Screen,
@@ -754,14 +935,15 @@ impl Control {
         if config.stereo.mode != self.config.stereo.mode {
             self.chosen = None;
         }
-        if config.frames != self.config.frames {
-            self.frames = None;
-        }
         if config.comfort != self.config.comfort {
             (self.options.on_comfort)(config.comfort);
         }
+        let changed = first || config != self.config;
         self.config = config;
         self.share_config();
+        if changed {
+            (self.options.on_config)(&self.config);
+        }
     }
 
     fn turn_on(&mut self) {
@@ -781,6 +963,10 @@ impl Control {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             recenter: AtomicBool::new(false),
+            settle: AtomicBool::new(false),
+            flat: AtomicBool::new(self.wanted == Active::Screen),
+            commands: self.panel.0.clone(),
+            offer: self.panel.1.clone(),
             config: Mutex::new(self.current_config()),
             stereo: Mutex::new(self.stereo),
             switching: AtomicBool::new(false),
@@ -788,6 +974,8 @@ impl Control {
             ground: self.options.ground.clone(),
             scope: self.options.image_scope.clone(),
             more_frames: self.options.more_frames.clone(),
+            dlss: self.options.dlss,
+            latency: self.options.latency,
             capture: Arc::new(Capture::new(
                 self.options.log.clone(),
                 self.options.image_head.clone(),
@@ -887,8 +1075,11 @@ impl Control {
 
 /// "1 gerado para cada 2 reais".
 fn in_words(choice: Choice) -> String {
-    let Choice::Fixed(ratio) = choice else {
-        return "Quadros gerados: automático".into();
+    let ratio = match choice {
+        Choice::Off => return "Reprojeção: desligada".into(),
+        Choice::Auto => return "Reprojeção: automática".into(),
+        Choice::Game => return "Reprojeção: os quadros do jogo".into(),
+        Choice::Fixed(ratio) => ratio,
     };
     let (made, real) = ratio.counts();
     let s = |n, one, more| if n == 1 { one } else { more };

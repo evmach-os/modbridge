@@ -25,6 +25,11 @@ Um "player 2" para o Minecraft que **conversa**, **entende pedidos** em portugu�
 
 A antena na cabeça mostra a IA: **acesa** = conectada, **piscando** = pensando, **apagada** = sem IA.
 
+## No Cyberpunk 2077
+
+Uma pessoa da cidade que segue você, espera, vai a lugares marcados, conversa por voz e luta com quem já está lutando com você. Some nas cenas da
+história e volta depois. As opções `cyberpunk*` ficam na tela **Personagem**. O resto deste guia é do Minecraft.
+
 ## Como falar com ele
 
 Escreva no chat (sozinho no mundo, tudo o que você diz é com ele; com mais gente, veja

@@ -2,22 +2,25 @@
 
 import * as rpc from './rpc.js';
 import { SIZES, sizeHint, choicesFor, chosen, describeRules, describeRoom } from './coop-rules.js';
-import { modal, confirmDialog, toast } from './dialogs.js';
+import { confirmDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
-import { openGamesDialog } from './games.js';
+import { select, setRow, tabs, toggleRow } from './ui.js';
+import { go } from './pages.js';
 
 let open = false;
 let state = null;
 let body = null;
+let choice = null;   // as abas Abrir sala e Entrar
 let parts = null;   // as partes que se atualizam sozinhas, sem apagar o que está sendo digitado
 let addresses = [];
 let moreOpen = false;   // "Mais opções" fica como a pessoa deixou enquanto a tela estiver aberta
+let mode = 'host';   // aba: abrir uma sala ou entrar numa
 let pasted = { text: '', busy: false, room: null, error: '' };   // o convite colado e o que `coop/peek` disse dele
 
 rpc.on('coop/changed', (next) => {
   const asked = (s) => (s && s.room ? s.room.joinAsks.length + s.room.visitAsks.length : 0);
   if (!open && asked(next) > asked(state)) {
-    toast('Um amigo está pedindo para entrar ou para vir até você.', 'info', 15000, [{ label: 'Ver', onClick: openCoopDialog }]);
+    toast('Um amigo está pedindo para entrar ou para vir até você.', 'info', 15000, [{ label: 'Ver', onClick: () => go('amigos') }]);
   }
 
   const before = state;
@@ -37,21 +40,27 @@ async function call(method, params = {}) {
   }
 }
 
-const button = (text, onclick, extra = '') => h('button', { type: 'button', class: `btn small ${extra}`, text, onclick });
+const button = (text, onclick, extra = '') => h('button', { type: 'button', class: `btn ${extra}`, text, onclick });
 
-export async function openCoopDialog() {
+export async function openCoopPage(page) {
   if (open) return;
   open = true;
-  body = h('div', { class: 'form coop' });
+  body = h('div', { class: 'coop' });
+  choice = tabs({ options: [['host', 'Abrir sala'], ['guest', 'Entrar']], value: mode, label: 'Sala', onChange: (id) => { mode = id; rebuild(); } });
   parts = null;
   try {
     state = await rpc.request('coop/state');
+    if (state.busy === 'joining') mode = 'guest';
     render(null);
     rpc.request('coop/addresses').then((r) => {
       addresses = r.addresses;
       if (open && !state.room) rebuild();
     }).catch(() => {});
-    await modal({ title: 'Jogar com amigos', body, width: 780, buttons: [{ label: 'Fechar', value: true, primary: true }] });
+    await page.show({
+      title: 'Jogar com amigos',
+      actions: choice,
+      body,
+    });
   } catch (error) {
     toast(errorMessage(error), 'error');
   } finally {
@@ -71,6 +80,7 @@ function render(before) {
 
 function rebuild() {
   clear(body);
+  choice.hidden = Boolean(state.room);
   if (state.room) pasted = { text: '', busy: false, room: null, error: '' };
   parts = state.room ? roomView() : startView();
   if (parts.update) parts.update();
@@ -87,67 +97,53 @@ function startView() {
   const s = state.settings;
   const blocked = Boolean(state.unavailable || state.busy);
   const name = h('input', { type: 'text', class: 'input', value: s.name, attrs: { maxlength: 32, placeholder: 'Jogador' }, onchange: () => saveSettings({ name: name.value }) });
-  const avatar = h('input', { type: 'text', class: 'input', value: s.avatar, attrs: { maxlength: 64, placeholder: 'corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
-  const invite = h('input', { type: 'text', class: 'input', attrs: { 'aria-label': 'Convite', placeholder: 'Cole o convite aqui', autocomplete: 'off', spellcheck: 'false' } });
-  const address = h('select', { class: 'input', onchange: () => saveSettings({ address: address.value }) },
-    h('option', { value: '', text: 'Escolher sozinho' }),
-    ...addresses.map((a) => {
-      const at = a.lastIndexOf(': ');
-      return h('option', { value: a.slice(at + 2), text: a });
-    }));
-  address.value = s.address;
-  if (address.value !== s.address) address.value = '';
-  const copy = h('input', { type: 'checkbox', onchange: () => saveSettings({ copySaves: copy.checked }) });
-  copy.checked = s.copySaves;
-  const pick = h('input', { type: 'checkbox', onchange: () => saveSettings({ takeAll: !pick.checked }) });
-  pick.checked = !s.takeAll;
-
-  const hostBtn = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
-  const joinBtn = button(state.busy === 'joining' ? 'Esperando o host aceitar…' : 'Entrar', () => {
-    if (!invite.value.trim()) {
-      toast('Cole o convite que o host mandou.', 'warning');
-      return;
-    }
-
-    call('coop/join', { invite: invite.value });
-  }, 'primary');
-  hostBtn.disabled = joinBtn.disabled = blocked;
-
+  const avatar = h('input', { type: 'text', class: 'input', value: s.avatar, attrs: { maxlength: 64, placeholder: 'Corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
+  const pick = toggleRow('Escolher item por item ao abrir um baú', 'A lista aparece aqui na janela', !s.takeAll, (on) => saveSettings({ takeAll: !on }));
+  const copy = toggleRow('Copiar os 3 saves mais novos antes', 'Nada é apagado. O que você ganha e perde na sala fica no seu save: prefira um só para jogar junto', s.copySaves, (on) => saveSettings({ copySaves: on }));
   const card = h('div', { attrs: { 'aria-live': 'polite' } });
-  invite.value = pasted.text;
-  invite.addEventListener('input', () => look(invite.value));
-  const hint = h('span', { class: 'field-hint', text: sizeHint(s.maxPlayers) });
-  const size = h('select', {
-    class: 'input',
-    onchange: () => {
-      hint.textContent = sizeHint(Number(size.value));
-      saveSettings({ maxPlayers: Number(size.value) });
-    },
-  }, ...SIZES.map((o) => h('option', { value: o.value, text: o.text })));
-  size.value = String(s.maxPlayers);
 
   body.append(
-    h('p', { class: 'muted', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi. Quem abre a sala é o host: o jogo dele decide combate, loot, hora e clima.' }),
-    state.unavailable ? h('p', { class: 'coop-lag' }, `${state.unavailable} `, h('button', { type: 'button', class: 'link-btn inline', text: 'Jogos e mods…', onclick: () => openGamesDialog() })) : '',
-    state.ended ? h('p', { class: 'muted', text: `A última sala acabou: ${state.ended}` }) : '',
-    h('div', { class: 'coop-options' },
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu nome' }), name),
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu avatar para os amigos' }), avatar,
-        h('span', { class: 'field-hint', text: 'O nome de um avatar do ModBridge instalado em todos os computadores.' }))),
-    h('div', { class: 'coop-start' },
-      h('div', {}, h('h3', { text: 'Abrir uma sala' }),
-        h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Tamanho da sala' }), size, hint),
-        more('Regras e rede', [...ruleFields(),
-          h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Rede dos amigos' }), address)]),
-        h('p', { class: 'muted', text: 'O ModBridge abre uma porta só enquanto a sala existir. O Windows pode pedir para liberar.' }),
-        h('div', { class: 'coop-row' }, hostBtn)),
-      h('div', {}, h('h3', { text: 'Entrar com um convite' }), invite, card,
-        h('p', { class: 'muted', text: 'Os dois precisam da mesma versão do jogo, do ModBridge e dos mesmos mods. Se algo for diferente, a tela diz o quê.' }),
-        h('div', { class: 'coop-row' }, joinBtn))),
-    h('label', { class: 'check' }, pick, h('span', { text: 'Escolher item por item ao abrir um corpo ou baú (a lista aparece aqui, no Studio)' })),
-    h('h3', { text: 'Seu save' }),
-    h('p', { text: 'Recomendado: use um save só para o co-op (no jogo, "Salvar" num novo antes de entrar). O que você ganha e perde na sala fica no seu save.' }),
-    h('label', { class: 'check' }, copy, h('span', { text: 'Copiar os 3 saves mais novos antes de entrar (nada é apagado)' })));
+    h('p', { class: 'page-intro', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi.' }));
+  if (state.unavailable) {
+    body.append(h('div', { class: 'banner inset' }, h('span', { text: state.unavailable }), h('button', { type: 'button', class: 'btn', text: 'Abrir a tela Jogar', onclick: () => go('jogar') })));
+  }
+
+  if (state.ended) body.append(h('p', { class: 'muted', text: `A última sala acabou: ${state.ended}` }));
+  body.append(h('div', { class: 'two' },
+    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu nome' }), name),
+    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu avatar' }), avatar,
+      h('span', { class: 'field-hint', text: 'O nome de um avatar do ModBridge instalado em todos os computadores' }))));
+
+  if (mode === 'host') {
+    const hint = h('span', { text: sizeHint(s.maxPlayers) });
+    const size = select({
+      options: SIZES.map((o) => [String(o.value), o.text]), value: String(s.maxPlayers), label: 'Tamanho da sala',
+      onChange: (v) => {
+        hint.textContent = sizeHint(Number(v));
+        saveSettings({ maxPlayers: Number(v) });
+      },
+    });
+    const address = select({ options: [['', 'Escolher sozinho'], ...addresses.map((a) => [a.slice(a.lastIndexOf(': ') + 2), a])], value: s.address, label: 'Rede dos amigos', onChange: (v) => saveSettings({ address: v }) });
+    if (address.value !== s.address) address.value = '';
+    const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
+    open.disabled = blocked;
+    body.append(h('div', { class: 'sec' }, setRow('Tamanho da sala', hint, size), pick, copy),
+      more('Regras e rede', [h('p', { class: 'muted', text: 'Quem abre a sala é o host: o jogo dele decide combate, itens, hora e clima. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.' }),
+        ...ruleFields(), setRow('Rede dos amigos', '', address)]),
+      h('div', { class: 'acts end sec' }, open));
+    return {};
+  }
+
+  const invite = h('input', { type: 'text', class: 'input', value: pasted.text, attrs: { placeholder: 'Cole o convite aqui', autocomplete: 'off', spellcheck: 'false' }, oninput: () => look(invite.value) });
+  const join = button(state.busy === 'joining' ? 'Esperando o host aceitar…' : 'Entrar na sala', () => {
+    if (!invite.value.trim()) toast('Cole o convite que o host mandou.', 'warning');
+    else call('coop/join', { invite: invite.value });
+  }, 'primary');
+  join.disabled = blocked;
+  body.append(h('label', { class: 'field sec' }, h('span', { class: 'field-label', text: 'Convite' }), invite), card,
+    h('div', { class: 'sec' }, pick, copy),
+    h('p', { class: 'muted', text: 'Todos precisam da mesma versão do jogo, do ModBridge e dos mods. Se algo for diferente, a tela diz o quê.' }),
+    h('div', { class: 'acts end sec' }, join));
   return { update: () => showInvite(card) };
 }
 
@@ -181,7 +177,7 @@ function showInvite(card) {
     const room = describeRoom(pasted.room);
     card.append(h('div', { class: 'coop-card' },
       h('strong', { text: room.title }),
-      h('p', { text: room.facts.join(' · ') }),
+      h('p', { text: room.facts.join(', ') }),
       ...room.warnings.map((text) => h('p', { class: 'coop-lag', text })),
       h('ul', { class: 'muted' }, ...room.rules.map((text) => h('li', { text })))));
   }
@@ -212,7 +208,7 @@ function roomView() {
 
   if (isHost) {
     const invite = h('input', { type: 'text', class: 'input', value: state.room.invite, attrs: { readonly: 'readonly', 'aria-label': 'Convite' } });
-    body.append(h('h3', { text: 'Convite' }),
+    body.append(h('h2', { text: 'Convite' }),
       h('div', { class: 'coop-row' }, invite, button('Copiar', async () => {
         invite.select();
         await navigator.clipboard.writeText(state.room.invite);
@@ -221,8 +217,8 @@ function roomView() {
       h('p', { class: 'muted', text: `Vale só para esta sala (porta ${state.room.port}). Você ainda aprova cada um que entrar.` }));
   }
 
-  body.append(asks, h('h3', { text: 'Jogadores' }), people, status, loot,
-    h('h3', { text: 'Conversa' }), chat,
+  body.append(asks, h('h2', { text: 'Jogadores' }), people, status, loot,
+    h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
   body.append(isHost ? more('Regras da sala', ruleFields()) : rules);
   body.append(h('div', { class: 'coop-row' }, isHost ? '' : visit, button(isHost ? 'Encerrar a sala' : 'Sair da sala', async () => {
@@ -288,7 +284,7 @@ function player(p, isHost) {
   const lag = p.self ? '' : !p.connected ? 'sem resposta' : `${p.rttMs} ms${p.loss > 0.02 ? `, ${Math.round(p.loss * 100)}% de perda` : ''}`;
   const notes = [p.host ? 'host' : '', p.companion ? `com ${p.companion}` : '', p.downed ? 'caído' : `${Math.round(p.health * 100)}% de vida`, p.near ? '' : 'longe do host'];
   return h('li', {}, h('strong', { text: p.self ? `${p.name} (você)` : p.name }),
-    h('span', { class: 'coop-grow muted', text: notes.filter(Boolean).join(' · ') }),
+    h('span', { class: 'coop-grow muted', text: notes.filter(Boolean).join(', ') }),
     h('span', { class: !p.connected ? 'coop-bad' : p.rttMs > 150 ? 'coop-lag' : 'muted', text: lag }),
     isHost && !p.self ? button('Tirar', async () => {
       if (await confirmDialog({ title: 'Tirar da sala', message: `Tirar ${p.name} da sala?`, okLabel: 'Tirar', danger: true })) call('coop/kick', { peer: p.id });
@@ -301,7 +297,7 @@ function offer(o) {
     check.checked = true;
     return { item, check, el: h('li', {}, h('label', { class: 'check' }, check, h('span', { text: item.count > 1 ? `${item.count} ${item.name}` : item.name }))) };
   });
-  return h('div', {}, h('h3', { text: `Sua cópia: ${o.name || 'loot'}` }), h('ul', { class: 'coop-list' }, ...rows.map((r) => r.el)),
+  return h('div', {}, h('h2', { text: `Sua cópia: ${o.name || 'loot'}` }), h('ul', { class: 'coop-list' }, ...rows.map((r) => r.el)),
     h('div', { class: 'coop-row' }, button('Pegar os marcados', () => {
       const items = rows.filter((r) => r.check.checked).map((r) => r.item);
       if (items.length) call('coop/take', { key: o.object.key, id: o.object.id, items });
@@ -309,7 +305,7 @@ function offer(o) {
 }
 
 function more(title, fields) {
-  const el = h('details', { class: 'coop-more', ontoggle: () => { moreOpen = el.open; } }, h('summary', { text: title }), h('div', { class: 'coop-options' }, ...fields));
+  const el = h('details', { class: 'more', ontoggle: () => { moreOpen = el.open; } }, h('summary', { text: title }), h('div', {}, ...fields));
   el.open = moreOpen;
   return el;
 }
@@ -318,22 +314,14 @@ function more(title, fields) {
 function ruleFields() {
   const save = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
   const o = state.settings.options;
-  const check = (key, label) => {
-    const input = h('input', { type: 'checkbox', onchange: () => save({ [key]: input.checked }) });
-    input.checked = o[key];
-    return h('label', { class: 'check' }, input, h('span', { text: label }));
+  const check = (key, label, hint = '') => toggleRow(label, hint, o[key], (on) => save({ [key]: on }));
+  const number = (key, label, hint, min, max, step) => {
+    const input = h('input', { type: 'number', class: 'input', min, max, step, value: o[key], attrs: { 'aria-label': label }, onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
+    return setRow(label, hint, input);
   };
-  const number = (key, label, min, max, step) => {
-    const input = h('input', { type: 'number', class: 'input', min, max, step, value: o[key], onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
-    return h('label', { class: 'field' }, h('span', { class: 'field-label', text: label }), input);
-  };
-  const choice = (c) => {
-    const input = h('select', { class: 'input', onchange: () => save({ [c.key]: input.value }) }, ...c.options.map((x) => h('option', { value: x.value, text: x.text })));
-    input.value = chosen(c, o);
-    return h('label', { class: 'field' }, h('span', { class: 'field-label', text: c.label }), input);
-  };
+  const choice = (c) => setRow(c.label, '', select({ options: c.options.map((x) => [x.value, x.text]), value: chosen(c, o), label: c.label, onChange: (v) => save({ [c.key]: v }) }));
   return [...choicesFor(state.support).map(choice),
     check('friendlyFire', 'Fogo amigo'), check('askBeforeVisit', 'Perguntar antes de alguém vir até mim'),
-    number('playerDamage', 'Dano dos convidados (1 = normal)', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados (1 = normal)', 0, 5, 0.1),
-    number('downedSeconds', 'Segundos caído até desistir', 10, 600, 5)];
+    number('playerDamage', 'Dano dos convidados', '1 é o normal', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados', '1 é o normal', 0, 5, 0.1),
+    number('downedSeconds', 'Tempo caído até desistir', 'Em segundos', 10, 600, 5)];
 }

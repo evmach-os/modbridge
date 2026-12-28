@@ -376,7 +376,7 @@ internal sealed class TrayIcon : IDisposable
         var dto = _runtime.GetStatus();
         var status = new RuntimeStatusLike(dto.AgentState, dto.AgentSessionId, dto.AutoRun);
 
-        var open = new WinForms.ToolStripMenuItem("Abrir Studio", null, (_, _) => _host.ShowStudio()) { Font = _boldFont };
+        var open = new WinForms.ToolStripMenuItem("Abrir o ModBridge", null, (_, _) => _host.ShowStudio()) { Font = _boldFont };
 
         WinForms.ToolStripMenuItem project;
         if (dto.ActiveProject is null)
@@ -439,7 +439,7 @@ internal sealed class TrayIcon : IDisposable
         _menu.Items.Add(audio);
         if (companion.Enabled)
         {
-            _menu.Items.Add(new WinForms.ToolStripMenuItem("Silenciar a companheira", null, (_, _) => _audio.SetVoiceMuted(!companion.Muted)) { Checked = companion.Muted });
+            _menu.Items.Add(new WinForms.ToolStripMenuItem("Silenciar a voz do personagem", null, (_, _) => _audio.SetVoiceMuted(!companion.Muted)) { Checked = companion.Muted });
         }
 
         _menu.Items.AddRange(new WinForms.ToolStripItem[]

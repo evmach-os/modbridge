@@ -15,9 +15,9 @@ use crate::act::{self, Spot};
 use crate::body::Place;
 use crate::holster::{Size, arrange};
 use crate::moves::{Action, Item};
-use crate::ready::{Ready, Step};
-use crate::threat::{NEAR, Notice, Threat, raised};
 use crate::wheel::Wheel;
+use mb_vr_hands::ready::{Gun, Ready, Step};
+use mb_vr_hands::threat::{NEAR, Notice, Threat, raised};
 
 /// `gamedataItemType`.
 const FIRST_WEAPON: i64 = 76;
@@ -142,7 +142,7 @@ impl Watch {
             };
             // Num veículo o gatilho acelera.
             let on_trigger = spot == Spot::OnFoot && !busy && on_trigger();
-            match self.ready.step(now, gun, on_trigger) {
+            match self.ready.step(now, state_of(gun), on_trigger) {
                 Some(Step::Keep) if note(keep_ready(inside, player)).is_some() => {
                     KEPT.fetch_add(1, Relaxed);
                 }
@@ -285,6 +285,15 @@ fn on_trigger() -> bool {
     })
 }
 
+/// `gamePSMRangedWeaponStates`.
+fn state_of(gun: i64) -> Gun {
+    match gun {
+        5 => Gun::Ready,
+        6 => Gun::Lowered,
+        _ => Gun::Other,
+    }
+}
+
 /// O jogo guarda a hora em que a arma ficou pronta e a baixa quando essa hora fica velha. Aqui ela vira a de agora, como quando
 /// alguém atira. Se a arma sobe, e onde pode, quem decide é o jogo.
 fn keep_ready(inside: &Inside, player: u64) -> Result<(), String> {
@@ -358,12 +367,12 @@ const VEHICLE_SCENE: i64 = 7;
 /// Um campo do quadro, e os valores dele em que as mãos não são do usuário.
 type Taken = (&'static str, fn(i64) -> bool);
 /// Os estados em que as mãos são da animação do jogo. Os números são os das listas dele (`gamePSM…`).
-const HANDS_TAKEN: [Taken; 8] = [
-    ("RightWeapon", |n| n == 2),           // recarga
-    ("UpperBody", |n| matches!(n, 2 | 3)), // troca de implante, recarga
+const HANDS_TAKEN: [Taken; 7] = [
+    ("RightWeapon", |n| n == 2), // recarga
+    // 2 é a troca de implante: os braços continuam com os controles.
+    ("UpperBody", |n| n == 3), // recarga
     ("Consumable", |n| n > 0),
     ("CombatGadget", |n| n > 0),
-    ("LeftHandCyberware", |n| n > 1),
     ("LocomotionDetailed", |n| matches!(n, 8..=13 | 29 | 31)), // subir, pular muro, escada, caído
     ("Swimming", |n| n > 0),
     ("Takedown", |n| n > 0),

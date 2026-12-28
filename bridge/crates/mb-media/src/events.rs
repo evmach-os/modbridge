@@ -132,7 +132,10 @@ mod tests {
         assert_eq!(e.r#type, "media.screenshot");
         assert_eq!(e.session, "mock-1");
         assert_eq!(e.timestamp_ms, ev.timestamp_ms);
-        assert_eq!(e.data.get("path").and_then(Value::as_str), Some("C:\\x.png"));
+        assert_eq!(
+            e.data.get("path").and_then(Value::as_str),
+            Some("C:\\x.png")
+        );
     }
 
     #[test]

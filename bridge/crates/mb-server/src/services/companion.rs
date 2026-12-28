@@ -4,9 +4,9 @@ use mb_proto::v1::command::Op;
 use mb_proto::v1::companion_server::Companion;
 use mb_proto::v1::control_companion_request::Action;
 use mb_proto::v1::{
-    CommandReply, CompanionVoiceChunk, ControlCompanionRequest, DespawnCompanionRequest, EntityRef, EntityState,
-    GetCompanionInventoryRequest, InventoryState, ListCompanionsRequest, ListCompanionsResponse,
-    SpawnCompanionRequest,
+    CommandReply, CompanionVoiceChunk, ControlCompanionRequest, DespawnCompanionRequest, EntityRef,
+    EntityState, GetCompanionInventoryRequest, InventoryState, ListCompanionsRequest,
+    ListCompanionsResponse, SpawnCompanionRequest,
 };
 use tonic::{Request, Response, Status};
 
@@ -235,7 +235,8 @@ mod tests {
         for a in [
             Action::BreakBlock(CompanionBreakBlock {
                 position: Some(p),
-                collect: true, ..Default::default()
+                collect: true,
+                ..Default::default()
             }),
             Action::Walk(CompanionWalk {
                 points: vec![p],
@@ -257,7 +258,8 @@ mod tests {
         assert!(
             bad(Action::BreakBlock(CompanionBreakBlock {
                 position: Some(Vec3::new(f64::NAN, 0.0, 0.0)),
-                collect: false, ..Default::default()
+                collect: false,
+                ..Default::default()
             }))
             .contains("não finitos")
         );

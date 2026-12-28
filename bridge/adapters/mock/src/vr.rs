@@ -11,9 +11,12 @@ use mb_gesture::{Gesture, Hand, HandSample, Pose, Recognized, Recognizer, Sample
 use mb_proto::data;
 use mb_proto::v1::{
     Capability, CommandResult, JumpRequest, ResultCode, Value, ValueMap, Vec3, VrFrame, VrHand,
-    VrHandState, VrHapticsRequest, VrInput, VrPose, VrPosture, VrRotation, VrRulesTable, VrStatus, value,
+    VrHandState, VrHapticsRequest, VrInput, VrPose, VrPosture, VrRotation, VrRulesTable, VrStatus,
+    value,
 };
-use mb_vr_rules::{Action, Button, Fit, Follow, Frame, HandFrame, PLACES, Reader, RuleSpec, Rules, Slot};
+use mb_vr_rules::{
+    Action, Button, Fit, Follow, Frame, HandFrame, PLACES, Reader, RuleSpec, Rules, Slot,
+};
 
 use crate::commands::{fail, ok_reply};
 use crate::world::{MockWorld, PLAYER_ID, look_vector};
@@ -36,9 +39,16 @@ mb_vr_rules::protocol!(mb_proto::v1);
 
 /// Os `params` da capacidade `vr.rules`.
 pub(crate) fn rules_params() -> HashMap<String, Value> {
-    let gestures = ValueMap { fields: data([(DEFAULT_GESTURE, DRAW)]) };
+    let gestures = ValueMap {
+        fields: data([(DEFAULT_GESTURE, DRAW)]),
+    };
     let mut params = data([("actions", ACTIONS.map(String::from).to_vec())]);
-    params.insert("gestures".into(), Value { kind: Some(value::Kind::MapValue(gestures)) });
+    params.insert(
+        "gestures".into(),
+        Value {
+            kind: Some(value::Kind::MapValue(gestures)),
+        },
+    );
     params
 }
 
@@ -56,7 +66,12 @@ enum Playing {
     Gesture(Gesture, Hand),
     Press(&'static str, Hand),
     /// Protocolo 1.14: a mão vai a um lugar do corpo e aperta o lateral.
-    At { at: [f32; 3], hand: Hand, hold: bool, pull: bool },
+    At {
+        at: [f32; 3],
+        hand: Hand,
+        hold: bool,
+        pull: bool,
+    },
 }
 
 /// Protocolo 1.14: as regras dos projetos e o gesto padrão, que também é uma regra.
@@ -81,7 +96,8 @@ impl VrRulesPlayer {
             slot: Slot::default(),
             follow: Follow::default(),
             reader: Reader::new(),
-            default: Rules::build(&Default::default(), &[(0, draw)]).expect("o gesto padrão é uma regra boa"),
+            default: Rules::build(&Default::default(), &[(0, draw)])
+                .expect("o gesto padrão é uma regra boa"),
             default_reader: Reader::new(),
             armed: false,
         }
@@ -93,7 +109,10 @@ impl VrRulesPlayer {
             let mut buttons = [0.0; 3];
             buttons[Button::Grip as usize] = h.grip;
             buttons[Button::Trigger as usize] = h.trigger;
-            HandFrame { pose: h.pose, buttons }
+            HandFrame {
+                pose: h.pose,
+                buttons,
+            }
         };
         let frame = Frame {
             time_s: sample.time_s,
@@ -111,17 +130,20 @@ impl VrRulesPlayer {
                 action => actions.push(action),
             }
         };
-        let out = self.reader.step(rules, &frame, &Fit::default(), |f| run(f.rule, f.hand));
+        let out = self
+            .reader
+            .step(rules, &frame, &Fit::default(), |f| run(f.rule, f.hand));
         let mut drew = false;
-        self.default_reader.step(&self.default, &frame, &Fit::default(), |f| {
-            // O botão que uma regra pegou não é do gesto padrão.
-            if out.taken[usize::from(f.hand == Hand::Right)] == 0 {
-                match rules.gesture(0) {
-                    Some(rule) => run(rule, f.hand),
-                    None => drew = true,
+        self.default_reader
+            .step(&self.default, &frame, &Fit::default(), |f| {
+                // O botão que uma regra pegou não é do gesto padrão.
+                if out.taken[usize::from(f.hand == Hand::Right)] == 0 {
+                    match rules.gesture(0) {
+                        Some(rule) => run(rule, f.hand),
+                        None => drew = true,
+                    }
                 }
-            }
-        });
+            });
         if drew {
             actions.push(Action::Game(0));
         }
@@ -168,7 +190,15 @@ impl VrPlayer {
                 }
                 self.playing = None;
             }
-            Some((Playing::At { at, hand, hold, pull }, start)) => {
+            Some((
+                Playing::At {
+                    at,
+                    hand,
+                    hold,
+                    pull,
+                },
+                start,
+            )) => {
                 let t = self.now_ms - start - REACH_MS;
                 let long = if hold { HOLD_MS } else { PRESS_MS };
                 if t < long + REACH_MS {
@@ -178,7 +208,14 @@ impl VrPlayer {
                         z += 0.5 * (t as f32 / long as f32).min(1.0);
                     }
                     let mut sample = motion::rest(time_s);
-                    let moved = motion::hand(hand, [x, y, z], [0.0, -1.0, 0.1], [0.0, 0.0, 1.0], grip, 0.0);
+                    let moved = motion::hand(
+                        hand,
+                        [x, y, z],
+                        [0.0, -1.0, 0.1],
+                        [0.0, 0.0, 1.0],
+                        grip,
+                        0.0,
+                    );
                     match hand {
                         Hand::Left => sample.left = moved,
                         Hand::Right => sample.right = moved,
@@ -223,7 +260,10 @@ impl MockWorld {
                 self.push_gesture(r, &frame);
             }
             for (rule, owner, hand) in events {
-                let d = data([("rule", Value::from(rule)), ("owner", Value::from(i64::from(owner)))]);
+                let d = data([
+                    ("rule", Value::from(rule)),
+                    ("owner", Value::from(i64::from(owner))),
+                ]);
                 self.push_hand_event(mb_vr_rules::EVENT, None, d, hand, &frame);
             }
             self.vr.frame = Some(frame);
@@ -351,7 +391,10 @@ impl MockWorld {
 
     /// Protocolo 1.14: a tabela inteira dos projetos. Vazia = o gesto padrão.
     pub(crate) fn cmd_vr_rules(&mut self, r: VrRulesTable) -> Result<CommandResult, CommandResult> {
-        let declared = Capability { params: rules_params(), ..Default::default() };
+        let declared = Capability {
+            params: rules_params(),
+            ..Default::default()
+        };
         let rules = table(&r)
             .and_then(|t| Rules::build(&catalog(&declared), &t))
             .map_err(|why| fail(ResultCode::InvalidArgument, &why))?;
@@ -447,7 +490,12 @@ impl MockWorld {
         let place = if what == "at" {
             let name = words.next().ok_or_else(usage)?;
             let place = PLACES.iter().find(|(n, _)| *n == name);
-            Some(place.ok_or_else(|| fail(ResultCode::InvalidArgument, "lugar desconhecido"))?.1.at)
+            Some(
+                place
+                    .ok_or_else(|| fail(ResultCode::InvalidArgument, "lugar desconhecido"))?
+                    .1
+                    .at,
+            )
         } else {
             None
         };
@@ -463,7 +511,12 @@ impl MockWorld {
                 if !["press", "hold", "move"].contains(&how) {
                     return Err(usage());
                 }
-                Playing::At { at, hand, hold: how == "hold", pull: how == "move" }
+                Playing::At {
+                    at,
+                    hand,
+                    hold: how == "hold",
+                    pull: how == "move",
+                }
             }
             _ => Playing::Gesture(Gesture::from_name(what).ok_or_else(usage)?, hand),
         };

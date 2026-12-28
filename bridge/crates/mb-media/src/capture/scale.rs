@@ -105,7 +105,8 @@ impl Scaler {
                 let b = x1 * 4;
                 let d = x * 4;
                 for c in 0..4 {
-                    let s = r0[a + c] as u32 + r0[b + c] as u32 + r1[a + c] as u32 + r1[b + c] as u32;
+                    let s =
+                        r0[a + c] as u32 + r0[b + c] as u32 + r1[a + c] as u32 + r1[b + c] as u32;
                     o[d + c] = ((s + 2) / 4) as u8;
                 }
             }

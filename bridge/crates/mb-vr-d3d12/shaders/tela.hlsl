@@ -5,10 +5,10 @@
 //   fxc /nologo /O3 /Qstrip_debug /T vs_5_1 /E vs /Fo tela_vs.cso tela.hlsl
 //   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo tela_ps.cso tela.hlsl
 
-#define RS "DescriptorTable(SRV(t0, numDescriptors=2), visibility=SHADER_VISIBILITY_PIXEL)," \
-           "RootConstants(num32BitConstants=32, b0, visibility=SHADER_VISIBILITY_PIXEL)," \
+#define RS "DescriptorTable(SRV(t0, numDescriptors=2))," \
+           "RootConstants(num32BitConstants=60, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
-           "addressV=TEXTURE_ADDRESS_CLAMP, visibility=SHADER_VISIBILITY_PIXEL)"
+           "addressV=TEXTURE_ADDRESS_CLAMP)"
 
 Texture2D<float4> jogo : register(t0);
 Texture2D<float4> camada : register(t1); // cor já multiplicada pelo alfa
@@ -32,13 +32,76 @@ cbuffer Cor : register(b0)
     float curva;    // quanto os lados do vidro descem. 0 = elipse
     float ponto;    // quanto a marca do tiro aparece
     float2 sobra;
+    float4 relogio[3];  // da direção para o mostrador do pulso. a: quanto ele aparece; b: 1 = os pedaços dele saem da tela; w: o que começa na esquerda, de 1 em diante
+    uint4 pedacos[4];   // dois por linha: de onde, na camada, e para onde, no mostrador; canto e tamanho em 8 bits
 };
+
+float4 em_oito(uint v)
+{
+    return float4(v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24) / 255;
+}
+
+uint2 pedaco(uint i)
+{
+    uint4 par = pedacos[i >> 1];
+    return i & 1 ? par.zw : par.xy;
+}
+
+bool dentro(float2 p, float4 r)
+{
+    return all(p >= r.xy) && all(p <= r.xy + r.zw);
+}
 
 struct Ponto
 {
     float4 posicao : SV_Position;
     float2 uv : TEXCOORD0;
+    nointerpolation float2 usado : USADO; // do mostrador: até onde há algo, e quanto o pedaço da esquerda anda
 };
+
+// O alfa e a cor da camada num ponto; zero fora da parte que vale.
+float4 da_camada(float2 uv, float altura)
+{
+    float2 vale = metade == 0 ? float2(0, 1) : metade == 1 ? float2(0, 0.5) : float2(0.5, 1);
+    float dentro = uv.x >= 0 && uv.x <= 1 && uv.y >= vale.x && uv.y <= vale.y;
+    // Sem misturar com a primeira linha da outra metade.
+    uv.y = clamp(uv.y, vale.x + 0.5 / altura, vale.y - 0.5 / altura);
+    return camada.SampleLevel(filtro, uv, 0) * dentro;
+}
+
+// O último lugar do mostrador com algo do HUD: missões têm uma ou várias linhas, e a janela acompanha. E quanto vazio há
+// à esquerda do pedaço que começa ali.
+float2 o_que_ha()
+{
+    const uint linhas = 48, colunas = 96;
+    float2 tamanho;
+    camada.GetDimensions(tamanho.x, tamanho.y);
+    float fim = 0, vazio = 0;
+    [loop] for (uint i = 0; i < 8; i++)
+    {
+        uint2 qual = pedaco(i);
+        float4 de = em_oito(qual.x), para = em_oito(qual.y);
+        if (qual.y == 0)
+            continue;
+        float primeira = colunas;
+        [loop] for (uint k = 0; k < linhas * colunas; k++)
+        {
+            float2 em = (float2(k % colunas, k / colunas) + 0.5) / float2(colunas, linhas);
+            float2 s = de.xy + em * de.zw;
+            if (metade > 0)
+                s.y = (s.y + metade - 1) / 2;
+            if (da_camada(s, tamanho.y).a > 0.35)
+            {
+                fim = max(fim, para.y + para.w * (k / colunas + 1) / linhas);
+                primeira = min(primeira, k % colunas);
+            }
+        }
+        // Duas colunas de folga: uma letra fina pode ter escapado.
+        if (i + 1 == (uint)relogio[2].w && primeira < colunas)
+            vazio = de.z * max(primeira - 2, 0) / colunas;
+    }
+    return float2(fim, vazio);
+}
 
 [RootSignature(RS)]
 Ponto vs(uint i : SV_VertexID)
@@ -46,6 +109,9 @@ Ponto vs(uint i : SV_VertexID)
     Ponto p;
     p.uv = float2((i << 1) & 2, i & 2);
     p.posicao = float4(p.uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    p.usado = 0;
+    [branch] if (relogio[0].w > 0)
+        p.usado = o_que_ha();
     return p;
 }
 
@@ -87,16 +153,6 @@ float3 marcar(float3 c, float2 onde, float3 marca, float dentro, float fora)
                  * (1 - smoothstep(fora + contorno, fora + contorno + borda, d));
     float claro = smoothstep(dentro - borda, dentro, d) * (1 - smoothstep(fora, fora + borda, d));
     return lerp(lerp(c, 0, escuro * marca.z), 0.8, claro * marca.z);
-}
-
-// O alfa e a cor da camada num ponto; zero fora da parte que vale.
-float4 da_camada(float2 uv, float altura)
-{
-    float2 vale = metade == 0 ? float2(0, 1) : metade == 1 ? float2(0, 0.5) : float2(0.5, 1);
-    float dentro = uv.x >= 0 && uv.x <= 1 && uv.y >= vale.x && uv.y <= vale.y;
-    // Sem misturar com a primeira linha da outra metade.
-    uv.y = clamp(uv.y, vale.x + 0.5 / altura, vale.y - 0.5 / altura);
-    return camada.SampleLevel(filtro, uv, 0) * dentro;
 }
 
 // Fora do painel, um fundo que chega à beira continua: o escurecido do celular cobre a vista toda, e não um retângulo.
@@ -215,6 +271,55 @@ float3 pela_luneta(float3 c, float2 uv, float2 por_ponto, float2 onde)
     return lerp(c, perto * aro, mirado.z * saturate(borda / abs(lente.z)));
 }
 
+// Este ponto da camada foi para o pulso?
+float saiu(float2 uv)
+{
+    if (metade > 0)
+        uv.y = uv.y * 2 - (metade - 1);
+    float foi = 0;
+    [unroll] for (uint i = 0; i < 8; i++)
+        foi = max(foi, dentro(uv, em_oito(pedaco(i).x)));
+    return foi * relogio[1].w;
+}
+
+// O mostrador: vidro escuro com uma beira clara, e os pedaços do HUD nos lugares deles.
+float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y, float2 usado)
+{
+    float2 meio = float2(0.5, min(usado.x + 0.03, 1) / 2);
+    float2 canto = abs(uv - meio) - (meio - 0.045);
+    float fora = length(max(canto, 0)) + min(max(canto.x, canto.y), 0) - 0.045;
+    float fino = max(length(por_x), length(por_y));
+    float vidro_ = saturate(-fora / fino);
+    float beira = vidro_ * saturate(1 - (-fora - 0.004) / fino);
+    float4 cima = float4(float3(0.10, 0.75, 0.85) * beira * 0.6, lerp(0.35, 0.8, beira) * vidro_);
+    float2 tamanho;
+    camada.GetDimensions(tamanho.x, tamanho.y);
+    [loop] for (uint i = 0; i < 8; i++)
+    {
+        uint2 qual = pedaco(i);
+        float4 de = em_oito(qual.x), para = em_oito(qual.y);
+        if (qual.y == 0 || !dentro(uv, para))
+            continue;
+        float2 escala = de.zw / para.zw;
+        float2 fonte = de.xy + (uv - para.xy) * escala;
+        if (i + 1 == (uint)relogio[2].w)
+            fonte.x += usado.y;
+        if (fonte.x > de.x + de.z)
+            continue;
+        float4 soma = 0;
+        [unroll] for (int k = 0; k < 4; k++)
+        {
+            float2 s = fonte + ((k & 1) - 0.5) * 0.5 * por_x * escala + ((k >> 1) - 0.5) * 0.5 * por_y * escala;
+            if (metade > 0)
+                s.y = (s.y + metade - 1) / 2;
+            float4 aqui = da_camada(s, tamanho.y);
+            soma += float4(pow(abs(aqui.rgb), 1 / 2.2), aqui.a) / 4;
+        }
+        cima = float4(soma.rgb + cima.rgb * (1 - soma.a), soma.a + cima.a * (1 - soma.a));
+    }
+    return cobrir(c, cima * relogio[0].w);
+}
+
 float4 ps(Ponto p) : SV_Target
 {
     float3 c = jogo.Sample(filtro, p.uv).rgb;
@@ -245,7 +350,19 @@ float4 ps(Ponto p) : SV_Target
     if (painel.z != 0)
     {
         float4 cima = ler_camada(onde);
-        c = cobrir(c * (1 - 0.85 * sombra(onde, cima.a)), cima);
+        float fica = 1 - saiu(painel.xy + onde * painel.zw);
+        c = cobrir(c * (1 - 0.85 * fica * sombra(onde, cima.a)), cima * fica);
+    }
+    [branch] if (relogio[0].w > 0)
+    {
+        float3 raio = float3(onde, 1);
+        float3 q = float3(dot(relogio[0].xyz, raio), dot(relogio[1].xyz, raio), dot(relogio[2].xyz, raio));
+        float2 uv = q.xy / q.z;
+        // Quanto o mostrador anda por ponto da imagem.
+        float2 por_x = (float2(relogio[0].x, relogio[1].x) - uv * relogio[2].x) * lente.z / q.z;
+        float2 por_y = (float2(relogio[0].y, relogio[1].y) - uv * relogio[2].y) * lente.w / q.z;
+        if (q.z > 0 && p.usado.x > 0 && dentro(uv, float4(0, 0, 1, 1)))
+            c = no_pulso(c, uv, por_x, por_y, p.usado);
     }
     c = marcar(c, onde, alvo, 0.022, 0.028);
     c = marcar(c, onde, ponta, -1, 0.009);

@@ -406,9 +406,9 @@ impl Inside {
             // SAFETY: os dois têm o formato do `Variant`, e `value` vive durante a cópia.
             unsafe { assign(held.ty(), held.at(), lent.as_ptr().cast()) };
             let copied = held.inside().is_some_and(|v| v.ty() == ty);
-            return copied
-                .then_some(held)
-                .ok_or_else(|| format!("o jogo não copiou {} para um Variant", self.type_name(ty)));
+            return copied.then_some(held).ok_or_else(|| {
+                format!("o jogo não copiou {} para um Variant", self.type_name(ty))
+            });
         }
         // SAFETY: um `Variant` vazio é {tipo | 1, valor de até 16 bytes}, zerado: um valor vazio destes tipos também é.
         // Ao ser destruído, ele destrói o valor pelo tipo.

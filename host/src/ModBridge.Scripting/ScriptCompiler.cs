@@ -138,6 +138,7 @@ public sealed class ScriptCompiler
         "Perception = ModBridge.Scripting.Perception",
     ];
 
+    // Caras: só existem se algo for mesmo compilado aqui.
     private static readonly Lazy<ImmutableArray<MetadataReference>> s_platformReferences =
         new(BuildPlatformReferences, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -153,24 +154,33 @@ public sealed class ScriptCompiler
             ["CS8019"] = ReportDiagnostic.Suppress, // using desnecessário
         }.ToImmutableDictionary();
 
-    private readonly ImmutableArray<MetadataReference> _references;
+    /// <summary>Os assemblies do ModBridge (e o que eles expõem) que todo script enxerga.</summary>
+    internal static IReadOnlyList<System.Reflection.Assembly> RequiredAssemblies { get; } =
+    [
+        typeof(object).Assembly,
+        typeof(Enumerable).Assembly,
+        typeof(IModScript).Assembly,
+        typeof(ModBridgeClient).Assembly,
+        typeof(Google.Protobuf.IMessage).Assembly,
+        typeof(Grpc.Core.StatusCode).Assembly,
+        typeof(ModBridge.Llm.MotorLlmClient).Assembly,
+        typeof(ModBridge.Ai.AiClient).Assembly,
+        typeof(ModBridge.Memory.CharacterMemory).Assembly,
+        typeof(ModBridge.Voxels.VoxelWorker).Assembly,
+    ];
+
+    private readonly IReadOnlyList<string> _additionalReferences;
+    private readonly ScriptCompileCache? _cache;
     private readonly CSharpParseOptions _parseOptions;
     private readonly CSharpCompilationOptions _compilationOptions;
 
     /// <summary>Cria o compilador.</summary>
     /// <param name="additionalReferences">Caminhos de DLLs extras que os scripts podem usar.</param>
-    public ScriptCompiler(IEnumerable<string>? additionalReferences = null)
+    /// <param name="cacheDirectory">Pasta dos mods já compilados (nulo = compila sempre). Só vale para <see cref="CompileFiles"/>.</param>
+    public ScriptCompiler(IEnumerable<string>? additionalReferences = null, string? cacheDirectory = null)
     {
-        var refs = s_platformReferences.Value;
-        if (additionalReferences is not null)
-        {
-            var extra = additionalReferences
-                .Where(File.Exists)
-                .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
-            refs = refs.AddRange(extra);
-        }
-
-        _references = refs;
+        _additionalReferences = additionalReferences?.ToList() ?? [];
+        _cache = string.IsNullOrWhiteSpace(cacheDirectory) ? null : new ScriptCompileCache(cacheDirectory);
         _parseOptions = new CSharpParseOptions(
             LanguageVersion.Latest,
             DocumentationMode.None,
@@ -183,6 +193,13 @@ public sealed class ScriptCompiler
             .WithDeterministic(false)
             .WithSpecificDiagnosticOptions(s_suppressed);
     }
+
+    /// <summary>Este código já está compilado no armazém?</summary>
+    internal bool IsReady(IReadOnlyList<ScriptSourceFile> files) =>
+        _cache?.Read(ScriptCompileCache.KeyFor(files, _additionalReferences)) is not null;
+
+    private ImmutableArray<MetadataReference> References() => s_platformReferences.Value.AddRange(
+        _additionalReferences.Where(File.Exists).Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)));
 
     /// <summary>
     /// Pré-aquece o Roslyn (primeira compilação é bem mais lenta). Bom chamar ao iniciar o host.
@@ -225,7 +242,20 @@ public sealed class ScriptCompiler
     {
         ArgumentNullException.ThrowIfNull(files);
         var name = assemblyName ?? $"ModBridge.Project.{Guid.NewGuid():N}";
-        return CompileCore(files, name, files.Count > 0 ? files[0].Path : null);
+        if (_cache is null)
+        {
+            return CompileCore(files, name, files.Count > 0 ? files[0].Path : null);
+        }
+
+        var key = ScriptCompileCache.KeyFor(files, _additionalReferences);
+        if (_cache.Read(key) is { } ready)
+        {
+            return ready;
+        }
+
+        var result = CompileCore(files, name, files.Count > 0 ? files[0].Path : null);
+        _cache.Write(key, result);
+        return result;
     }
 
     private ScriptCompileResult CompileCore(IReadOnlyList<ScriptSourceFile> files, string name, string? primaryPath)
@@ -239,7 +269,7 @@ public sealed class ScriptCompiler
             };
             trees.AddRange(files.Select(f => Parse(f.Text, f.Path)));
 
-            var compilation = CSharpCompilation.Create(name, trees, _references, _compilationOptions);
+            var compilation = CSharpCompilation.Create(name, trees, References(), _compilationOptions);
             using var pe = new MemoryStream();
             using var pdb = new MemoryStream();
             var emit = compilation.Emit(
@@ -406,20 +436,7 @@ public sealed class ScriptCompiler
         }
 
         // Garante as dependências diretas dos scripts mesmo se o TPA não as listar (ex.: host embutido).
-        var required = new[]
-        {
-            typeof(object).Assembly,
-            typeof(Enumerable).Assembly,
-            typeof(IModScript).Assembly,
-            typeof(ModBridgeClient).Assembly,
-            typeof(Google.Protobuf.IMessage).Assembly,
-            typeof(Grpc.Core.StatusCode).Assembly,
-            typeof(ModBridge.Llm.MotorLlmClient).Assembly,
-            typeof(ModBridge.Ai.AiClient).Assembly,
-            typeof(ModBridge.Memory.CharacterMemory).Assembly,
-            typeof(ModBridge.Voxels.VoxelWorker).Assembly,
-        };
-        foreach (var asm in required)
+        foreach (var asm in RequiredAssemblies)
         {
             if (!string.IsNullOrEmpty(asm.Location))
             {

@@ -31,6 +31,12 @@ public static class PartnerVoice
     /// <summary>O cumprimento de um reencontro, dito pela IA com o que ela lembra. Sem IA: <paramref name="line"/>.</summary>
     public static async Task GreetAsync(ScriptContext ctx, string companionId, string who, string line, CancellationToken ct)
     {
+        if (PartnerGame.IsCyberpunk)
+        {
+            await PartnerTalk.SayAsync(ctx, companionId, line, ct); // sem a IA: num primeiro encontro ela inventa um passado juntos
+            return;
+        }
+
         var text = await ctx.Ai(Profile(ctx))
             .Prompt($"{who} acabou de chegar perto de você. Cumprimente {who} numa frase curta, citando algo da "
                     + $"memória se fizer sentido. Ideia do que dizer: \"{line}\"")

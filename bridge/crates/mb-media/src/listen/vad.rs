@@ -89,7 +89,12 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     // Oito somas independentes: o compilador vetoriza.
     let mut acc = [0f32; 8];
     let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
-    let tail: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
+    let tail: f32 = ca
+        .remainder()
+        .iter()
+        .zip(cb.remainder())
+        .map(|(x, y)| x * y)
+        .sum();
     for (x, y) in ca.zip(cb) {
         for i in 0..8 {
             acc[i] += x[i] * y[i];
@@ -170,7 +175,10 @@ impl Vad {
             let window = &x[t * HOP..t * HOP + N_FFT];
             for b in 0..BINS {
                 let re = dot(&net.stft[b * N_FFT..(b + 1) * N_FFT], window);
-                let im = dot(&net.stft[(b + BINS) * N_FFT..(b + BINS + 1) * N_FFT], window);
+                let im = dot(
+                    &net.stft[(b + BINS) * N_FFT..(b + BINS + 1) * N_FFT],
+                    window,
+                );
                 spectrum[b * time + t] = (re * re + im * im).sqrt();
             }
         }
@@ -195,7 +203,12 @@ impl Vad {
             self.c[i] = forget * self.c[i] + input * candidate;
             self.h[i] = output * self.c[i].tanh();
         }
-        let sum: f32 = self.h.iter().zip(&net.out).map(|(h, w)| h.max(0.0) * w).sum();
+        let sum: f32 = self
+            .h
+            .iter()
+            .zip(&net.out)
+            .map(|(h, w)| h.max(0.0) * w)
+            .sum();
         sigmoid(sum + net.out_bias)
     }
 }

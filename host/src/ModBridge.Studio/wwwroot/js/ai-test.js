@@ -1,4 +1,4 @@
-// Testar uma IA: um pedido curto e a resposta (ai/test). Usado em "IA e modelos" (a padrão) e nos perfis do código.
+// Testar uma IA: um pedido curto e a resposta (ai/test). Usado na tela IA (a padrão) e nos perfis do código.
 
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';

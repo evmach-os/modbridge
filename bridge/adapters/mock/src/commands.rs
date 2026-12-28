@@ -9,13 +9,13 @@ use mb_proto::v1::command_result::Payload;
 use mb_proto::v1::control_companion_request::Action;
 use mb_proto::v1::{
     AttackRequest, AttackTargetRequest, ChatRequest, Command, CommandReply, CommandResult,
-    CompanionPickUp, CompanionVoiceChunk, ControlCompanionRequest, DespawnCompanionRequest, DespawnRequest, EntityState,
-    FollowRequest, GetCompanionInventoryRequest, GetInventoryRequest, GetNpcRequest,
-    GetPerceptionRequest, GetPlayersResponse, GetWorldRequest, JumpRequest, ListCompanionsResponse,
-    ListNpcsRequest, ListNpcsResponse, LookAtRequest, LookRequest, MoveToRequest,
-    PlayAnimationRequest, ResultCode, SayRequest, SelectSlotRequest, SetBlockRequest,
-    SetEntityParametersRequest, SetMovementRequest, SetPerceptionParamsRequest, SetTimeRequest,
-    SetWeatherRequest, SpawnCompanionRequest, SpawnEntityRequest, SwapHandsRequest,
+    CompanionPickUp, CompanionVoiceChunk, ControlCompanionRequest, DespawnCompanionRequest,
+    DespawnRequest, EntityState, FollowRequest, GetCompanionInventoryRequest, GetInventoryRequest,
+    GetNpcRequest, GetPerceptionRequest, GetPlayersResponse, GetWorldRequest, JumpRequest,
+    ListCompanionsResponse, ListNpcsRequest, ListNpcsResponse, LookAtRequest, LookRequest,
+    MoveToRequest, PlayAnimationRequest, ResultCode, SayRequest, SelectSlotRequest,
+    SetBlockRequest, SetEntityParametersRequest, SetMovementRequest, SetPerceptionParamsRequest,
+    SetTimeRequest, SetWeatherRequest, SpawnCompanionRequest, SpawnEntityRequest, SwapHandsRequest,
     TeleportRequest, UseItemRequest, Value, Vec3, companion_look_at, look_at_request, look_request,
     value,
 };

@@ -153,7 +153,10 @@ async fn stop_session(mut s: Session) {
         let join = tokio::task::spawn_blocking(move || {
             let _ = t.join();
         });
-        if tokio::time::timeout(Duration::from_secs(10), join).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(10), join)
+            .await
+            .is_err()
+        {
             warn!("a thread de clipes de áudio não terminou em 10 s; seguindo sem esperar");
         }
     }
@@ -256,8 +259,11 @@ fn save_clip(ctx: &WorkerCtx, clip: AudioClip) {
     if let Err(e) = std::fs::write(&path, &bytes) {
         warn!(error = %e, path = %path.display(), "falha ao gravar o clipe de áudio");
         let _ = std::fs::remove_file(&path);
-        ctx.events
-            .error(TOOL, ctx.session.clone(), format!("falha ao gravar o WAV: {e}"));
+        ctx.events.error(
+            TOOL,
+            ctx.session.clone(),
+            format!("falha ao gravar o WAV: {e}"),
+        );
         return;
     }
     let size = bytes.len() as u64;

@@ -45,7 +45,8 @@ pub fn fingerprint(cert: &[u8]) -> [u8; 32] {
 
 pub fn server() -> Result<(quinn::ServerConfig, [u8; 32]), PeerError> {
     let internal = |e: &dyn std::fmt::Display| PeerError::Internal(e.to_string());
-    let made = rcgen::generate_simple_self_signed(vec![SERVER_NAME.to_string()]).map_err(|e| internal(&e))?;
+    let made = rcgen::generate_simple_self_signed(vec![SERVER_NAME.to_string()])
+        .map_err(|e| internal(&e))?;
     let cert = made.cert.der().clone();
     let print = fingerprint(&cert);
     let key = PrivatePkcs8KeyDer::from(made.key_pair.serialize_der());
@@ -56,7 +57,9 @@ pub fn server() -> Result<(quinn::ServerConfig, [u8; 32]), PeerError> {
         .with_single_cert(vec![cert], key.into())
         .map_err(|e| internal(&e))?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
-    let mut config = quinn::ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls).map_err(|e| internal(&e))?));
+    let mut config = quinn::ServerConfig::with_crypto(Arc::new(
+        QuicServerConfig::try_from(tls).map_err(|e| internal(&e))?,
+    ));
     config.transport_config(transport());
     Ok((config, print))
 }
@@ -68,10 +71,15 @@ pub fn client(fingerprint: [u8; 32]) -> Result<quinn::ClientConfig, PeerError> {
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| internal(&e))?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(Pinned { fingerprint, provider }))
+        .with_custom_certificate_verifier(Arc::new(Pinned {
+            fingerprint,
+            provider,
+        }))
         .with_no_client_auth();
     tls.alpn_protocols = vec![ALPN.to_vec()];
-    let mut config = quinn::ClientConfig::new(Arc::new(QuicClientConfig::try_from(tls).map_err(|e| internal(&e))?));
+    let mut config = quinn::ClientConfig::new(Arc::new(
+        QuicClientConfig::try_from(tls).map_err(|e| internal(&e))?,
+    ));
     config.transport_config(transport());
     Ok(config)
 }
@@ -105,7 +113,12 @@ impl ServerCertVerifier for Pinned {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
@@ -114,10 +127,17 @@ impl ServerCertVerifier for Pinned {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }

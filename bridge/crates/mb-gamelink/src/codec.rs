@@ -103,7 +103,8 @@ where
         let Some((len, header)) = peek_varint(&src[..])? else {
             return Ok(None);
         };
-        let len = usize::try_from(len).map_err(|_| invalid("tamanho de frame fora do intervalo"))?;
+        let len =
+            usize::try_from(len).map_err(|_| invalid("tamanho de frame fora do intervalo"))?;
         if len > self.max_frame {
             return Err(invalid(format!(
                 "frame de {len} bytes excede o limite de {} bytes",

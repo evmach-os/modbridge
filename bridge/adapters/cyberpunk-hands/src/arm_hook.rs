@@ -14,16 +14,17 @@ use mb_vr::hands::{HANDS, WORLD, WorldView};
 use mb_vr::head::FOLLOWING;
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{HandInput, InputState};
+use mb_vr_hands::arm::{Body, How, both_hold, follow, follow_free, on_foot};
+use mb_vr_hands::limb::{Bone, Limb, mix, model};
+use mb_vr_hands::skeleton::{Skeleton, TOUCHED};
+use mb_vr_hands::stance::Kept;
 
-use crate::arm::{
-    Body, Bone, How, Limb, Skeleton, TOUCHED, both_hold, follow, follow_free, model, on_foot,
-};
 use crate::fingers::{Context, Live, Thing};
-use crate::hand::{Hand, mix};
+use crate::hand::Hand;
 use crate::layout::{self, Layout};
 use crate::moves::Item;
 use crate::torso::{self, Torso};
-use crate::{act, aim_hook};
+use crate::{act, aim_hook, person};
 
 type Apply = extern "system-unwind" fn(*mut u8, *mut u8, *mut u8, u32) -> usize;
 
@@ -42,6 +43,8 @@ const RETRY: Duration = Duration::from_secs(2);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// Só para comparar no console de desenvolvimento.
 pub static TORSO: AtomicBool = AtomicBool::new(true);
+/// Com arma, o tronco e os braços ficam na postura de mãos vazias. Falso só para comparar.
+pub static STANCE: AtomicBool = AtomicBool::new(true);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: Mutex<Option<(u64, InlineHook)>> = Mutex::new(None);
 
@@ -95,6 +98,8 @@ struct Free {
     level: f32,
     /// Quanto do recuo do tronco já vale.
     settled: f32,
+    /// A postura de mãos vazias, e quanto dela vale agora. `None` = ainda não foi vista.
+    kept: Kept<11>,
     /// A última câmera e as últimas mãos, e há quantas poses elas não mudam.
     last: Option<(WorldView, InputState)>,
     missed: u32,
@@ -135,6 +140,7 @@ impl Free {
             seat: None,
             level: 0.0,
             settled: 0.0,
+            kept: Kept::new(),
             last: None,
             missed: 0,
             tips: [None; 2],
@@ -377,9 +383,10 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         }
         on_foot(&view)
     };
-    let (item, fit) = (act::item(), act::fit());
+    let (item, fit) = (free.kept.holds(act::item(), dt), act::fit());
     let armed = usize::from(!fit.left_handed);
-    let weapon = matches!(item, Item::Gun | Item::Blade | Item::Arms);
+    // O implante é o próprio braço: cada mão segue o seu controle, como de mãos vazias.
+    let weapon = matches!(item, Item::Gun | Item::Blade);
     // SAFETY: a pose tem um osso por item do esqueleto, e só esta thread mexe nela durante a chamada.
     let pose = unsafe { std::slice::from_raw_parts_mut(bones, count) };
 
@@ -391,19 +398,17 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
     let apart = left.zip(right).map(|(l, r)| l.distance(r));
     let limit = if free.near { LEAVE } else { JOIN };
     free.near = apart.is_some_and(|d| d < limit);
-    let helping = weapon
-        && item != Item::Arms
-        && (free.near || act::supported())
-        && both_hold(pose, parents, &skeleton);
+    let helping = weapon && (free.near || act::supported()) && both_hold(pose, parents, &skeleton);
     let steering = act::steering();
     let things = near();
     let level = f32::from(u8::from(item == Item::Gun && !act::busy()));
     free.level += (level - free.level).clamp(-dt / LEVEL, dt / LEVEL);
     let how = How {
         left_handed: fit.left_handed,
-        mirror: item != Item::Arms && skeleton.can_mirror(),
+        mirror: skeleton.can_mirror(),
         body: turn,
         level: free.level,
+        axes: crate::axes(),
     };
     let drawn = [0, 1].map(|h| {
         let (body, carrying) = act::hints(h);
@@ -438,18 +443,32 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         bones,
         saved: std::array::from_fn(|_| touched.next().map(|i| (i, pose[i]))),
     };
+    let on_foot_now = act::spot() == act::Spot::OnFoot;
     let mut move_all = || {
         let camera = model(pose, parents, skeleton.camera)?.position;
-        let limbs = match &torso {
+        let mut limbs = match &torso {
             Some(torso) => torso.limbs(pose, &skeleton.arms),
             None => skeleton.arms.map(|a| Limb::new(pose, a, None)),
         };
         if let Some(torso) = &torso {
-            let eye = Body::new(pose, parents, &skeleton, &view, turn)?.eye(&view);
+            let arms = &skeleton.arms;
+            // A animação com arma inclina o tronco para trás: o peito vem para o rosto, e o braço nasce de outro lugar.
+            let ours = on_foot_now && STANCE.load(Relaxed);
+            let empty = ours && item == Item::Empty && !act::busy();
+            let now = torso.stance(pose, arms);
+            let kept = free
+                .kept
+                .step(&now, empty, ours && (weapon || item == Item::Arms), dt);
+            if let Some((stance, weight)) = kept.filter(|_| on_foot_now) {
+                limbs = torso.stand(pose, parents, arms, &stance, weight)?;
+            }
+        }
+        if let Some(torso) = &torso {
+            let eye = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?.eye(&view);
             let arms = &skeleton.arms;
             let room = match act::spot().in_vehicle() {
-                true => torso::SEATED,
-                false => torso::ROOM,
+                true => person::SEATED,
+                false => person::ROOM,
             };
             let moved = torso.settle(pose, parents, arms, eye, room, free.settled)?;
             BACK.fetch_max((moved * 1000.0) as u32, Relaxed);
@@ -465,7 +484,7 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         let Some(hands) = &hands else {
             return turn_all(pose);
         };
-        let body = Body::new(pose, parents, &skeleton, &view, turn)?;
+        let body = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?;
         for (h, (hand, drawn)) in hands.iter().zip(drawn).enumerate() {
             if item == Item::Gun && h == armed && !act::busy() {
                 hand.trigger(pose, &drawn.shape, 1.0);
@@ -555,7 +574,7 @@ fn player(rig: *const u8, names: &[u64], parents: &[i16]) -> Option<Known> {
     if slot.load(Relaxed) == mark {
         return None;
     }
-    let Some(skeleton) = Skeleton::find(names, parents) else {
+    let Some(skeleton) = Skeleton::find(names, parents, &person::OWN) else {
         slot.store(mark, Relaxed);
         return None;
     };

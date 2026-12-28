@@ -95,7 +95,9 @@ impl Npc for NpcService {
         let req = request.into_inner();
         require_npc(&req.npc_id)?;
         if req.target.is_none() {
-            return Err(Status::invalid_argument("LookAt exige `position` ou `entity_id`"));
+            return Err(Status::invalid_argument(
+                "LookAt exige `position` ou `entity_id`",
+            ));
         }
         let session = req.session.clone();
         self.ctx.reply(&session, Op::LookAt(req)).await

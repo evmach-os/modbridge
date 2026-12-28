@@ -7,20 +7,30 @@ do `vr.toml` e um lugar para o log.
 
 - **Desligado por padrão.** Desligado, não há gancho no jogo nem runtime OpenXR carregado: é o modo monitor.
 - **Falhou, o jogo segue na tela normal,** com o motivo no log.
-- **Liga e desliga com o jogo aberto,** pelo teclado. Desligar tira os ganchos e solta tudo.
+- **Liga e desliga com o jogo aberto,** pelo controle do headset ou pelo teclado. Desligar tira os ganchos e solta tudo.
 - **Fechar o jogo com o VR ligado:** a sessão encerra quando a janela some, antes de o processo acabar. Se o jogo só trocou de
   janela, o VR volta sozinho.
 
+## Pelo controle
+
+A mão que não segura a arma (a esquerda, para destros) segura **Menu** e aperta o **analógico**:
+
+- **Um toque** abre ou fecha o painel: Centralizar, Imagem (Qualidade ou Desempenho), Tela grande, Conforto e Sair do VR.
+  Escolha com o analógico e A, ou aponte e aperte o gatilho; B volta. O que mudar em Imagem e Conforto fica no `vr.toml`.
+- **Por 2 segundos** sai do VR. O controle vibra enquanto conta, e soltar antes cancela.
+
+Com o painel aberto, o jogo não recebe os botões. A DLL do jogo também pode mostrar uma pergunta com contagem (`Vr::offer`).
+
 ## Atalhos
 
-Com o jogo em foco:
+Ficam como reserva. Com o jogo em foco:
 
 | Teclas | O que faz |
 | --- | --- |
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
 | **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
-| **F8 + G** | com a geração de quadros ligada no menu do jogo, passa para a próxima proporção: 1:1, 2:3, 1:2, 1:3 e automática |
+| **F8 + G** | passa para a próxima escolha da reprojeção: desligada, 1:1, 2:3, 1:2, 1:3 e automática |
 | **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
 | **F8 + P** | fica com a opção que está aparecendo |
 | **F8** (um toque) | recentraliza |
@@ -40,6 +50,14 @@ Este é o único lugar onde as chaves ficam documentadas. O Studio grava o mesmo
 enabled = false
 # O que `enabled` liga: "vr" ou "screen" (tela).
 mode = "vr"
+
+[start]
+# Abre o último save sozinho, com 5 segundos para escolher outro. Só se o jogo souber (hoje, o Cyberpunk).
+continue_last = true
+# O menu do jogo: "headset" (numa tela grande) ou "monitor" (o headset só liga dentro da partida).
+menu = "headset"
+# Mudar este número (para qualquer outro) liga o VR de novo, para quem saiu dele com o jogo aberto.
+enter = 0
 
 [keys]
 # Segurar esta e apertar uma das outras. "" = sem o atalho.
@@ -71,17 +89,35 @@ recenter = 0
 main_eye = "right"
 # Maior imagem por olho em "full" e "depth", em relação ao tamanho que o headset sugere. Menor = mais leve, menos nítido.
 scale = 1.0
+resolution = "headset"
 
 [frames]
-# Quadros gerados para cada tantos do jogo, com a geração de quadros ligada no menu dele: "1:1", "2:3", "1:2", "1:3" ou "auto".
+# Reprojeção: quadros gerados para cada tantos do jogo: "off", "1:1", "2:3", "1:2", "1:3", "auto" ou, se o jogo
+# deixar escolher, "game" (os dele).
 # Num headset de 120 Hz o jogo faz 60, 72, 80 ou 90 por segundo; "auto" usa a maior taxa que ele aguenta.
-ratio = "1:1"
+ratio = "off"
+
+[dlss]
+# De quem é o DLSS: "mod" (o do ModBridge) ou "game" (o do jogo).
+from = "mod"
+# "game" (o do menu do jogo), "dlaa", "quality", "balanced", "performance" ou "ultra".
+mode = "game"
+
+[latency]
+# O jogo lê os comandos mais tarde, e eles aparecem mais cedo: "on" (a do ModBridge), "boost" (ela, com a placa sempre na
+# frequência máxima), "off" ou "game" (a do jogo, como o Reflex da NVIDIA).
+mode = "on"
 
 [comfort]
 # Graus que cada toque para o lado gira: 30 ou 45, por exemplo. 0 = giro suave.
 turn_step = 0
 # A mão da arma: "right" ou "left". Em "left", os botões e analógicos trocam de lado também.
 weapon_hand = "right"
+# Para onde é "em frente" no analógico de andar: "head" (para onde você olha) ou "hand" (para onde aponta a mão do analógico).
+walk = "head"
+# Vida, minimapa, missão, munição e atalhos: "wrist" (no pulso da mão sem arma, como um relógio: vire as costas da mão para você e
+# olhe para ela) ou "screen" (sempre na tela).
+hud = "wrist"
 # "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
 posture = "standing"
 # Medidas do corpo em relação às comuns. Mude se a mão não achar os coldres.
@@ -111,13 +147,21 @@ white_nits = 200.0
 | `screen.curvature` | 0 a 1 |
 | `screen.recenter` | número inteiro |
 | `mode` | `vr` ou `screen` |
+| `start.continue_last` | `true` ou `false` |
+| `start.menu` | `headset` ou `monitor` |
+| `start.enter` | número inteiro |
 | as de `[keys]` | `A` a `Z`, `F1` a `F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp`, `PageDown` ou `""` |
 | `stereo.mode` | `mono`, `full` ou `depth` |
 | `stereo.main_eye` | `left` ou `right` |
 | `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
-| `frames.ratio` | `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
+| `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
+| `dlss.mode` | `game`, `dlaa`, `quality`, `balanced`, `performance` ou `ultra` |
+| `latency.mode` | `on`, `boost`, `off` ou `game` |
+| `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
+| `comfort.walk` | `head` ou `hand` |
+| `comfort.hud` | `wrist` ou `screen` |
 | `comfort.posture` | `standing` ou `seated` |
 | `comfort.body_height`, `comfort.body_width` | 0,5 a 1,5 |
 | `comfort.finger_ahead` | -0,1 a 0,1 |
@@ -227,7 +271,9 @@ jogo; se ele não alcança a taxa, os quadros que faltam são preenchidos, e uns
 faltam. O automático só troca de proporção quando ela dura: cair em menos de um minuto dobra a espera até tentar de novo. Quem segura é
 `pace::PACE.wait()`, chamado pelo jogo logo antes de ler a cabeça.
 
-Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar.
+Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar. Ela roda na fila de cálculo
+da placa, junto com o desenho do jogo: na de desenho, cada meio milissegundo nosso custava uns dois ao jogo, que ficava em 40 imagens
+por segundo em vez de 53. Um formato de imagem em que o cálculo não escreve usa a fila de desenho.
 
 O giro da cabeça já é corrigido pelo headset. O monitor não muda. Sem profundidade, a imagem fica parada como antes. O log diz
 quantas imagens diferentes por segundo chegaram ao headset.

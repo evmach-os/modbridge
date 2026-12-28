@@ -41,18 +41,34 @@ pub(crate) fn thresholds(source: ListenSource, sensitivity: SpeechSensitivity) -
     }
 }
 
-fn number(value: Option<f32>, default: f32, min: f32, max: f32, name: &str) -> Result<f32, MediaError> {
+fn number(
+    value: Option<f32>,
+    default: f32,
+    min: f32,
+    max: f32,
+    name: &str,
+) -> Result<f32, MediaError> {
     let v = value.unwrap_or(default);
     if !v.is_finite() || !(min..=max).contains(&v) {
-        return Err(MediaError::invalid(format!("{name} vai de {min} a {max} dB (recebido {v})")));
+        return Err(MediaError::invalid(format!(
+            "{name} vai de {min} a {max} dB (recebido {v})"
+        )));
     }
     Ok(v)
 }
 
-fn time(value: Option<u32>, default: u32, min: u32, max: u32, name: &str) -> Result<u32, MediaError> {
+fn time(
+    value: Option<u32>,
+    default: u32,
+    min: u32,
+    max: u32,
+    name: &str,
+) -> Result<u32, MediaError> {
     let v = value.unwrap_or(default);
     if !(min..=max).contains(&v) {
-        return Err(MediaError::invalid(format!("{name} vai de {min} a {max} ms (recebido {v})")));
+        return Err(MediaError::invalid(format!(
+            "{name} vai de {min} a {max} ms (recebido {v})"
+        )));
     }
     Ok(v)
 }
@@ -61,7 +77,9 @@ impl ListenSettings {
     pub(crate) fn from_config(c: &ListenConfig) -> Result<Self, MediaError> {
         let source = c.source();
         if source == ListenSource::Unspecified {
-            return Err(MediaError::invalid("diga a fonte: microfone ou som do jogo"));
+            return Err(MediaError::invalid(
+                "diga a fonte: microfone ou som do jogo",
+            ));
         }
         let mut thresholds = thresholds(source, c.sensitivity());
         if c.min_speech_ms.is_some() {
@@ -75,7 +93,13 @@ impl ListenSettings {
                 trigger_db: number(c.trigger_db, -45.0, -80.0, 0.0, "trigger_db")?,
                 thresholds,
                 pre_roll_ms: time(c.pre_roll_ms, DEFAULT_PRE_ROLL_MS, 0, 2_000, "pre_roll_ms")?,
-                end_silence_ms: time(c.end_silence_ms, DEFAULT_END_SILENCE_MS, 200, 5_000, "end_silence_ms")?,
+                end_silence_ms: time(
+                    c.end_silence_ms,
+                    DEFAULT_END_SILENCE_MS,
+                    200,
+                    5_000,
+                    "end_silence_ms",
+                )?,
                 max_ms: time(c.max_ms, DEFAULT_MAX_MS, 1_000, 28_000, "max_ms")?,
                 // Apertar para falar é só do microfone.
                 push_to_talk: c.push_to_talk && source == ListenSource::Microphone,

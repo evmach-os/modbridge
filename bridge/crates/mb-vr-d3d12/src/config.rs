@@ -8,18 +8,169 @@ use toml::{Table, Value};
 
 use crate::pace::Choice;
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VrConfig {
     /// Como o jogo começa. Depois, os atalhos mandam até o arquivo mudar.
     pub enabled: bool,
     pub mode: Mode,
+    pub start: StartConfig,
     pub keys: KeysConfig,
     pub screen: ScreenConfig,
     pub image: ImageConfig,
     pub stereo: StereoConfig,
     pub comfort: ComfortConfig,
-    /// Quantos quadros gerar para cada tantos do jogo, com a geração ligada no menu dele.
+    /// Quantos quadros gerar para cada tantos do jogo.
     pub frames: Choice,
+    /// O modo do DLSS. `None` = o do menu do jogo.
+    pub dlss: Option<Dlss>,
+    /// Quem amplia é o DLSS do ModBridge, e não o do jogo.
+    pub own_dlss: bool,
+    /// De quem é a baixa latência, e como.
+    pub latency: Latency,
+}
+
+impl Default for VrConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: Mode::default(),
+            start: StartConfig::default(),
+            keys: KeysConfig::default(),
+            screen: ScreenConfig::default(),
+            image: ImageConfig::default(),
+            stereo: StereoConfig::default(),
+            comfort: ComfortConfig::default(),
+            frames: Choice::default(),
+            dlss: None,
+            own_dlss: true,
+            latency: Latency::default(),
+        }
+    }
+}
+
+/// A resposta rápida aos comandos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Latency {
+    /// O do ModBridge.
+    #[default]
+    On,
+    /// Ele, com a placa sempre na frequência máxima.
+    Boost,
+    Off,
+    /// O do jogo, como está no menu dele.
+    Game,
+}
+
+impl Latency {
+    /// Na ordem em que o painel passa por elas.
+    pub const ALL: [Self; 4] = [Self::On, Self::Boost, Self::Off, Self::Game];
+
+    /// O nome no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Boost => "boost",
+            Self::Off => "off",
+            Self::Game => "game",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|r| *r == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// `None` = o do jogo.
+    #[cfg(windows)]
+    pub fn ours(self) -> Option<mb_latency::Mode> {
+        match self {
+            Self::On => Some(mb_latency::Mode::On),
+            Self::Boost => Some(mb_latency::Mode::Boost),
+            Self::Off => Some(mb_latency::Mode::Off),
+            Self::Game => None,
+        }
+    }
+}
+
+/// Do mais nítido ao mais leve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dlss {
+    /// No tamanho cheio, sem ampliar.
+    Dlaa,
+    Quality,
+    Balanced,
+    Performance,
+    Ultra,
+}
+
+impl Dlss {
+    pub const ALL: [Self; 5] = [
+        Self::Dlaa,
+        Self::Quality,
+        Self::Balanced,
+        Self::Performance,
+        Self::Ultra,
+    ];
+
+    /// No `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dlaa => "dlaa",
+            Self::Quality => "quality",
+            Self::Balanced => "balanced",
+            Self::Performance => "performance",
+            Self::Ultra => "ultra",
+        }
+    }
+
+    /// Depois do último, de volta ao do menu do jogo.
+    pub fn next(now: Option<Self>) -> Option<Self> {
+        match now {
+            None => Some(Self::ALL[0]),
+            Some(d) => Self::ALL.iter().skip_while(|o| **o != d).nth(1).copied(),
+        }
+    }
+}
+
+/// O que acontece ao abrir o jogo com o VR ligado no arquivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartConfig {
+    /// Abrir o último save sozinho, se o jogo souber. A pessoa tem uns segundos para escolher outro.
+    pub continue_last: bool,
+    /// O headset só liga dentro da partida; até lá, o menu fica no monitor.
+    pub only_world: bool,
+    /// Mudar o número liga o VR de novo, com o jogo aberto.
+    pub enter: i64,
+}
+
+impl Default for StartConfig {
+    fn default() -> Self {
+        Self {
+            continue_last: true,
+            only_world: false,
+            enter: 0,
+        }
+    }
+}
+
+/// Quem diz para onde é "em frente" no analógico de andar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Walk {
+    /// Para onde a pessoa olha.
+    #[default]
+    Head,
+    /// Para onde aponta a mão do analógico: dá para andar para um lado olhando para outro.
+    Hand,
+}
+
+impl Walk {
+    /// Como no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Hand => "hand",
+        }
+    }
 }
 
 /// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
@@ -28,6 +179,9 @@ pub struct ComfortConfig {
     /// Graus por toque do analógico. 0 = giro suave.
     pub turn_step: f32,
     pub weapon_hand: Eye,
+    pub walk: Walk,
+    /// Vida, minimapa, munição e atalhos no pulso, como um relógio, em vez de na tela.
+    pub hud_on_wrist: bool,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
     pub body_height: f32,
@@ -45,6 +199,8 @@ impl Default for ComfortConfig {
         Self {
             turn_step: 0.0,
             weapon_hand: Eye::Right,
+            walk: Walk::Head,
+            hud_on_wrist: true,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -64,6 +220,20 @@ pub struct StereoConfig {
     pub main_eye: Eye,
     /// Maior imagem por olho, em relação ao tamanho que o headset sugere.
     pub scale: f32,
+    /// O jogo desenha na resolução do headset, e não na do monitor. Só na abertura, e se o jogo souber.
+    pub sharp: bool,
+}
+
+/// A imagem de cada olho, na tela do Quest 3. Um jogo cria o vídeo antes de haver headset para perguntar.
+pub const EYE_SIZE: [u32; 2] = [2064, 2208];
+
+impl VrConfig {
+    /// O jogo vai abrir em VR, desenhando os dois olhos, na resolução do headset? No monitor a janela fica do tamanho dele.
+    /// Só para um jogo cujo padrão é o modo `full`.
+    pub fn opens_sharp(&self) -> bool {
+        let full = matches!(self.stereo.mode, None | Some(StereoMode::Full));
+        self.enabled && self.stereo.sharp && full
+    }
 }
 
 impl Default for StereoConfig {
@@ -72,6 +242,7 @@ impl Default for StereoConfig {
             mode: None,
             main_eye: Eye::Right,
             scale: 1.0,
+            sharp: true,
         }
     }
 }
@@ -229,30 +400,34 @@ pub fn has_main_eye(text: &str) -> bool {
 
 /// O mesmo texto com `stereo.main_eye` trocado. O resto do arquivo, com os comentários, fica como está.
 pub fn with_main_eye(text: &str, eye: Eye) -> String {
-    let line = format!(
-        "main_eye = \"{}\"",
-        match eye {
-            Eye::Left => "left",
-            Eye::Right => "right",
-        }
-    );
+    let value = match eye {
+        Eye::Left => "\"left\"",
+        Eye::Right => "\"right\"",
+    };
+    with_value(text, "stereo", "main_eye", value)
+}
+
+/// O mesmo texto com uma chave trocada. `value` já no formato do TOML. O resto do arquivo fica como está.
+pub fn with_value(text: &str, section: &str, name: &str, value: &str) -> String {
+    let line = format!("{name} = {value}");
+    let title = format!("[{section}]");
     let mut lines: Vec<&str> = text.lines().collect();
     let header = |l: &str| l.trim_start().starts_with('[');
     let section = lines
         .iter()
-        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == "[stereo]"));
+        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == title));
     match section {
         Some(at) => {
             let end = (at + 1..lines.len())
                 .find(|i| header(lines[*i]))
                 .unwrap_or(lines.len());
-            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == "main_eye");
+            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == name);
             match (at + 1..end).find(|i| key(lines[*i])) {
                 Some(i) => lines[i] = &line,
                 None => lines.insert(at + 1, &line),
             }
         }
-        None => lines.extend(["[stereo]", &line]),
+        None => lines.extend([title.as_str(), &line]),
     }
     lines.join("\n") + "\n"
 }
@@ -336,6 +511,7 @@ impl VrConfig {
         let k = KeysConfig::default();
         let (s, i) = (ScreenConfig::default(), ImageConfig::default());
         let (stereo, comfort) = (StereoConfig::default(), ComfortConfig::default());
+        let start = StartConfig::default();
         let side = |v: &Value| match v.as_str()? {
             "left" => Some(Eye::Left),
             "right" => Some(Eye::Right),
@@ -350,6 +526,21 @@ impl VrConfig {
                     _ => None,
                 })
                 .unwrap_or_default(),
+            start: StartConfig {
+                continue_last: r
+                    .get(("start", "continue_last"), Value::as_bool)
+                    .unwrap_or(start.continue_last),
+                only_world: r
+                    .get(("start", "menu"), |v| match v.as_str()? {
+                        "headset" => Some(false),
+                        "monitor" => Some(true),
+                        _ => None,
+                    })
+                    .unwrap_or(start.only_world),
+                enter: r
+                    .get(("start", "enter"), Value::as_integer)
+                    .unwrap_or(start.enter),
+            },
             keys: KeysConfig {
                 hold: r.get(("keys", "hold"), key).unwrap_or(k.hold),
                 screen: r.get(("keys", "screen"), key).unwrap_or(k.screen),
@@ -399,6 +590,13 @@ impl VrConfig {
                     })
                     .unwrap_or(stereo.main_eye),
                 scale: r.number(("stereo", "scale"), stereo.scale, 0.3, 2.0),
+                sharp: r
+                    .get(("stereo", "resolution"), |v| match v.as_str()? {
+                        "headset" => Some(true),
+                        "monitor" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(stereo.sharp),
             },
             frames: r
                 .get(("frames", "ratio"), |v| {
@@ -406,11 +604,45 @@ impl VrConfig {
                     Choice::ALL.into_iter().find(|c| c.name() == name)
                 })
                 .unwrap_or_default(),
+            dlss: r
+                .get(("dlss", "mode"), |v| match v.as_str()? {
+                    "game" => Some(None),
+                    name => Dlss::ALL.into_iter().find(|d| d.name() == name).map(Some),
+                })
+                .unwrap_or_default(),
+            own_dlss: r
+                .get(("dlss", "from"), |v| match v.as_str()? {
+                    "mod" => Some(true),
+                    "game" => Some(false),
+                    _ => None,
+                })
+                .unwrap_or(true),
+            latency: r
+                .get(("latency", "mode"), |v| {
+                    let name = v.as_str()?;
+                    Latency::ALL.into_iter().find(|m| m.name() == name)
+                })
+                .unwrap_or_default(),
             comfort: ComfortConfig {
                 turn_step: r.number(("comfort", "turn_step"), comfort.turn_step, 0.0, 90.0),
                 weapon_hand: r
                     .get(("comfort", "weapon_hand"), side)
                     .unwrap_or(comfort.weapon_hand),
+                walk: r
+                    .get(("comfort", "walk"), |v| {
+                        let name = v.as_str()?;
+                        [Walk::Head, Walk::Hand]
+                            .into_iter()
+                            .find(|w| w.name() == name)
+                    })
+                    .unwrap_or(comfort.walk),
+                hud_on_wrist: r
+                    .get(("comfort", "hud"), |v| match v.as_str()? {
+                        "wrist" => Some(true),
+                        "screen" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(comfort.hud_on_wrist),
                 seated: r
                     .get(("comfort", "posture"), |v| match v.as_str()? {
                         "standing" => Some(false),
@@ -459,7 +691,7 @@ mod tests {
         let (c, avisos) = VrConfig::parse(
             "\u{feff}enabled = true\nmode = \"screen\"\n[keys]\nhold = \"f9\"\nscreen = \"home\"\n[screen]\nwidth = 5\ndistance = 3.5\nheight = -0.2\ncurvature = 0.5\n\
              recenter = 7\n[image]\nmax_width = 2560\nhdr = \"hdr10\"\nwhite_nits = 300\n\
-             [stereo]\nmode = \"depth\"\nmain_eye = \"left\"\nscale = 0.8\n",
+             [stereo]\nmode = \"depth\"\nmain_eye = \"left\"\nscale = 0.8\nresolution = \"monitor\"\n",
         )
         .unwrap();
         assert!(avisos.is_empty(), "{avisos:?}");
@@ -500,7 +732,8 @@ mod tests {
             StereoConfig {
                 mode: Some(StereoMode::Depth),
                 main_eye: Eye::Left,
-                scale: 0.8
+                scale: 0.8,
+                sharp: false,
             }
         );
     }
@@ -522,6 +755,36 @@ mod tests {
             assert_eq!(novo, depois);
             assert_eq!(VrConfig::parse(&novo).unwrap().0.stereo.main_eye, Eye::Left);
         }
+    }
+
+    #[test]
+    fn o_comeco_e_lido_e_uma_chave_muda_sem_mexer_no_resto() {
+        let texto =
+            "enabled = true\n[start]\ncontinue_last = false\nmenu = \"monitor\"\nenter = 3\n";
+        let (c, avisos) = VrConfig::parse(texto).unwrap();
+        assert!(avisos.is_empty(), "{avisos:?}");
+        let certo = StartConfig {
+            continue_last: false,
+            only_world: true,
+            enter: 3,
+        };
+        assert_eq!(c.start, certo);
+        assert_eq!(VrConfig::parse("").unwrap().0.start, StartConfig::default());
+        assert_eq!(
+            VrConfig::parse("[start]\nmenu = \"tv\"\n").unwrap().1.len(),
+            1
+        );
+
+        let antes = "enabled = true # meu\n[comfort] # corpo\nvignette = 0.5\n[keys]\nvr = \"V\"\n";
+        let novo = with_value(antes, "comfort", "turn_step", "30");
+        assert_eq!(
+            novo,
+            "enabled = true # meu\n[comfort] # corpo\nturn_step = 30\nvignette = 0.5\n[keys]\nvr = \"V\"\n"
+        );
+        assert_eq!(
+            with_value(&novo, "comfort", "turn_step", "45"),
+            novo.replace("30", "45")
+        );
     }
 
     #[test]
@@ -561,6 +824,8 @@ mod tests {
         let c = ComfortConfig {
             turn_step: 45.0,
             weapon_hand: Eye::Left,
+            walk: Walk::Hand,
+            hud_on_wrist: false,
             seated: true,
             body_height: 0.9,
             body_width: 1.2,
@@ -568,16 +833,16 @@ mod tests {
             vignette: 0.6,
             drop_weapon: true,
         };
-        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nposture = \"seated\"\n\
+        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nhud = \"screen\"\nposture = \"seated\"\n\
                      body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
                      drop_weapon = true\n";
         assert_eq!(ler(texto), (c, 0));
-        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nposture = 1\n";
+        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nhud = 2\nposture = 1\n";
         let limite = ComfortConfig {
             turn_step: 90.0,
             ..Default::default()
         };
-        assert_eq!(ler(ruim), (limite, 3));
+        assert_eq!(ler(ruim), (limite, 5));
     }
 
     /// O exemplo do README é o que o usuário copia: tem de ser válido e igual aos padrões.
@@ -607,6 +872,8 @@ mod tests {
             "main_eye",
             "turn_step",
             "weapon_hand",
+            "walk",
+            "hud",
             "posture",
             "body_height",
             "body_width",
@@ -615,5 +882,60 @@ mod tests {
         ] {
             assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");
         }
+    }
+
+    #[test]
+    fn quadros_e_dlss_saem_do_arquivo() {
+        let read = |text: &str| {
+            let c = VrConfig::parse(text).unwrap().0;
+            (c.frames, c.dlss)
+        };
+        assert_eq!(read(""), (Choice::Off, None));
+        for choice in Choice::ALL {
+            let text = format!("[frames]\nratio = \"{}\"\n", choice.name());
+            assert_eq!(read(&text).0, choice);
+        }
+        let mut now = None;
+        for dlss in Dlss::ALL {
+            now = Dlss::next(now);
+            assert_eq!(now, Some(dlss));
+            assert_eq!(
+                read(&format!("[dlss]\nmode = \"{}\"\n", dlss.name())).1,
+                now
+            );
+        }
+        assert_eq!(Dlss::next(now), None);
+        assert_eq!(read("[dlss]\nmode = \"game\"\n").1, None);
+        let own = |text: &str| VrConfig::parse(text).unwrap().0.own_dlss;
+        assert!(own(""));
+        assert!(own("[dlss]\nfrom = \"mod\"\n"));
+        assert!(!own("[dlss]\nfrom = \"game\"\n"));
+    }
+
+    #[test]
+    fn a_baixa_latencia_tem_quatro_escolhas_e_o_padrao_e_o_nosso() {
+        let read = |text: &str| VrConfig::parse(text).unwrap().0.latency;
+        assert_eq!(read(""), Latency::On);
+        assert_eq!(read("[latency]\nmode = \"outro\"\n"), Latency::On);
+        let mut now = Latency::On;
+        for _ in Latency::ALL {
+            assert_eq!(
+                read(&format!("[latency]\nmode = \"{}\"\n", now.name())),
+                now
+            );
+            now = now.next();
+        }
+        assert_eq!(now, Latency::On);
+    }
+
+    #[test]
+    fn so_quem_abre_em_vr_com_dois_olhos_muda_o_tamanho() {
+        let sharp = |text: &str| VrConfig::parse(text).unwrap().0.opens_sharp();
+        assert!(sharp("enabled = true\n"));
+        assert!(!sharp(""));
+        assert!(!sharp("enabled = true\n[stereo]\nmode = \"depth\"\n"));
+        assert!(!sharp(
+            "enabled = true\n[stereo]\nresolution = \"monitor\"\n"
+        ));
     }
 }

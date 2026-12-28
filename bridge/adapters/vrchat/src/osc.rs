@@ -125,9 +125,8 @@ pub(crate) fn value_to_osc(
 ) -> Result<(OscType, Value, ParamKind), String> {
     let kind = match known {
         Some(k) => k,
-        None => ParamKind::from_value(value).ok_or_else(|| {
-            "tipo não suportado (use bool, int ou double)".to_string()
-        })?,
+        None => ParamKind::from_value(value)
+            .ok_or_else(|| "tipo não suportado (use bool, int ou double)".to_string())?,
     };
     match kind {
         ParamKind::Bool => {
@@ -144,9 +143,9 @@ pub(crate) fn value_to_osc(
         ParamKind::Int => {
             let i = match value.kind.as_ref() {
                 Some(Kind::BoolValue(b)) => i64::from(*b),
-                _ => value
-                    .as_i64()
-                    .ok_or_else(|| "esperado int (real sem parte fracionária é aceito)".to_string())?,
+                _ => value.as_i64().ok_or_else(|| {
+                    "esperado int (real sem parte fracionária é aceito)".to_string()
+                })?,
             };
             let i = i32::try_from(i).map_err(|_| format!("int fora do intervalo: {i}"))?;
             Ok((OscType::Int(i), Value::int(i64::from(i)), ParamKind::Int))
@@ -168,7 +167,11 @@ pub(crate) fn value_to_osc(
                 return Err("float não finito".to_string());
             }
             let single = f as f32;
-            Ok((OscType::Float(single), Value::double(f64::from(single)), ParamKind::Float))
+            Ok((
+                OscType::Float(single),
+                Value::double(f64::from(single)),
+                ParamKind::Float,
+            ))
         }
     }
 }

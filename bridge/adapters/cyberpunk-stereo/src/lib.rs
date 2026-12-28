@@ -14,6 +14,7 @@
 //! - [`eyes`]: as contas; [`layout`]: endereços e a conferência do código antes de ligar;
 //! - [`effects`]: desliga a vinheta e outros efeitos de tela enquanto o VR está ligado;
 //! - [`layer`]: mãos, arma e corpo carregado na câmera do mundo;
+//! - [`resolution`]: a imagem do tamanho que o headset pede, e não do monitor;
 //! - [`wide`]: a lente que cobre os dois olhos, para o jogo desenhar uma imagem só;
 //! - [`depth`]: a profundidade que o jogo entrega ao Streamline, para reconstruir um olho a partir do outro.
 //!
@@ -32,6 +33,8 @@ pub mod layer;
 pub mod layout;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod monitor;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod resolution;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod wide;
 

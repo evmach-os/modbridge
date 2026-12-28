@@ -21,7 +21,6 @@ pub mod flat;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hook;
 pub mod layout;
-pub mod pairs;
 
 pub use flat::Map;
 #[cfg(all(windows, target_arch = "x86_64"))]

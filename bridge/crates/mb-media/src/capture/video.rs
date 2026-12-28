@@ -243,9 +243,19 @@ impl VideoManager {
                 .ring
                 .select(seconds)
                 .ok_or_else(|| MediaError::unavailable("o replay buffer ainda está vazio"))?;
-            (sel, video_fmt, r.audio.clone(), r.t0_unix_us, r.session.clone())
+            (
+                sel,
+                video_fmt,
+                r.audio.clone(),
+                r.t0_unix_us,
+                r.session.clone(),
+            )
         };
-        let audio_fmt = if sel.audio.is_empty() { None } else { audio_fmt };
+        let audio_fmt = if sel.audio.is_empty() {
+            None
+        } else {
+            audio_fmt
+        };
         let has_audio = audio_fmt.is_some();
         let (width, height, fps) = (video_fmt.width, video_fmt.height, video_fmt.fps);
         let start = sel.start;
@@ -309,7 +319,9 @@ fn write_replay_file(
     let path = store
         .new_file_path(session, MediaKind::Replay, "mp4", label)
         .map_err(|e| MediaError::failed(format!("pasta de mídia: {e}")))?;
-    match mf::write_mp4(&path, video_fmt, audio_fmt, &sel.video, &sel.audio, sel.start) {
+    match mf::write_mp4(
+        &path, video_fmt, audio_fmt, &sel.video, &sel.audio, sel.start,
+    ) {
         Ok(duration) => {
             let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             // Retenção (pode apagar arquivos antigos): fora das threads do runtime.
@@ -329,7 +341,10 @@ async fn stop_session(mut s: Session) {
         let join = tokio::task::spawn_blocking(move || {
             let _ = t.join();
         });
-        if tokio::time::timeout(Duration::from_secs(15), join).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(15), join)
+            .await
+            .is_err()
+        {
             warn!("a thread de vídeo não terminou em 15 s; seguindo sem esperar");
         }
     }
@@ -372,7 +387,9 @@ fn spawn_audio(pid: u32, t0: Instant) -> Result<AudioThread, MediaError> {
     let thread = std::thread::Builder::new()
         .name("mb-media-video-audio".into())
         .spawn(move || audio_worker(pid, t0, stop2, tx, ready_tx))
-        .map_err(|e| MediaError::failed(format!("não foi possível criar a thread de áudio: {e}")))?;
+        .map_err(|e| {
+            MediaError::failed(format!("não foi possível criar a thread de áudio: {e}"))
+        })?;
     match ready_rx.recv_timeout(Duration::from_secs(10)) {
         Ok(Ok(())) => Ok(AudioThread {
             stop,

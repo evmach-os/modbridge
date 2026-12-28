@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Navigation;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using ModBridge.Studio.Rpc;
 using ModBridge.Studio.Services;
 using ModBridge.Studio.Settings;
@@ -16,6 +17,7 @@ namespace ModBridge.Studio;
 /// <summary>
 /// Janela do Studio: um WebView2 ocupando tudo, servindo <c>&lt;saída&gt;/wwwroot</c> em
 /// <c>https://studio.modbridge/</c> (host virtual, sem rede). Compõe os serviços e a ponte JSON-RPC.
+/// Dois modos: <c>studio</c> (criar) e <c>jogar</c> (sem editor nem Roslyn; escondida, solta o WebView2 inteiro).
 /// Com "fechar para a bandeja" ligado, fechar só esconde (o bridge e o projeto ativo continuam); Sair (bandeja)
 /// encerra de verdade, perguntando antes se houver arquivos não salvos.
 /// </summary>
@@ -63,6 +65,10 @@ public partial class MainWindow : Window, IStudioShell
     private bool _pageReady;
     private string? _pendingProject;
     private bool _pendingAiDialog;
+    private string? _pendingPage;
+    private WebView2? _web;
+    private string _mode;
+    private readonly bool _modeGiven;
     private WindowState _restoreState = WindowState.Normal;
 
     /// <param name="settings">Configurações compartilhadas com o app (bandeja/segundo plano).</param>
@@ -71,8 +77,11 @@ public partial class MainWindow : Window, IStudioShell
     /// <param name="audio">A escuta do microfone e do jogo (vive mais que a janela visível).</param>
     /// <param name="app">Bandeja (notificações, se dá para esconder a janela).</param>
     /// <param name="startupProject">Projeto de <c>--project</c>, aberto quando a página carregar.</param>
-    internal MainWindow(SettingsStore settings, RuntimeService runtime, AiService ai, AudioStudioService audio, IAppHost app, string? startupProject)
+    /// <param name="mode">Modo pedido por <c>--jogar</c>/<c>--studio</c>; nulo = o guardado nas configurações.</param>
+    internal MainWindow(SettingsStore settings, RuntimeService runtime, AiService ai, AudioStudioService audio, IAppHost app, string? startupProject, string? mode)
     {
+        _modeGiven = mode is not null;
+        _mode = mode ?? StudioMode.Normalize(settings.Current.Mode) ?? StudioMode.Studio;
         InitializeComponent();
 
         _settings = settings;
@@ -82,7 +91,7 @@ public partial class MainWindow : Window, IStudioShell
         _pendingProject = startupProject;
         _rpc = new JsonRpcHost(Dispatcher, Origin);
         _console = new ConsoleSink(_rpc);
-        _language = new LanguageHost(_settings.Current.CompletionEnabled);
+        _language = new LanguageHost(_settings.Current.CompletionEnabled) { Enabled = _mode == StudioMode.Studio };
         _projects = new ProjectService(_language, _settings, _rpc, _console);
         _bridge = new BridgeService(_rpc, _settings, _console, () => _runtime.ControlAddress);
         _run = new RunService(_projects, _bridge, _rpc, _console, _runtime);
@@ -115,6 +124,7 @@ public partial class MainWindow : Window, IStudioShell
         _ai.LogWritten += (level, category, message) => _console.Write(level, category, message);
 
         var settingsNow = _settings.Current;
+        Title = StudioMode.AppName(_mode);
         ApplyTheme(settingsNow.Theme);
         ApplyPlacement(settingsNow.Window);
         StateChanged += (_, _) =>
@@ -142,6 +152,7 @@ public partial class MainWindow : Window, IStudioShell
         if (!IsVisible)
         {
             Show();
+            Wake();
         }
 
         if (WindowState == WindowState.Minimized)
@@ -160,6 +171,12 @@ public partial class MainWindow : Window, IStudioShell
     /// <summary>Abre um projeto pedido de fora (--project, outra instância, bandeja): pela página, que pergunta o resto.</summary>
     internal void OpenProjectFromShell(string directory)
     {
+        if (_mode != StudioMode.Studio)
+        {
+            _pendingProject = directory;
+            SetMode(StudioMode.Studio);
+        }
+
         ShowStudio();
         if (_pageReady)
         {
@@ -171,7 +188,127 @@ public partial class MainWindow : Window, IStudioShell
         }
     }
 
-    /// <summary>Abre o diálogo "IA e modelos" (bandeja): pela página, que mostra o diálogo.</summary>
+    // ------------------------------------------------------------------ modo
+
+    public string Mode => _mode;
+
+    public bool AskMode => !_modeGiven && _settings.Current.Mode.Length == 0;
+
+    public void SetMode(string mode)
+    {
+        if (mode == _mode)
+        {
+            return;
+        }
+
+        _mode = mode;
+        _language.Enabled = mode == StudioMode.Studio;
+        Title = StudioMode.AppName(mode);
+        _dirtyCount = 0;
+        if (_webReady)
+        {
+            _pageReady = false;
+            _web?.CoreWebView2?.Reload();
+        }
+    }
+
+    /// <summary>Outro atalho pediu o outro modo: a página pergunta pelos arquivos não salvos antes de trocar.</summary>
+    internal void RequestMode(string mode)
+    {
+        if (mode != _mode && _pageReady)
+        {
+            _rpc.Notify("app/requestMode", new ModeParams(mode));
+        }
+        else
+        {
+            SetMode(mode);
+        }
+
+        ShowStudio();
+    }
+
+    /// <summary>Abre uma tela (bandeja, atalho de um jogo que não abriu).</summary>
+    internal void OpenPageFromShell(string page)
+    {
+        _pendingPage = page;
+        ShowStudio();
+        if (_pageReady)
+        {
+            _pendingPage = null;
+            _rpc.Notify("app/openPage", new { page });
+        }
+    }
+
+    public string? TakeStartPage()
+    {
+        var page = _pendingPage;
+        _pendingPage = null;
+        return page;
+    }
+
+    /// <summary>No modo jogar, com um jogo aberto, a janela não faz falta: some e devolve a memória.</summary>
+    internal void OnGameConnected()
+    {
+        if (_mode == StudioMode.Play && _settings.Current.CloseOnPlay && _app.TrayAvailable && IsVisible && !_shutdownStarted)
+        {
+            SavePlacement();
+            Hide();
+            Sleep();
+        }
+    }
+
+    /// <summary>Janela escondida: no modo jogar o WebView2 fecha; no Studio (abas abertas) só solta o que der.</summary>
+    private void Sleep()
+    {
+        SetQuiet(true);
+        if (_mode == StudioMode.Play)
+        {
+            ReleaseWebView();
+        }
+        else if (_web?.CoreWebView2 is { } core)
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        }
+    }
+
+    private void SetQuiet(bool quiet)
+    {
+        _runtime.SetQuiet(quiet);
+        _ai.SetQuiet(quiet);
+        _bridge.SetQuiet(quiet);
+    }
+
+    private void Wake()
+    {
+        SetQuiet(false);
+        if (_web?.CoreWebView2 is { } core)
+        {
+            core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        else if (IsLoaded && _web is null)
+        {
+            _ = InitializeWebViewAsync();
+        }
+    }
+
+    private void ReleaseWebView()
+    {
+        if (_web is not { } web)
+        {
+            return;
+        }
+
+        _webReady = false;
+        _pageReady = false;
+        _coreConfigured = false;
+        _web = null;
+        _rpc.Detach();
+        WebHost.Child = null;
+        web.Dispose();
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    /// <summary>Abre a tela IA (bandeja).</summary>
     internal void OpenAiDialogFromShell()
     {
         ShowStudio();
@@ -234,12 +371,13 @@ public partial class MainWindow : Window, IStudioShell
     {
         SavePlacement();
         Hide();
+        Sleep();
         if (!_settings.Current.TrayHintShown)
         {
             _settings.Update(s => s.TrayHintShown = true);
             _app.ShowNotification(
                 "O ModBridge continua na bandeja",
-                "O bridge e o projeto ativo continuam rodando. Clique no ícone para abrir o Studio; para encerrar, use Sair no menu do ícone.");
+                "O seu mod continua ligado. Clique no ícone para abrir a janela; para encerrar, use Sair no menu dele.");
         }
     }
 
@@ -297,7 +435,10 @@ public partial class MainWindow : Window, IStudioShell
 
         try
         {
-            if (WebView.CoreWebView2 is null)
+            var web = _web ??= new WebView2();
+            WebHost.Child ??= web;
+            ApplyTheme(_theme);
+            if (web.CoreWebView2 is null)
             {
                 var userData = ModBridgeHome.PathOf("studio-webview");
                 Directory.CreateDirectory(userData);
@@ -312,10 +453,16 @@ public partial class MainWindow : Window, IStudioShell
                 }
 
                 var environment = await CoreWebView2Environment.CreateAsync(null, userData, options);
-                await WebView.EnsureCoreWebView2Async(environment);
+                await web.EnsureCoreWebView2Async(environment);
             }
 
-            var core = WebView.CoreWebView2 ?? throw new InvalidOperationException("O WebView2 não inicializou.");
+            if (!ReferenceEquals(web, _web))
+            {
+                return; // a janela foi escondida enquanto o WebView2 abria
+            }
+
+            var core = web.CoreWebView2 ?? throw new InvalidOperationException("O WebView2 não inicializou.");
+            web.ZoomFactor = _settings.Current.TextScale / 100.0;
             ConfigureCore(core, wwwroot);
             _rpc.Attach(core);
             _webReady = true;
@@ -354,6 +501,7 @@ public partial class MainWindow : Window, IStudioShell
         s.AreHostObjectsAllowed = false;
         s.IsWebMessageEnabled = true;
         s.IsScriptEnabled = true;
+        s.IsNonClientRegionSupportEnabled = true; // app-region: drag, na barra de título da página
 
         core.SetVirtualHostNameToFolderMapping(VirtualHost, wwwroot, CoreWebView2HostResourceAccessKind.DenyCors);
         _videoPreview.Attach(core);
@@ -412,7 +560,7 @@ public partial class MainWindow : Window, IStudioShell
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
                 try
                 {
-                    WebView.CoreWebView2?.Reload();
+                    _web?.CoreWebView2?.Reload();
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or COMException)
                 {
@@ -439,13 +587,15 @@ public partial class MainWindow : Window, IStudioShell
         ErrorText.Text = text;
         ErrorLinkBlock.Visibility = showLink ? Visibility.Visible : Visibility.Collapsed;
         ErrorPanel.Visibility = Visibility.Visible;
-        WebView.Visibility = Visibility.Collapsed;
+        WebHost.Visibility = Visibility.Collapsed;
+        RefreshFrame();
     }
 
     private void HideError()
     {
         ErrorPanel.Visibility = Visibility.Collapsed;
-        WebView.Visibility = Visibility.Visible;
+        WebHost.Visibility = Visibility.Visible;
+        RefreshFrame();
     }
 
     private async void OnRetryClick(object sender, RoutedEventArgs e) => await InitializeWebViewAsync();
@@ -538,6 +688,7 @@ public partial class MainWindow : Window, IStudioShell
             StudioDiagnostics.Write("fechando", ex);
         }
 
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         _console.Dispose();
         _rpc.Detach();
         _shutdownDone = true;
@@ -685,6 +836,7 @@ public partial class MainWindow : Window, IStudioShell
     public string? TakeStartupProject()
     {
         _pageReady = true;
+        Dispatcher.InvokeAsync(NotifyWindowState);
         var project = _pendingProject;
         _pendingProject = null;
         return project;
@@ -700,7 +852,7 @@ public partial class MainWindow : Window, IStudioShell
     public bool OpenDevTools()
     {
 #if DEBUG
-        WebView.CoreWebView2?.OpenDevToolsWindow();
+        _web?.CoreWebView2?.OpenDevToolsWindow();
         return true;
 #else
         return false;
@@ -754,18 +906,4 @@ public partial class MainWindow : Window, IStudioShell
         }
     }
 
-    public void ApplyTheme(string theme)
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.InvokeAsync(() => ApplyTheme(theme));
-            return;
-        }
-
-        var light = string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase);
-        Background = new SolidColorBrush(light ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1E, 0x1E, 0x1E));
-        WebView.DefaultBackgroundColor = light
-            ? System.Drawing.Color.FromArgb(0xF3, 0xF3, 0xF3)
-            : System.Drawing.Color.FromArgb(0x1E, 0x1E, 0x1E);
-    }
 }

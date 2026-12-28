@@ -17,7 +17,11 @@ pub struct Fit {
 
 impl Default for Fit {
     fn default() -> Self {
-        Self { height: 1.0, width: 1.0, left_handed: false }
+        Self {
+            height: 1.0,
+            width: 1.0,
+            left_handed: false,
+        }
     }
 }
 
@@ -38,7 +42,13 @@ const BEHIND: f32 = -0.04;
 
 impl Spot {
     pub const fn new(anchor: Anchor, at: V3, radius: f32) -> Self {
-        Self { anchor, at, radius, behind: false, both_sides: false }
+        Self {
+            anchor,
+            at,
+            radius,
+            behind: false,
+            both_sides: false,
+        }
     }
 
     const fn body(at: V3, radius: f32) -> Self {
@@ -46,7 +56,10 @@ impl Spot {
     }
 
     const fn back(at: V3, radius: f32) -> Self {
-        Self { behind: true, ..Self::body(at, radius) }
+        Self {
+            behind: true,
+            ..Self::body(at, radius)
+        }
     }
 
     /// `p`: a mão vista da âncora. `margin` multiplica o raio.
@@ -74,7 +87,13 @@ impl Spot {
 
 /// Os lugares com nome. "Other" é o lado contrário ao da mão principal.
 pub const PLACES: [(&str, Spot); 9] = [
-    ("temple", Spot { both_sides: true, ..Spot::body([0.13, 0.0, 0.03], 0.10) }),
+    (
+        "temple",
+        Spot {
+            both_sides: true,
+            ..Spot::body([0.13, 0.0, 0.03], 0.10)
+        },
+    ),
     ("neck", Spot::body([0.0, -0.17, 0.02], 0.13)),
     ("shoulder", Spot::back([0.20, -0.14, -0.16], 0.17)),
     ("other_shoulder", Spot::back([-0.20, -0.14, -0.16], 0.17)),

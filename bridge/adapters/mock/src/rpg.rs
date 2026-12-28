@@ -72,8 +72,8 @@ use crate::commands::{fail, ok_payload, ok_reply};
 use crate::gear::{CompanionGear, ground_item, is_pickaxe, short_id};
 use crate::player_tasks::{add_item, count_where};
 use crate::world::{
-    Behavior, Entity, GROUND_Y, InvItem, Kind, MockWorld, PLAYER_ID, WORLD_NAME, WORLDS,
-    block_key, look_vector,
+    Behavior, Entity, GROUND_Y, InvItem, Kind, MockWorld, PLAYER_ID, WORLD_NAME, WORLDS, block_key,
+    look_vector,
 };
 
 /// `Ok` = resposta de sucesso; `Err` = resposta de erro.
@@ -266,7 +266,12 @@ impl RpgState {
         // Complemento do 1.9: longe (> 4,5 m) do spawn, para não virar "o mais perto à frente".
         objects.insert(
             ORE_ID.to_string(),
-            MockObject::new("ore_vein", "Veio de minério", at(-8.0, -8.0), "mock:ore_vein"),
+            MockObject::new(
+                "ore_vein",
+                "Veio de minério",
+                at(-8.0, -8.0),
+                "mock:ore_vein",
+            ),
         );
         let mut forge = MockObject::new("station", "Forja", at(8.0, 8.0), "mock:forge");
         forge.station = "forge";
@@ -794,7 +799,11 @@ impl MockWorld {
             "crafting_table" | "workbench" if recipe_station.is_empty() => Ok("crafting_table"),
             "crafting_table" | "workbench" => Err("no_station"),
             _ => {
-                let want = if kind.is_empty() { recipe_station } else { kind };
+                let want = if kind.is_empty() {
+                    recipe_station
+                } else {
+                    kind
+                };
                 if want != recipe_station {
                     return Err("no_station");
                 }
@@ -1172,7 +1181,11 @@ impl MockWorld {
         e.vel = Vec3::new(0.0, e.vy, 0.0);
         e.face_towards(&center);
         job.cast_ms += dt;
-        let need = if ability == "unlock" { UNLOCK_MS } else { CAST_MS };
+        let need = if ability == "unlock" {
+            UNLOCK_MS
+        } else {
+            CAST_MS
+        };
         if job.cast_ms < need {
             e.behavior = Behavior::UseAbility(Box::new(job));
             return;

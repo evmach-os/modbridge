@@ -18,6 +18,7 @@ namespace ModBridge.IntegrationTests;
 public sealed class PartnerMultiGameUnitTests
 {
     private static readonly Lazy<Assembly> Native = new(() => CompileNative("parceiro"));
+    private static readonly Lazy<Assembly> AiNative = new(() => CompileNative("parceiro-ia"));
 
     [Theory]
     [InlineData("skyrim", "minecraft", "", "Skyrim")]                       // a opção manda
@@ -27,6 +28,8 @@ public sealed class PartnerMultiGameUnitTests
     [InlineData("auto", "mock", "world.blocks,companion.abilities", "Minecraft")] // jogo de blocos (o mock declara tudo)
     [InlineData("auto", "outro", "companion.abilities", "Skyrim")]           // RPG pelas capacidades
     [InlineData("auto", "outro", "events.quest", "Skyrim")]
+    [InlineData("auto", "cyberpunk", "companion.spawn,companion.control", "Cyberpunk")]
+    [InlineData("cyberpunk", "mock", "world.blocks", "Cyberpunk")]
     [InlineData("", "outro", "", "Generic")]                                // sem pistas: só o que o jogo declara
     public void Choose_FollowsOptionThenGameThenCapabilities(string option, string game, string caps, string expected)
     {
@@ -41,6 +44,9 @@ public sealed class PartnerMultiGameUnitTests
     [InlineData("C:/p/Planos/skyrim/curar_dono.json", "Minecraft", false)]
     [InlineData("C:/p/Planos/minecraft/obter_ferro.json", "Minecraft", true)]
     [InlineData("C:/p/Planos/Minecraft/obter_ferro.json", "Skyrim", false)]
+    [InlineData("C:/p/Planos/cyberpunk/ronda.json", "Cyberpunk", true)]
+    [InlineData("C:/p/Planos/cyberpunk/ronda.json", "Minecraft", false)]
+    [InlineData("C:/p/Planos/minecraft/obter_ferro.json", "Cyberpunk", false)]
     [InlineData("C:/p/Planos/comum.json", "Skyrim", true)]                  // direto em Planos/: vale em todos
     [InlineData("C:/p/Planos/minhas/comum.json", "Minecraft", true)]        // subpasta que não é de jogo: também
     [InlineData(null, "Skyrim", true)]                                     // receita em código
@@ -78,6 +84,31 @@ public sealed class PartnerMultiGameUnitTests
         var result = (ITuple)Call("SkyrimCommands", "WaitArgs", rest)!;
         Assert.Equal(sandbox, (bool)result[0]!);
         Assert.Equal(radius, (double)result[1]!);
+    }
+
+    // Cyberpunk: um nome da história só passa depois que o jogador falou nele.
+    [Theory]
+    [InlineData("Bora pro bar?", "", "Bora pro bar?")]
+    [InlineData("A chuva tá forte. O Jackie ia gostar.", "", "A chuva tá forte.")]
+    [InlineData("O Jackie ia gostar.", "jackie", "O Jackie ia gostar.")]
+    [InlineData("Cuidado com o Relic na sua cabeça.", "jackie", "Disso eu não sei nada. Me conta você.")]
+    [InlineData("A Arasaka manda em tudo aqui.", "", "A Arasaka manda em tudo aqui.")] // qualquer morador conhece
+    public void Cyberpunk_DoesNotTellTheStoryFirst(string line, string known, string expected)
+    {
+        var clean = AiNative.Value.GetType("CyberpunkMind", throwOnError: true)!.GetMethod("Clean")!;
+        Assert.Equal(expected, clean.Invoke(null, [line, known.Split(',', StringSplitOptions.RemoveEmptyEntries)]));
+    }
+
+    [Fact]
+    public void Cyberpunk_ReturnsOnlyAfterTheSceneIsReallyOver()
+    {
+        var start = DateTimeOffset.UtcNow;
+        bool Clear(bool inScene, double seconds) => (bool)Call("CyberpunkScenes", "Clear", inScene, start.AddSeconds(seconds))!;
+        Assert.False(Clear(true, 0));
+        Assert.False(Clear(false, 1));
+        Assert.False(Clear(true, 3));   // só a pausa entre duas falas
+        Assert.False(Clear(false, 4));
+        Assert.True(Clear(false, 8.5));
     }
 
     [Fact]

@@ -243,7 +243,8 @@ Limites:
   mais do que com um histórico por olho, e errar na emenda (H).
 - Reflexos usam a direção do meio, a 3 cm de cada olho (P).
 - HUD, menus e telas de carga ocupam a imagem inteira, não cada metade (P).
-- O gerador de quadros do jogo não funciona com os dois olhos (P).
+- O gerador de quadros do jogo não serve ao headset: com ele ligado chegam só as imagens de verdade, e elas caem de 58 para 51 por
+  segundo (J).
 - Em 2560x1440 cada olho recebe 1280x1440.
 
 ### Profundidade
@@ -428,6 +429,7 @@ principal não acende `IsInMenu`; ele é reconhecido por não haver jogador.
 | Carregamento (`IsSavingLocked`) | ler custa 72 a 81 µs: perguntamos a cada 100 ms | J |
 | Geração de quadros escolhida | `GetSettingsSystem()`, `GetVar("/graphics/presets", "FrameGeneration")`, `GetIndex()`: `Off`, `DLSS`, `FSR3` | J |
 | ... mudar pede reinício (`NeedsRestartToApply`): começando em `Off`, a biblioteca da DLSS-G nem é carregada | | J |
+| Modo do DLSS (`GetVar("/graphics/presets", "DLSS")`) | `SetIndex` e `ConfirmChanges` mudam só a opção, **não o vídeo**. O que vale é o campo `0xD0` das opções de vídeo (`0x34E13D0`), comparado a cada quadro com o aplicado, `0x140`: 0 automático, 1 DLAA, 2 qualidade, 3 equilibrado, 4 desempenho, 5 ultra | J |
 
 ### O que chega ao headset
 
@@ -496,8 +498,10 @@ lateral sozinho e com gatilho):
 | Lateral no corpo | coldre, granada, injetor | o mesmo, e recarga | o mesmo | como no ar | LB, RB |
 | Gatilho da mão da arma | nada | ataca | nada | acelera; fora do volante e com arma sacada, atira | RT |
 | Gatilho da outra mão | nada | mira ou bloqueia | bloqueia | freia | LT |
-| Lateral + gatilho + botão de baixo, 0,5 s | implante ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
+| Lateral + gatilho nas duas mãos + botão de baixo de uma, 0,5 s | implante ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
 
+- Guardar a arma: soltar o lateral que a sacou, ou parar com ela num coldre (J). A que veio da roda ou de um botão não é guardada ao
+  soltar. Na troca de implante (`UpperBody` 2) os braços continuam com os controles (J).
 - Granada: pegar no peito, do lado oposto ao da arma, e abrir a mão num arremesso para a frente (2 m/s). RB só é apertado ali;
   abrir a mão parada, devagar ou no peito não aperta nada.
 - Ao volante (`inputContexts.xml`): Y saca (`EnterCombatMode`), RB atira ou golpeia, LB mira, RT continua acelerando, e B duas
@@ -890,6 +894,9 @@ Código: `bridge/adapters/cyberpunk-act`. O pedido vira uma ordem conferida (`or
 pedido funciona em menos de 1 s. Com o jogo pausado ninguém obedece: se a sessão acabar assim, `Actions::release` insiste a cada
 2 s até todos saírem ou a partida ser outra.
 
+Longe, ele sai da memória antes de ser apagado, e `GetEntity` já não o acha: o `RequestDespawn` tem de ser feito mesmo assim. E o jogo
+reaproveita quem saiu: o próximo pedido do mesmo registro pode trazer o **mesmo id**, com outra aparência.
+
 ### Ordens
 
 Um objeto de comando (`AICommand`) é criado, preenchido e entregue por `AIHumanComponent.SendCommand`. `GetCommandState` diz 1 =
@@ -915,6 +922,29 @@ comando de movimento.
 - **Voz:** `entGameplayVOEvent` com `voContext = "greeting"` fez a Judy dizer uma frase dela ("E aí, V?").
 - **Combate:** Judy e Panam não entraram em combate; um membro de gangue e um policial, sim (`GetHighLevelStateFromBlackboard`
   = 2, arma na mão).
+
+### Parceiros (`companion.*`)
+
+Código: `companion` (a tradução para as ordens acima) e `partners` (o que acontece em volta deles).
+
+- **Aliado:** `SetAttitudeTowards(jogador, AIA_Friendly)`, `GetStimReactionComponent().Toggle(false)`, para não fugir de tiro, e
+  `Immortal`. **Nunca `MapReactionPreset`** em quem vai lutar: com `NoReaction` ou `Follower` ele não entra mais em combate, e
+  `Toggle(true)` não desfaz. Medido trocando uma coisa por vez.
+- `AIFollowerRole` por `SetAIRole` é aceito, mas `IsPlayerCompanion` continua falso e o grupo de atitude não muda.
+- **Aparência:** o jogo sorteia uma a cada nascimento; `ScheduleAppearanceChange` fixa a de cada personagem.
+- **Íris e Kael** (`mb-archive person`, `crates/mb-cyberpunk-archive`): um `.archive` em `archive/pc/mod` com o corpo do jogo mais uma
+  aparência, `modbridge_iris` ou `modbridge_kael`. Uma peça vira o nosso modelo e as outras, uma malha vazia.
+  - A expansão troca o `.ent` de cada pessoa por outro. A aparência precisa entrar nos dois, ou o jogo não conhece o nome.
+  - Os buffers em `parametersBuffer` do `.app` vêm junto, com o número novo. Um número sem buffer derruba o jogo
+    ("Unknown file segment").
+  - O molde precisa ter o nosso formato de vértice; por isso não são os mesmos da moradora e do mercenário.
+  - O jogo não confere o SHA-1 do índice. Os pacotes de `mod` são lidos antes dos do jogo.
+  - Sem o pacote, o parceiro usa alguém da cidade com o mesmo corpo.
+- **Para trás:** a mais de 40 m, ou sem caminho por uns segundos, ele reaparece 4 m atrás do jogador e volta a seguir.
+- **Inimigos:** `hostile` é quem está em combate e é hostil ao jogador, a até 45 m, só enquanto o jogador está em combate.
+- **Cena:** com `SceneTier` de 3 em diante, o parceiro responde `control = game`, e quem decide sair dela é o script. Para testar,
+  `SetInt(PlayerStateMachine.SceneTier, 4)` pelo console.
+- **Carregando:** o jogador já existe, parado em `0, 0, 0`. Quem nasce ali some com a carga, então o pedido é recusado.
 
 ### Criar objetos e valores
 
@@ -973,6 +1003,13 @@ Item solto (`gameItemDropObject`): `GetLootManager().SpawnItemDrop` o cria mesmo
 partida de cada um: a sala não o divide.
 
 **Avisos.** `UIGameData.ShowDialogLine`, a legenda do jogo, com "ModBridge" como quem fala. `OnscreenMessage` só coube no `Variant` depois: ver "Criar objetos e valores".
+
+**Tamanho da imagem em VR.** `0x34E13D0` compara, a cada quadro, a resolução da opção com a aplicada, e `0x34E1D90` aplica. Trocar a
+opção só durante a comparação basta (J). Depois, `0x5F1E30` procura na lista do jogo a opção igual ao tamanho aplicado e a grava; um
+tamanho fora da lista vira o primeiro, 1024 x 768, então ali vai o do jogador. `0x342BFE9` centraliza a imagem na janela.
+
+**Lugar do HUD.** Em 2560 x 1440 e em 4128 x 2208 os pedaços ficam quase nos mesmos lugares da tela (J): ver `WRIST`, em
+`depth_eye.rs`.
 
 ## TODOs
 

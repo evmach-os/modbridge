@@ -543,7 +543,8 @@ internal sealed class ProjectService : IDisposable
             project.OptionDefinitions.Count,
             !project.IsLinked && !files.Any(f => !f.Native && PathUtil.IsCode(f.Path)),
             StateDirectoryOf(project),
-            project.Language);
+            project.Language,
+            NativeUpdate.NewerVersion(project));
     }
 
     /// <summary>

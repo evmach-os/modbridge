@@ -73,6 +73,9 @@ public sealed class PartnerMind : Brain
         "Hmm, {0}, não peguei essa. Tenta de novo, ou usa !ajuda.",
     ];
 
+    // Onde não há chat, sem os comandos dele.
+    private static readonly string[] CannedAloud = ["Desculpa, {0}, me enrolei aqui. Fala de novo daqui a pouco?", "Hmm, {0}, não peguei essa. Fala de novo?"];
+
     private readonly object _gate = new();
 
     // Quem falou neste ciclo (Perceive roda antes de Tools): "para" vazio em entregar_itens = essa pessoa.
@@ -189,7 +192,7 @@ public sealed class PartnerMind : Brain
     // MULTI-JOGO (Compartilhado/PartnerGame.cs): no Skyrim, o pedido da companheira (Compartilhado/Jogos/Skyrim/SkyrimMind.cs).
     // Com a voz ligada, a IA também pode escolher a emoção (Compartilhado/PartnerMood.cs).
     protected override string SystemPrompt =>
-        (PartnerGame.IsSkyrim ? SkyrimMind.SystemPrompt(TryContext()) : PartnerGame.IsGeneric ? GenericPrompt : MinecraftPrompt)
+        (PartnerGame.IsSkyrim ? SkyrimMind.SystemPrompt(TryContext()) : PartnerGame.IsCyberpunk ? CyberpunkMind.SystemPrompt(TryContext()) : PartnerGame.CoreOnly ? GenericPrompt : MinecraftPrompt)
         + (TryContext()?.Voice.Available == true ? PartnerMood.Instruction : string.Empty);
 
     // O contexto, se o cérebro já começou (senão nulo).
@@ -383,7 +386,7 @@ public sealed class PartnerMind : Brain
         }
 
         // lembrar, anotar e opiniao, na memória DESTE mundo (a das relações, dos lugares e de onde achou cada coisa).
-        return tools.WithMemory(PartnerMemory.World(ctx)).Only(PartnerGame.IsGeneric ? GenericTools : MinecraftTools);
+        return tools.WithMemory(PartnerMemory.World(ctx)).Only(PartnerGame.CoreOnly ? GenericTools : MinecraftTools);
     }
 
     // Guarda uma encomenda da IA (a mesma, uma vez só). Quem cumpre é o CarryOutAsync, depois da resposta.
@@ -571,6 +574,11 @@ public sealed class PartnerMind : Brain
         message = Unanswered(askerId, message);
         _askerId = askerId;
         _message = message;
+        if (PartnerGame.IsCyberpunk)
+        {
+            CyberpunkMind.Hear(ctx, message);
+        }
+
         _cycle = cycle.Number;
         lock (_gate)
         {
@@ -877,6 +885,11 @@ public sealed class PartnerMind : Brain
     private static async Task SpeakAsync(
         ScriptContext ctx, string id, string line, string who, string? message, bool fromOwner, CancellationToken ct, PartnerMood? mood = null)
     {
+        if (PartnerGame.IsCyberpunk)
+        {
+            line = CyberpunkMind.Guard(ctx, line); // antes de virar lembrança
+        }
+
         if (message is not null)
         {
             PartnerMemory.Note(ctx, $"{who} disse \"{PartnerVoice.Short(message)}\"; respondi \"{PartnerVoice.Short(line)}\".", "conversa", 0.4, who);
@@ -965,7 +978,8 @@ public sealed class PartnerMind : Brain
         }
 
         var n = ctx.State.Increment("frasesProntas");
-        return string.Format(Canned[(int)((n - 1) % Canned.Length)], who);
+        var lines = PartnerGame.IsCyberpunk ? CannedAloud : Canned;
+        return string.Format(lines[(int)((n - 1) % lines.Length)], who);
     }
 
     // A viseira "pensando" e a antena piscando enquanto a IA responde (sem esperar o jogo).

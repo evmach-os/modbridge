@@ -88,7 +88,10 @@ impl Core {
         };
         match next.iter_mut().find(|o| o.holder == holder) {
             Some(old) => *old = Owner { id: old.id, ..mine },
-            None => next.push(Owner { id: IDS.fetch_add(1, Ordering::Relaxed), ..mine }),
+            None => next.push(Owner {
+                id: IDS.fetch_add(1, Ordering::Relaxed),
+                ..mine
+            }),
         }
         // O jogo confere de novo; aqui o erro sai sem mexer com ele.
         build(&catalog, &next).map_err(CoreError::InvalidArgument)?;
@@ -103,21 +106,31 @@ impl Core {
         shared.changed.send_replace(());
         let mut changed = shared.changed.subscribe();
         changed.mark_unchanged();
-        Ok(VrRulesHold { session, generation, changed })
+        Ok(VrRulesHold {
+            session,
+            generation,
+            changed,
+        })
     }
 
     /// O projeto que segurava foi embora: as regras dele saem, a não ser que ele já tenha mandado outras.
     pub async fn release_vr_rules(&self, hold: &VrRulesHold) {
         // Sessão fechada: não há o que tirar.
         if let Ok((session, _, shared)) = self.vr_rules_of(&hold.session) {
-            self.remove_vr_rules(&session, &shared, |o| o.generation == hold.generation).await;
+            self.remove_vr_rules(&session, &shared, |o| o.generation == hold.generation)
+                .await;
         }
     }
 
     /// Tira as regras de `holder`.
-    pub async fn clear_vr_rules(&self, session: &str, holder: &str) -> Result<VrRulesState, CoreError> {
+    pub async fn clear_vr_rules(
+        &self,
+        session: &str,
+        holder: &str,
+    ) -> Result<VrRulesState, CoreError> {
         let (session, _, shared) = self.vr_rules_of(session)?;
-        self.remove_vr_rules(&session, &shared, |o| o.holder == holder).await;
+        self.remove_vr_rules(&session, &shared, |o| o.holder == holder)
+            .await;
         self.vr_rules(&session).await
     }
 
@@ -131,7 +144,10 @@ impl Core {
         if let Err(e) = self.execute(session, table_op(&owners)).await {
             // Uma vez mais; se o jogo caiu, ele já voltou aos gestos padrão sozinho.
             if let Err(e) = self.execute(session, table_op(&owners)).await {
-                warn!(session, "o jogo não confirmou a retirada das regras de VR: {e}");
+                warn!(
+                    session,
+                    "o jogo não confirmou a retirada das regras de VR: {e}"
+                );
             }
             warn!(session, "o jogo demorou a tirar as regras de VR: {e}");
         }
@@ -150,19 +166,32 @@ impl Core {
         let (_, catalog, shared) = self.vr_rules_of(&hold.session).ok()?;
         let owners = shared.owners.lock().await;
         let mine = owners.iter().find(|o| o.generation == hold.generation)?;
-        Some(VrRulesState { owner_id: mine.id, ..state(&catalog, &owners) })
+        Some(VrRulesState {
+            owner_id: mine.id,
+            ..state(&catalog, &owners)
+        })
     }
 
     fn vr_rules_of(&self, session: &str) -> Result<(String, Catalog, Arc<Shared>), CoreError> {
         let reg = self.registry.read();
         let s = require(reg.resolve(session)?, Requirement::One(names::VR_RULES))?;
-        let catalog = s.capabilities.iter().find(|c| c.name == names::VR_RULES).map(catalog);
-        Ok((s.id.clone(), catalog.unwrap_or_default(), s.vr_rules.0.clone()))
+        let catalog = s
+            .capabilities
+            .iter()
+            .find(|c| c.name == names::VR_RULES)
+            .map(catalog);
+        Ok((
+            s.id.clone(),
+            catalog.unwrap_or_default(),
+            s.vr_rules.0.clone(),
+        ))
     }
 }
 
 fn all(owners: &[Owner]) -> impl Iterator<Item = (&Owner, &VrRule, &RuleSpec)> {
-    owners.iter().flat_map(|o| o.rules.iter().map(move |(r, s)| (o, r, s)))
+    owners
+        .iter()
+        .flat_map(|o| o.rules.iter().map(move |(r, s)| (o, r, s)))
 }
 
 fn build(catalog: &Catalog, owners: &[Owner]) -> Result<Rules, String> {
@@ -173,7 +202,10 @@ fn build(catalog: &Catalog, owners: &[Owner]) -> Result<Rules, String> {
 fn table_op(owners: &[Owner]) -> Op {
     Op::VrRules(VrRulesTable {
         rules: all(owners)
-            .map(|(o, r, _)| VrOwnedRule { rule: Some(r.clone()), owner_id: o.id })
+            .map(|(o, r, _)| VrOwnedRule {
+                rule: Some(r.clone()),
+                owner_id: o.id,
+            })
             .collect(),
     })
 }
@@ -193,7 +225,10 @@ fn state(catalog: &Catalog, owners: &[Owner]) -> VrRulesState {
         gestures: catalog
             .gestures
             .iter()
-            .map(|(name, action)| VrDefaultGesture { name: name.clone(), action: action.clone() })
+            .map(|(name, action)| VrDefaultGesture {
+                name: name.clone(),
+                action: action.clone(),
+            })
             .collect(),
         places: PLACES.iter().map(|(name, _)| (*name).to_string()).collect(),
         rules: all(owners)

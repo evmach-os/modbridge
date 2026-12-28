@@ -63,7 +63,9 @@ pub(crate) mod layout {
 
     /// Offset dos dados do slot `i`.
     pub const fn slot_data_offset(slot_count: u32, slot_size: u32, i: u32) -> usize {
-        FRAMES_HEADER_SIZE + slot_count as usize * SLOT_HEADER_SIZE + i as usize * slot_size as usize
+        FRAMES_HEADER_SIZE
+            + slot_count as usize * SLOT_HEADER_SIZE
+            + i as usize * slot_size as usize
     }
 
     // ---- §8.2 Áudio ----
@@ -272,7 +274,9 @@ impl SharedMemory {
             unsafe {
                 let _ = CloseHandle(handle);
             }
-            return Err(MediaError::failed(format!("MapViewOfFile({name}) falhou: {err}")));
+            return Err(MediaError::failed(format!(
+                "MapViewOfFile({name}) falhou: {err}"
+            )));
         }
         let len = if existed {
             // SAFETY: MEMORY_BASIC_INFORMATION é POD; zero é um valor válido.
@@ -337,7 +341,11 @@ pub(crate) enum Backing {
     Shared(SharedMemory),
     /// Buffer no heap (testes do protocolo, em qualquer plataforma).
     #[cfg(test)]
-    Heap { _buf: Vec<u64>, ptr: *mut u8, len: usize },
+    Heap {
+        _buf: Vec<u64>,
+        ptr: *mut u8,
+        len: usize,
+    },
 }
 
 // SAFETY: a variante Heap só existe em testes e é usada por uma thread por vez; a Shared é Send.
@@ -348,7 +356,11 @@ impl Backing {
     pub(crate) fn heap(len: usize) -> Self {
         let mut buf = vec![0u64; len.div_ceil(8)];
         let ptr = buf.as_mut_ptr().cast::<u8>();
-        Backing::Heap { _buf: buf, ptr, len }
+        Backing::Heap {
+            _buf: buf,
+            ptr,
+            len,
+        }
     }
 
     pub(crate) fn region(&self) -> Region {
@@ -416,7 +428,8 @@ impl FrameWriter {
             // Existente e pequeno demais.
             if std::time::Instant::now() >= deadline {
                 let avail = shm.len();
-                let fallback = (avail.saturating_sub(FRAMES_HEADER_SIZE + SLOT_COUNT as usize * SLOT_HEADER_SIZE)
+                let fallback = (avail
+                    .saturating_sub(FRAMES_HEADER_SIZE + SLOT_COUNT as usize * SLOT_HEADER_SIZE)
                     / SLOT_COUNT as usize) as u32;
                 let fallback = fallback & !63; // múltiplo de 64
                 if fallback < 64 * 64 * 4 {
@@ -449,7 +462,11 @@ impl FrameWriter {
     /// Writer sobre um buffer no heap (testes).
     #[cfg(test)]
     pub(crate) fn heap(slot_size: u32) -> Self {
-        Self::init(Backing::heap(frames_total_size(SLOT_COUNT, slot_size)), slot_size, 0)
+        Self::init(
+            Backing::heap(frames_total_size(SLOT_COUNT, slot_size)),
+            slot_size,
+            0,
+        )
     }
 
     /// Escreve o cabeçalho. Se o mapeamento já existia com o mesmo layout, continua a sequência
@@ -541,7 +558,10 @@ impl FrameWriter {
         r.store_u64(h + SLOT_OFF_SEQ, 0, Ordering::Relaxed);
         // Nenhuma escrita de dados pode "subir" antes de seq = 0.
         fence(Ordering::Release);
-        r.write_bytes(slot_data_offset(self.slot_count, self.slot_size, i), &data[..needed]);
+        r.write_bytes(
+            slot_data_offset(self.slot_count, self.slot_size, i),
+            &data[..needed],
+        );
         r.store_i64(h + SLOT_OFF_TIMESTAMP_US, timestamp_us, Ordering::Relaxed);
         r.store_u32(h + SLOT_OFF_WIDTH, width, Ordering::Relaxed);
         r.store_u32(h + SLOT_OFF_HEIGHT, height, Ordering::Relaxed);
@@ -601,10 +621,20 @@ impl AudioWriter {
             }
             // maior potência de 2 <= avail
             let p = 1u64 << (63 - (avail as u64).leading_zeros());
-            tracing::warn!(mapping = name, capacity = p, "mapeamento de áudio existente é menor; capacidade reduzida");
+            tracing::warn!(
+                mapping = name,
+                capacity = p,
+                "mapeamento de áudio existente é menor; capacidade reduzida"
+            );
             p as u32
         };
-        Ok(Self::init(Backing::Shared(shm), sample_rate, channels, format, capacity))
+        Ok(Self::init(
+            Backing::Shared(shm),
+            sample_rate,
+            channels,
+            format,
+            capacity,
+        ))
     }
 
     /// Writer sobre um buffer no heap (testes).
@@ -631,7 +661,11 @@ impl AudioWriter {
         r.store_u16(AOFF_FORMAT, format, Ordering::Relaxed);
         r.store_u32(AOFF_CAPACITY, capacity, Ordering::Relaxed);
         r.store_u32(20, 0, Ordering::Relaxed);
-        r.store_i64(AOFF_LAST_WRITE_US, crate::util::now_unix_us(), Ordering::Relaxed);
+        r.store_i64(
+            AOFF_LAST_WRITE_US,
+            crate::util::now_unix_us(),
+            Ordering::Relaxed,
+        );
         r.zero_bytes(AUDIO_HEADER_SIZE, capacity as usize);
         fence(Ordering::Release);
         r.store_u64(AOFF_WRITE_POS, write_pos, Ordering::Release);
@@ -923,11 +957,16 @@ mod tests {
         for k in 1..=5u32 {
             let (wd, ht) = (8 + k, 4 + k);
             let data = pattern(wd, ht, k as u8);
-            let p = w.write_frame(wd, ht, wd * 4, &data, 1000 + k as i64).unwrap();
+            let p = w
+                .write_frame(wd, ht, wd * 4, &data, 1000 + k as i64)
+                .unwrap();
             assert_eq!(p.seq, k as u64);
             let f = read_latest_frame(&r).expect("quadro publicado");
             assert_eq!(f.seq, k as u64);
-            assert_eq!((f.width, f.height, f.stride, f.format), (wd, ht, wd * 4, FORMAT_BGRA8));
+            assert_eq!(
+                (f.width, f.height, f.stride, f.format),
+                (wd, ht, wd * 4, FORMAT_BGRA8)
+            );
             assert_eq!(f.timestamp_us, 1000 + k as i64);
             assert_eq!(f.data, data);
             // slot = (k-1) % 3
@@ -955,7 +994,10 @@ mod tests {
         assert_eq!(r.load_u32(AOFF_MAGIC, Ordering::Acquire), AUDIO_MAGIC);
         assert_eq!(r.load_u32(AOFF_SAMPLE_RATE, Ordering::Acquire), 48_000);
         assert_eq!(r.load_u16(AOFF_CHANNELS, Ordering::Acquire), 2);
-        assert_eq!(r.load_u16(AOFF_FORMAT, Ordering::Acquire), AUDIO_FORMAT_F32LE);
+        assert_eq!(
+            r.load_u16(AOFF_FORMAT, Ordering::Acquire),
+            AUDIO_FORMAT_F32LE
+        );
         assert_eq!(r.load_u32(AOFF_CAPACITY, Ordering::Acquire), 64);
 
         let mut reader = AudioReader::new(&r);

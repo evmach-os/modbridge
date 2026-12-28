@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use mb_proto::v1::coop_update::Update;
-use mb_proto::v1::{CoopClosed, CoopInviteInfo, CoopJoinAsked, CoopMessage, CoopPeer, CoopPoseFrame, CoopRole, CoopRoom, CoopUpdate};
+use mb_proto::v1::{
+    CoopClosed, CoopInviteInfo, CoopJoinAsked, CoopMessage, CoopPeer, CoopPoseFrame, CoopRole,
+    CoopRoom, CoopUpdate,
+};
 use parking_lot::Mutex;
 use quinn::{Connection, Endpoint};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -112,13 +115,20 @@ impl std::fmt::Debug for PeerHub {
 /// Onde abrir a porta para falar com `address`: numa sala deste computador para ele mesmo (testes e medição), só nele, sem
 /// expor nada à rede nem gerar o aviso do firewall.
 fn listen_on(address: &str) -> Ipv4Addr {
-    let here = address.eq_ignore_ascii_case("localhost") || address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback());
-    if here { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }
+    let here = address.eq_ignore_ascii_case("localhost")
+        || address.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback());
+    if here {
+        Ipv4Addr::LOCALHOST
+    } else {
+        Ipv4Addr::UNSPECIFIED
+    }
 }
 
 fn random<const N: usize>() -> Result<[u8; N], PeerError> {
     let mut out = [0u8; N];
-    SystemRandom::new().fill(&mut out).map_err(|_| PeerError::Internal("sem gerador aleatório".into()))?;
+    SystemRandom::new()
+        .fill(&mut out)
+        .map_err(|_| PeerError::Internal("sem gerador aleatório".into()))?;
     Ok(out)
 }
 
@@ -130,7 +140,11 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 fn clean_name(name: &str) -> String {
     let n: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
     let n = n.trim();
-    if n.is_empty() { "Jogador".into() } else { n.to_string() }
+    if n.is_empty() {
+        "Jogador".into()
+    } else {
+        n.to_string()
+    }
 }
 
 /// O que difere entre os dois lados, numa frase. `None` = tudo igual.
@@ -138,14 +152,26 @@ fn difference(host: &HashMap<String, String>, guest: &HashMap<String, String>) -
     let mut keys: Vec<&String> = host.keys().chain(guest.keys()).collect();
     keys.sort();
     keys.dedup();
-    let short = |v: Option<&String>| v.map_or("não tem".to_string(), |v| v.chars().take(80).collect());
+    let short =
+        |v: Option<&String>| v.map_or("não tem".to_string(), |v| v.chars().take(80).collect());
     let list: Vec<String> = keys
         .into_iter()
         .filter(|k| host.get(*k) != guest.get(*k))
         .take(8)
-        .map(|k| format!("{k} (host: {}; você: {})", short(host.get(k)), short(guest.get(k))))
+        .map(|k| {
+            format!(
+                "{k} (host: {}; você: {})",
+                short(host.get(k)),
+                short(guest.get(k))
+            )
+        })
         .collect();
-    (!list.is_empty()).then(|| format!("os dois jogos precisam estar iguais. Diferente: {}", list.join("; ")))
+    (!list.is_empty()).then(|| {
+        format!(
+            "os dois jogos precisam estar iguais. Diferente: {}",
+            list.join("; ")
+        )
+    })
 }
 
 /// Um pedido de entrada.
@@ -173,13 +199,22 @@ impl PeerHub {
     /// As novidades, e antes delas os pedidos de entrada ainda sem resposta: quem começa a ouvir depois do pedido não o perde.
     pub fn watch_asks(&self) -> (Vec<CoopUpdate>, broadcast::Receiver<CoopUpdate>) {
         let room = self.room.lock();
-        let asks = room.iter().flat_map(|r| r.asking.values()).filter(|a| a.answer.is_some());
-        let asks = asks.map(|a| CoopUpdate { update: Some(Update::JoinAsked(a.who.clone())) }).collect();
+        let asks = room
+            .iter()
+            .flat_map(|r| r.asking.values())
+            .filter(|a| a.answer.is_some());
+        let asks = asks
+            .map(|a| CoopUpdate {
+                update: Some(Update::JoinAsked(a.who.clone())),
+            })
+            .collect();
         (asks, self.updates.subscribe())
     }
 
     fn publish(&self, update: Update) {
-        let _ = self.updates.send(CoopUpdate { update: Some(update) });
+        let _ = self.updates.send(CoopUpdate {
+            update: Some(update),
+        });
     }
 
     fn publish_room(&self) {
@@ -189,9 +224,15 @@ impl PeerHub {
     /// O estado agora.
     pub fn state(&self) -> CoopRoom {
         let guard = self.room.lock();
-        let addresses = crate::addresses().into_iter().map(|(n, a)| format!("{n}: {a}")).collect();
+        let addresses = crate::addresses()
+            .into_iter()
+            .map(|(n, a)| format!("{n}: {a}"))
+            .collect();
         let Some(room) = guard.as_ref() else {
-            return CoopRoom { addresses, ..Default::default() };
+            return CoopRoom {
+                addresses,
+                ..Default::default()
+            };
         };
         CoopRoom {
             role: room.role as i32,
@@ -223,7 +264,10 @@ impl PeerHub {
         let port = if o.port == 0 { DEFAULT_PORT } else { o.port };
         let (config, fingerprint) = tls::server()?;
         let address = if o.address.trim().is_empty() {
-            crate::addresses().into_iter().next().map_or_else(|| "127.0.0.1".into(), |(_, a)| a)
+            crate::addresses()
+                .into_iter()
+                .next()
+                .map_or_else(|| "127.0.0.1".into(), |(_, a)| a)
         } else {
             o.address.trim().to_string()
         };
@@ -231,7 +275,13 @@ impl PeerHub {
             .map_err(|e| PeerError::Port(port, e.to_string()))?;
         let port = endpoint.local_addr().map_or(port, |a| a.port());
         let secret = random::<16>()?;
-        let invite = Invite { address, port, secret, fingerprint }.encode();
+        let invite = Invite {
+            address,
+            port,
+            secret,
+            fingerprint,
+        }
+        .encode();
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         {
             let mut guard = self.room.lock();
@@ -247,11 +297,18 @@ impl PeerHub {
                 invite,
                 secret,
                 port,
-                max_players: if o.max_players == 0 { DEFAULT_PLAYERS } else { o.max_players.clamp(2, MAX_PLAYERS) },
+                max_players: if o.max_players == 0 {
+                    DEFAULT_PLAYERS
+                } else {
+                    o.max_players.clamp(2, MAX_PLAYERS)
+                },
                 max_speed: o.max_speed,
                 rules: Vec::new(),
                 requirements: o.requirements,
-                members: BTreeMap::from([(HOST_ID, Member::present(clean_name(&o.name), Vec::new(), None))]),
+                members: BTreeMap::from([(
+                    HOST_ID,
+                    Member::present(clean_name(&o.name), Vec::new(), None),
+                )]),
                 asking: HashMap::new(),
                 knocking: 0,
                 endpoint: endpoint.clone(),
@@ -286,7 +343,9 @@ impl PeerHub {
                 let entered = hub.greet(incoming, generation).await;
                 hub.with(generation, |r| r.knocking = r.knocking.saturating_sub(1));
                 match entered {
-                    Ok((id, connection, input)) => hub.serve(generation, id, connection, input).await,
+                    Ok((id, connection, input)) => {
+                        hub.serve(generation, id, connection, input).await
+                    }
                     Err(e) => debug!("entrada recusada: {e}"),
                 }
             });
@@ -308,8 +367,9 @@ impl PeerHub {
                 _ => Err(PeerError::Lost("esperava o pedido de entrada".into())),
             }
         };
-        let (connection, mut out, input, join) =
-            tokio::time::timeout(HELLO, hello).await.map_err(|_| PeerError::Lost("demorou a se apresentar".into()))??;
+        let (connection, mut out, input, join) = tokio::time::timeout(HELLO, hello)
+            .await
+            .map_err(|_| PeerError::Lost("demorou a se apresentar".into()))??;
 
         if join.peek {
             return Err(self.show(&connection, &mut out, &join, generation).await);
@@ -317,27 +377,42 @@ impl PeerHub {
         let name = clean_name(&join.name);
         // (id, resposta da aprovação); sem a segunda parte, está voltando de uma queda.
         let decision = self
-            .with(generation, |r| -> Result<(u32, Option<oneshot::Receiver<Result<(), String>>>), String> {
-                invited(r, &join)?;
-                if let Some((id, _)) = r
-                    .members
-                    .iter()
-                    .find(|(_, m)| !m.resume.is_empty() && same(&m.resume, &join.resume))
-                {
-                    return Ok((*id, None));
-                }
-                if let Some(text) = difference(&r.requirements, &join.requirements) {
-                    return Err(text);
-                }
-                let taken = |id: &u32| r.members.contains_key(id) || r.asking.contains_key(id);
-                let id = (2..=r.max_players).find(|id| !taken(id)).ok_or("a sala está cheia")?;
-                let (tx, rx) = oneshot::channel();
-                let who = CoopJoinAsked { peer: id, name: name.clone(), address: connection.remote_address().ip().to_string() };
-                // Com a sala trancada: ou quem ouve recebe agora, ou o acha em `watch_asks`.
-                self.publish(Update::JoinAsked(who.clone()));
-                r.asking.insert(id, Asking { who, answer: Some(tx) });
-                Ok((id, Some(rx)))
-            })
+            .with(
+                generation,
+                |r| -> Result<(u32, Option<oneshot::Receiver<Result<(), String>>>), String> {
+                    invited(r, &join)?;
+                    if let Some((id, _)) = r
+                        .members
+                        .iter()
+                        .find(|(_, m)| !m.resume.is_empty() && same(&m.resume, &join.resume))
+                    {
+                        return Ok((*id, None));
+                    }
+                    if let Some(text) = difference(&r.requirements, &join.requirements) {
+                        return Err(text);
+                    }
+                    let taken = |id: &u32| r.members.contains_key(id) || r.asking.contains_key(id);
+                    let id = (2..=r.max_players)
+                        .find(|id| !taken(id))
+                        .ok_or("a sala está cheia")?;
+                    let (tx, rx) = oneshot::channel();
+                    let who = CoopJoinAsked {
+                        peer: id,
+                        name: name.clone(),
+                        address: connection.remote_address().ip().to_string(),
+                    };
+                    // Com a sala trancada: ou quem ouve recebe agora, ou o acha em `watch_asks`.
+                    self.publish(Update::JoinAsked(who.clone()));
+                    r.asking.insert(
+                        id,
+                        Asking {
+                            who,
+                            answer: Some(tx),
+                        },
+                    );
+                    Ok((id, Some(rx)))
+                },
+            )
             .ok_or(PeerError::NoRoom)?;
         let (id, answer) = match decision {
             Ok(v) => v,
@@ -359,17 +434,29 @@ impl PeerHub {
         }
 
         let resume = random::<16>()?.to_vec();
-        let welcome = wire::write(&mut out, Body::Welcome(wire::Welcome { peer: id, resume: resume.clone() })).await;
+        let welcome = wire::write(
+            &mut out,
+            Body::Welcome(wire::Welcome {
+                peer: id,
+                resume: resume.clone(),
+            }),
+        )
+        .await;
         if let Err(e) = welcome {
             self.with(generation, |r| r.asking.remove(&id));
             return Err(e);
         }
         let (tx, rx) = mpsc::channel(OUT_QUEUE);
-        let link = Link { connection: connection.clone(), out: tx };
+        let link = Link {
+            connection: connection.clone(),
+            out: tx,
+        };
         let old = self
             .with(generation, |r| {
                 r.asking.remove(&id);
-                r.members.insert(id, Member::present(name.clone(), resume, Some(link))).and_then(|m| m.link)
+                r.members
+                    .insert(id, Member::present(name.clone(), resume, Some(link)))
+                    .and_then(|m| m.link)
             })
             .ok_or(PeerError::NoRoom)?;
         if let Some(old) = old {
@@ -383,10 +470,20 @@ impl PeerHub {
     }
 
     /// Host: mostra a sala a quem tem o convite e ainda não quer entrar.
-    async fn show(&self, connection: &Connection, out: &mut quinn::SendStream, join: &wire::Join, generation: u64) -> PeerError {
+    async fn show(
+        &self,
+        connection: &Connection,
+        out: &mut quinn::SendStream,
+        join: &wire::Join,
+        generation: u64,
+    ) -> PeerError {
         let card = self.with(generation, |r| {
             invited(r, join).map(|()| wire::Card {
-                host_name: r.members.get(&HOST_ID).map(|m| m.name.clone()).unwrap_or_default(),
+                host_name: r
+                    .members
+                    .get(&HOST_ID)
+                    .map(|m| m.name.clone())
+                    .unwrap_or_default(),
                 players: r.members.len() as u32,
                 max_players: r.max_players,
                 rules: r.rules.clone(),
@@ -416,13 +513,17 @@ impl PeerHub {
             tokio::spawn(async move {
                 let mut motion = pose::Motion::new(max_speed);
                 while let Ok(raw) = connection.read_datagram().await {
-                    let Some(mut frame) = pose::accept(&raw, id) else { continue };
+                    let Some(mut frame) = pose::accept(&raw, id) else {
+                        continue;
+                    };
                     motion.check(&mut frame, Instant::now());
                     if frame.poses.is_empty() {
                         continue;
                     }
                     frame.peer = id;
-                    let Some((session, others)) = hub.with(generation, |r| (r.session.clone(), r.links_except(id))) else {
+                    let Some((session, others)) =
+                        hub.with(generation, |r| (r.session.clone(), r.links_except(id)))
+                    else {
                         break;
                     };
                     send_poses(&others, &frame);
@@ -433,7 +534,11 @@ impl PeerHub {
         let left = loop {
             match wire::read(&mut input).await {
                 Ok(Body::Payload(p)) => {
-                    self.publish(Update::Message(CoopMessage { peer: id, topic: p.topic, data: p.data }));
+                    self.publish(Update::Message(CoopMessage {
+                        peer: id,
+                        topic: p.topic,
+                        data: p.data,
+                    }));
                 }
                 Ok(Body::Bye(_)) => break true,
                 Ok(_) => {}
@@ -445,9 +550,14 @@ impl PeerHub {
         };
         poses.abort();
         let current = self.with(generation, |r| {
-            let Some(m) = r.members.get_mut(&id) else { return false };
+            let Some(m) = r.members.get_mut(&id) else {
+                return false;
+            };
             // Voltou por outra conexão enquanto esta morria: nada a fazer.
-            if m.link.as_ref().is_none_or(|l| l.connection.stable_id() != connection.stable_id()) {
+            if m.link
+                .as_ref()
+                .is_none_or(|l| l.connection.stable_id() != connection.stable_id())
+            {
                 return false;
             }
             if left {
@@ -510,7 +620,10 @@ impl PeerHub {
                 rules: Vec::new(),
                 requirements: HashMap::new(),
                 members: BTreeMap::from([
-                    (HOST_ID, Member::present("Host".into(), Vec::new(), Some(entered.link.clone()))),
+                    (
+                        HOST_ID,
+                        Member::present("Host".into(), Vec::new(), Some(entered.link.clone())),
+                    ),
                     (id, Member::present(hello.name.clone(), Vec::new(), None)),
                 ]),
                 asking: HashMap::new(),
@@ -518,7 +631,10 @@ impl PeerHub {
                 endpoint: endpoint.clone(),
             });
         }
-        tokio::spawn(self.clone().follow(generation, endpoint, invite, hello, entered));
+        tokio::spawn(
+            self.clone()
+                .follow(generation, endpoint, invite, hello, entered),
+        );
         tokio::spawn(self.clone().housekeeping(generation));
         self.publish_room();
         Ok(self.state())
@@ -538,7 +654,10 @@ impl PeerHub {
         };
         let answer = tokio::time::timeout(HELLO, talk(&endpoint, &invite, ask, HELLO)).await;
         endpoint.close(0u8.into(), b"");
-        match answer.map_err(|_| PeerError::Unreachable(format!("{}:{}", invite.address, invite.port)))??.1 {
+        match answer
+            .map_err(|_| PeerError::Unreachable(format!("{}:{}", invite.address, invite.port)))??
+            .1
+        {
             Body::Card(c) if c.rules.len() <= MAX_RULES => Ok(CoopInviteInfo {
                 host_name: clean_name(&c.host_name),
                 players: c.players,
@@ -568,12 +687,17 @@ impl PeerHub {
     /// Quanto a sala gastou de rede até agora.
     pub fn traffic(&self) -> Traffic {
         let guard = self.room.lock();
-        let links = guard.iter().flat_map(|r| r.members.values()).filter_map(|m| m.link.as_ref());
-        links.map(|l| l.connection.stats()).fold(Traffic::default(), |t, s| Traffic {
-            sent: t.sent + s.udp_tx.bytes,
-            received: t.received + s.udp_rx.bytes,
-            datagrams_sent: t.datagrams_sent + s.udp_tx.datagrams,
-        })
+        let links = guard
+            .iter()
+            .flat_map(|r| r.members.values())
+            .filter_map(|m| m.link.as_ref());
+        links
+            .map(|l| l.connection.stats())
+            .fold(Traffic::default(), |t, s| Traffic {
+                sent: t.sent + s.udp_tx.bytes,
+                received: t.received + s.udp_rx.bytes,
+                datagrams_sent: t.datagrams_sent + s.udp_tx.datagrams,
+            })
     }
 
     /// Convidado: lê o host; se cair, tenta voltar por alguns segundos.
@@ -591,8 +715,14 @@ impl PeerHub {
                 tokio::spawn(async move {
                     while let Ok(raw) = connection.read_datagram().await {
                         // Tudo vem do host, que já conferiu quem mandou o quê.
-                        let Some(frame) = pose::accept(&raw, HOST_ID) else { continue };
-                        let Some((session, me)) = hub.with(generation, |r| (r.session.clone(), r.self_id)) else { break };
+                        let Some(frame) = pose::accept(&raw, HOST_ID) else {
+                            continue;
+                        };
+                        let Some((session, me)) =
+                            hub.with(generation, |r| (r.session.clone(), r.self_id))
+                        else {
+                            break;
+                        };
                         if frame.peer != me {
                             (hub.sink)(&session, frame);
                         }
@@ -602,7 +732,11 @@ impl PeerHub {
             let bye = loop {
                 match wire::read(&mut entered.input).await {
                     Ok(Body::Payload(p)) => {
-                        self.publish(Update::Message(CoopMessage { peer: HOST_ID, topic: p.topic, data: p.data }));
+                        self.publish(Update::Message(CoopMessage {
+                            peer: HOST_ID,
+                            topic: p.topic,
+                            data: p.data,
+                        }));
                     }
                     Ok(Body::Roster(roster)) => {
                         self.with(generation, |r| r.apply(roster));
@@ -636,7 +770,9 @@ impl PeerHub {
                 match knock(&endpoint, &invite, hello.clone(), Duration::from_secs(3)).await {
                     Ok(e) => break e,
                     Err(PeerError::Refused(reason)) => return self.end(generation, &reason),
-                    Err(_) if Instant::now() >= deadline => return self.end(generation, "o host saiu ou a rede caiu"),
+                    Err(_) if Instant::now() >= deadline => {
+                        return self.end(generation, "o host saiu ou a rede caiu");
+                    }
                     Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
                 }
                 if self.with(generation, |_| ()).is_none() {
@@ -668,13 +804,15 @@ impl PeerHub {
                 for m in r.members.values_mut() {
                     if let Some(l) = &m.link {
                         let path = l.connection.stats().path;
-                        m.rtt_ms = u32::try_from(l.connection.rtt().as_millis()).unwrap_or(u32::MAX);
+                        m.rtt_ms =
+                            u32::try_from(l.connection.rtt().as_millis()).unwrap_or(u32::MAX);
                         m.loss = path.lost_packets as f64 / path.sent_packets.max(1) as f64;
                     }
                 }
                 let host = r.role == CoopRole::Host;
                 if host {
-                    r.members.retain(|_, m| m.lost_at.is_none_or(|t| t.elapsed() < RESUME));
+                    r.members
+                        .retain(|_, m| m.lost_at.is_none_or(|t| t.elapsed() < RESUME));
                 }
                 host
             }) else {
@@ -695,10 +833,21 @@ impl PeerHub {
             if room.role != CoopRole::Host {
                 return Err(PeerError::NotHost);
             }
-            room.asking.get_mut(&peer).and_then(|a| a.answer.take()).ok_or(PeerError::UnknownPeer(peer))?
+            room.asking
+                .get_mut(&peer)
+                .and_then(|a| a.answer.take())
+                .ok_or(PeerError::UnknownPeer(peer))?
         };
-        let reason = if reason.trim().is_empty() { "o host não aceitou a entrada" } else { reason };
-        let _ = answer.send(if accept { Ok(()) } else { Err(reason.to_string()) });
+        let reason = if reason.trim().is_empty() {
+            "o host não aceitou a entrada"
+        } else {
+            reason
+        };
+        let _ = answer.send(if accept {
+            Ok(())
+        } else {
+            Err(reason.to_string())
+        });
         Ok(self.state())
     }
 
@@ -713,10 +862,23 @@ impl PeerHub {
             if peer == HOST_ID {
                 return Err(PeerError::UnknownPeer(peer));
             }
-            (room.generation, room.members.remove(&peer).ok_or(PeerError::UnknownPeer(peer))?.link)
+            (
+                room.generation,
+                room.members
+                    .remove(&peer)
+                    .ok_or(PeerError::UnknownPeer(peer))?
+                    .link,
+            )
         };
         if let Some(link) = link {
-            goodbye(link, if reason.trim().is_empty() { "o host tirou você da sala" } else { reason });
+            goodbye(
+                link,
+                if reason.trim().is_empty() {
+                    "o host tirou você da sala"
+                } else {
+                    reason
+                },
+            );
         }
         self.broadcast_roster(generation);
         self.publish_room();
@@ -727,7 +889,14 @@ impl PeerHub {
     pub fn leave(&self, reason: &str) -> CoopRoom {
         let generation = self.room.lock().as_ref().map(|r| r.generation);
         if let Some(g) = generation {
-            self.end(g, if reason.trim().is_empty() { "a sala foi encerrada" } else { reason });
+            self.end(
+                g,
+                if reason.trim().is_empty() {
+                    "a sala foi encerrada"
+                } else {
+                    reason
+                },
+            );
         }
         self.state()
     }
@@ -754,7 +923,9 @@ impl PeerHub {
                 endpoint.close(0u8.into(), b"fim");
             });
         }
-        self.publish(Update::Closed(CoopClosed { reason: reason.to_string() }));
+        self.publish(Update::Closed(CoopClosed {
+            reason: reason.to_string(),
+        }));
         self.publish_room();
     }
 
@@ -772,12 +943,23 @@ impl PeerHub {
             if peer == 0 {
                 room.links_except(room.self_id)
             } else {
-                let member = room.members.get(&peer).ok_or(PeerError::UnknownPeer(peer))?;
-                vec![member.link.clone().ok_or_else(|| PeerError::Lost(format!("{} caiu", member.name)))?]
+                let member = room
+                    .members
+                    .get(&peer)
+                    .ok_or(PeerError::UnknownPeer(peer))?;
+                vec![
+                    member
+                        .link
+                        .clone()
+                        .ok_or_else(|| PeerError::Lost(format!("{} caiu", member.name)))?,
+                ]
             }
         };
         for link in links {
-            let body = Body::Payload(wire::Payload { topic: topic.to_string(), data: data.clone() });
+            let body = Body::Payload(wire::Payload {
+                topic: topic.to_string(),
+                data: data.clone(),
+            });
             if link.out.try_send(body).is_err() {
                 // Fila cheia: a rede dele parou. Cair e voltar é melhor que perder uma mensagem no meio em silêncio.
                 warn!("um participante não acompanha a sala; reiniciando a ligação dele");
@@ -791,7 +973,9 @@ impl PeerHub {
     pub fn poses(&self, session: &str, mut frame: CoopPoseFrame) {
         let links = {
             let guard = self.room.lock();
-            let Some(room) = guard.as_ref().filter(|r| r.session == session) else { return };
+            let Some(room) = guard.as_ref().filter(|r| r.session == session) else {
+                return;
+            };
             frame.peer = room.self_id;
             room.links_except(room.self_id)
         };
@@ -800,7 +984,12 @@ impl PeerHub {
 
     /// A sessão do jogo caiu: sem jogo não há sala.
     pub fn session_closed(&self, session: &str) {
-        let generation = self.room.lock().as_ref().filter(|r| r.session == session).map(|r| r.generation);
+        let generation = self
+            .room
+            .lock()
+            .as_ref()
+            .filter(|r| r.session == session)
+            .map(|r| r.generation);
         if let Some(g) = generation {
             self.end(g, "o jogo foi fechado");
         }
@@ -836,27 +1025,45 @@ impl PeerHub {
 
 impl Member {
     fn present(name: String, resume: Vec<u8>, link: Option<Link>) -> Self {
-        Self { name, resume, link, lost_at: None, rtt_ms: 0, loss: 0.0 }
+        Self {
+            name,
+            resume,
+            link,
+            lost_at: None,
+            rtt_ms: 0,
+            loss: 0.0,
+        }
     }
 }
 
 impl Room {
     fn links_except(&self, id: u32) -> Vec<Link> {
-        self.members.iter().filter(|(k, _)| **k != id).filter_map(|(_, m)| m.link.clone()).collect()
+        self.members
+            .iter()
+            .filter(|(k, _)| **k != id)
+            .filter_map(|(_, m)| m.link.clone())
+            .collect()
     }
 
     /// Convidado: a lista que o host mandou, sem perder a ligação com ele.
     fn apply(&mut self, roster: wire::Roster) {
         let mut link = self.members.get_mut(&HOST_ID).and_then(|m| m.link.take());
         self.max_players = roster.max_players.min(MAX_PLAYERS);
-        let rtt = self.members.get(&HOST_ID).map_or((0, 0.0), |m| (m.rtt_ms, m.loss));
+        let rtt = self
+            .members
+            .get(&HOST_ID)
+            .map_or((0, 0.0), |m| (m.rtt_ms, m.loss));
         self.members = roster
             .members
             .into_iter()
             .take(MAX_PLAYERS as usize)
             .map(|m| {
                 let host = m.id == HOST_ID;
-                let mut member = Member::present(clean_name(&m.name), Vec::new(), if host { link.take() } else { None });
+                let mut member = Member::present(
+                    clean_name(&m.name),
+                    Vec::new(),
+                    if host { link.take() } else { None },
+                );
                 (member.rtt_ms, member.loss) = if host { rtt } else { (m.rtt_ms, m.loss) };
                 member.lost_at = (!m.ready).then(Instant::now);
                 (m.id, member)
@@ -864,7 +1071,10 @@ impl Room {
             .collect();
         if let Some(link) = link {
             // Lista sem o host: não confie nela para perder a ligação.
-            self.members.insert(HOST_ID, Member::present("Host".into(), Vec::new(), Some(link)));
+            self.members.insert(
+                HOST_ID,
+                Member::present("Host".into(), Vec::new(), Some(link)),
+            );
         }
     }
 }
@@ -904,11 +1114,18 @@ async fn talk(
         .ok()
         .and_then(|mut a| a.find(SocketAddr::is_ipv4))
         .ok_or_else(unreachable)?;
-    let connecting = endpoint.connect(address, tls::SERVER_NAME).map_err(|_| unreachable())?;
-    let connection =
-        tokio::time::timeout(HELLO, connecting).await.map_err(|_| unreachable())?.map_err(|_| unreachable())?;
+    let connecting = endpoint
+        .connect(address, tls::SERVER_NAME)
+        .map_err(|_| unreachable())?;
+    let connection = tokio::time::timeout(HELLO, connecting)
+        .await
+        .map_err(|_| unreachable())?
+        .map_err(|_| unreachable())?;
     let talk = async {
-        let (mut out, mut input) = connection.open_bi().await.map_err(|e| PeerError::Lost(e.to_string()))?;
+        let (mut out, mut input) = connection
+            .open_bi()
+            .await
+            .map_err(|e| PeerError::Lost(e.to_string()))?;
         wire::write(&mut out, Body::Join(hello)).await?;
         match wire::read(&mut input).await? {
             Body::Bye(reason) => Err(PeerError::Refused(reason)),
@@ -921,15 +1138,29 @@ async fn talk(
     Ok((connection, body, out, input))
 }
 
-async fn knock(endpoint: &Endpoint, invite: &Invite, hello: wire::Join, wait: Duration) -> Result<Entered, PeerError> {
+async fn knock(
+    endpoint: &Endpoint,
+    invite: &Invite,
+    hello: wire::Join,
+    wait: Duration,
+) -> Result<Entered, PeerError> {
     let (connection, body, out, input) = talk(endpoint, invite, hello, wait).await?;
-    let Body::Welcome(welcome) = body else { return Err(unexpected()) };
+    let Body::Welcome(welcome) = body else {
+        return Err(unexpected());
+    };
     if !(2..=MAX_PLAYERS).contains(&welcome.peer) {
         return Err(unexpected());
     }
     let (tx, rx) = mpsc::channel(OUT_QUEUE);
     tokio::spawn(writer(out, rx));
-    Ok(Entered { welcome, link: Link { connection, out: tx }, input })
+    Ok(Entered {
+        welcome,
+        link: Link {
+            connection,
+            out: tx,
+        },
+        input,
+    })
 }
 
 async fn writer(mut out: quinn::SendStream, mut queue: mpsc::Receiver<Body>) {

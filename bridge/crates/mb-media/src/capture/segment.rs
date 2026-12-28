@@ -340,7 +340,9 @@ mod tests {
 
     #[test]
     fn levels() {
-        let square: Vec<i16> = (0..960).map(|i| if i % 2 == 0 { 32767 } else { -32767 }).collect();
+        let square: Vec<i16> = (0..960)
+            .map(|i| if i % 2 == 0 { 32767 } else { -32767 })
+            .collect();
         let (rms, peak) = level_db(&square);
         assert!(rms > -0.01 && rms <= 0.0, "rms {rms}");
         assert!(peak > -0.01 && peak <= 0.0, "peak {peak}");

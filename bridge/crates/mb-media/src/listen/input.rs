@@ -32,7 +32,11 @@ pub(crate) type Opener =
     Box<dyn FnMut(&ListenSettings) -> Result<Box<dyn Input>, MediaError> + Send>;
 
 /// Escolhe quem abre a fonte: o WAV de teste, se configurado, ou o WASAPI.
-pub(crate) fn opener(source: ListenSource, process_id: Option<u32>, fake: Option<PathBuf>) -> Opener {
+pub(crate) fn opener(
+    source: ListenSource,
+    process_id: Option<u32>,
+    fake: Option<PathBuf>,
+) -> Opener {
     if let Some(path) = fake {
         return Box::new(move |_| Ok(Box::new(WavInput::open(&path)?)));
     }
@@ -45,7 +49,10 @@ pub(crate) fn opener(source: ListenSource, process_id: Option<u32>, fake: Option
                 })?;
                 Ok(Box::new(wasapi::GameInput::open(pid)?))
             }
-            _ => Ok(Box::new(wasapi::MicrophoneInput::open(&settings.device_id, settings.cancel_echo)?)),
+            _ => Ok(Box::new(wasapi::MicrophoneInput::open(
+                &settings.device_id,
+                settings.cancel_echo,
+            )?)),
         })
     }
     #[cfg(not(windows))]
@@ -69,12 +76,17 @@ const FAKE_BLOCK: Duration = Duration::from_millis(20);
 
 impl WavInput {
     pub(crate) fn open(path: &Path) -> Result<Self, MediaError> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| MediaError::unavailable(format!("WAV de teste {}: {e}", path.display())))?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            MediaError::unavailable(format!("WAV de teste {}: {e}", path.display()))
+        })?;
         let (rate, channels, samples) = read_wav(&bytes)
             .ok_or_else(|| MediaError::invalid("o WAV de teste precisa ser PCM de 16 bits"))?;
         Ok(WavInput {
-            name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             rate,
             channels,
             samples,
@@ -104,8 +116,10 @@ pub(crate) fn read_wav(bytes: &[u8]) -> Option<(u32, u16, Vec<i16>)> {
             b"data" => {
                 let (rate, channels) = format?;
                 let data = &bytes[body..(body + len).min(bytes.len())];
-                let samples =
-                    data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+                let samples = data
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]))
+                    .collect();
                 return (rate > 0 && channels > 0).then_some((rate, channels, samples));
             }
             _ => {}
@@ -225,17 +239,25 @@ mod wasapi {
     pub(super) fn microphones() -> Result<Vec<AudioDevice>, MediaError> {
         let _com = ComGuard::mta();
         let e = enumerator()?;
-        let default = default_microphone(&e).and_then(|d| id_of(&d)).unwrap_or_default();
+        let default = default_microphone(&e)
+            .and_then(|d| id_of(&d))
+            .unwrap_or_default();
         // SAFETY: enumeração COM; índices dentro de GetCount.
         let devices: Vec<IMMDevice> = unsafe {
             let list = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
-            (0..list.GetCount()?).filter_map(|i| list.Item(i).ok()).collect()
+            (0..list.GetCount()?)
+                .filter_map(|i| list.Item(i).ok())
+                .collect()
         };
         Ok(devices
             .iter()
             .filter_map(|d| {
                 let id = id_of(d).ok()?;
-                Some(AudioDevice { is_default: id == default, name: name_of(d), id })
+                Some(AudioDevice {
+                    is_default: id == default,
+                    name: name_of(d),
+                    id,
+                })
             })
             .collect())
     }
@@ -258,8 +280,9 @@ mod wasapi {
                     .map_err(|_| MediaError::unavailable("nenhum microfone conectado"))?
             } else {
                 // SAFETY: id em HSTRING válido durante a chamada.
-                unsafe { e.GetDevice(&HSTRING::from(wanted)) }
-                    .map_err(|_| MediaError::unavailable("o microfone escolhido não está conectado"))?
+                unsafe { e.GetDevice(&HSTRING::from(wanted)) }.map_err(|_| {
+                    MediaError::unavailable("o microfone escolhido não está conectado")
+                })?
             };
             let denied = format!("{:08X}", E_ACCESSDENIED.0 as u32);
             let (source, cancels_echo) = PcmSource::open_microphone(&device, cancel_echo).map_err(|e| {
@@ -305,7 +328,9 @@ mod wasapi {
                 return false;
             }
             self.checked.set(Instant::now());
-            default_microphone(e).and_then(|d| id_of(&d)).is_ok_and(|id| id != self.id)
+            default_microphone(e)
+                .and_then(|d| id_of(&d))
+                .is_ok_and(|id| id != self.id)
         }
     }
 
@@ -317,7 +342,10 @@ mod wasapi {
     impl GameInput {
         pub(super) fn open(pid: u32) -> Result<Self, MediaError> {
             // Só o processo do jogo; sem isso é erro, nunca o som do sistema.
-            Ok(GameInput { source: PcmSource::open(PcmKind::Process(pid))?, pid })
+            Ok(GameInput {
+                source: PcmSource::open(PcmKind::Process(pid))?,
+                pid,
+            })
         }
     }
 

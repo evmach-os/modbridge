@@ -21,6 +21,14 @@ impl EngineAxes {
         units_per_meter: 1.0,
     };
 
+    /// Direita em +X, frente em +Y e cima em +Z, em metros.
+    pub const Z_UP: Self = Self {
+        right: Vec3::new(1.0, 0.0, 0.0),
+        up: Vec3::new(0.0, 0.0, 1.0),
+        forward: Vec3::new(0.0, 1.0, 0.0),
+        units_per_meter: 1.0,
+    };
+
     /// `None` se os eixos não forem unitários e perpendiculares, ou a escala não for positiva.
     pub fn new(right: Vec3, up: Vec3, forward: Vec3, units_per_meter: f32) -> Option<Self> {
         let unitario = |v: Vec3| (v.length() - 1.0).abs() < 1e-4;
@@ -72,6 +80,24 @@ impl EngineAxes {
     pub fn rotation_from_engine(&self, q: Quat) -> Quat {
         let v = self.direction_from_engine(Vec3::new(q.x, q.y, q.z)) * self.sinal();
         Quat::new(v.x, v.y, v.z, q.w)
+    }
+
+    /// Uma câmera do motor, que olha para `forward` com `up` para cima, nos nossos eixos e em metros.
+    pub fn pose_looking(&self, at: Vec3, forward: Vec3, up: Vec3) -> Option<Pose> {
+        let ours = |v| self.direction_from_engine(v).normalized();
+        let (forward, up) = (ours(forward)?, ours(up)?);
+        // Primeiro vira para a frente certa, depois acerta a inclinação.
+        let axis = Vec3::FORWARD.cross(forward);
+        let first = if axis.length() < 1e-4 && forward.dot(Vec3::FORWARD) < 0.0 {
+            Quat::from_yaw(std::f32::consts::PI)
+        } else {
+            let turn = axis.length().atan2(forward.dot(Vec3::FORWARD));
+            Quat::from_axis_angle(axis, turn)
+        };
+        let now = first.rotate(Vec3::UP);
+        let roll = now.cross(up).dot(forward).atan2(now.dot(up));
+        let rotation = (Quat::from_axis_angle(forward, roll) * first).normalized();
+        Some(Pose::new(self.point_from_engine(at), rotation))
     }
 
     pub fn pose_to_engine(&self, p: Pose) -> Pose {
@@ -155,5 +181,24 @@ mod tests {
     fn eixos_invalidos_sao_recusados() {
         assert!(EngineAxes::new(Vec3::RIGHT, Vec3::RIGHT, Vec3::FORWARD, 1.0).is_none());
         assert!(EngineAxes::new(Vec3::RIGHT, Vec3::UP, Vec3::FORWARD, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_camera_do_jogo_vira_a_nossa() {
+        let v = |[x, y, z]: [f32; 3]| Vec3::new(x, y, z);
+        let ours = |[x, y, z]: [f32; 3]| Vec3::new(x, z, -y);
+        for (forward, up) in [
+            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([1.0, 0.0, 0.0], [0.0, 0.6, 0.8]),
+            ([0.0, 0.6, -0.8], [0.0, 0.8, 0.6]),
+        ] {
+            let pose = EngineAxes::Z_UP
+                .pose_looking(v([1.0, 2.0, 3.0]), v(forward), v(up))
+                .unwrap();
+            assert_eq!(pose.position, Vec3::new(1.0, 3.0, -2.0));
+            assert!(pose.rotation.rotate(Vec3::FORWARD).distance(ours(forward)) < 1e-3);
+            assert!(pose.rotation.rotate(Vec3::UP).distance(ours(up)) < 1e-3);
+        }
     }
 }

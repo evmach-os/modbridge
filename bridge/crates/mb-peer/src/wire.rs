@@ -105,19 +105,29 @@ pub enum Body {
 pub async fn write(out: &mut quinn::SendStream, body: Body) -> Result<(), PeerError> {
     let raw = Envelope { body: Some(body) }.encode_to_vec();
     let len = u32::try_from(raw.len()).map_err(|_| PeerError::TooBig)?;
-    out.write_all(&len.to_be_bytes()).await.map_err(|e| PeerError::Lost(e.to_string()))?;
-    out.write_all(&raw).await.map_err(|e| PeerError::Lost(e.to_string()))
+    out.write_all(&len.to_be_bytes())
+        .await
+        .map_err(|e| PeerError::Lost(e.to_string()))?;
+    out.write_all(&raw)
+        .await
+        .map_err(|e| PeerError::Lost(e.to_string()))
 }
 
 pub async fn read(input: &mut quinn::RecvStream) -> Result<Body, PeerError> {
     let mut len = [0u8; 4];
-    input.read_exact(&mut len).await.map_err(|e| PeerError::Lost(e.to_string()))?;
+    input
+        .read_exact(&mut len)
+        .await
+        .map_err(|e| PeerError::Lost(e.to_string()))?;
     let len = u32::from_be_bytes(len) as usize;
     if len > MAX_WIRE {
         return Err(PeerError::TooBig);
     }
     let mut raw = vec![0u8; len];
-    input.read_exact(&mut raw).await.map_err(|e| PeerError::Lost(e.to_string()))?;
+    input
+        .read_exact(&mut raw)
+        .await
+        .map_err(|e| PeerError::Lost(e.to_string()))?;
     Envelope::decode(raw.as_slice())
         .ok()
         .and_then(|e| e.body)

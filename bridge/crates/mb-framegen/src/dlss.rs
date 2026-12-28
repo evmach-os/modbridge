@@ -195,8 +195,8 @@ pub mod probe {
 
     /// Conta por `time` e diz o estado.
     pub fn watch(time: std::time::Duration) -> String {
-        let get = library::loaded("sl.interposer.dll")
-            .and_then(|l| l.function(c"slGetFeatureFunction"));
+        let get =
+            library::loaded("sl.interposer.dll").and_then(|l| l.function(c"slGetFeatureFunction"));
         let Ok(get) = get else {
             return "sem Streamline".into();
         };

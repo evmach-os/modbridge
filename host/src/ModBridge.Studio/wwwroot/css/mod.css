@@ -17,7 +17,7 @@
 .md-step { border-top: 1px solid var(--border); }
 .md-mark { display: inline-block; width: 16px; color: var(--fg-muted); }
 .md-step.done .md-mark { color: var(--success); }
-.md-ask { margin: 8px 0; padding: 2px 12px 6px; border-radius: 4px; background: var(--bg-elev2); }
+.md-ask { margin: 8px 0; padding: 2px 12px 6px; border-radius: 7px; background: var(--bg-elev2); }
 .md-versions { border-top: 1px solid var(--border); }
 .md-version { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 12px; }
 .md-version .ellipsis { flex: 1; min-width: 0; }

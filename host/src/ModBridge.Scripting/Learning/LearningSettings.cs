@@ -105,17 +105,7 @@ internal static class LearningSettings
         ArgumentNullException.ThrowIfNull(change);
         lock (s_writeLock)
         {
-            JsonObject root;
-            try
-            {
-                var text = File.Exists(manifestPath) ? File.ReadAllText(manifestPath, Encoding.UTF8) : "{}";
-                root = JsonNode.Parse(text, documentOptions: s_read) as JsonObject ?? throw new InvalidDataException("o manifesto não é um objeto JSON");
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidDataException or UnauthorizedAccessException)
-            {
-                throw new IOException($"não foi possível ler o manifesto ({manifestPath}): {ex.Message}", ex);
-            }
-
+            var root = ReadManifest(manifestPath);
             var sectionKey = root.Select(p => p.Key).FirstOrDefault(IsSection) ?? SectionName;
             if (root[sectionKey] is not JsonObject section)
             {
@@ -138,16 +128,56 @@ internal static class LearningSettings
             change(current);
             section[reflexKey] = ToJson(current);
 
-            try
+            WriteManifest(manifestPath, root);
+            return current;
+        }
+    }
+
+    /// <summary>Troca (ou tira, com nulo) a seção inteira.</summary>
+    /// <exception cref="IOException">Não deu para ler/gravar o manifesto.</exception>
+    public static void ReplaceSection(string manifestPath, JsonElement? section)
+    {
+        lock (s_writeLock)
+        {
+            var root = ReadManifest(manifestPath);
+            var had = root.Select(p => p.Key).Where(IsSection).ToList();
+            if (had.Count == 0 && section is null)
             {
-                LearningStores.WriteAtomic(manifestPath, LearningStores.Utf8(root.ToJsonString(s_write) + Environment.NewLine));
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException)
-            {
-                throw new IOException($"não foi possível gravar o manifesto ({manifestPath}): {ex.Message}", ex);
+                return;
             }
 
-            return current;
+            had.ForEach(k => root.Remove(k));
+            if (section is { ValueKind: JsonValueKind.Object } value)
+            {
+                root[SectionName] = JsonObject.Create(value);
+            }
+
+            WriteManifest(manifestPath, root);
+        }
+    }
+
+    private static JsonObject ReadManifest(string manifestPath)
+    {
+        try
+        {
+            var text = File.Exists(manifestPath) ? File.ReadAllText(manifestPath, Encoding.UTF8) : "{}";
+            return JsonNode.Parse(text, documentOptions: s_read) as JsonObject ?? throw new InvalidDataException("o manifesto não é um objeto JSON");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            throw new IOException($"não foi possível ler o manifesto ({manifestPath}): {ex.Message}", ex);
+        }
+    }
+
+    private static void WriteManifest(string manifestPath, JsonObject root)
+    {
+        try
+        {
+            LearningStores.WriteAtomic(manifestPath, LearningStores.Utf8(root.ToJsonString(s_write) + Environment.NewLine));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException)
+        {
+            throw new IOException($"não foi possível gravar o manifesto ({manifestPath}): {ex.Message}", ex);
         }
     }
 

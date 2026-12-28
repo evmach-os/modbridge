@@ -218,6 +218,11 @@ public static class PartnerTalk
     {
         var (line, tagged) = PartnerMood.Read(text); // a marca de emoção nunca aparece no jogo
         line = PartnerSpeech.Natural(line, Listener);
+        if (PartnerGame.IsCyberpunk)
+        {
+            line = CyberpunkMind.Guard(ctx, line); // nada da história que o jogador ainda não citou, venha a fala de onde vier
+        }
+
         if (line.Length > 0 && await ShowAsync(ctx, companionId, line, ct) && aloud)
         {
             Voice(ctx, companionId, line, mood ?? tagged);

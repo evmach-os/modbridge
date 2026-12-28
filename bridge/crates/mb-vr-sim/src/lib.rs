@@ -136,6 +136,25 @@ struct Delay {
     /// A última imagem, quando ela mudou, e, desde o salto, o maior intervalo entre entregas e o maior tempo com ela igual.
     last: Option<(Instant, Vec<u8>, Instant)>,
     worst: [Duration; 2],
+    /// Desde o salto: quando cada imagem foi entregue, em ms, e quanto mudou.
+    after: Vec<(f32, f32)>,
+}
+
+/// Por onde a mão passa, no olho direito.
+const WHERE: tap::Part = [0.3, 0.4, 0.7, 0.7];
+/// Quanto olhar depois de cada salto, em ms.
+const WATCH: f32 = 500.0;
+
+/// Quando a mudança passou da metade de onde ela parou, e onde parou. `None` = a mão mal aparece, ou se perde no ruído da cena.
+fn arrival(after: &[(f32, f32)], noise: f32) -> (Option<f32>, f32) {
+    let mut end: Vec<f32> = after.iter().rev().take(12).map(|(_, m)| *m).collect();
+    end.sort_by(f32::total_cmp);
+    let Some(&end) = end.get(end.len() / 2) else {
+        return (None, 0.0);
+    };
+    let clear = end > 12.0 && end > noise * 4.0;
+    let at = after.iter().find(|(_, m)| clear && *m >= end / 2.0);
+    (at.map(|(ms, _)| *ms), end)
 }
 
 /// Quanto por mil dos pontos mudou de verdade.
@@ -153,6 +172,8 @@ struct Photo {
     n: u32,
     head: Pose,
     layer: Layer,
+    /// O que está por cima do jogo; a imagem dele é a última.
+    over: Option<Layer>,
     at: Duration,
     taps: Vec<Tap>,
 }
@@ -262,6 +283,7 @@ impl Sim {
                         waiting: VecDeque::new(),
                         last: None,
                         worst: [Duration::ZERO; 2],
+                        after: Vec::new(),
                     });
                 }
                 ("gravar", &[n, ref rest @ ..]) => {
@@ -377,7 +399,7 @@ impl Sim {
     fn measure_delay(&mut self) -> Option<()> {
         let queue = self.queue.as_ref()?;
         let d = self.delay.as_mut()?;
-        let tap = Tap::take(queue, &runtime::imagem_do_olho(1)?.0).ok()?;
+        let tap = Tap::take_part(queue, &runtime::imagem_do_olho(1)?.0, WHERE).ok()?;
         d.waiting.push_back((Instant::now(), tap));
         let mut over = false;
         while !over && let Some((shown, tap)) = d.waiting.pop_front_if(|(_, t)| t.is_ready()) {
@@ -400,7 +422,7 @@ impl Sim {
             let e = estado();
             (e.olhos, e.quad, e.curva, e.pose_da_camada)
         };
-        let images: Vec<ID3D12Resource> = match views {
+        let mut images: Vec<ID3D12Resource> = match views {
             Some(_) => vec![runtime::imagem_do_olho(0)?.0, runtime::imagem_do_olho(1)?.0],
             None => vec![runtime::ultima_imagem()?.0],
         };
@@ -426,12 +448,19 @@ impl Sim {
             },
             _ => return None,
         };
+        let over = estado().por_cima;
+        let over = over.zip(runtime::imagem_por_cima());
+        let over = over.map(|((w, h, pose), (image, _))| {
+            images.push(image);
+            Layer::Quad(pose, w, h)
+        });
         let taps = images.iter().map(|i| Tap::take(queue, i));
         let taps: Vec<Tap> = taps.collect::<windows::core::Result<_>>().ok()?;
         self.photos.push_back(Photo {
             n: self.saved,
             head: self.head,
             layer,
+            over,
             at: self.start.elapsed(),
             taps,
         });
@@ -449,7 +478,14 @@ impl Sim {
             let dir = self.dir.clone();
             write_later(move || {
                 let images: Vec<Rgba> = p.taps.into_iter().filter_map(Tap::image).collect();
-                compose(&dir, p.n, p.head, &p.layer, &images, p.at);
+                compose(
+                    &dir,
+                    p.n,
+                    p.head,
+                    (&p.layer, p.over.as_ref()),
+                    &images,
+                    p.at,
+                );
             });
         }
     }
@@ -479,13 +515,14 @@ impl Delay {
             let Some(took) = shown.checked_duration_since(at) else {
                 return false;
             };
-            let seen = moved > self.noise * 3.0 + 4.0;
-            if seen || ms(took) > 400.0 {
+            self.after.push((ms(took), moved));
+            if ms(took) > WATCH {
+                let (seen, end) = arrival(&std::mem::take(&mut self.after), self.noise);
                 use std::io::Write as _;
                 let line = format!(
-                    "{};{:.1};{moved:.1};{:.1};{:.1};{:.1}\n",
-                    if seen { "viu" } else { "não viu" },
-                    ms(took),
+                    "{};{:.1};{end:.1};{:.1};{:.1};{:.1}\n",
+                    if seen.is_some() { "viu" } else { "não viu" },
+                    seen.unwrap_or(0.0),
                     self.noise,
                     ms(self.worst[0]),
                     ms(self.worst[1]),
@@ -561,7 +598,17 @@ enum Layer {
     Quad(Pose, f32, f32),
 }
 
-fn compose(dir: &Path, n: u32, head: Pose, layer: &Layer, images: &[Rgba], at: Duration) {
+/// `over`: o que está por cima do jogo; a imagem dele é a última.
+fn compose(
+    dir: &Path,
+    n: u32,
+    head: Pose,
+    (layer, over): (&Layer, Option<&Layer>),
+    images: &[Rgba],
+    at: Duration,
+) {
+    let (images, top) = images.split_at(images.len() - usize::from(over.is_some()));
+    let over = over.zip(top.first());
     let mut out = vec![0u8; SEEN * 2 * SEEN * 4];
     for eye in 0..2 {
         let left = eye == 0;
@@ -581,12 +628,14 @@ fn compose(dir: &Path, n: u32, head: Pose, layer: &Layer, images: &[Rgba], at: D
             for x in 0..SEEN {
                 let h = l + (r - l) * (x as f32 + 0.5) / SEEN as f32;
                 let ray = me.rotation.rotate(Vec3::new(h, v, -1.0));
-                let Some((s, t)) = hit(layer, eye, me.position, ray) else {
+                let inside = |layer| {
+                    hit(layer, eye, me.position, ray)
+                        .filter(|(s, t)| (0.0..1.0).contains(s) && (0.0..1.0).contains(t))
+                };
+                let top = over.and_then(|(layer, image)| Some((inside(layer)?, image)));
+                let Some(((s, t), image)) = top.or_else(|| Some((inside(layer)?, image))) else {
                     continue;
                 };
-                if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
-                    continue;
-                }
                 let from = ((t * image.height as f32) as usize * image.width
                     + (s * image.width as f32) as usize)
                     * 4;
@@ -891,6 +940,26 @@ mod tests {
 
     /// A última medida acaba com cópias ainda a caminho.
     #[test]
+    fn a_mao_chega_no_meio_da_mudanca_e_o_ruido_nao_conta() {
+        let run = |start: f32, end: f32| -> Vec<(f32, f32)> {
+            (0..60)
+                .map(|i| i as f32 * 8.3)
+                .map(|ms| (ms, if ms < start { 5.0 } else { end }))
+                .collect()
+        };
+        let (at, end) = arrival(&run(100.0, 44.0), 2.0);
+        assert!((100.0..109.0).contains(&at.unwrap()), "{at:?}");
+        assert_eq!(end, 44.0);
+        assert_eq!(arrival(&run(100.0, 6.0), 0.4).0, None, "a mão não aparece");
+        assert_eq!(
+            arrival(&run(100.0, 44.0), 20.0).0,
+            None,
+            "a cena muda tanto quanto"
+        );
+        assert_eq!(arrival(&[], 0.0).0, None);
+    }
+
+    #[test]
     fn o_fim_do_atraso_nao_solta_copias_a_caminho() {
         tap::tests::a_placa_termina_antes(|copia| {
             drop(Delay {
@@ -903,6 +972,7 @@ mod tests {
                 waiting: [(Instant::now(), copia)].into(),
                 last: None,
                 worst: [Duration::ZERO; 2],
+                after: Vec::new(),
             });
         });
     }

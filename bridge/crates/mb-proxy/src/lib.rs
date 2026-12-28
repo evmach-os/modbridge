@@ -30,9 +30,9 @@ use mb_loader::proxy::foreign_proxies;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HMODULE};
 use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
 use windows_sys::Win32::System::LibraryLoader::{
-    DisableThreadLibraryCalls, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
-    GetModuleFileNameW, GetModuleHandleExW, GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW,
+    DisableThreadLibraryCalls, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+    GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleFileNameW, GetModuleHandleExW, GetProcAddress,
+    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW,
 };
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 use windows_sys::Win32::System::Threading::CreateThread;
@@ -63,7 +63,8 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *
             let mut pinned = ptr::null_mut();
             let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
             if GetModuleHandleExW(flags, module as *const u16, &mut pinned) != 0 {
-                let thread = CreateThread(ptr::null(), 0, Some(startup), module, 0, ptr::null_mut());
+                let thread =
+                    CreateThread(ptr::null(), 0, Some(startup), module, 0, ptr::null_mut());
                 if !thread.is_null() {
                     CloseHandle(thread);
                 }
@@ -80,21 +81,29 @@ unsafe extern "system" fn startup(module: *mut c_void) -> u32 {
 }
 
 fn run(module: HMODULE) {
-    let Some(own) = module_path(module) else { return };
+    let Some(own) = module_path(module) else {
+        return;
+    };
     let Some(dir) = own.parent() else { return };
     let log = FileLog::open(dir, "proxy");
     log.trim();
     let host = module_path(ptr::null_mut()).unwrap_or_default();
-    log.line(format!("proxy carregada em {} (repassa para System32\\{IMITATED})", host.display()));
+    log.line(format!(
+        "proxy carregada em {} (repassa para System32\\{IMITATED})",
+        host.display()
+    ));
 
     match load_payload(&dir.join(PAYLOAD)) {
         Ok(0) => log.line(format!("{PAYLOAD} ligada")),
-        Ok(code) => log.line(format!("{PAYLOAD} carregada, mas ficou desligada (código {code}); veja as linhas dela")),
+        Ok(code) => log.line(format!(
+            "{PAYLOAD} carregada, mas ficou desligada (código {code}); veja as linhas dela"
+        )),
         Err(reason) => log.line(format!("o jogo segue sem o ModBridge: {reason}")),
     }
 
     // Depois da DLL, para não atrasá-la: lê alguns arquivos da pasta.
-    let system32 = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32");
+    let system32 =
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join("System32");
     let own_name = own.file_name().and_then(|n| n.to_str()).unwrap_or(IMITATED);
     for other in foreign_proxies(dir, &system32, own_name) {
         log.line(format!(
@@ -121,13 +130,15 @@ fn load_payload(path: &Path) -> Result<u32, String> {
         return Err(format!("{PAYLOAD} não carregou: {error}"));
     }
     // SAFETY: módulo recém-carregado; nome terminado em zero.
-    let Some(start) = (unsafe { GetProcAddress(module, c"modbridge_start".as_ptr().cast()) }) else {
+    let Some(start) = (unsafe { GetProcAddress(module, c"modbridge_start".as_ptr().cast()) })
+    else {
         // SAFETY: só lê o último erro.
         let code = unsafe { GetLastError() };
         return Err(format!("{PAYLOAD} não tem modbridge_start (erro {code})"));
     };
     // SAFETY: assinatura combinada entre a proxy e as DLLs do ModBridge.
-    let start = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start) };
+    let start =
+        unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Start>(start) };
     // SAFETY: chamada única, fora do DllMain.
     Ok(unsafe { start() })
 }
@@ -136,6 +147,7 @@ fn load_payload(path: &Path) -> Result<u32, String> {
 fn module_path(module: HMODULE) -> Option<PathBuf> {
     let mut buffer = vec![0u16; 32 * 1024];
     // SAFETY: buffer com o tamanho informado.
-    let n = unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    let n =
+        unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
     (n > 0 && n < buffer.len()).then(|| PathBuf::from(OsString::from_wide(&buffer[..n])))
 }

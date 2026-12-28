@@ -68,6 +68,11 @@ pub struct Estado {
     /// Os dois olhos, se o último quadro com imagem tinha uma projeção. Poses já fora do espaço do jogo.
     pub olhos: Option<[View; 2]>,
     pub quadros: u32,
+    /// Nenhum botão apertado. Sem isto, todos os da esquerda estão.
+    pub soltos: bool,
+    /// Um quad por cima da primeira camada: tamanho em metros e o centro, já fora do espaço do jogo.
+    pub por_cima: Option<(f32, f32, Pose)>,
+    imagem_por_cima: Option<u64>,
     ultima: Option<u64>,
     imagens_dos_olhos: Option<[u64; 2]>,
     pub quadros_com_camada: u32,
@@ -154,6 +159,14 @@ pub fn zerar(luid: (u32, i32)) {
 pub fn ultima_imagem() -> Option<(ID3D12Resource, (u32, u32))> {
     let e = estado();
     let c = e.cadeias.get(&e.ultima?)?;
+    Some((c.imagens[(c.pegas - 1) % 3].clone(), c.tamanho))
+}
+
+/// A imagem do que está por cima do jogo.
+pub fn imagem_por_cima() -> Option<(ID3D12Resource, (u32, u32))> {
+    let e = estado();
+    e.por_cima?;
+    let c = e.cadeias.get(&e.imagem_por_cima?)?;
     Some((c.imagens[(c.pegas - 1) % 3].clone(), c.tamanho))
 }
 
@@ -817,6 +830,7 @@ funcoes! {
     };
     if i.layer_count > 0 {
         (e.olhos, e.imagens_dos_olhos) = (None, None);
+        e.por_cima = None;
     }
     for n in 0..i.layer_count as usize {
         let camada = *i.layers.add(n);
@@ -845,10 +859,17 @@ funcoes! {
                 let q = &*camada.cast::<sys::CompositionLayerQuad>();
                 e.espaco(q.space);
                 e.exigir(q.eye_visibility == sys::EyeVisibility::BOTH, "quad nos dois olhos");
-                e.quad = Some((q.size.width, q.size.height, q.layer_flags));
                 let base = e.espaco(q.space);
-                e.pose_da_camada = Some(e.pose(base) * de_xr(q.pose));
-                e.ultima = Some(q.sub_image.swapchain.into_raw());
+                let pose = e.pose(base) * de_xr(q.pose);
+                if n > 0 {
+                    e.por_cima = Some((q.size.width, q.size.height, pose));
+                    e.imagem_por_cima = Some(q.sub_image.swapchain.into_raw());
+                }
+                if n == 0 || e.olhos.is_some() {
+                    e.quad = Some((q.size.width, q.size.height, q.layer_flags));
+                    e.pose_da_camada = Some(pose);
+                    e.ultima = Some(q.sub_image.swapchain.into_raw());
+                }
                 recorte(&mut e, &q.sub_image);
             }
             sys::CompositionLayerCylinderKHR::TYPE => {
@@ -950,8 +971,9 @@ funcoes! {
 }
 "xrGetActionStateBoolean" ler_botao(_s: sys::Session, g: *const sys::ActionStateGetInfo, r: *mut sys::ActionStateBoolean) {
     // Na direita, apertado mas sem ligação: não pode contar.
-    let esquerda = estado().mao((*g).subaction_path) == 0;
-    (*r).current_state = true.into();
+    let mut e = estado();
+    let esquerda = e.mao((*g).subaction_path) == 0;
+    (*r).current_state = (!e.soltos).into();
     (*r).is_active = esquerda.into();
     R::SUCCESS
 }

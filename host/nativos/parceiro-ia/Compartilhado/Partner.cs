@@ -111,7 +111,7 @@ public static class Partner
     public static readonly TimeSpan ReflexCalm = TimeSpan.FromSeconds(3);
 
     /// <summary>Raio (m) ao redor do DONO em que um hostil vira ameaça.</summary>
-    public const double DefendRadius = 10;
+    public static double DefendRadius => PartnerGame.IsCyberpunk ? 35 : 10; // com arma de fogo, a luta é de longe
 
     /// <summary>Abaixo desta fração de vida, o parceiro recua.</summary>
     public const double RetreatHealth = 0.35;
@@ -120,7 +120,7 @@ public static class Partner
     public const double TeleportDistance = 64;
 
     /// <summary>Numa briga, não persegue o monstro a mais disto (m) do dono: volta para perto.</summary>
-    public const double FightLeash = 24;
+    public static double FightLeash => PartnerGame.IsCyberpunk ? 45 : 24;
 
     /// <summary>Sem arma, só encara um monstro com pelo menos esta fração de vida.</summary>
     public const double BrawlHealth = 0.6;
@@ -891,6 +891,7 @@ public static class Partner
             _orderGeneration++;
             _lastOrderAt = DateTimeOffset.UtcNow;
             _resumable = null;
+            _orderWaiting = true;
         }
 
         PartnerAutonomy.OwnerCalled(); // antes de cancelar: guarda o que ele fazia, para voltar depois
@@ -900,6 +901,19 @@ public static class Partner
             CancelTasks(ctx);
         }
     }
+
+    /// <summary>Há uma ordem nova que o cérebro ainda não viu? Ele pensa já, em vez de esperar a próxima rodada.</summary>
+    public static bool TakeOrder()
+    {
+        lock (Sync)
+        {
+            var waiting = _orderWaiting;
+            _orderWaiting = false;
+            return waiting;
+        }
+    }
+
+    private static bool _orderWaiting;
 
     /// <summary>O dono conversou com ele (sem ser uma ordem): a autonomia espera mais um pouco.</summary>
     public static void OwnerTalked()

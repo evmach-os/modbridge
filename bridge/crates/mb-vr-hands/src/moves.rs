@@ -4,6 +4,8 @@
 //! | Movimento | Resultado |
 //! | --- | --- |
 //! | lateral num ombro ou quadril, com a mão da arma | `Draw`; com arma na mão, `Holster` |
+//! | levar a arma a um ombro ou quadril, e parar ali | `Holster` |
+//! | soltar o lateral que sacou a arma | `Holster` |
 //! | lateral no peito, lado oposto ao da arma, e abrir a mão num arremesso para a frente | `Throw`; abrir a mão parada guarda |
 //! | lateral no peito, lado da arma, e levar ao pescoço | `Heal` |
 //! | outra mão no quadril dela, e levar à arma | `Reload` |
@@ -12,8 +14,8 @@
 //! | golpe com arma branca ou com o próprio braço | `Swing` |
 //! | golpe para a frente com arma de fogo | `Bash` |
 //! | arma branca atravessada à frente, parada | [`Out::guard`] |
-//! | mãos vazias: lateral, gatilho e botão de baixo na mão da arma, por 0,5 s | `FistMain` |
-//! | o mesmo na outra mão | `FistOther` |
+//! | mãos vazias: lateral e gatilho nas **duas** mãos, e o botão de baixo da mão da arma, por 0,5 s | `FistMain` |
+//! | o mesmo, com o botão de baixo da outra mão | `FistOther` |
 //! | mão da arma abaixo do quadril e à frente, lateral apertado e botão de cima por 1 s ([`Fit::can_drop`]) | `Drop` |
 //!
 //! Fechar a mão no ar é natural e não faz nada: nem o lateral, nem, sem arma na mão, o gatilho. Só fere alguém o que é
@@ -168,6 +170,13 @@ const THROW_LATE: Duration = Duration::from_millis(150);
 const HOLD_TEMPLE: Duration = Duration::from_millis(250);
 /// Largar a arma perde-a de vista: tem de ser de propósito.
 const HOLD_DROP: Duration = Duration::from_secs(1);
+/// Quanto o lateral que sacou a arma precisa ficar solto para guardá-la: um dedo que escorrega não a perde.
+const LET_GO: Duration = Duration::from_millis(150);
+/// Quanto a mão fica parada (m/s) no coldre para guardar sem apertar nada: passar por ele não conta.
+const PUT_BACK: Duration = Duration::from_millis(300);
+const PUT_STILL: f32 = 0.5;
+/// O saque que não virou uma arma até aqui falhou.
+const DRAWN: Duration = Duration::from_secs(2);
 const HOLD_RIDE: Duration = Duration::from_millis(400);
 const HOLD_GUARD: Duration = Duration::from_millis(120);
 /// Depois de sacar ou guardar, o próprio movimento não é um golpe.
@@ -224,6 +233,16 @@ fn weapon(item: Item) -> Gesture {
     }
 }
 
+/// A arma na mão, desde o saque.
+#[derive(Debug, Clone, Copy, Default)]
+struct Held {
+    /// Quando este aperto do lateral a sacou. `None` = ela veio de outro jeito (roda, botão), e soltar não a guarda.
+    drawn: Option<Instant>,
+    opened: Option<Instant>,
+    /// Já esteve fora dos coldres.
+    away: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Moves {
     pub off: Off,
@@ -231,6 +250,7 @@ pub struct Moves {
     body: Body,
     hands: [HandState; 2],
     calm: Option<Instant>,
+    held: Held,
     /// Combinação de punho sendo segurada.
     fist: Option<(Gesture, Instant)>,
     fist_done: bool,
@@ -342,6 +362,10 @@ impl Moves {
                 {
                     self.calm = Some(now + CALM);
                     out.fire(weapon(item), h, place);
+                    self.held = Held {
+                        drawn: (weapon(item) == Gesture::Draw).then_some(now),
+                        ..Held::default()
+                    };
                     Grab::Done
                 }
                 _ if h == free
@@ -442,12 +466,27 @@ impl Moves {
                         out.pulse[h] = 0.9;
                     }
                 }
+                // A arma sacada já vem com o lateral apertado.
+                Grab::Done
+                    if h == armed
+                        && self.held.drawn.is_some()
+                        && self.held.away
+                        && fit.can_drop
+                        && !off.has(Gesture::Drop)
+                        && input.hands[h].secondary
+                        && local[h].is_some_and(|p| at_floor(p, fit)) =>
+                {
+                    self.hands[h].grab = Grab::Drop(Some(now));
+                    self.dropping = true;
+                }
                 Grab::Support => {
                     out.support = supports(&input.hands[armed], &input.hands[free]);
                 }
                 _ => {}
             }
         }
+
+        self.putting_away(now, input, around, armed, &mut out);
 
         for h in [0, 1] {
             let s = &self.hands[h];
@@ -483,6 +522,59 @@ impl Moves {
         out.pulse[h] = 0.8;
     }
 
+    /// Guarda a arma ao soltar o lateral que a sacou, ou ao parar com ela num coldre.
+    fn putting_away(
+        &mut self,
+        now: Instant,
+        input: &InputState,
+        around: &Around,
+        armed: usize,
+        out: &mut Out,
+    ) {
+        if around.spot != Spot::OnFoot || self.off.has(Gesture::Holster) {
+            self.held = Held::default();
+            return;
+        }
+        let s = &self.hands[armed];
+        let seen = input.hands[armed].grip.is_some();
+        let has = matches!(around.item, Item::Gun | Item::Blade);
+        if s.closed || !seen {
+            self.held.opened = None;
+        } else if self.held.drawn.is_some() {
+            self.held.opened.get_or_insert(now);
+        }
+        if !has {
+            self.held.away = false;
+            // Ela ainda pode estar a caminho da mão.
+            if self.held.drawn.is_some_and(|t| now - t > DRAWN) {
+                self.held.drawn = None;
+            }
+            return;
+        }
+        let holster = matches!(
+            s.place,
+            Some(Place::Shoulder | Place::OtherShoulder | Place::Hip | Place::OtherHip)
+        );
+        self.held.away |= seen && !holster;
+        let still = s.speed.length() < PUT_STILL;
+        let back = self.held.away
+            && holster
+            && !s.claimed
+            && still
+            && s.since.is_some_and(|t| now - t >= PUT_BACK);
+        let let_go = self.held.opened.is_some_and(|t| now - t >= LET_GO);
+        if back || let_go {
+            let place = s.place;
+            self.held = Held::default();
+            self.calm = Some(now + CALM);
+            if s.closed {
+                self.hands[armed].grab = Grab::Done;
+            }
+            out.fire(Gesture::Holster, armed, place);
+            out.pulse[armed] = 0.5;
+        }
+    }
+
     fn fists(&mut self, now: Instant, input: &InputState, item: Item, armed: usize, out: &mut Out) {
         let gestures = [Gesture::FistOther, Gesture::FistMain];
         let fist = |h: usize| {
@@ -499,7 +591,12 @@ impl Moves {
         }
         // Com o punho fechado, o polegar não pula nem interage.
         out.fists = [fist(1 - armed), fist(armed)];
-        let whole = |h: usize| fist(h) && input.hands[h].primary;
+        // As duas mãos: uma só se fecha assim sem querer.
+        let both = [0, 1].iter().all(|&h| {
+            let s = &self.hands[h];
+            s.closed && !s.claimed && s.grab == Grab::None && input.hands[h].trigger > SQUEEZE_ON
+        });
+        let whole = |h: usize| both && fist(h) && input.hands[h].primary;
         let wanted = match item {
             _ if whole(armed) => Some((Gesture::FistMain, armed)),
             Item::Empty if whole(1 - armed) => Some((Gesture::FistOther, 1 - armed)),

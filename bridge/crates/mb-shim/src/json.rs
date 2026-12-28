@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 
 /// Lê `T` de um JSON. O erro já vem em português, com o nome do tipo.
 pub fn from_json<T: DeserializeOwned>(text: &str, what: &str) -> Result<T, String> {
-    serde_json::from_str(text).map_err(|e| format!("{what} inválido: {e} (JSON: {})", excerpt(text)))
+    serde_json::from_str(text)
+        .map_err(|e| format!("{what} inválido: {e} (JSON: {})", excerpt(text)))
 }
 
 /// Escreve `T` em JSON compacto.
@@ -33,8 +34,8 @@ pub fn excerpt(text: &str) -> String {
 mod tests {
     use super::*;
     use crate::v1::{
-        Command, CommandResult, ControlCompanionRequest, EntityRef, EntityState, Event, ResultCode, Side,
-        TickSnapshot, Value, Vec3, command, command_result, control_companion_request, value,
+        Command, CommandResult, ControlCompanionRequest, EntityRef, EntityState, Event, ResultCode,
+        Side, TickSnapshot, Value, Vec3, command, command_result, control_companion_request, value,
     };
     use serde_json::json;
 
@@ -55,7 +56,11 @@ mod tests {
         assert_eq!(c.request_id, 7);
         assert_eq!(c.timeout_ms, 1500);
         match &c.op {
-            Some(command::Op::ControlCompanion(ControlCompanionRequest { companion_id, action, .. })) => {
+            Some(command::Op::ControlCompanion(ControlCompanionRequest {
+                companion_id,
+                action,
+                ..
+            })) => {
                 assert_eq!(companion_id, "c1");
                 match action {
                     Some(control_companion_request::Action::Follow(f)) => {
@@ -70,7 +75,10 @@ mod tests {
         let out: serde_json::Value = serde_json::from_str(&to_json(&c)).unwrap();
         assert_eq!(out["requestId"], json!("7"), "uint64 sai como string");
         assert_eq!(out["timeoutMs"], json!("1500"), "int64 sai como string");
-        assert!(out.get("controlCompanion").is_some(), "oneof pelo nome do campo em camelCase: {out}");
+        assert!(
+            out.get("controlCompanion").is_some(),
+            "oneof pelo nome do campo em camelCase: {out}"
+        );
         roundtrip(&c);
 
         // Números e snake_case também entram.
@@ -82,26 +90,58 @@ mod tests {
     #[test]
     fn command_result_with_payload_and_values() {
         let mut data = std::collections::HashMap::new();
-        data.insert("ok".to_string(), Value { kind: Some(value::Kind::BoolValue(true)) });
-        data.insert("n".to_string(), Value { kind: Some(value::Kind::IntValue(-5)) });
-        data.insert("pos".to_string(), Value { kind: Some(value::Kind::Vec3Value(Vec3 { x: 1.5, y: 2.0, z: -3.0 })) });
-        data.insert("raw".to_string(), Value { kind: Some(value::Kind::BytesValue(vec![0, 1, 2, 255])) });
+        data.insert(
+            "ok".to_string(),
+            Value {
+                kind: Some(value::Kind::BoolValue(true)),
+            },
+        );
+        data.insert(
+            "n".to_string(),
+            Value {
+                kind: Some(value::Kind::IntValue(-5)),
+            },
+        );
+        data.insert(
+            "pos".to_string(),
+            Value {
+                kind: Some(value::Kind::Vec3Value(Vec3 {
+                    x: 1.5,
+                    y: 2.0,
+                    z: -3.0,
+                })),
+            },
+        );
+        data.insert(
+            "raw".to_string(),
+            Value {
+                kind: Some(value::Kind::BytesValue(vec![0, 1, 2, 255])),
+            },
+        );
         let r = CommandResult {
             request_id: 42,
             code: ResultCode::NotFound as i32,
             message: "sumiu".into(),
-            payload: Some(command_result::Payload::Reply(crate::v1::CommandReply { data, ..Default::default() })),
+            payload: Some(command_result::Payload::Reply(crate::v1::CommandReply {
+                data,
+                ..Default::default()
+            })),
         };
         let back = roundtrip(&r);
         let out: serde_json::Value = serde_json::from_str(&to_json(&back)).unwrap();
-        assert_eq!(out["code"], json!("RESULT_CODE_NOT_FOUND"), "enum pelo nome");
+        assert_eq!(
+            out["code"],
+            json!("RESULT_CODE_NOT_FOUND"),
+            "enum pelo nome"
+        );
         assert_eq!(out["reply"]["data"]["n"]["intValue"], json!("-5"));
         assert_eq!(out["reply"]["data"]["ok"]["boolValue"], json!(true));
         assert_eq!(out["reply"]["data"]["raw"]["bytesValue"], json!("AAEC/w=="));
 
         let r2: CommandResult = from_json(r#"{"requestId":"3","code":"RESULT_CODE_OK","reply":{"data":{"x":{"doubleValue":1.25}}}}"#, "CommandResult").unwrap();
         assert_eq!(r2.code, ResultCode::Ok as i32);
-        let r3: CommandResult = from_json(r#"{"requestId":"3","code":4}"#, "CommandResult").unwrap();
+        let r3: CommandResult =
+            from_json(r#"{"requestId":"3","code":4}"#, "CommandResult").unwrap();
         assert_eq!(r3.code, ResultCode::InvalidArgument as i32);
     }
 
@@ -112,13 +152,24 @@ mod tests {
             game_time_ms: 123_456_789_012,
             full: true,
             entities: vec![EntityState {
-                r#ref: Some(EntityRef { id: "0x00012345".into(), ..Default::default() }),
-                position: Some(Vec3 { x: 1.0, y: 2.0, z: 3.0 }),
+                r#ref: Some(EntityRef {
+                    id: "0x00012345".into(),
+                    ..Default::default()
+                }),
+                position: Some(Vec3 {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0,
+                }),
                 ..Default::default()
             }],
             removed: vec!["0x0000ABCD".into()],
             world: None,
-            events: vec![Event { r#type: "companion.downed".into(), timestamp_ms: 1, ..Default::default() }],
+            events: vec![Event {
+                r#type: "companion.downed".into(),
+                timestamp_ms: 1,
+                ..Default::default()
+            }],
             side: Side::Both as i32,
             ..Default::default()
         };
@@ -130,7 +181,11 @@ mod tests {
         assert_eq!(out["entities"][0]["ref"]["id"], json!("0x00012345"));
         assert!(out.get("world").is_none(), "campo vazio não sai");
 
-        let parsed: TickSnapshot = from_json(r#"{"full":true,"entities":[{"ref":{"id":"a"}}]}"#, "TickSnapshot").unwrap();
+        let parsed: TickSnapshot = from_json(
+            r#"{"full":true,"entities":[{"ref":{"id":"a"}}]}"#,
+            "TickSnapshot",
+        )
+        .unwrap();
         assert!(parsed.full);
         assert_eq!(parsed.entities.len(), 1);
     }

@@ -245,7 +245,7 @@ export async function openProfilesDialog() {
           class: 'btn small danger',
           text: 'Remover',
           disabled: !selectedName || selectedName === DEFAULT_PROFILE,
-          title: selectedName === DEFAULT_PROFILE ? 'O perfil "padrao" sempre existe (o modelo padrão do ModBridge, escolhido em "IA e modelos").' : '',
+          title: selectedName === DEFAULT_PROFILE ? 'O perfil "padrao" sempre existe (o modelo padrão do ModBridge, escolhido na tela IA).' : '',
           onclick: () => {
             const removed = selectedName;
             profiles.profiles = profiles.profiles.filter((p) => p.name !== removed);

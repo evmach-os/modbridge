@@ -17,6 +17,7 @@ namespace ModBridge.Studio.Services;
 /// <param name="Number">Número no início da pasta (<c>06-...</c> → 6); nulo sem número.</param>
 /// <param name="RequiresAi">Usa a IA local: categoria <c>ia</c> ou <c>"requiresAi": true</c> no manifesto.</param>
 /// <param name="Games">Jogos em que funciona: o do grupo, ou <c>"games"</c> do manifesto; vazio = qualquer jogo.</param>
+/// <param name="Language"><c>csharp</c> | <c>lua</c> | <c>typescript</c> (<see cref="ProjectLanguages"/>).</param>
 internal sealed record ExampleProject(
     string Id,
     string Group,
@@ -28,7 +29,8 @@ internal sealed record ExampleProject(
     int FileCount,
     int? Number,
     bool RequiresAi,
-    IReadOnlyList<string> Games);
+    IReadOnlyList<string> Games,
+    string Language);
 
 /// <summary>Uma versão de um cartão da galeria (ex.: "sem IA" / "com IA").</summary>
 internal sealed record ExampleVersion(ExampleProject Project, string Label);
@@ -36,7 +38,8 @@ internal sealed record ExampleVersion(ExampleProject Project, string Label);
 /// <summary>
 /// Um cartão da galeria: as versões do mesmo exemplo (mesmo número na mesma categoria, ex.:
 /// <c>minecraft/06-MemoriaDoParceiro</c> e <c>minecraft/06-MemoriaDoParceiroIA</c>). A primeira é a padrão (as sem IA
-/// vêm antes). O nível sai do número, igual para todas.
+/// vêm antes). O nível sai do número, igual para todas. As versões em Lua e TypeScript (<c>linguagens/01-OlaMundo-Lua</c>) entram
+/// no cartão do exemplo em C# com o mesmo nome de pasta (<c>geral/01-OlaMundo</c>).
 /// </summary>
 internal sealed record ExampleCard(string Group, string GroupName, int GroupOrder, string Level, IReadOnlyList<ExampleVersion> Versions)
 {
@@ -58,6 +61,11 @@ internal static class ExampleCatalog
 {
     /// <summary>Categoria dos exemplos de IA local (todos exigem a IA ativa).</summary>
     public const string AiGroup = "ia";
+
+    /// <summary>Pasta das versões em Lua e TypeScript. Não é uma categoria da galeria: cada uma entra no cartão do exemplo dela.</summary>
+    public const string LanguagesGroup = "linguagens";
+
+    private static readonly string[] s_languages = [ProjectLanguages.CSharp, ProjectLanguages.Lua, ProjectLanguages.TypeScript];
 
     /// <summary>Rótulo da versão que usa a IA local.</summary>
     public const string WithAiLabel = "com IA";
@@ -131,20 +139,25 @@ internal static class ExampleCatalog
 
     /// <summary>
     /// Junta as versões: mesmo número no início da pasta, na mesma categoria (exemplos sem número ficam sozinhos).
-    /// Versões sem IA primeiro; rótulos "sem IA" / "com IA" (ou o nome da pasta sem o número, se repetirem).
+    /// C# primeiro e, em cada linguagem, a versão sem IA antes; rótulos "sem IA" / "com IA" (ou o nome da pasta sem o número, se
+    /// repetirem na mesma linguagem).
     /// </summary>
     public static IReadOnlyList<ExampleCard> Group(IEnumerable<ExampleProject> projects)
     {
         var cards = new List<ExampleCard>();
-        foreach (var bucket in projects.GroupBy(VersionKey, StringComparer.OrdinalIgnoreCase))
+        var all = projects.ToList();
+        var originals = all.Where(p => !InLanguagesGroup(p) && IsSharedGroup(p.Group)).ToLookup(FolderTitle, StringComparer.OrdinalIgnoreCase);
+        foreach (var bucket in all.GroupBy(p => VersionKey(InLanguagesGroup(p) ? originals[FolderTitle(p)].FirstOrDefault() ?? p : p), StringComparer.OrdinalIgnoreCase))
         {
             var versions = Label(bucket
-                .OrderBy(p => p.RequiresAi)
+                .OrderBy(p => Array.IndexOf(s_languages, p.Language))
+                .ThenBy(p => p.RequiresAi)
                 .ThenBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
                 .ToList());
             var main = versions[0].Project;
-            var (groupName, order) = GroupInfo(main.Group);
-            cards.Add(new ExampleCard(main.Group, groupName, order, LevelOf(main.Group, main.Folder, main.Summary), versions));
+            var group = InLanguagesGroup(main) ? "geral" : main.Group;
+            var (groupName, order) = GroupInfo(group);
+            cards.Add(new ExampleCard(group, groupName, order, LevelOf(group, main.Folder, main.Summary), versions));
         }
 
         return cards
@@ -175,7 +188,9 @@ internal static class ExampleCatalog
             : [group.ToLowerInvariant()];
 
     /// <summary>A categoria não é de um jogo (<c>geral</c>, <c>linguagens</c>, <c>midia</c>, <c>ia</c>)?</summary>
-    public static bool IsSharedGroup(string group) => group.ToLowerInvariant() is "geral" or "linguagens" or "midia" or AiGroup;
+    public static bool IsSharedGroup(string group) => group.ToLowerInvariant() is "geral" or LanguagesGroup or "midia" or AiGroup;
+
+    private static bool InLanguagesGroup(ExampleProject project) => string.Equals(project.Group, LanguagesGroup, StringComparison.OrdinalIgnoreCase);
 
     private static IReadOnlyList<string> ReadGames(JsonElement value) =>
         value.ValueKind != JsonValueKind.Array
@@ -230,7 +245,6 @@ internal static class ExampleCatalog
     public static (string Name, int Order) GroupInfo(string group) => group.ToLowerInvariant() switch
     {
         "geral" => ("Geral", 0),
-        "linguagens" => ("Lua e TypeScript", 5),
         "minecraft" => ("Minecraft", 10),
         "skyrim" => ("Skyrim", 15),
         "vrchat" => ("VRChat", 20),
@@ -243,7 +257,7 @@ internal static class ExampleCatalog
     };
 
     /// <summary>
-    /// Nível pelo número no início da pasta: em <c>geral</c> e <c>linguagens</c>, 01–05 simples e 06+ complexos; nos grupos de jogo,
+    /// Nível pelo número no início da pasta: em <c>geral</c>, 01–05 simples e 06+ complexos; nos grupos de jogo,
     /// 01–03 simples e 04+ complexos (também em <c>ia</c>); <c>midia</c> são ferramentas (simples). Sem número, procura
     /// "complexo" no resumo.
     /// </summary>
@@ -256,7 +270,7 @@ internal static class ExampleCatalog
 
         if (LeadingNumber(folder) is { } number)
         {
-            var firstComplex = group.ToLowerInvariant() is "geral" or "linguagens" ? 6 : 4;
+            var firstComplex = string.Equals(group, "geral", StringComparison.OrdinalIgnoreCase) ? 6 : 4;
             return number >= firstComplex ? "complexo" : "simples";
         }
 
@@ -269,9 +283,12 @@ internal static class ExampleCatalog
         var folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
         var name = folder;
         var description = string.Empty;
+        var language = ProjectLanguages.CSharp;
         try
         {
-            var manifest = ScriptProject.Load(dir).Manifest;
+            var project = ScriptProject.Load(dir);
+            var manifest = project.Manifest;
+            language = project.Language;
             name = string.IsNullOrWhiteSpace(manifest.Name) ? folder : manifest.Name;
             description = manifest.Description ?? string.Empty;
         }
@@ -300,7 +317,8 @@ internal static class ExampleCatalog
             fileCount,
             LeadingNumber(folder),
             RequiresAi(group, dir),
-            GamesOf(group, dir));
+            GamesOf(group, dir),
+            language);
     }
 
     /// <summary>Chave das versões: categoria (a parte do id antes da pasta) + número; sem número, o próprio id.</summary>
@@ -318,20 +336,20 @@ internal static class ExampleCatalog
 
     private static IReadOnlyList<ExampleVersion> Label(IReadOnlyList<ExampleProject> versions)
     {
-        var labels = versions.Select(v => v.RequiresAi ? WithAiLabel : WithoutAiLabel).ToList();
-        if (labels.Distinct(StringComparer.Ordinal).Count() != labels.Count)
-        {
-            // Duas versões sem IA (ou duas com IA): o nome da pasta sem o número distingue.
-            labels = versions.Select(FolderTitle).ToList();
-        }
-
-        return versions.Select((v, i) => new ExampleVersion(v, labels[i])).ToList();
+        // Duas versões sem IA (ou duas com IA) na mesma linguagem: o nome da pasta sem o número distingue.
+        var repeated = versions.GroupBy(v => (v.Language, v.RequiresAi)).Any(g => g.Count() > 1);
+        return versions.Select(v => new ExampleVersion(v, repeated ? FolderTitle(v) : v.RequiresAi ? WithAiLabel : WithoutAiLabel)).ToList();
     }
 
-    /// <summary><c>06-MemoriaDoParceiroIA</c> → <c>MemoriaDoParceiroIA</c> (vazio = o nome do manifesto).</summary>
+    /// <summary><c>06-MemoriaDoParceiroIA</c> → <c>MemoriaDoParceiroIA</c>; em <c>linguagens</c>, sem o <c>-Lua</c> do fim (vazio = o nome do manifesto).</summary>
     private static string FolderTitle(ExampleProject project)
     {
         var title = project.Folder.TrimStart('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').TrimStart('-', '_', ' ', '.');
+        if (InLanguagesGroup(project) && title.LastIndexOf('-') is > 0 and var dash)
+        {
+            title = title[..dash];
+        }
+
         return title.Length > 0 ? title : project.Name;
     }
 

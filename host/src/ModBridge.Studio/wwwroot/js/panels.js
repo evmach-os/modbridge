@@ -2,14 +2,15 @@
 // Painéis de baixo: Console (log dos scripts/compilação/Studio), Problemas (diagnósticos), Eventos (ao vivo), IA
 // (chamadas à IA local, cérebros e memória; ai-panel.js), Aprendizado (reflexos: o que aprenderam; learning-panel.js) e
 // Planos (planos dos agentes e o nível 4; plans-panel.js). Maximizar/restaurar (botão no fim da barra de abas ou duplo
-// clique nela) e os atalhos revealPanel/showMemory/showLearning/showPlans (explorador) também ficam aqui.
+// clique nela) e os atalhos revealPanel/showLearning/showPlans (explorador) também ficam aqui.
 
 import * as rpc from './rpc.js';
 import { state, on } from './state.js';
 import { icons } from './icons.js';
 import { h, clear, formatTime, normKey, relativeTo, basename, rafThrottle, storageGet, storageSet, plural } from './util.js';
 import * as editor from './editor.js';
-import { buildAiPanel, showMemoryView } from './ai-panel.js';
+import { showEditor } from './pages.js';
+import { buildAiPanel } from './ai-panel.js';
 import { buildLearningPanel } from './learning-panel.js';
 import { buildPlansPanel } from './plans-panel.js';
 import { buildCodingPanel } from './coding-panel.js';
@@ -46,14 +47,16 @@ export function initPanels(root) {
     ['coding', 'Programar'],
     ['blender', 'Blender'],
     null,
-    ['ai', 'IA'],
+    ['ai', 'Conversa da IA'],
     ['plans', 'Planos'],
     ['learning', 'Aprendizado'],
   ];
 
+  const strip = h('div', { class: 'panel-tab-strip' });
+  tabsBar.appendChild(strip);
   for (const def of defs) {
     if (!def) {
-      tabsBar.appendChild(h('div', { class: 'panel-tabs-sep' }));
+      strip.appendChild(h('div', { class: 'panel-tabs-sep' }));
       continue;
     }
 
@@ -68,7 +71,7 @@ export function initPanels(root) {
     }, h('span', { text: label }), counter);
     button.counter = counter;
     tabButtons[id] = button;
-    tabsBar.appendChild(button);
+    strip.appendChild(button);
   }
 
   tabsBar.appendChild(h('div', { class: 'panel-tabs-spacer' }));
@@ -146,6 +149,8 @@ export function showPanel(id) {
     tabButtons[key].setAttribute('aria-selected', key === id ? 'true' : 'false');
   }
 
+  tabButtons[id].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
   const tools = document.querySelector('#bottom-panel .panel-tools');
   if (tools) {
     clear(tools);
@@ -182,6 +187,7 @@ const REVEAL_FRACTION = 0.6;
  * rápido. Usado pelos botões Memória/Aprendizado da barra e pelo "Dados do personagem" do explorador.
  */
 export function revealPanel(id) {
+  showEditor();
   const center = document.querySelector('#center');
   const centerHeight = center ? center.getBoundingClientRect().height : window.innerHeight;
   ensureBottomHeight(centerHeight * REVEAL_FRACTION);
@@ -192,12 +198,6 @@ export function revealPanel(id) {
   button.classList.remove('flash');
   void button.offsetWidth; // reinicia a animação
   button.classList.add('flash');
-}
-
-/** Painel IA → Memória (a memória dos personagens do projeto aberto). */
-export function showMemory() {
-  showMemoryView();
-  revealPanel('ai');
 }
 
 /** Painel Aprendizado (os reflexos e o que aprenderam). */

@@ -27,26 +27,22 @@ pub mod act;
 pub mod aim;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod aim_hook;
-pub mod arm;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod arm_hook;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod game;
-pub mod hand;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hook;
 pub mod layout;
 pub mod moves;
 pub mod pad;
-pub mod ready;
+pub mod person;
 #[cfg(all(windows, debug_assertions))]
 pub mod record;
 pub mod rules;
-mod threat;
-pub mod torso;
 mod wheel;
 
-pub use mb_vr_hands::{body, fingers, holster};
+pub use mb_vr_hands::{arm, body, fingers, hand, holster, torso};
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use combined::{summary, turn_off, turn_on};
@@ -133,6 +129,13 @@ pub fn choose(down: bool) {
     pad::REQUESTS.choose(down);
 }
 
+/// Um toque em A agora, para passar uma tela do jogo que espera um botão. Vale até com o headset fora da cabeça. Desligado, não
+/// faz nada. Sem trava: pode ser chamada da thread do jogo.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn pass_screen() {
+    act::tap(pad::button::A);
+}
+
 /// O que o jogador dirige: fechar a mão no volante (ou no guidão) passa a virar o veículo no lugar do analógico esquerdo,
 /// para os lados. Essa mão não vira LB nem RB e não conta para os outros movimentos. Volante solto = vale o analógico.
 ///
@@ -191,12 +194,6 @@ mod combined {
 }
 
 /// Eixos do jogo: +X direita, +Z cima, +Y frente, em metros.
-pub fn axes() -> mb_vr::coords::EngineAxes {
-    mb_vr::coords::EngineAxes::new(
-        mb_vr::math::Vec3::new(1.0, 0.0, 0.0),
-        mb_vr::math::Vec3::new(0.0, 0.0, 1.0),
-        mb_vr::math::Vec3::new(0.0, 1.0, 0.0),
-        1.0,
-    )
-    .expect("eixos perpendiculares")
+pub const fn axes() -> mb_vr::coords::EngineAxes {
+    mb_vr::coords::EngineAxes::Z_UP
 }

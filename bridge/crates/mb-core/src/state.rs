@@ -222,11 +222,17 @@ mod tests {
     #[test]
     fn full_then_deltas_merge() {
         let mut st = StateStore::new();
-        let out = st.apply(1, &snap(1, true, vec![ent("a", 1.0), ent("b", 2.0)], vec![]));
+        let out = st.apply(
+            1,
+            &snap(1, true, vec![ent("a", 1.0), ent("b", 2.0)], vec![]),
+        );
         assert!(!out.resync_needed);
         assert_eq!(st.entity_count(), 2);
 
-        let out = st.apply(1, &snap(2, false, vec![ent("a", 5.0), ent("c", 3.0)], vec!["b"]));
+        let out = st.apply(
+            1,
+            &snap(2, false, vec![ent("a", 5.0), ent("c", 3.0)], vec!["b"]),
+        );
         assert_eq!(out.upserted, 2);
         assert_eq!(out.removed, 1);
         let ids: Vec<String> = st
@@ -235,7 +241,12 @@ mod tests {
             .map(|e| entity_id(e).to_string())
             .collect();
         assert_eq!(ids, vec!["a", "c"]);
-        assert_eq!(st.entity("a").and_then(|e| e.position.as_ref()).map(|p| p.x), Some(5.0));
+        assert_eq!(
+            st.entity("a")
+                .and_then(|e| e.position.as_ref())
+                .map(|p| p.x),
+            Some(5.0)
+        );
         assert_eq!(st.game_time_ms(), 100);
     }
 
@@ -255,12 +266,24 @@ mod tests {
     #[test]
     fn delta_before_full_requests_resync_once() {
         let mut st = StateStore::new();
-        assert!(st.apply(1, &snap(5, false, vec![ent("a", 1.0)], vec![])).resync_needed);
-        assert!(!st.apply(1, &snap(6, false, vec![], vec![])).resync_needed, "só pede uma vez");
+        assert!(
+            st.apply(1, &snap(5, false, vec![ent("a", 1.0)], vec![]))
+                .resync_needed
+        );
+        assert!(
+            !st.apply(1, &snap(6, false, vec![], vec![])).resync_needed,
+            "só pede uma vez"
+        );
         assert!(!st.apply(1, &snap(7, true, vec![], vec![])).resync_needed);
         assert!(!st.apply(1, &snap(8, false, vec![], vec![])).resync_needed);
-        assert!(!st.apply(1, &snap(20, false, vec![], vec![])).resync_needed, "lacuna de seq é normal");
-        assert!(st.apply(1, &snap(3, false, vec![], vec![])).resync_needed, "seq voltou");
+        assert!(
+            !st.apply(1, &snap(20, false, vec![], vec![])).resync_needed,
+            "lacuna de seq é normal"
+        );
+        assert!(
+            st.apply(1, &snap(3, false, vec![], vec![])).resync_needed,
+            "seq voltou"
+        );
     }
 
     #[test]
@@ -291,15 +314,31 @@ mod tests {
         delta.parameters.insert("Emote".into(), Value::int(3));
         st.apply(1, &snap(2, false, vec![delta], vec![]));
         let p = st.entity("p").expect("entidade");
-        assert_eq!(p.parameters.get("Emote").and_then(Value::as_i64), Some(3), "nome recebido substitui");
-        assert_eq!(p.parameters.get("Wave").and_then(Value::as_bool), Some(false), "ausente continua");
-        assert_eq!(p.position.as_ref().map(|v| v.x), Some(1.0), "os outros campos vêm completos");
+        assert_eq!(
+            p.parameters.get("Emote").and_then(Value::as_i64),
+            Some(3),
+            "nome recebido substitui"
+        );
+        assert_eq!(
+            p.parameters.get("Wave").and_then(Value::as_bool),
+            Some(false),
+            "ausente continua"
+        );
+        assert_eq!(
+            p.position.as_ref().map(|v| v.x),
+            Some(1.0),
+            "os outros campos vêm completos"
+        );
 
         let mut full = ent("p", 2.0);
         full.parameters.insert("Color".into(), Value::double(0.5));
         st.apply(1, &snap(3, true, vec![full], vec![]));
         let p = st.entity("p").expect("entidade");
-        assert_eq!(p.parameters.len(), 1, "snapshot completo substitui os parâmetros");
+        assert_eq!(
+            p.parameters.len(),
+            1,
+            "snapshot completo substitui os parâmetros"
+        );
         assert!(p.parameters.contains_key("Color"));
     }
 

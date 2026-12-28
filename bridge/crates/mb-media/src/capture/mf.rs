@@ -28,11 +28,10 @@ use windows::Win32::Media::MediaFoundation::{
     MFAudioFormat_AAC, MFAudioFormat_PCM, MFCreateAttributes, MFCreateMediaType,
     MFCreateMemoryBuffer, MFCreateSample, MFCreateSinkWriterFromURL, MFMediaType_Audio,
     MFMediaType_Video, MFSTARTUP_NOSOCKET, MFSampleExtension_CleanPoint, MFStartup,
-    MFT_CATEGORY_AUDIO_ENCODER, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG,
-    MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT,
-    MFT_FRIENDLY_NAME_Attribute, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
-    MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_END_STREAMING,
-    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
+    MFT_CATEGORY_AUDIO_ENCODER, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG, MFT_ENUM_FLAG_HARDWARE,
+    MFT_ENUM_FLAG_SORTANDFILTER, MFT_ENUM_FLAG_SYNCMFT, MFT_FRIENDLY_NAME_Attribute,
+    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
+    MFT_MESSAGE_NOTIFY_END_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
     MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES,
     MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFTranscodeContainerType_MPEG4, MFVideoFormat_H264,
     MFVideoFormat_NV12, MFVideoInterlace_Progressive, eAVEncCommonRateControlMode_CBR,
@@ -323,7 +322,11 @@ impl Mft {
 
     /// Entrega uma amostra e recolhe o que sair. `Ok(false)`: o MFT assíncrono ainda não pediu
     /// entrada e a amostra foi descartada.
-    fn feed(&mut self, sample: &IMFSample, out: &mut Vec<EncodedSample>) -> Result<bool, MediaError> {
+    fn feed(
+        &mut self,
+        sample: &IMFSample,
+        out: &mut Vec<EncodedSample>,
+    ) -> Result<bool, MediaError> {
         if self.events.is_some() {
             self.pump(out)?;
             if self.need_input == 0 {
@@ -586,7 +589,11 @@ impl H264Encoder {
             set_codec_value(c, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(bitrate));
             // Keyframe a cada 1 s (GOP = fps quadros, com quadros a taxa constante).
             set_codec_value(c, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(fps));
-            set_codec_value(c, &CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(0u32));
+            set_codec_value(
+                c,
+                &CODECAPI_AVEncMPVDefaultBPictureCount,
+                VARIANT::from(0u32),
+            );
             set_codec_value(c, &CODECAPI_AVLowLatencyMode, VARIANT::from(true));
         }
         // SAFETY: tipos novos; o tipo de saída vem antes do de entrada (exigência do H.264).
@@ -720,7 +727,10 @@ impl AacEncoder {
             inp.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, sample_rate)?;
             inp.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels)?;
             inp.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, channels * 2)?;
-            inp.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, sample_rate * channels * 2)?;
+            inp.SetUINT32(
+                &MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+                sample_rate * channels * 2,
+            )?;
             mft.transform.SetInputType(0, &inp, 0)?;
 
             let out = MFCreateMediaType()?;
@@ -933,7 +943,9 @@ pub(crate) fn probe_clips_support() -> bool {
                 "encoders H.264 do Media Foundation"
             );
             if hw.is_empty() && sw.is_empty() {
-                warn!("nenhum encoder H.264 do Media Foundation; capacidade media.clips desativada");
+                warn!(
+                    "nenhum encoder H.264 do Media Foundation; capacidade media.clips desativada"
+                );
                 return false;
             }
             true

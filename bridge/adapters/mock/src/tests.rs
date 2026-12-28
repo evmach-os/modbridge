@@ -422,7 +422,11 @@ fn wandering_npc_does_not_freeze_at_the_wall() {
         for _ in 0..180_000 / TICK_MS {
             ticks(&mut w, 1);
             let now = position(&w, "mock-npc-1");
-            still = if now.distance_xz(&last) < 1e-6 { still + TICK_MS } else { 0 };
+            still = if now.distance_xz(&last) < 1e-6 {
+                still + TICK_MS
+            } else {
+                0
+            };
             assert!(still < 20_000, "semente {seed}: parado em {now:?}");
             last = now;
         }
@@ -2076,7 +2080,8 @@ fn break_block(
         cid,
         Action::BreakBlock(mb_proto::v1::CompanionBreakBlock {
             position: Some(Vec3::new(x as f64 + 0.5, y as f64 + 0.5, z as f64 + 0.5)),
-            collect, ..Default::default()
+            collect,
+            ..Default::default()
         }),
     )
 }
@@ -3181,7 +3186,15 @@ mod rpg_1_9_complement {
         let all = objects(&mut w, GetObjectsRequest::default());
         assert_eq!(all.world, "mock:overworld");
         assert!(!all.truncated);
-        for id in [DOOR_ID, CHEST_ID, ORE_ID, FORGE_ID, STRONGBOX_ID, GATE_ID, BRAZIER_ID] {
+        for id in [
+            DOOR_ID,
+            CHEST_ID,
+            ORE_ID,
+            FORGE_ID,
+            STRONGBOX_ID,
+            GATE_ID,
+            BRAZIER_ID,
+        ] {
             assert!(find(&all, id).is_some(), "{id}");
         }
         let d: Vec<f64> = all.objects.iter().map(|o| o.distance_m).collect();
@@ -3470,7 +3483,10 @@ fn vr_points_at_who_is_in_front() {
     take_events(&mut w);
     w.vr_command("point right").expect("gesto");
     w.tick(1000);
-    let ev = take_events(&mut w).into_iter().find(|e| e.r#type == "vr.gesture").expect("evento");
+    let ev = take_events(&mut w)
+        .into_iter()
+        .find(|e| e.r#type == "vr.gesture")
+        .expect("evento");
     assert_eq!(ev.target.map(|t| t.id).as_deref(), Some("mock-npc-1"));
     let dir = ev.data["direction"].as_vec3().expect("direção");
     assert!(dir.x < -0.9, "aponta para onde o jogador olha: {dir:?}");
@@ -3478,7 +3494,11 @@ fn vr_points_at_who_is_in_front() {
     let head = frame.head.and_then(|h| h.world_position).expect("cabeça");
     assert!((head.x - p.x).abs() < 0.01 && (head.y - p.y - 1.7).abs() < 0.01);
     // A mão direita de quem olha para -X fica para -Z.
-    let hand = frame.right.and_then(|h| h.pose).and_then(|h| h.world_position).expect("mão");
+    let hand = frame
+        .right
+        .and_then(|h| h.pose)
+        .and_then(|h| h.world_position)
+        .expect("mão");
     assert!(hand.z < p.z && hand.x < p.x, "{hand:?}");
     assert!(w.vr_command("dançar").is_err() && w.vr_command("press nada").is_err());
 }

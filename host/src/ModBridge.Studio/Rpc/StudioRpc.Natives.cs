@@ -20,8 +20,8 @@ internal sealed partial class StudioRpc
     {
         _rpc.Handle<IReadOnlyList<NativeDto>>("natives/list", _ => Task.Run(() => Natives.List()));
         _rpc.Handle<NativeIdParams, ProjectInfoDto>("natives/link", LinkNativeAsync);
-        _rpc.Handle<NativeIdParams, ProjectReplaceResultDto>("natives/replace", ReplaceWithNativeAsync);
-        _rpc.Handle<NativeIdParams, ProjectReplaceResultDto>("examples/replace", ReplaceWithExampleAsync);
+        _rpc.Handle<ReplaceParams, ProjectReplaceResultDto>("natives/replace", ReplaceWithNativeAsync);
+        _rpc.Handle<ReplaceParams, ProjectReplaceResultDto>("examples/replace", ReplaceWithExampleAsync);
         _rpc.Handle<ProjectInfoDto>("natives/unlink", UnlinkNativeAsync);
         _rpc.Handle<NativeForkResultDto>("natives/fork", ForkNativeAsync);
         _rpc.Handle<ProjectOptionsDto>("project/options", _ => Task.Run(() => GetProjectOptions()));
@@ -49,16 +49,16 @@ internal sealed partial class StudioRpc
     }
 
     /// <summary>"Substituir o atual" por um nativo: guarda o projeto como era numa pasta ao lado e passa a usar o nativo.</summary>
-    private async Task<ProjectReplaceResultDto> ReplaceWithNativeAsync(NativeIdParams p, CancellationToken ct)
+    private async Task<ProjectReplaceResultDto> ReplaceWithNativeAsync(ReplaceParams p, CancellationToken ct)
     {
         var (project, root) = RequireProject("Abra um projeto primeiro.");
         var native = await Task.Run(() => Natives.Get(p.Id), ct);
         await EnsureAiForNativeAsync(native, ct);
-        return await ReplaceAsync(project, root, () => ProjectReplacement.WithNative(project, native.Info.Id), ct);
+        return await ReplaceAsync(project, root, () => ProjectReplacement.WithNative(project, native.Info.Id, p.ToParts()), ct);
     }
 
     /// <summary>"Substituir o atual" por uma cópia de um exemplo (o projeto como era fica numa pasta ao lado).</summary>
-    private async Task<ProjectReplaceResultDto> ReplaceWithExampleAsync(NativeIdParams p, CancellationToken ct)
+    private async Task<ProjectReplaceResultDto> ReplaceWithExampleAsync(ReplaceParams p, CancellationToken ct)
     {
         var (project, root) = RequireProject("Abra um projeto primeiro.");
         var aiActive = await IsAiActiveForExampleAsync(p.Id, ct);
@@ -69,9 +69,9 @@ internal sealed partial class StudioRpc
             () =>
             {
                 var hadState = Directory.Exists(Path.Combine(root, NativeProjects.StateFolderName));
-                var backup = ProjectReplacement.WithCopyOf(project, source);
+                var backup = ProjectReplacement.WithCopyOf(project, source, p.ToParts());
                 _projects.AiFiles.NoteExampleCopy(root, p.Id);
-                return new ProjectReplacementResult(backup, false, hadState);
+                return new ProjectReplacementResult(backup, hadState && p.Memory, hadState && !p.Memory);
             },
             ct);
     }

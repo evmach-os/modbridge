@@ -610,6 +610,12 @@ impl Capture {
 
     // ---- chamado pelos desvios, nas threads do jogo ----
 
+    pub fn after_present(&self, swapchain: usize) {
+        if self.known.load(Acquire) == swapchain {
+            mb_latency::service::after_present();
+        }
+    }
+
     pub fn before_present(&self, swapchain: &IDXGISwapChain) {
         let address = swapchain.as_raw() as usize;
         self.presents.fetch_add(1, Relaxed);
@@ -618,6 +624,7 @@ impl Capture {
         }
         if self.known.load(Acquire) == address {
             self.ours.fetch_add(1, Relaxed);
+            mb_latency::service::before_present();
             if !self.want.load(Acquire) {
                 return;
             }
@@ -844,6 +851,7 @@ impl Capture {
             *self.window.lock().unwrap_or_else(PoisonError::into_inner) =
                 Window::new(d.OutputWindow);
         }
+        mb_latency::service::gpu(Some(mb_latency::Gpu::D3d12(device.clone(), queue.clone())));
         inner.source = Some(Source {
             swapchain: address,
             device: device.clone(),
@@ -1107,6 +1115,7 @@ impl Capture {
         self.want.store(false, Release);
         self.known.store(0, Release);
         self.searching.store(false, Release);
+        mb_latency::service::gpu(None);
         inner.source = None;
         inner.search = None;
         inner.search_presents = 0;

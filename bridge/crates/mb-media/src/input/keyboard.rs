@@ -21,13 +21,25 @@ pub(crate) struct KeySpec {
 }
 
 const fn k(vk: u16) -> KeySpec {
-    KeySpec { vk, extended: false, vk_only: false }
+    KeySpec {
+        vk,
+        extended: false,
+        vk_only: false,
+    }
 }
 const fn ext(vk: u16) -> KeySpec {
-    KeySpec { vk, extended: true, vk_only: false }
+    KeySpec {
+        vk,
+        extended: true,
+        vk_only: false,
+    }
 }
 const fn media(vk: u16) -> KeySpec {
-    KeySpec { vk, extended: true, vk_only: true }
+    KeySpec {
+        vk,
+        extended: true,
+        vk_only: true,
+    }
 }
 
 /// Teclas nomeadas (já normalizadas: maiúsculas, sem `_`, `-` ou espaços).
@@ -244,7 +256,10 @@ fn lookup_normalized(norm: &str) -> Option<KeySpec> {
             }
         }
     }
-    NAMED.iter().find(|(n, _)| *n == norm).map(|(_, spec)| *spec)
+    NAMED
+        .iter()
+        .find(|(n, _)| *n == norm)
+        .map(|(_, spec)| *spec)
 }
 
 /// Passo de uma sequência de teclado já validada.
@@ -277,7 +292,10 @@ pub(crate) fn plan(req: &SendKeysRequest) -> Result<Vec<KeyStep>, MediaError> {
             MediaError::invalid(format!("tecla desconhecida: \"{}\" (ação {i})", action.key))
         })?;
         let kind = KeyActionType::try_from(action.r#type).map_err(|_| {
-            MediaError::invalid(format!("tipo de ação de tecla inválido: {} (ação {i})", action.r#type))
+            MediaError::invalid(format!(
+                "tipo de ação de tecla inválido: {} (ação {i})",
+                action.r#type
+            ))
         })?;
         if i > 0 && !interval.is_zero() {
             steps.push(KeyStep::Sleep(interval));
@@ -499,7 +517,10 @@ mod tests {
             actions: vec![action("NOPE", KeyActionType::Tap, 0)],
             ..Default::default()
         };
-        assert!(matches!(plan(&bad_key), Err(MediaError::InvalidArgument(_))));
+        assert!(matches!(
+            plan(&bad_key),
+            Err(MediaError::InvalidArgument(_))
+        ));
 
         let mut bad_type = action("W", KeyActionType::Tap, 0);
         bad_type.r#type = 99;

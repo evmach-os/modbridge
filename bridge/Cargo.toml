@@ -10,15 +10,19 @@ members = [
     "crates/mb-loader",
     "crates/mb-proxy",
     "crates/mb-vr",
+    "crates/mb-vr-api",
     "crates/mb-vr-d3d12",
     "crates/mb-vr-sim",
     "crates/mb-framegen",
+    "crates/mb-dlss",
+    "crates/mb-latency",
     "crates/mb-gesture",
     "crates/mb-vr-rules",
     "crates/mb-vr-hands",
     "crates/mb-coop-pose",
     "crates/mb-shim",
     "crates/mb-script",
+    "crates/mb-cyberpunk-archive",
     "adapters/mock",
     "adapters/minecraft",
     "adapters/skyrim",
@@ -60,8 +64,11 @@ mb-peer = { path = "crates/mb-peer" }
 mb-media = { path = "crates/mb-media" }
 mb-loader = { path = "crates/mb-loader" }
 mb-vr = { path = "crates/mb-vr" }
+mb-vr-api = { path = "crates/mb-vr-api" }
 mb-vr-d3d12 = { path = "crates/mb-vr-d3d12" }
 mb-framegen = { path = "crates/mb-framegen" }
+mb-dlss = { path = "crates/mb-dlss" }
+mb-latency = { path = "crates/mb-latency" }
 mb-cyberpunk-rtti = { path = "adapters/cyberpunk-rtti" }
 mb-cyberpunk-camera = { path = "adapters/cyberpunk-camera" }
 mb-cyberpunk-stereo = { path = "adapters/cyberpunk-stereo" }

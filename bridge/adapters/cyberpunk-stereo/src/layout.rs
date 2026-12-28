@@ -255,6 +255,17 @@ fn check_code(memory: &impl Memory, base: u64, code: &Code) -> Result<(), String
     Ok(())
 }
 
+/// Um trecho avulso, com a versão conferida.
+pub fn verify_code(memory: &impl Memory, base: u64, code: &Code) -> Result<(), String> {
+    let timestamp = timestamp(memory, base)?;
+    if !LAYOUTS.iter().any(|l| l.timestamp == timestamp) {
+        return Err(format!(
+            "versão desconhecida do jogo (compilação {timestamp:08x})"
+        ));
+    }
+    check_code(memory, base, code)
+}
+
 pub fn check(memory: &impl Memory, base: u64, l: &Layout) -> Result<(), String> {
     for code in l.codes() {
         check_code(memory, base, code)?;

@@ -216,7 +216,11 @@ mod other_platforms {
             Err(MediaError::Unsupported(_))
         ));
         assert!(!mb_media::gamepad_setup::detect().is_ready());
-        let _ = (GamepadState::default(), KeyAction::default(), MouseAction::default());
+        let _ = (
+            GamepadState::default(),
+            KeyAction::default(),
+            MouseAction::default(),
+        );
         let _ = (KeyActionType::Tap, MouseActionType::Wheel);
     }
 }

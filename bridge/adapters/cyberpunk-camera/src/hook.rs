@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::{HookError, InlineHook};
+use mb_vr::camera::{Blend, Steady};
 use mb_vr::hands::WORLD;
 use mb_vr::head::{self, HeadSlot};
+use mb_vr::history::History;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::history::History;
 use crate::layout::{self, Layout, Source};
-use crate::view::{Blend, CameraData, Steady};
+use crate::view::{CameraData, axes};
 
 /// `(sistema, saída) -> saída`. Uma exceção do próprio jogo pode atravessar.
 type Build = extern "system-unwind" fn(*mut c_void, *mut c_void) -> *mut c_void;
@@ -313,14 +314,14 @@ fn camera(target: &Target, this: *mut c_void, back: u64) -> Option<CameraData> {
         .map(|r| r.riding(layout, riding));
     if !tick {
         let mut data = reading?.data;
-        STEADY.try_lock().ok()?.again(&mut data);
+        data.steady_again(&*STEADY.try_lock().ok()?);
         return data.with_head(SENT.read()?);
     }
     // A mira das mãos continua com a rotação do jogo; só a imagem fica firme.
     let steady = reading.map(|r| {
         let mut data = r.data;
         if let Ok(mut steady) = STEADY.try_lock() {
-            steady.step(&mut data, r.source);
+            data.steady(&mut steady, r.source);
         }
         data
     });
@@ -366,6 +367,7 @@ fn camera(target: &Target, this: *mut c_void, back: u64) -> Option<CameraData> {
             gaze,
             aside,
             Quat::new(x, y, z, w),
+            &axes(),
         );
     }
     WORLD.publish(

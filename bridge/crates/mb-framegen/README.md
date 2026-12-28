@@ -43,6 +43,12 @@ com a geração desligada. O pedido do jogo não é alterado: ao sair, a chamada
 `reflex::also_wait(f)` faz mais alguém esperar ali, logo antes de o jogo ler os comandos: nada já feito fica na fila. A escolha
 de quem joga (desligado, ligado, Boost) não muda.
 
+## O tamanho de cada modo do DLSS
+
+O jogo escolhe o modo e pergunta ao Streamline em que tamanho desenhar. Um ajuste por jogo no driver da NVIDIA (NVIDIA App) pode
+responder sempre o mesmo tamanho. Com `scale::honor(true)`, a resposta é a do modo pedido, também no Ray Reconstruction; o ajuste do
+driver não muda. Trocar o modo é com quem conhece o jogo.
+
 ## Um DLSS por olho
 
 `per_eye` divide a avaliação do DLSS quando o jogo desenha os dois olhos lado a lado, cada um com o seu histórico. **Desligado

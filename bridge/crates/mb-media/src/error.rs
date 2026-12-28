@@ -53,6 +53,10 @@ impl From<tokio::task::JoinError> for MediaError {
 #[cfg(windows)]
 impl From<windows::core::Error> for MediaError {
     fn from(e: windows::core::Error) -> Self {
-        MediaError::Failed(format!("{} (HRESULT 0x{:08X})", e.message(), e.code().0 as u32))
+        MediaError::Failed(format!(
+            "{} (HRESULT 0x{:08X})",
+            e.message(),
+            e.code().0 as u32
+        ))
     }
 }

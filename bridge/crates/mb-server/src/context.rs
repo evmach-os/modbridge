@@ -94,9 +94,9 @@ impl ControlContext {
 
     /// Mídia ativa ou `UNAVAILABLE`.
     pub fn media(&self) -> Result<&Arc<Media>, Status> {
-        self.media
-            .as_ref()
-            .ok_or_else(|| Status::unavailable("mb-media desativado (bridge iniciado com --no-media)"))
+        self.media.as_ref().ok_or_else(|| {
+            Status::unavailable("mb-media desativado (bridge iniciado com --no-media)")
+        })
     }
 
     /// `process_id` da sessão pedida (para captura de janela/áudio do jogo).

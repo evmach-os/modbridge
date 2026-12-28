@@ -727,15 +727,20 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim e Cyberpunk: §8.
     são copiadas com nome temporário, conferidas e só então trocadas, a `hid.dll` por último: se parar no meio, o jogo abre sem o
     ModBridge e o cartão mostra **Reparar**. Um arquivo com o nosso nome e hash desconhecido nunca é trocado nem apagado. O
     `modbridge-dev.json` do `deploy-dev.ps1` é reconhecido e absorvido. Com o jogo aberto, nada muda.
-  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem os atalhos F8 + T e F8 + V. O Studio só mexe nessa linha; as
-    outras chaves são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não apaga o arquivo. Aqui
+  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem o painel do controle e os atalhos F8. O Studio só mexe nessa linha e em `[start]`
+    (continuar do último save, menu no headset ou no monitor, voltar ao VR); as outras chaves são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não apaga o arquivo. Aqui
     `%LOCALAPPDATA%` é literal, mesmo no modo portátil: é onde a DLL lê.
   - **Última abertura:** vem do `modbridge.log` mais novo (`bin\x64` ou `%LOCALAPPDATA%\ModBridge`) e de
     `cyberpunk\modbridge-cyberpunk.log`. O leitor (`CyberpunkLogs`) depende do texto destas linhas; quem mudar uma muda a outra:
     `proxy carregada em`, `… .dll ligada`, `o jogo segue sem o ModBridge: `, `desligado: `, `leitura desligada: `, `VR ligado`,
     `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
   - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
-    Steam) e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
+    Steam), `cyberpunk/setVrStart { continueLast?, menuOnMonitor? }`,
+    `cyberpunk/setVrPlay { performance?, walkByHand?, hudOnScreen?, frames?, dlss?, ownDlss?, latency? }`, `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
+    `{ state: connected | missing | unknown, name }` e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
+    Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
+  - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,
+    headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão
   ligado), fechar para a bandeja (padrão ligado), iniciar com o Windows (padrão desligado).
 

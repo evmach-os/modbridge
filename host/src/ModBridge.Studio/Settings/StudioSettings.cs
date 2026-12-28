@@ -15,8 +15,26 @@ public sealed class StudioSettings
     /// <summary>Formatar o documento C# ao salvar.</summary>
     public bool FormatOnSave { get; set; }
 
-    /// <summary><c>dark</c> ou <c>light</c>.</summary>
+    /// <summary><c>dark</c>, <c>light</c> ou <c>system</c> (igual ao Windows).</summary>
     public string Theme { get; set; } = "dark";
+
+    /// <summary>Tamanho do texto da janela, em %: 100, 115 ou 130.</summary>
+    public int TextScale { get; set; } = 100;
+
+    /// <summary>
+    /// O que o atalho comum abre: <c>jogar</c> (ModBridge, leve) ou <c>studio</c> (ModBridge Studio). Vazio = ainda não
+    /// escolhido: abre o Studio e pergunta. Os atalhos com <c>--jogar</c> e <c>--studio</c> não dependem disto.
+    /// </summary>
+    public string Mode { get; set; } = string.Empty;
+
+    /// <summary>Fechar a janela (e o WebView2) quando um jogo abrir, no modo jogar.</summary>
+    public bool CloseOnPlay { get; set; } = true;
+
+    /// <summary>
+    /// Mod de cada jogo: id do jogo (minúsculo) → pasta do projeto; vazio = nenhum. Jogo fora da lista usa o
+    /// <see cref="ActiveProject"/>.
+    /// </summary>
+    public Dictionary<string, string> GameMods { get; set; } = [];
 
     /// <summary>Tamanho da fonte do editor (px).</summary>
     public int FontSize { get; set; } = 14;
@@ -97,6 +115,25 @@ public sealed class StudioSettings
 
     /// <summary>Posição e tamanho da janela.</summary>
     public WindowPlacement? Window { get; set; }
+}
+
+/// <summary>Os dois modos do app: jogar (leve, sem editor) e criar.</summary>
+internal static class StudioMode
+{
+    public const string Play = "jogar";
+
+    public const string Studio = "studio";
+
+    /// <summary>O modo pelo nome, ou nulo se não for um dos dois.</summary>
+    public static string? Normalize(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        Play => Play,
+        Studio => Studio,
+        _ => null,
+    };
+
+    /// <summary>Nome do programa em cada modo (título da janela, bandeja).</summary>
+    public static string AppName(string mode) => mode == Play ? "ModBridge" : "ModBridge Studio";
 }
 
 /// <summary>Posição/tamanho da janela (coordenadas WPF, sem maximizar).</summary>
@@ -210,7 +247,19 @@ internal sealed class SettingsStore
 
     private static void Normalize(StudioSettings s)
     {
-        s.Theme = string.Equals(s.Theme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark";
+        s.Theme = (s.Theme ?? string.Empty).Trim().ToLowerInvariant() is var theme && theme is "light" or "system" ? theme : "dark";
+        s.TextScale = s.TextScale is 115 or 130 ? s.TextScale : 100;
+        s.Mode = StudioMode.Normalize(s.Mode) ?? string.Empty;
+        var gameMods = new Dictionary<string, string>();
+        foreach (var (game, directory) in s.GameMods ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(game))
+            {
+                gameMods[game.Trim().ToLowerInvariant()] = (directory ?? string.Empty).Trim();
+            }
+        }
+
+        s.GameMods = gameMods;
         s.FontSize = Math.Clamp(s.FontSize <= 0 ? 14 : s.FontSize, 10, 32);
         s.ControlAddress = (s.ControlAddress ?? string.Empty).Trim();
         s.ActiveProject = (s.ActiveProject ?? string.Empty).Trim();

@@ -5,7 +5,7 @@
 /* Veredito do nível 4 (e status dos passos): a cor vem sempre com o texto do veredito (nunca só a cor). */
 :root,
 :root[data-theme="dark"] {
-  --pl-seguir: #3fb950;
+  --pl-seguir: var(--success);
   --pl-reforcar: #3794ff;
   --pl-ajustar: #cca700;
   --pl-replanejar: #c586c0;
@@ -35,7 +35,7 @@
 .lr-tab .panel-count.pl-tab-count,
 .lr-tab .panel-count.lr-tab-count { display: inline-block; margin-left: 5px; line-height: 16px; }
 .pl-note {
-  padding: 4px 8px; border-left: 2px solid var(--pl-ajustar); border-radius: 3px;
+  padding: 4px 8px; border-left: 2px solid var(--pl-ajustar); border-radius: 7px;
   background: var(--bg-elev); font-size: 12px; color: var(--fg);
 }
 .pl-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
@@ -78,7 +78,7 @@
 .pl-order-text { color: var(--fg); }
 
 /* Passos */
-.pl-steps { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.pl-steps { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); min-width: 0; }
 .pl-step {
   display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: start;
   padding: 3px 8px; border-bottom: 1px solid var(--border); min-width: 0;
@@ -112,16 +112,16 @@
 
 .pl-progress-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pl-progress {
-  position: relative; flex: none; width: 90px; height: 6px; border-radius: 3px;
+  position: relative; flex: none; width: 90px; height: 6px; border-radius: 7px;
   background: var(--bg-elev2); overflow: hidden;
 }
-.pl-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--info); }
+.pl-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 7px; background: var(--info); }
 
 .pl-earlier summary { cursor: pointer; color: var(--link); margin: 2px 0 4px; }
 .pl-earlier .pl-steps { opacity: 0.85; }
 
 /* Revisões do nível 4 */
-.pl-revs { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-revs { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); }
 .pl-rev {
   display: grid; grid-template-columns: 64px auto minmax(0, 1fr); gap: 8px; align-items: start;
   padding: 3px 8px; border-bottom: 1px solid var(--border);
@@ -137,7 +137,7 @@
 
 /* ---------------------------------------------------------------- Reflexões e Histórico (linhas do tempo) */
 
-.pl-timeline { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.pl-timeline { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); min-width: 0; }
 .pl-refl, .pl-hist { border-bottom: 1px solid var(--border); }
 .pl-refl:last-child, .pl-hist:last-child { border-bottom: none; }
 .pl-refl-line {
@@ -164,7 +164,7 @@
 
 /* ---------------------------------------------------------------- Lições */
 
-.pl-lessons { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-lessons { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); }
 .pl-lesson {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
   padding: 4px 8px; border-bottom: 1px solid var(--border);
@@ -176,7 +176,7 @@
 
 /* ---------------------------------------------------------------- Receitas */
 
-.pl-recipes { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); }
+.pl-recipes { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); }
 .pl-recipe {
   display: flex; align-items: center; gap: 10px; min-width: 0;
   padding: 5px 8px; border-bottom: 1px solid var(--border);
@@ -189,7 +189,7 @@
 
 /* ---------------------------------------------------------------- Sugestões (painel Aprendizado) */
 
-.lr-sg-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); min-width: 0; }
+.lr-sg-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); min-width: 0; }
 .lr-sg { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; border-bottom: 1px solid var(--border); min-width: 0; }
 .lr-sg:last-child { border-bottom: none; }
 .lr-sg.done { opacity: 0.6; }

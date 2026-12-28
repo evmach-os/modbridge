@@ -35,10 +35,11 @@ pub use link::Link;
 
 /// Versão do mb-shim.
 pub const VERSION: &str = env!("MB_SHIM_VERSAO");
-const VERSION_C: &CStr = match CStr::from_bytes_with_nul(concat!(env!("MB_SHIM_VERSAO"), "\0").as_bytes()) {
-    Ok(s) => s,
-    Err(_) => panic!("versão inválida"),
-};
+const VERSION_C: &CStr =
+    match CStr::from_bytes_with_nul(concat!(env!("MB_SHIM_VERSAO"), "\0").as_bytes()) {
+        Ok(s) => s,
+        Err(_) => panic!("versão inválida"),
+    };
 
 /// Alça opaca da API C (`MbShim*`).
 pub struct MbShim {
@@ -78,8 +79,14 @@ unsafe fn arg<'a>(p: *const c_char, what: &str) -> Option<&'a str> {
 
 fn into_c(s: String) -> *mut c_char {
     // Um zero no meio (impossível no JSON gerado) viraria erro: troca por espaço.
-    let s = if s.contains('\0') { s.replace('\0', " ") } else { s };
-    CString::new(s).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
+    let s = if s.contains('\0') {
+        s.replace('\0', " ")
+    } else {
+        s
+    };
+    CString::new(s)
+        .map(CString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety
@@ -99,7 +106,11 @@ fn create_from_json(text: &str) -> Result<MbShim, String> {
     if let Err(e) = log_result {
         warn!(
             "não foi possível abrir o log em {}: {e}",
-            resolved.log_path.as_deref().map(|p| p.display().to_string()).unwrap_or_default()
+            resolved
+                .log_path
+                .as_deref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default()
         );
     }
     for w in &resolved.warnings {
@@ -131,7 +142,13 @@ fn create_from_json(text: &str) -> Result<MbShim, String> {
         process_id: std::process::id(),
     };
     Ok(MbShim {
-        link: Link::start(id, resolved.address, resolved.enabled, cfg.capabilities, cfg.hello_extra),
+        link: Link::start(
+            id,
+            resolved.address,
+            resolved.enabled,
+            cfg.capabilities,
+            cfg.hello_extra,
+        ),
     })
 }
 
@@ -144,14 +161,25 @@ fn generated_instance_id() -> String {
     let pid = u128::from(std::process::id());
     let v = nanos ^ (pid << 96) ^ 0x6d62_7368_696d_0000_0000_0000_0000_0000;
     let h = format!("{v:032x}");
-    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[0..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..32]
+    )
 }
 
 /// Quando o JSON nem chega a ser lido, tenta achar o `logPath` para registrar o motivo.
 fn log_create_failure(text: Option<&str>, reason: &str) {
     let log_path = text
         .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
-        .and_then(|v| v.get("logPath").and_then(|p| p.as_str()).map(std::path::PathBuf::from));
+        .and_then(|v| {
+            v.get("logPath")
+                .and_then(|p| p.as_str())
+                .map(std::path::PathBuf::from)
+        });
     if let Some(p) = log_path {
         let _ = log::configure(Some(&p), log::LEVEL_INFO);
     }
@@ -223,7 +251,9 @@ pub unsafe extern "C" fn mb_shim_session_id(shim: *const MbShim) -> *mut c_char 
     let Some(s) = (unsafe { shim_ref(shim) }) else {
         return into_c(String::new());
     };
-    guard("mb_shim_session_id", std::ptr::null_mut(), || into_c(s.link.session_id()))
+    guard("mb_shim_session_id", std::ptr::null_mut(), || {
+        into_c(s.link.session_id())
+    })
 }
 
 /// Troca as capacidades (próximo Hello; se conectado, `CapabilitiesUpdate` com `reason`).
@@ -260,7 +290,10 @@ pub unsafe extern "C" fn mb_shim_set_capabilities(
 /// # Safety
 /// Ver [`mb_shim_set_capabilities`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mb_shim_set_hello_extra(shim: *mut MbShim, extra_json_object: *const c_char) {
+pub unsafe extern "C" fn mb_shim_set_hello_extra(
+    shim: *mut MbShim,
+    extra_json_object: *const c_char,
+) {
     // SAFETY: contrato da função.
     let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
         arg(extra_json_object, "mb_shim_set_hello_extra")
@@ -285,12 +318,14 @@ pub unsafe extern "C" fn mb_shim_poll_command(shim: *mut MbShim) -> *mut c_char 
     let Some(s) = (unsafe { shim_ref(shim) }) else {
         return std::ptr::null_mut();
     };
-    guard("mb_shim_poll_command", std::ptr::null_mut(), || match s.link.poll_command() {
-        Some(c) => {
-            trace!(request_id = c.request_id, "comando entregue ao jogo");
-            into_c(json::to_json(&c))
+    guard("mb_shim_poll_command", std::ptr::null_mut(), || {
+        match s.link.poll_command() {
+            Some(c) => {
+                trace!(request_id = c.request_id, "comando entregue ao jogo");
+                into_c(json::to_json(&c))
+            }
+            None => std::ptr::null_mut(),
         }
-        None => std::ptr::null_mut(),
     })
 }
 
@@ -301,8 +336,9 @@ pub unsafe extern "C" fn mb_shim_poll_command(shim: *mut MbShim) -> *mut c_char 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_send_result(shim: *mut MbShim, result_json: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(result_json, "mb_shim_send_result") })
-    else {
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(result_json, "mb_shim_send_result")
+    }) else {
         return;
     };
     guard("mb_shim_send_result", (), || {
@@ -320,8 +356,9 @@ pub unsafe extern "C" fn mb_shim_send_result(shim: *mut MbShim, result_json: *co
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_send_snapshot(shim: *mut MbShim, snapshot_json: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(snapshot_json, "mb_shim_send_snapshot") })
-    else {
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(snapshot_json, "mb_shim_send_snapshot")
+    }) else {
         return;
     };
     guard("mb_shim_send_snapshot", (), || {
@@ -340,7 +377,9 @@ pub unsafe extern "C" fn mb_shim_send_snapshot(shim: *mut MbShim, snapshot_json:
 pub unsafe extern "C" fn mb_shim_state_unchanged(shim: *mut MbShim, captured_us: i64) {
     // SAFETY: contrato da função.
     if let Some(s) = unsafe { shim_ref(shim) } {
-        guard("mb_shim_state_unchanged", (), || s.link.state_unchanged(captured_us));
+        guard("mb_shim_state_unchanged", (), || {
+            s.link.state_unchanged(captured_us)
+        });
     }
 }
 
@@ -354,10 +393,14 @@ pub unsafe extern "C" fn mb_shim_poll_coop_poses(shim: *mut MbShim) -> *mut c_ch
     let Some(s) = (unsafe { shim_ref(shim) }) else {
         return std::ptr::null_mut();
     };
-    guard("mb_shim_poll_coop_poses", std::ptr::null_mut(), || match s.link.poll_coop_poses() {
-        Some(f) => into_c(json::to_json(&f)),
-        None => std::ptr::null_mut(),
-    })
+    guard(
+        "mb_shim_poll_coop_poses",
+        std::ptr::null_mut(),
+        || match s.link.poll_coop_poses() {
+            Some(f) => into_c(json::to_json(&f)),
+            None => std::ptr::null_mut(),
+        },
+    )
 }
 
 /// Protocolo 1.11: envia um CoopPoseFrame (JSON), sem resposta.
@@ -367,13 +410,16 @@ pub unsafe extern "C" fn mb_shim_poll_coop_poses(shim: *mut MbShim) -> *mut c_ch
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_send_coop_poses(shim: *mut MbShim, frame_json: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(frame_json, "mb_shim_send_coop_poses") })
-    else {
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(frame_json, "mb_shim_send_coop_poses")
+    }) else {
         return;
     };
-    guard("mb_shim_send_coop_poses", (), || match json::from_json::<v1::CoopPoseFrame>(text, "CoopPoseFrame") {
-        Ok(f) => s.link.send_coop_poses(f),
-        Err(e) => warn!("mb_shim_send_coop_poses: {e}"),
+    guard("mb_shim_send_coop_poses", (), || {
+        match json::from_json::<v1::CoopPoseFrame>(text, "CoopPoseFrame") {
+            Ok(f) => s.link.send_coop_poses(f),
+            Err(e) => warn!("mb_shim_send_coop_poses: {e}"),
+        }
     })
 }
 
@@ -384,13 +430,16 @@ pub unsafe extern "C" fn mb_shim_send_coop_poses(shim: *mut MbShim, frame_json: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_send_vr_frame(shim: *mut MbShim, frame_json: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(frame_json, "mb_shim_send_vr_frame") })
-    else {
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(frame_json, "mb_shim_send_vr_frame")
+    }) else {
         return;
     };
-    guard("mb_shim_send_vr_frame", (), || match json::from_json::<v1::VrFrame>(text, "VrFrame") {
-        Ok(f) => s.link.send_vr_frame(f),
-        Err(e) => warn!("mb_shim_send_vr_frame: {e}"),
+    guard("mb_shim_send_vr_frame", (), || {
+        match json::from_json::<v1::VrFrame>(text, "VrFrame") {
+            Ok(f) => s.link.send_vr_frame(f),
+            Err(e) => warn!("mb_shim_send_vr_frame: {e}"),
+        }
     })
 }
 
@@ -401,10 +450,14 @@ pub unsafe extern "C" fn mb_shim_send_vr_frame(shim: *mut MbShim, frame_json: *c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_set_vr_gestures(shim: *mut MbShim, player_id: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), player) = (unsafe { shim_ref(shim) }, unsafe { arg(player_id, "mb_shim_set_vr_gestures") }) else {
+    let (Some(s), player) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(player_id, "mb_shim_set_vr_gestures")
+    }) else {
         return;
     };
-    guard("mb_shim_set_vr_gestures", (), || s.link.recognize_vr_gestures(player));
+    guard("mb_shim_set_vr_gestures", (), || {
+        s.link.recognize_vr_gestures(player)
+    });
 }
 
 /// Enfileira um Event (JSON).
@@ -414,12 +467,16 @@ pub unsafe extern "C" fn mb_shim_set_vr_gestures(shim: *mut MbShim, player_id: *
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mb_shim_emit_event(shim: *mut MbShim, event_json: *const c_char) {
     // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe { arg(event_json, "mb_shim_emit_event") }) else {
+    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
+        arg(event_json, "mb_shim_emit_event")
+    }) else {
         return;
     };
-    guard("mb_shim_emit_event", (), || match json::from_json::<v1::Event>(text, "Event") {
-        Ok(ev) => s.link.emit_event(ev),
-        Err(e) => warn!("mb_shim_emit_event: {e}"),
+    guard("mb_shim_emit_event", (), || {
+        match json::from_json::<v1::Event>(text, "Event") {
+            Ok(ev) => s.link.emit_event(ev),
+            Err(e) => warn!("mb_shim_emit_event: {e}"),
+        }
     })
 }
 
@@ -433,7 +490,9 @@ pub unsafe extern "C" fn mb_shim_take_resync(shim: *mut MbShim) -> c_int {
     let Some(s) = (unsafe { shim_ref(shim) }) else {
         return 0;
     };
-    guard("mb_shim_take_resync", 0, || c_int::from(s.link.take_resync()))
+    guard("mb_shim_take_resync", 0, || {
+        c_int::from(s.link.take_resync())
+    })
 }
 
 /// Log pelo mb-shim (arquivo + depurador). Funciona também com `shim` NULL.
@@ -481,7 +540,9 @@ mod tests {
     #[test]
     fn version_matches_cargo() {
         // SAFETY: string estática terminada em zero.
-        let v = unsafe { CStr::from_ptr(mb_shim_version()) }.to_str().unwrap();
+        let v = unsafe { CStr::from_ptr(mb_shim_version()) }
+            .to_str()
+            .unwrap();
         assert_eq!(v, VERSION);
     }
 

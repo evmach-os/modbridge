@@ -732,12 +732,6 @@ fn palm(view: &WorldView, hand: &HandInput) -> Option<Palm> {
 }
 
 /// Eixos do jogo: +X direita, +Z cima, +Y frente, em metros.
-fn axes() -> EngineAxes {
-    EngineAxes::new(
-        Vec3::new(1.0, 0.0, 0.0),
-        Vec3::new(0.0, 0.0, 1.0),
-        Vec3::new(0.0, 1.0, 0.0),
-        1.0,
-    )
-    .expect("eixos perpendiculares")
+const fn axes() -> EngineAxes {
+    EngineAxes::Z_UP
 }

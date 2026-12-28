@@ -151,6 +151,8 @@ internal sealed class CyberpunkManifest
 /// </summary>
 internal static partial class CyberpunkVrConfig
 {
+    private const string StartSection = "start";
+
     private const string NewFile = "# VR do ModBridge no Cyberpunk 2077: true = VR, false = monitor. O Studio muda esta linha.\r\n";
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -175,6 +177,158 @@ internal static partial class CyberpunkVrConfig
         }
     }
 
+    /// <summary>O que acontece ao abrir o jogo em VR (<c>[start]</c>). Sem arquivo ou sem a chave, o padrão da DLL.</summary>
+    public static CyberpunkVrStart GetStart(string file)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            string? Value(string key) => ReadKey(lines, StartSection, key);
+            return new CyberpunkVrStart(Value("continue_last") != "false", Value("menu") is "\"monitor\"" or "'monitor'",
+                long.TryParse(Value("enter"), System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return new CyberpunkVrStart(true, false, 0);
+        }
+    }
+
+    /// <summary>Grava <c>[start]</c>, sem mexer no resto do arquivo.</summary>
+    public static void SetStart(string file, CyberpunkVrStart start) => Put(file,
+        (StartSection, "continue_last", start.ContinueLast ? "true" : "false"),
+        (StartSection, "menu", start.MenuOnMonitor ? "\"monitor\"" : "\"headset\""),
+        (StartSection, "enter", start.Enter.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>Como se joga em VR. Sem arquivo ou sem a chave, o padrão da DLL.</summary>
+    public static CyberpunkVrPlay GetPlay(string file)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
+                ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'",
+                OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
+                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return new CyberpunkVrPlay(false, false, false, CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0]);
+        }
+
+        // Um valor que a DLL não conhece vale o padrão, como nela.
+        static string OneOf(string? value, IReadOnlyList<string> choices) =>
+            value?.Trim('"', '\'') is { } name && choices.Contains(name) ? name : choices[0];
+    }
+
+    /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    {
+        List<(string, string, string)> changes = [];
+        if (performance is { } fast)
+        {
+            changes.Add(("stereo", "mode", fast ? "\"depth\"" : "\"full\""));
+        }
+
+        if (walkByHand is { } hand)
+        {
+            changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        if (hudOnScreen is { } screen)
+        {
+            changes.Add(("comfort", "hud", screen ? "\"screen\"" : "\"wrist\""));
+        }
+
+        if (frames is not null)
+        {
+            changes.Add(("frames", "ratio", Known(frames, CyberpunkVrPlay.FrameChoices)));
+        }
+
+        if (dlss is not null)
+        {
+            changes.Add(("dlss", "mode", Known(dlss, CyberpunkVrPlay.DlssChoices)));
+        }
+
+        if (ownDlss is { } own)
+        {
+            changes.Add(("dlss", "from", own ? "\"mod\"" : "\"game\""));
+        }
+
+        if (latency is not null)
+        {
+            changes.Add(("latency", "mode", Known(latency, CyberpunkVrPlay.LatencyChoices)));
+        }
+
+        Put(file, [.. changes]);
+
+        static string Known(string value, IReadOnlyList<string> choices) =>
+            choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
+    }
+
+    private static string? ReadKey(List<string> lines, string section, string key) =>
+        Find(lines, section, key) is var (_, at) && at >= 0 ? StartLine().Match(lines[at]).Groups["value"].Value : null;
+
+    private static void Put(string file, params (string Section, string Key, string Value)[] changes)
+    {
+        var text = File.Exists(file) ? s_utf8.GetString(File.ReadAllBytes(file)) : NewFile + "enabled = false\r\n";
+        var end = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = Split(text);
+        foreach (var (name, key, value) in changes)
+        {
+            One(name, key, value);
+        }
+
+        Write(file, string.Concat(lines));
+
+        void One(string name, string key, string value)
+        {
+            var (section, at) = Find(lines, name, key);
+            if (at >= 0)
+            {
+                var m = StartLine().Match(lines[at]);
+                lines[at] = m.Groups["key"].Value + value + m.Groups["rest"].Value;
+                return;
+            }
+
+            if (section < 0)
+            {
+                if (lines.Count > 0 && !lines[^1].EndsWith('\n'))
+                {
+                    lines[^1] += end;
+                }
+
+                lines.Add($"[{name}]{end}");
+                section = lines.Count - 1;
+            }
+            else if (!lines[section].EndsWith('\n'))
+            {
+                lines[section] += end;
+            }
+
+            lines.Insert(section + 1, $"{key} = {value}{end}");
+        }
+    }
+
+    /// <summary>A linha da seção e a da chave nela, ou -1.</summary>
+    private static (int Section, int At) Find(List<string> lines, string name, string key)
+    {
+        var section = lines.FindIndex(l => SectionLine().IsMatch(l) && l.Split('#')[0].Trim() == $"[{name}]");
+        if (section < 0)
+        {
+            return (-1, -1);
+        }
+
+        for (var i = section + 1; i < lines.Count && !SectionLine().IsMatch(lines[i]); i++)
+        {
+            if (StartLine().Match(lines[i]) is { Success: true } m && m.Groups["name"].Value == key)
+            {
+                return (section, i);
+            }
+        }
+
+        return (section, -1);
+    }
+
     /// <summary>Grava a escolha (arquivo temporário e troca).</summary>
     public static void Set(string file, bool enabled)
     {
@@ -194,9 +348,14 @@ internal static partial class CyberpunkVrConfig
             lines.Insert(0, $"enabled = {value}" + (text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"));
         }
 
+        Write(file, mark + string.Concat(lines));
+    }
+
+    private static void Write(string file, string text)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temp = file + CyberpunkManifest.TempSuffix;
-        File.WriteAllBytes(temp, s_utf8.GetBytes(mark + string.Concat(lines)));
+        File.WriteAllBytes(temp, s_utf8.GetBytes(text));
         File.Move(temp, file, overwrite: true);
     }
 
@@ -242,11 +401,40 @@ internal static partial class CyberpunkVrConfig
     [GeneratedRegex(@"^(?<key>[ \t]*(?:enabled|""enabled""|'enabled')[ \t]*=[ \t]*)(?<value>[^\s#]*)(?<rest>[\s\S]*)$")]
     private static partial Regex EnabledLine();
 
+    [GeneratedRegex(@"^(?<key>[ \t]*(?<name>[a-z_]+)[ \t]*=[ \t]*)(?<value>""[^""\r\n]*""|'[^'\r\n]*'|[^\s#]*)(?<rest>[\s\S]*)$")]
+    private static partial Regex StartLine();
+
     [GeneratedRegex(@"^\s*\[\[?[^\[\]]+\]\]?\s*(#.*)?$")]
     private static partial Regex SectionLine();
 
     [GeneratedRegex("\"\"\"|'''")]
     private static partial Regex MultilineQuote();
+}
+
+/// <summary>Como o VR começa: <c>[start]</c> do <c>vr.toml</c>.</summary>
+/// <param name="ContinueLast">O último save abre sozinho, com 5 segundos para escolher outro.</param>
+/// <param name="MenuOnMonitor">O headset só liga dentro da partida.</param>
+/// <param name="Enter">Mudar o número liga o VR de novo com o jogo aberto.</param>
+public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, long Enter);
+
+/// <summary>Como se joga em VR: <c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>.</summary>
+/// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
+/// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
+/// <param name="HudOnScreen">O HUD fica sempre à vista; senão, no pulso, como um relógio.</param>
+/// <param name="Frames">Reprojeção: quadros gerados pelo ModBridge para cada tantos do jogo. Os do próprio jogo não chegam ao headset.</param>
+/// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
+/// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
+/// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen, string Frames, string Dlss, bool OwnDlss, string Latency)
+{
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> FrameChoices { get; } = ["off", "1:1", "2:3", "1:2", "1:3", "auto"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> DlssChoices { get; } = ["game", "dlaa", "quality", "balanced", "performance", "ultra"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> LatencyChoices { get; } = ["on", "boost", "off", "game"];
 }
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>
@@ -525,11 +713,20 @@ internal static class CyberpunkConflicts
 /// <param name="Name">Nome para mostrar.</param>
 /// <param name="Manifest">Arquivo <c>.json</c> dele.</param>
 /// <param name="Exists">O arquivo existe (falso = o programa foi desinstalado).</param>
-public sealed record OpenXrRuntimeInfo(string Name, string Manifest, bool Exists);
+public sealed record OpenXrRuntimeInfo(string Name, string Manifest, bool Exists)
+{
+    /// <summary>Dá para perguntar pelo headset sem que nada apareça na tela.</summary>
+    public bool Asks => Name == OpenXrRuntimes.VirtualDesktop;
+}
 
 /// <summary>Lê o runtime OpenXR ativo, na ordem do loader da Khronos. Não muda nada.</summary>
-internal static class OpenXrRuntimes
+public static class OpenXrRuntimes
 {
+    internal const string VirtualDesktop = "Virtual Desktop";
+
+    /// <summary>O runtime ativo agora, ou nulo.</summary>
+    public static OpenXrRuntimeInfo? Active() => Describe(ActiveManifest());
+
     /// <summary>Caminho do <c>.json</c>: <c>XR_RUNTIME_JSON</c>, senão <c>HKLM\SOFTWARE\Khronos\OpenXR\1\ActiveRuntime</c>.</summary>
     public static string? ActiveManifest()
     {
@@ -566,7 +763,7 @@ internal static class OpenXrRuntimes
         var file = Path.GetFileName(manifest);
         var known = file.ToLowerInvariant() switch
         {
-            var f when f.Contains("virtualdesktop", StringComparison.Ordinal) => "Virtual Desktop",
+            var f when f.Contains("virtualdesktop", StringComparison.Ordinal) => VirtualDesktop,
             var f when f.Contains("steamxr", StringComparison.Ordinal) => "SteamVR",
             var f when f.Contains("oculus", StringComparison.Ordinal) => "Meta Quest Link",
             var f when f.Contains("mixedreality", StringComparison.Ordinal) => "Windows Mixed Reality",

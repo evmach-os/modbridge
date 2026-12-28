@@ -7,6 +7,7 @@ use mb_cyberpunk_call::Inside;
 use mb_cyberpunk_rtti::session::ActionSource;
 use mb_cyberpunk_rtti::state::{self, entity_id};
 use mb_shim::link::{plain_result, string_value};
+use mb_shim::v1::command::Op;
 use mb_shim::v1::command_result::Payload;
 use mb_shim::v1::{Capability, Command, CommandReply, CommandResult, EntityState, ResultCode};
 
@@ -16,7 +17,7 @@ use crate::order::{self, Order, Refusal, Spawn, Who, invalid, missing};
 use crate::world::{Done, Scene, done, text, unavailable};
 
 /// Uma ordem comum cabe em poucos quadros; mais que isto é o jogo carregando.
-const LIMIT: Duration = Duration::from_secs(3);
+pub(crate) const LIMIT: Duration = Duration::from_secs(3);
 /// Quanto esperar um personagem aparecer em cada lugar; no jogo ele leva menos de 1 s.
 const APPEAR: Duration = Duration::from_millis(1500);
 /// E em todos eles. O prazo do pedido, no bridge, é 8 s.
@@ -38,15 +39,15 @@ const SEEN_M: f64 = 30.0;
 /// As ações, para a sessão do jogo.
 #[derive(Default)]
 pub struct Actions {
-    crew: Arc<Mutex<Crew>>,
+    pub(crate) crew: Arc<Mutex<Crew>>,
 }
 
-fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Roda na thread do jogo, com a partida aberta.
-fn inside<T: Send + 'static>(
+pub(crate) fn inside<T: Send + 'static>(
     limit: Duration,
     job: impl FnOnce(&Scene) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
@@ -55,7 +56,7 @@ fn inside<T: Send + 'static>(
 }
 
 /// O mesmo, se a partida ainda for `world`: os ids de uma não valem em outra.
-fn inside_of<T: Send + 'static>(
+pub(crate) fn inside_of<T: Send + 'static>(
     world: u64,
     job: impl FnOnce(&Scene) -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
@@ -101,14 +102,18 @@ impl Actions {
         }
     }
 
-    fn order(&self, command: &Command) -> Result<Payload, Refusal> {
+    pub(crate) fn order(&self, op: &Op) -> Result<Payload, Refusal> {
         mb_cyberpunk_call::turn_on().map_err(|e| unavailable(&e))?;
-        let op = command.op.clone().ok_or_else(|| invalid("pedido vazio"))?;
+        let op = op.clone();
         let crew = self.crew.clone();
         let (order, world) = inside(LIMIT, move |s| {
             let me = s.id_of(s.player)?;
             let order = order::read(&op, me).ok_or_else(|| invalid("não é uma ação"))??;
-            s.free()?;
+            match order {
+                // Sair de cena é justo o que se pede quando ela começa.
+                Order::Despawn(_) => s.running()?,
+                _ => s.free()?,
+            }
             check(s, &crew, &order)?;
             Ok((order, s.world))
         })?;
@@ -317,8 +322,9 @@ fn dismiss(ids: &[u64], world: u64) -> Vec<u64> {
         let still = inside_of(world, move |s| {
             let mut still = Vec::new();
             for id in now {
-                if s.find(id)?.is_some() {
-                    s.despawn(id)?;
+                // Longe, ele sai da memória antes de ser apagado; sem o pedido, o jogo o traria de volta depois.
+                s.despawn(id)?;
+                if s.find(id)?.is_some() || s.is_ours(id)? {
                     still.push(id);
                 }
             }
@@ -330,6 +336,10 @@ fn dismiss(ids: &[u64], world: u64) -> Vec<u64> {
             Err(_) => break,
         }
     }
+    let mut claimed = lock(&CLAIMED);
+    let gone = ids.iter().filter(|id| !left.contains(id));
+    gone.for_each(|id| claimed.release(*id));
+    drop(claimed);
     left
 }
 
@@ -401,8 +411,9 @@ impl ActionSource for Actions {
 
     fn execute(&self, command: &Command) -> Option<CommandResult> {
         // Conferido antes de ligar qualquer coisa no jogo.
-        let _ = order::read(command.op.as_ref()?, 0)?;
-        Some(match self.order(command) {
+        let op = command.op.as_ref()?;
+        let _ = order::read(op, 0)?;
+        Some(match self.order(op) {
             Ok(payload) => CommandResult {
                 payload: Some(payload),
                 ..plain_result(command.request_id, ResultCode::Ok, "")

@@ -3,6 +3,7 @@
 //! | Movimento | Resultado |
 //! | --- | --- |
 //! | lateral num ombro ou quadril, com a mão da arma | saca a arma dali; com arma na mão, guarda |
+//! | levar a arma a um ombro ou quadril e parar, ou soltar o lateral que a sacou | guarda |
 //! | lateral no peito, lado oposto ao da arma, e abrir a mão num arremesso para a frente | lança a granada; abrir a mão parada a guarda |
 //! | lateral no peito, lado da arma, e levar ao pescoço | injetor de cura |
 //! | outra mão no quadril dela, e levar à arma | recarrega |
@@ -11,8 +12,8 @@
 //! | golpe com arma branca ou implante de braço | ataque |
 //! | golpe para a frente com arma de fogo | ataque corpo a corpo rápido |
 //! | arma branca atravessada à frente, parada | bloqueio |
-//! | mãos vazias: lateral, gatilho e botão de baixo na mão da arma, por 0,5 s | implante de braço (repetir recolhe) |
-//! | o mesmo na outra mão | lança-projéteis |
+//! | mãos vazias: lateral e gatilho nas duas mãos, e o botão de baixo da mão da arma, por 0,5 s | implante de braço (repetir recolhe) |
+//! | o mesmo, com o botão de baixo da outra mão | lança-projéteis |
 //! | mão da arma abaixo do quadril e à frente, lateral apertado e botão de cima por 1 s (desligado por padrão) | larga a arma |
 //!
 //! Fechar a mão no ar é natural e não faz nada: nem o lateral, nem, sem arma na mão, o gatilho. Só fere alguém o que é
@@ -447,13 +448,80 @@ mod tests {
         let out = u.squeeze(1, true);
         assert_eq!(actions(&out), [Action::Draw(Place::Hip)], "uma vez só");
         assert!(quiet(&out));
-        u.item = Item::Gun;
-        assert!(actions(&u.squeeze(1, false)).is_empty());
+        // Com uma arma que veio de outro jeito, o lateral no quadril a guarda.
+        let mut u = User::new(Item::Gun);
+        u.go(1, HIP, 200);
         assert_eq!(actions(&u.squeeze(1, true)), [Action::Holster]);
         // Sem saber a arma, vale o botão do jogo.
         let mut u = User::new(Item::Unknown);
         u.go(1, HIP, 500);
         assert!(pressed(&u.squeeze(1, true), button::Y));
+    }
+
+    /// Saca do quadril e leva a arma à frente, com o lateral apertado.
+    fn drawn() -> User {
+        let mut u = User::new(Item::Empty);
+        u.go(1, HIP, 500);
+        assert_eq!(actions(&u.squeeze(1, true)), [Action::Draw(Place::Hip)]);
+        u.item = Item::Gun;
+        let mut out = u.wait(600);
+        out.extend(u.go(1, FRONT, 300));
+        out.extend(u.wait(3000));
+        assert!(actions(&out).is_empty(), "sacar não guarda");
+        u
+    }
+
+    #[test]
+    fn letting_go_of_the_grip_puts_the_weapon_away() {
+        let mut u = drawn();
+        // O dedo escorrega por um instante.
+        u.input.hands[1].squeeze = 0.0;
+        let mut out = u.wait(80);
+        out.extend(u.squeeze(1, true));
+        out.extend(u.wait(1000));
+        assert!(actions(&out).is_empty());
+        // Sem ver o controle, não se sabe se soltou.
+        u.input.hands[1].squeeze = 0.0;
+        u.squeeze(1, false);
+        let out = u.wait(1000);
+        assert_eq!(actions(&out), [Action::Holster], "uma vez só");
+        // Soltou antes de a arma chegar à mão.
+        let mut u = User::new(Item::Empty);
+        u.go(1, HIP, 500);
+        u.squeeze(1, true);
+        u.squeeze(1, false);
+        u.wait(300);
+        u.item = Item::Gun;
+        assert_eq!(actions(&u.wait(500)), [Action::Holster]);
+        // A que veio da roda ou de um botão não depende do lateral.
+        let mut u = User::new(Item::Gun);
+        let mut out = u.squeeze(1, true);
+        out.extend(u.squeeze(1, false));
+        out.extend(u.wait(1000));
+        assert!(actions(&out).is_empty());
+    }
+
+    #[test]
+    fn a_weapon_taken_to_a_holster_is_put_away_without_a_button() {
+        for closed in [true, false] {
+            let mut u = if closed {
+                drawn()
+            } else {
+                User::new(Item::Gun)
+            };
+            let mut out = u.go(1, HIP, 400);
+            out.extend(u.wait(1500));
+            assert_eq!(actions(&out), [Action::Holster], "uma vez só");
+            // E não saca de novo com o mesmo aperto.
+            u.item = Item::Empty;
+            assert!(actions(&u.wait(1000)).is_empty());
+        }
+        // Só passar por ali não guarda.
+        let mut u = drawn();
+        let mut out = u.go(1, HIP, 300);
+        out.extend(u.go(1, [0.3, -0.2, 0.4], 300));
+        out.extend(u.wait(500));
+        assert!(actions(&out).is_empty());
     }
 
     #[test]
@@ -850,22 +918,36 @@ mod tests {
     fn implants_need_empty_hands_and_a_whole_fist() {
         let hold = |item, h: usize, ms| {
             let mut u = User::new(item);
-            let hand = &mut u.input.hands[h];
-            (hand.squeeze, hand.trigger, hand.primary) = (1.0, 1.0, true);
+            for hand in &mut u.input.hands {
+                (hand.squeeze, hand.trigger) = (1.0, 1.0);
+            }
+            u.input.hands[h].primary = true;
             let out = u.wait(ms);
             (actions(&out), out.last().unwrap().hide)
         };
-        assert_eq!(hold(Item::Empty, 1, 400), (vec![], button::A));
-        let once = (vec![Action::Arms], button::A);
+        assert_eq!(hold(Item::Empty, 1, 400), (vec![], button::A | button::X));
+        let once = (vec![Action::Arms], button::A | button::X);
         assert_eq!(hold(Item::Empty, 1, 1500), once, "uma vez só");
-        let launcher = (vec![Action::Launcher], button::X);
+        let launcher = (vec![Action::Launcher], button::A | button::X);
         assert_eq!(hold(Item::Empty, 0, 900), launcher);
         assert_eq!(hold(Item::Arms, 1, 900).0, [Action::Holster]);
         assert_eq!(hold(Item::Gun, 1, 900), (vec![], 0));
         assert_eq!(hold(Item::Unknown, 1, 900), (vec![], 0));
+        // Uma mão só, ou a outra sem o gatilho, não ativa nada.
+        for h in [0, 1] {
+            for (squeeze, trigger) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
+                let mut u = User::new(Item::Empty);
+                let hand = &mut u.input.hands[h];
+                (hand.squeeze, hand.trigger, hand.primary) = (1.0, 1.0, true);
+                let other = &mut u.input.hands[1 - h];
+                (other.squeeze, other.trigger) = (squeeze, trigger);
+                assert!(actions(&u.wait(1500)).is_empty(), "{h} {squeeze} {trigger}");
+            }
+        }
         // O mesmo punho com o polegar só encostado é uma pose, não um pedido. E apertando, a vibração cresce para avisar.
         for (press, expected) in [(false, vec![]), (true, vec![Action::Arms])] {
             let mut u = User::new(Item::Empty);
+            (u.input.hands[0].squeeze, u.input.hands[0].trigger) = (1.0, 1.0);
             let hand = &mut u.input.hands[1];
             (hand.squeeze, hand.trigger, hand.primary) = (1.0, 1.0, press);
             hand.touch.primary = true;

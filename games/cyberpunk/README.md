@@ -59,7 +59,7 @@ O Cyberpunk é o último jogo porque é o que mais exige engenharia reversa.
 
 ### Instalar
 
-Pelo Studio, em **Jogos e mods** ([guia](../../docs/STUDIO.md#cyberpunk-2077-botão-jogos-e-mods)). Em desenvolvimento, o Studio usa as DLLs de
+Pelo Studio, em **Jogar** ([guia](../../docs/STUDIO.md#cyberpunk-2077-tela-jogar)). Em desenvolvimento, o Studio usa as DLLs de
 `games/cyberpunk/dist/`. O `scripts/deploy-dev.ps1` recusa uma pasta que o Studio instalou.
 
 ### Testar o carregador no jogo
@@ -212,8 +212,8 @@ hoje, sem nenhuma DLL. É a primeira coisa a testar:
 | `npc.look_at` | sim | Vira o corpo e para de andar |
 | `npc.animation` | não | TODO(fase-11, cyberpunk): as animações são por cenário e por esqueleto, sem um nome que sirva a todos |
 | `npc.say` | sim | Legenda do jogo, com o nome do personagem, se o jogador estiver no raio. A voz é a do ModBridge |
-| `companion.spawn` | não | Spawn de registro existente |
-| `companion.control` | não | Mesmo caminho dos NPCs |
+| `companion.spawn` | sim | Até 2; `variant`: `iris`, `kael`, `moradora`, `mercenario` ou um registro do jogo |
+| `companion.control` | sim | Seguir, ir, olhar, atacar, falar, parar e trocar o nome |
 | `perception.vision` | não | Cálculo nosso ou sistema de percepção do jogo, se acessível |
 | `perception.hearing` | não | Avaliar |
 | `events.entity` | não | Hooks em funções de dano/morte resolvidas pelo RTTI |

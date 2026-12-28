@@ -87,10 +87,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 /// Sucesso com `CommandReply`.
-pub(crate) fn ok_reply(
-    message: impl Into<String>,
-    data: HashMap<String, Value>,
-) -> CommandResult {
+pub(crate) fn ok_reply(message: impl Into<String>, data: HashMap<String, Value>) -> CommandResult {
     let message = message.into();
     CommandResult {
         request_id: 0,
@@ -151,7 +148,9 @@ fn check_local(id: &str) -> Result<(), Plan> {
     } else {
         Err(Plan::fail(
             ResultCode::NotFound,
-            format!("entidade não encontrada: {id} (o OSC do VRChat só expõe o jogador local, `{LOCAL_PLAYER_ID}`)"),
+            format!(
+                "entidade não encontrada: {id} (o OSC do VRChat só expõe o jogador local, `{LOCAL_PLAYER_ID}`)"
+            ),
         ))
     }
 }
@@ -292,7 +291,11 @@ fn chat(r: ChatRequest) -> Plan {
     ))
     .send(
         CHATBOX_INPUT,
-        vec![OscType::String(text), OscType::Bool(true), OscType::Bool(false)],
+        vec![
+            OscType::String(text),
+            OscType::Bool(true),
+            OscType::Bool(false),
+        ],
     )
 }
 
@@ -318,7 +321,10 @@ fn use_item(r: UseItemRequest, ctx: &Ctx<'_>) -> Plan {
         "uso aplicado",
         data([
             ("input", Value::string(addr)),
-            ("hold_ms", Value::from(u64::try_from(hold.as_millis()).unwrap_or(u64::MAX))),
+            (
+                "hold_ms",
+                Value::from(u64::try_from(hold.as_millis()).unwrap_or(u64::MAX)),
+            ),
         ]),
     ))
     .send(addr, vec![OscType::Int(1)])
@@ -329,9 +335,9 @@ fn use_item(r: UseItemRequest, ctx: &Ctx<'_>) -> Plan {
 fn valid_parameter_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('/')
-        && !name
-            .chars()
-            .any(|c| c.is_control() || matches!(c, ' ' | '#' | '*' | ',' | '?' | '[' | ']' | '{' | '}'))
+        && !name.chars().any(|c| {
+            c.is_control() || matches!(c, ' ' | '#' | '*' | ',' | '?' | '[' | ']' | '{' | '}')
+        })
 }
 
 fn set_parameters(r: SetEntityParametersRequest, ctx: &Ctx<'_>) -> Plan {
@@ -419,7 +425,11 @@ fn play_animation(r: PlayAnimationRequest, ctx: &Ctx<'_>) -> Plan {
         Some(ctx.config.emote_reset)
     };
     let mut plan = Plan::reply(ok_reply(
-        if n == 0 { "emote parado" } else { "emote iniciado" },
+        if n == 0 {
+            "emote parado"
+        } else {
+            "emote iniciado"
+        },
         data([
             ("emote", Value::from(n)),
             ("parameter", Value::string(EMOTE_PARAMETER)),
@@ -434,8 +444,11 @@ fn play_animation(r: PlayAnimationRequest, ctx: &Ctx<'_>) -> Plan {
         ]),
     ))
     .send(&addr, vec![OscType::Int(n)]);
-    plan.params
-        .push((EMOTE_PARAMETER.to_string(), Value::int(i64::from(n)), ParamKind::Int));
+    plan.params.push((
+        EMOTE_PARAMETER.to_string(),
+        Value::int(i64::from(n)),
+        ParamKind::Int,
+    ));
     if let Some(d) = reset_after {
         plan = plan.after(&addr, OscType::Int(0), d);
     }

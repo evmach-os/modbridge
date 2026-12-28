@@ -41,7 +41,9 @@ impl Perception for PerceptionService {
     ) -> Result<Response<CommandReply>, Status> {
         let req = request.into_inner();
         if req.params.is_none() {
-            return Err(Status::invalid_argument("SetPerceptionParams exige `params`"));
+            return Err(Status::invalid_argument(
+                "SetPerceptionParams exige `params`",
+            ));
         }
         let session = req.session.clone();
         self.ctx.reply(&session, Op::SetPerceptionParams(req)).await

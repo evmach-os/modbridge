@@ -110,7 +110,11 @@ impl RotatingFile {
             // O std abre arquivos com FILE_SHARE_DELETE, então dá para renomear o arquivo aberto. Se outro
             // programa o segurar sem esse compartilhamento, o rename falha e o próprio arquivo é truncado.
             let _ = std::fs::rename(&self.path, &old);
-            let reopened = OpenOptions::new().create(true).write(true).truncate(true).open(&self.path);
+            let reopened = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&self.path);
             match reopened {
                 Ok(f) => {
                     self.file = f;
@@ -134,7 +138,10 @@ impl<'a> MakeWriter<'a> for ShimMakeWriter {
     type Writer = LineWriter;
 
     fn make_writer(&'a self) -> Self::Writer {
-        LineWriter { enabled: true, buf: Vec::new() }
+        LineWriter {
+            enabled: true,
+            buf: Vec::new(),
+        }
     }
 
     fn make_writer_for(&'a self, meta: &Metadata<'_>) -> Self::Writer {
@@ -192,7 +199,10 @@ mod debugger {
             return;
         }
         let text = String::from_utf8_lossy(line);
-        let mut wide: Vec<u16> = "[mb-shim] ".encode_utf16().chain(text.encode_utf16()).collect();
+        let mut wide: Vec<u16> = "[mb-shim] "
+            .encode_utf16()
+            .chain(text.encode_utf16())
+            .collect();
         wide.push(0);
         // SAFETY: `wide` termina em zero e vive até o fim da chamada.
         unsafe { OutputDebugStringW(wide.as_ptr()) };

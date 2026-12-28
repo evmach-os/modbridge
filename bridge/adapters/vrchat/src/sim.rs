@@ -106,8 +106,11 @@ impl VrchatSimulator {
 
     /// `/avatar/change <id>`.
     pub async fn send_avatar_change(&self, avatar_id: &str) -> io::Result<()> {
-        self.send("/avatar/change", vec![OscType::String(avatar_id.to_string())])
-            .await
+        self.send(
+            "/avatar/change",
+            vec![OscType::String(avatar_id.to_string())],
+        )
+        .await
     }
 
     /// `/avatar/parameters/<nome> <valor>`.

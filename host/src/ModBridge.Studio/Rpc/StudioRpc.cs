@@ -132,6 +132,19 @@ internal sealed partial class StudioRpc
             _shell.SetDirtyCount(p.DirtyCount);
             _shell.CancelCloseRequest();
         });
+        _rpc.On<WindowActionParams>("app/window", p => _shell.WindowAction(p.Action));
+        _rpc.Handle<ModeParams, object?>("app/setMode", async (p, ct) =>
+        {
+            var mode = StudioMode.Normalize(p.Mode) ?? throw new StudioException("Modo desconhecido.");
+            if (mode != _shell.Mode)
+            {
+                await CloseProjectAsync(ct);
+            }
+
+            _settings.Update(s => s.Mode = mode);
+            _shell.SetMode(mode);
+            return null;
+        });
         _rpc.Handle<CloseParams, object?>("app/close", (p, _) => Done(() => _shell.RequestClose(p.Force)));
         _rpc.Handle<bool>("app/openDevTools", _ => Task.FromResult(_shell.OpenDevTools()));
         _rpc.Handle<UrlParams, object?>("app/openExternal", (p, _) => Done(() => _shell.OpenExternal(p.Url)));
@@ -164,6 +177,10 @@ internal sealed partial class StudioRpc
 
         // nativos (projetos prontos do app) e opções sem código (StudioRpc.Natives.cs)
         RegisterNatives();
+        RegisterState();
+
+        // mods da pessoa e o mod de cada jogo (StudioRpc.Mods.cs)
+        RegisterMods();
 
         // arquivos de IA dos projetos e "Abrir com IA" (StudioRpc.AiFiles.cs)
         RegisterAiFiles();
@@ -230,6 +247,10 @@ internal sealed partial class StudioRpc
         _rpc.Handle<SkyrimAllowRemoteDesktopParams, InstallResultDto>("skyrim/setAllowRemoteDesktop", (p, ct) => _runtime.SetSkyrimAllowRemoteDesktopAsync(p.Enabled, ct));
         _rpc.Handle<InstallResultDto>("skyrim/launch", ct => _runtime.LaunchSkyrimAsync(ct));
         _rpc.Handle<CyberpunkVrParams, InstallResultDto>("cyberpunk/setVr", (p, ct) => _runtime.SetCyberpunkVrAsync(p.Enabled, ct));
+        _rpc.Handle<CyberpunkVrStartParams, InstallResultDto>("cyberpunk/setVrStart", (p, ct) => _runtime.SetCyberpunkVrStartAsync(p, ct));
+        _rpc.Handle<CyberpunkVrPlayParams, InstallResultDto>("cyberpunk/setVrPlay", (p, ct) => _runtime.SetCyberpunkVrPlayAsync(p, ct));
+        _rpc.Handle<InstallResultDto>("cyberpunk/enterVr", ct => _runtime.EnterCyberpunkVrAsync(ct));
+        _rpc.Handle<VrHeadsetDto>("cyberpunk/headset", ct => _runtime.FindHeadsetAsync(ct));
         _rpc.Handle<CyberpunkDirectoryParams, InstallResultDto>("cyberpunk/setDirectory", (p, ct) => _runtime.SetCyberpunkDirectoryAsync(p.Directory, ct));
         _rpc.Handle<InstallResultDto>("cyberpunk/launch", ct => _runtime.LaunchCyberpunkAsync(ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
@@ -304,7 +325,10 @@ internal sealed partial class StudioRpc
             RuntimeService.ToDtos(_runtime.Games),
             _shell.TakeStartupProject(),
             _ai.GetStatus(),
-            _shell.TakePendingAiDialog()));
+            _shell.TakePendingAiDialog(),
+            _shell.Mode,
+            _shell.AskMode,
+            _shell.TakeStartPage()));
     }
 
     private async Task<StudioSettings> UpdateSettingsAsync(SettingsPatch patch, CancellationToken ct)
@@ -451,10 +475,14 @@ internal sealed partial class StudioRpc
             {
                 s.ModCreationEnabled = modCreation;
             }
+
+            s.TextScale = patch.TextScale ?? s.TextScale;
+            s.CloseOnPlay = patch.CloseOnPlay ?? s.CloseOnPlay;
         });
 
         _language.CompletionEnabled = updated.CompletionEnabled;
         _shell.ApplyTheme(updated.Theme);
+        _shell.ApplyTextScale(updated.TextScale);
         if (addressChanged && _bridge.Client is not null)
         {
             // Reconecta no endereço novo (em segundo plano).

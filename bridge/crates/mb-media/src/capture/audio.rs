@@ -20,17 +20,17 @@ use tokio::sync::oneshot;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::{
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-    AUDCLNT_STREAMFLAGS_LOOPBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIO_DUCKING_OPTIONS_DO_NOT_DUCK_OTHER_STREAMS,
     AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
     AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS,
-    ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation,
+    ActivateAudioInterfaceAsync, AudioCategory_Communications, AudioClientProperties,
+    IAcousticEchoCancellationControl, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl,
-    AUDIO_DUCKING_OPTIONS_DO_NOT_DUCK_OTHER_STREAMS, AudioCategory_Communications, AudioClientProperties,
-    IAcousticEchoCancellationControl, IAudioCaptureClient, IAudioClient, IAudioClient2,
-    IAudioClientDuckingControl, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-    WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eConsole, eRender,
+    IAudioCaptureClient, IAudioClient, IAudioClient2, IAudioClientDuckingControl, IMMDevice,
+    IMMDeviceEnumerator, MMDeviceEnumerator, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0_0};
 use windows::Win32::System::Com::{BLOB, CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
@@ -81,7 +81,11 @@ pub(crate) struct StreamInfo {
 }
 
 fn format_name(format: u16) -> &'static str {
-    if format == AUDIO_FORMAT_S16LE { "s16le" } else { "f32le" }
+    if format == AUDIO_FORMAT_S16LE {
+        "s16le"
+    } else {
+        "f32le"
+    }
 }
 
 struct Session {
@@ -198,7 +202,10 @@ async fn stop_session(mut s: Session) {
         let join = tokio::task::spawn_blocking(move || {
             let _ = t.join();
         });
-        if tokio::time::timeout(Duration::from_secs(5), join).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(5), join)
+            .await
+            .is_err()
+        {
             warn!("a thread de áudio não terminou em 5 s; seguindo sem esperar");
         }
     }
@@ -265,8 +272,7 @@ fn worker(
                             debug!(error = %e, "falha ao reiniciar o stream de áudio");
                             continue;
                         }
-                        if !writer.same_format(s.info.sample_rate, s.info.channels, s.info.format)
-                        {
+                        if !writer.same_format(s.info.sample_rate, s.info.channels, s.info.format) {
                             match AudioWriter::create(
                                 AUDIO_MAPPING,
                                 s.info.sample_rate,
@@ -355,7 +361,10 @@ impl Stream {
             let mut frames: u32 = 0;
             let mut flags: u32 = 0;
             // SAFETY: ponteiros de saída locais; o buffer devolvido é válido até ReleaseBuffer.
-            unsafe { self.capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }?;
+            unsafe {
+                self.capture
+                    .GetBuffer(&mut data, &mut frames, &mut flags, None, None)
+            }?;
             let len = frames as usize * self.block_align;
             if frames > 0 {
                 if flags & FLAG_SILENT != 0 || data.is_null() {
@@ -465,9 +474,11 @@ pub(crate) fn open_endpoint_loopback() -> Result<Stream, MediaError> {
     let device = unsafe {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None::<&IUnknown>, CLSCTX_ALL)?;
-        enumerator.GetDefaultAudioEndpoint(eRender, eConsole).map_err(|e| {
-            MediaError::unavailable(format!("nenhum dispositivo de saída de áudio padrão: {e}"))
-        })?
+        enumerator
+            .GetDefaultAudioEndpoint(eRender, eConsole)
+            .map_err(|e| {
+                MediaError::unavailable(format!("nenhum dispositivo de saída de áudio padrão: {e}"))
+            })?
     };
     open_endpoint(&device, AUDCLNT_STREAMFLAGS_LOOPBACK)
 }
@@ -541,9 +552,8 @@ pub(crate) fn open_endpoint(device: &IMMDevice, source: u32) -> Result<Stream, M
         // 1) f32le estéreo (ou mono) na taxa do mix, convertido pelo WASAPI.
         let want_channels = mix_channels.clamp(1, 2);
         let want = wave_format(WAVE_FORMAT_IEEE_FLOAT_TAG, mix_rate, want_channels, 32);
-        let flags = source
-            | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
-            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        let flags =
+            source | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         match client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_HNS, 0, &want, None) {
             Ok(()) => {
                 let capture: IAudioCaptureClient = client.GetService()?;
@@ -560,7 +570,9 @@ pub(crate) fn open_endpoint(device: &IMMDevice, source: u32) -> Result<Stream, M
                     },
                 });
             }
-            Err(e) => debug!(error = %e, "formato f32 convertido recusado; usando o formato do mix"),
+            Err(e) => {
+                debug!(error = %e, "formato f32 convertido recusado; usando o formato do mix")
+            }
         }
 
         // 2) formato do mix, como está (precisa de um cliente novo).
@@ -572,14 +584,7 @@ pub(crate) fn open_endpoint(device: &IMMDevice, source: u32) -> Result<Stream, M
             ))
         })?;
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        client.Initialize(
-            AUDCLNT_SHAREMODE_SHARED,
-            source,
-            BUFFER_HNS,
-            0,
-            mix.0,
-            None,
-        )?;
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, source, BUFFER_HNS, 0, mix.0, None)?;
         let capture: IAudioCaptureClient = client.GetService()?;
         Ok(Stream {
             client,
@@ -724,7 +729,10 @@ mod tests {
         assert_eq!(c, Some((48_000, 2, AUDIO_FORMAT_F32LE, 8)));
         let p = wave_format(WAVE_FORMAT_PCM_TAG, 44_100, 2, 16);
         // SAFETY: idem.
-        assert_eq!(unsafe { classify(&p) }, Some((44_100, 2, AUDIO_FORMAT_S16LE, 4)));
+        assert_eq!(
+            unsafe { classify(&p) },
+            Some((44_100, 2, AUDIO_FORMAT_S16LE, 4))
+        );
         let p24 = wave_format(WAVE_FORMAT_PCM_TAG, 44_100, 2, 24);
         // SAFETY: idem.
         assert_eq!(unsafe { classify(&p24) }, None);

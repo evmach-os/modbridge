@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
 use mb_cyberpunk_call::Held;
 use mb_cyberpunk_rtti::memory::{Memory, ProcessMemory, is_object_address, module_base};
 
-use crate::glass::Ray;
 use crate::layout::{self, Layout};
+use mb_vr_hands::touch::glass::Ray;
 
 /// A resposta do jogo. Os dois primeiros campos são referências fracas: a tela e o componente.
 #[repr(C)]

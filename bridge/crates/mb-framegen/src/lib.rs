@@ -10,7 +10,7 @@
 //! - Só agimos dentro de chamadas do próprio jogo: na thread e no momento que ele já usa.
 //! - Biblioteca ausente ou estrutura desconhecida: não mexe, e o [`Report`] diz por quê.
 //!
-//! À parte, [`per_eye`] dá um DLSS a cada olho quando o jogo faz um só para os dois, e [`watch_cameras`] diz com que câmera cada imagem foi feita, para o VR pôr a imagem no lugar certo.
+//! À parte, [`per_eye`] dá um DLSS a cada olho quando o jogo faz um só para os dois, [`scale`] faz cada modo do DLSS ter o tamanho dele, e [`watch_cameras`] diz com que câmera cada imagem foi feita, para o VR pôr a imagem no lugar certo.
 //!
 //! A DLL que contém este crate não pode ser descarregada depois do primeiro [`suspend`].
 
@@ -20,13 +20,14 @@ mod camera;
 mod dlss;
 mod follower;
 mod fsr;
-mod library;
-pub mod per_eye;
 #[cfg(all(test, windows, target_arch = "x86_64"))]
 #[path = "../../mb-vr/examples/vr-teste/gpu.rs"]
 #[allow(dead_code)]
 mod gpu_de_teste;
+mod library;
+pub mod per_eye;
 pub mod reflex;
+pub mod scale;
 mod seen;
 mod sl;
 mod xess;

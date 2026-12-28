@@ -35,7 +35,11 @@ unsafe impl std::marker::Sync for User {}
 impl Text {
     fn new(s: String) -> Self {
         let mut v = std::mem::ManuallyDrop::new(s.into_bytes());
-        Self { data: v.as_mut_ptr(), len: v.len(), cap: v.capacity() }
+        Self {
+            data: v.as_mut_ptr(),
+            len: v.len(),
+            cap: v.capacity(),
+        }
     }
 }
 
@@ -60,17 +64,32 @@ fn error_json(e: &ScriptError) -> Json {
 
 fn event_json(e: &Event) -> Json {
     match e {
-        Event::Call { task, call, name, args } => {
+        Event::Call {
+            task,
+            call,
+            name,
+            args,
+        } => {
             json!({ "type": "call", "task": task, "call": call, "name": name, "args": args })
         }
         Event::Done { task, result } => json!({ "type": "done", "task": task, "result": result }),
-        Event::Failed { task, error } => json!({ "type": "failed", "task": task, "error": error_json(error) }),
-        Event::Unhandled { task, error } => json!({ "type": "unhandled", "task": task, "error": error_json(error) }),
+        Event::Failed { task, error } => {
+            json!({ "type": "failed", "task": task, "error": error_json(error) })
+        }
+        Event::Unhandled { task, error } => {
+            json!({ "type": "unhandled", "task": task, "error": error_json(error) })
+        }
     }
 }
 
 fn internal(message: &str) -> ScriptError {
-    ScriptError { kind: ErrorKind::Script, file: String::new(), line: 0, column: 0, message: message.into() }
+    ScriptError {
+        kind: ErrorKind::Script,
+        file: String::new(),
+        line: 0,
+        column: 0,
+        message: message.into(),
+    }
 }
 
 /// Roda um trecho e devolve os eventos em JSON.
@@ -79,7 +98,12 @@ unsafe fn events(e: *mut Handle, task: u64, f: impl FnOnce(&mut dyn Engine) -> V
         // SAFETY: o motor veio de `mb_script_load` e ainda não foi fechado.
         f(unsafe { &*e }.0.lock().as_mut())
     }))
-    .unwrap_or_else(|_| vec![Event::Failed { task, error: internal("erro interno do motor de scripts") }]);
+    .unwrap_or_else(|_| {
+        vec![Event::Failed {
+            task,
+            error: internal("erro interno do motor de scripts"),
+        }]
+    });
     Text::new(Json::from(events.iter().map(event_json).collect::<Vec<_>>()).to_string())
 }
 
@@ -88,13 +112,20 @@ fn open(request: &str, sync: Sync, user: User) -> Result<Box<dyn Engine>, Vec<Sc
     let language = match r["language"].as_str() {
         Some("lua") => Language::Lua,
         Some("javascript") => Language::JavaScript,
-        other => return Err(vec![internal(&format!("linguagem desconhecida: {other:?}"))]),
+        other => {
+            return Err(vec![internal(&format!(
+                "linguagem desconhecida: {other:?}"
+            ))]);
+        }
     };
-    let sources: Sources = serde_json::from_value(r["files"].clone()).map_err(|e| vec![internal(&e.to_string())])?;
+    let sources: Sources =
+        serde_json::from_value(r["files"].clone()).map_err(|e| vec![internal(&e.to_string())])?;
     let d = Limits::default();
     let ms = |name: &str, d: Duration| r["limits"][name].as_u64().map_or(d, Duration::from_millis);
     let limits = Limits {
-        memory: r["limits"]["memory"].as_u64().map_or(d.memory, |m| m as usize),
+        memory: r["limits"]["memory"]
+            .as_u64()
+            .map_or(d.memory, |m| m as usize),
         slice: ms("sliceMs", d.slice),
         load: ms("loadMs", d.load),
     };
@@ -103,7 +134,16 @@ fn open(request: &str, sync: Sync, user: User) -> Result<Box<dyn Engine>, Vec<Sc
         let args = args.to_string();
         let mut reply = Reply(Err(format!("'{name}' não respondeu")));
         // SAFETY: os textos vivem durante a chamada, e `reply` é local.
-        unsafe { sync(user.0, name.as_ptr(), name.len(), args.as_ptr(), args.len(), &mut reply) };
+        unsafe {
+            sync(
+                user.0,
+                name.as_ptr(),
+                name.len(),
+                args.as_ptr(),
+                args.len(),
+                &mut reply,
+            )
+        };
         reply.0
     });
     load(language, &sources, &r["types"], host, limits)
@@ -137,9 +177,15 @@ pub unsafe extern "C" fn mb_script_load(
                 .iter()
                 .map(|c| json!({ "file": c.file, "functions": c.functions, "fields": c.fields }))
                 .collect();
-            (Box::into_raw(Box::new(Handle(Mutex::new(e)))), json!({ "components": c }))
+            (
+                Box::into_raw(Box::new(Handle(Mutex::new(e)))),
+                json!({ "components": c }),
+            )
         }
-        Err(e) => (std::ptr::null_mut(), json!({ "errors": e.iter().map(error_json).collect::<Vec<_>>() })),
+        Err(e) => (
+            std::ptr::null_mut(),
+            json!({ "errors": e.iter().map(error_json).collect::<Vec<_>>() }),
+        ),
     };
     // SAFETY: idem.
     unsafe { out.write(Text::new(json.to_string())) };
@@ -169,7 +215,13 @@ pub unsafe extern "C" fn mb_script_start(
 /// # Safety
 /// Veja `include/mb_script.h`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mb_script_resume(e: *mut Handle, call: u64, ok: i32, value: *const u8, len: usize) -> Text {
+pub unsafe extern "C" fn mb_script_resume(
+    e: *mut Handle,
+    call: u64,
+    ok: i32,
+    value: *const u8,
+    len: usize,
+) -> Text {
     // SAFETY: textos e motor válidos, pelo contrato.
     unsafe {
         let value = text(value, len);
@@ -200,7 +252,12 @@ pub unsafe extern "C" fn mb_script_memory(e: *mut Handle) -> usize {
 /// # Safety
 /// Veja `include/mb_script.h`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mb_script_answer(reply: *mut Reply, ok: i32, value: *const u8, len: usize) {
+pub unsafe extern "C" fn mb_script_answer(
+    reply: *mut Reply,
+    ok: i32,
+    value: *const u8,
+    len: usize,
+) {
     // SAFETY: `reply` vale durante a função síncrona, pelo contrato.
     unsafe {
         let value = text(value, len);

@@ -67,7 +67,10 @@ mod tests {
             .and_then(|n| n.to_str())
             .expect("nome do exe")
             .to_string();
-        assert!(find_process(&name).is_some(), "o próprio processo de teste ({name})");
+        assert!(
+            find_process(&name).is_some(),
+            "o próprio processo de teste ({name})"
+        );
         assert!(find_process("modbridge-processo-que-nao-existe.exe").is_none());
     }
 }

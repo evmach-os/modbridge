@@ -12,6 +12,7 @@
 
 #![cfg(windows)]
 
+mod begin;
 mod both_eyes;
 mod buffers;
 #[cfg(debug_assertions)]
@@ -24,7 +25,10 @@ mod eye_history;
 mod hud_layer;
 mod menu;
 mod notice;
+mod own_dlss;
+mod own_latency;
 mod pairing;
+mod save;
 mod scope;
 mod vr_api;
 mod wish;
@@ -33,7 +37,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mb_cyberpunk_rtti::session;
@@ -45,6 +49,8 @@ use mb_vr_d3d12::{Active, Log, Options};
 use windows_sys::Win32::System::LibraryLoader::{
     FindResourceW, GetModuleFileNameW, LoadResource, LockResource, SizeofResource,
 };
+
+static VR: OnceLock<mb_vr_d3d12::Vr> = OnceLock::new();
 
 const EXECUTABLE: &str = "Cyberpunk2077.exe";
 
@@ -110,9 +116,11 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         .map_err(|e| log.line(format!("geração de quadros: não criei a thread: {e}")))
         .ok();
     options.on_change = Arc::new(move |active| {
+        // Os quadros gerados pelo jogo não chegam ao headset, e deixam os de verdade mais lentos.
         if let Some(f) = &framegen {
-            f.set(active != Active::Off && !eye_history::keeps_game_frames());
+            f.set(active != Active::Off);
         }
+        wish::in_vr(active == Active::Vr, &vr_log);
         let done = if active == Active::Vr {
             if let Err(e) = mb_framegen::watch_cameras() {
                 vr_log.line(format!("a pose de cada imagem será estimada: {e}"));
@@ -121,6 +129,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
                 vr_log.line(format!("o jogo não segue o ritmo dos quadros gerados: {e}"));
             }
             mb_framegen::reflex::also_wait(Some(|| mb_vr_d3d12::pace::PACE.wait()));
+            own_latency::in_vr(true);
             if let Err(e) = mb_cyberpunk_stereo::effects::hide() {
                 vr_log.line(format!("efeitos de tela continuam ligados: {e}"));
             }
@@ -129,6 +138,8 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         } else {
             mb_cyberpunk_stereo::effects::restore();
             mb_framegen::reflex::also_wait(None);
+            own_latency::in_vr(false);
+            vr_log.line(mb_latency::service::summary());
             mb_framegen::stop_watching_cameras();
             vr_log.line(mb_cyberpunk_camera::summary());
             mb_cyberpunk_camera::turn_off().map(|()| "a câmera é a do jogo")
@@ -137,7 +148,8 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
             Ok(text) => vr_log.line(text),
             Err(e) => vr_log.line(format!("câmera: {e}")),
         }
-        let hands = if active == Active::Vr {
+        // Na tela grande eles são só um controle: sem a câmera na cabeça, nenhum movimento vale.
+        let hands = if active != Active::Off {
             mb_cyberpunk_hands::turn_on().map(|()| "os controles do headset jogam")
         } else {
             vr_log.line(mb_cyberpunk_hands::summary());
@@ -183,8 +195,16 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         }
     });
     options.ground = Arc::new(ground);
+    let line = Log::clone(&options.log);
+    options.on_config = Arc::new(move |config| {
+        own_latency::configure(config.latency);
+        begin::configure(config, &line);
+    });
+    options.in_world = Arc::new(begin::in_world);
+    options.ready = Arc::new(begin::ready);
     options.on_comfort = Arc::new(|c| {
         mb_cyberpunk_hands::act::set_turn_step(c.turn_step);
+        mb_cyberpunk_hands::act::set_walk_by_hand(c.walk == mb_vr_d3d12::Walk::Hand);
         mb_cyberpunk_touch::set_finger_ahead(c.finger_ahead);
         mb_cyberpunk_hands::act::set_fit(mb_cyberpunk_hands::body::Fit {
             height: c.body_height * if c.seated { 0.85 } else { 1.0 },
@@ -217,6 +237,9 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         }
     });
     options.more_frames = Arc::new(buffers::more_frames);
+    options.dlss = true;
+    options.latency = true;
+    options.game_latency = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
     options.image_overlay = Arc::new(depth_eye::image_overlay);
@@ -224,7 +247,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.image_scope = Arc::new(scope::of_image);
     match mb_vr_d3d12::start(options) {
         // Fica até o jogo fechar: soltar desligaria.
-        Ok(vr) => vr_api::VR.set(vr).is_ok(),
+        Ok(vr) => VR.set(vr).is_ok(),
         Err(e) => {
             log.line(format!("VR desligado: não criei a thread: {e}"));
             false
@@ -290,7 +313,12 @@ fn read_game(log: &FileLog, dir: &Path) -> bool {
         log_path: Some(dir.join("modbridge-cyberpunk.log")),
         address: None,
         vr: Some(Arc::new(vr_api::Source)),
-        actions: Some(actions(log, dir)),
+        actions: Some({
+            let all = actions(log, dir);
+            #[cfg(debug_assertions)]
+            let _ = console::ACTIONS.set(all.clone());
+            all
+        }),
         dump_dir: cfg!(debug_assertions).then(|| dir.to_path_buf()),
     };
     match session::start(options) {
@@ -308,9 +336,9 @@ fn read_game(log: &FileLog, dir: &Path) -> bool {
 
 /// As ações dos scripts; com o `coop.toml` ligado, também o co-op.
 fn actions(log: &FileLog, dir: &Path) -> Arc<dyn session::ActionSource> {
-    use mb_cyberpunk_act::Actions;
+    use mb_cyberpunk_act::{Actions, Scripts};
     use mb_cyberpunk_coop::{COPIES, Coop, Crews, Cyberpunk, FRIENDS, config::Config};
-    let actions = Arc::new(Actions::default());
+    let actions = Arc::new(Scripts::default());
     let (config, wrong) = Config::load(&dir.join("coop.toml"));
     if let Some(why) = wrong {
         log.line(format!("co-op desligado: {why}"));

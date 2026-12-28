@@ -1,8 +1,9 @@
 // Peças comuns dos painéis em que a IA trabalha (Criar mod, Programar e Blender): a caixa do pedido, que mostra a IA em uso, e o
-// registro dos passos em tempo real. A IA se escolhe em "IA e modelos" e nas Opções do projeto, nunca aqui.
+// registro dos passos em tempo real. A IA se escolhe na tela IA e nas Opções do projeto, nunca aqui.
 
 import { state, on } from './state.js';
 import { h, clear, errorMessage } from './util.js';
+import { go } from './pages.js';
 import * as ai from './ai.js';
 import * as projectAi from './project-ai.js';
 
@@ -33,7 +34,7 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
   const stopBtn = h('button', { type: 'button', class: 'btn', text: 'Parar', hidden: true, onclick: () => onStop() });
   const motor = h('div', { class: 'ag-motor', hidden: true },
     h('span', { text: 'O motor-llm está fechado ou a IA está desligada.' }),
-    h('button', { type: 'button', class: 'link-btn', text: 'IA e modelos…', onclick: () => ai.openAiDialog() }));
+    h('button', { type: 'button', class: 'link-btn', text: 'Ligar a IA', onclick: () => go('ia') }));
   const el = h('div', { class: 'ag-composer' },
     text,
     h('div', { class: 'ag-row' }, using, extras, h('span', { class: 'ag-spacer' }), stopBtn, sendBtn),
@@ -51,7 +52,7 @@ export function composer({ key, placeholder, extras = [], onSend, onStop }) {
     using.append(
       h('span', { class: 'ag-model ellipsis', text: `IA: ${projectAi.modelInUseText(key)}` }),
       model ? ai.onlineBadge(model) || h('span', { class: 'badge', text: 'local', title: 'O modelo roda no seu computador: nada sai dele.' }) : '',
-      h('button', { type: 'button', class: 'link-btn', text: 'Trocar…', title: 'Abre IA e modelos', onclick: () => ai.openAiDialog() }));
+      h('button', { type: 'button', class: 'link-btn', text: 'Trocar…', title: 'Abre a tela IA', onclick: () => go('ia') }));
   }
 
   async function send() {

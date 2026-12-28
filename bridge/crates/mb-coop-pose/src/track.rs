@@ -58,17 +58,36 @@ impl Clock {
                 return None;
             }
             if ahead == 0 {
-                return Some(Moment { ms: last.ms, fresh: false });
+                return Some(Moment {
+                    ms: last.ms,
+                    fresh: false,
+                });
             }
             let ms = last.ms + i64::from(time_ms.wrapping_sub(last.time) as i32);
             let offset = (now_ms - ms) as f64;
             // Sobe devagar: acompanha a diferença entre os dois relógios sem seguir um atraso passageiro.
-            let offset = if offset < last.offset { offset } else { last.offset + (offset - last.offset).min(0.05) };
-            self.last = Some(Last { seq, time: time_ms, ms, offset, here: now_ms });
+            let offset = if offset < last.offset {
+                offset
+            } else {
+                last.offset + (offset - last.offset).min(0.05)
+            };
+            self.last = Some(Last {
+                seq,
+                time: time_ms,
+                ms,
+                offset,
+                here: now_ms,
+            });
             return Some(Moment { ms, fresh: false });
         }
         let ms = i64::from(time_ms);
-        self.last = Some(Last { seq, time: time_ms, ms, offset: (now_ms - ms) as f64, here: now_ms });
+        self.last = Some(Last {
+            seq,
+            time: time_ms,
+            ms,
+            offset: (now_ms - ms) as f64,
+            here: now_ms,
+        });
         Some(Moment { ms, fresh: true })
     }
 
@@ -95,7 +114,10 @@ pub struct Track {
 impl Track {
     /// `up` = o índice do eixo da altura em [`Pose::at`] (1 = Y, 2 = Z).
     pub fn new(up: usize) -> Self {
-        Self { samples: VecDeque::new(), up }
+        Self {
+            samples: VecDeque::new(),
+            up,
+        }
     }
 
     /// `teleported` = o bit `TELEPORTED` da pose.
@@ -107,7 +129,11 @@ impl Track {
             return;
         }
         let jump = self.samples.is_empty() || teleported;
-        self.samples.push_back(Sample { ms: when.ms, jump, pose });
+        self.samples.push_back(Sample {
+            ms: when.ms,
+            jump,
+            pose,
+        });
         while self.samples.len() > KEEP {
             self.samples.pop_front();
         }
@@ -156,7 +182,11 @@ fn blend(a: &Pose, b: &Pose, k: f32) -> Pose {
         flags: a.flags,
         // Uma parte que só existe numa das duas poses aparece ou some quando a hora dela chega.
         body: a.body.map(|x| match b.body {
-            Some(y) => Body { head: limb(&x.head, &y.head, k), left: hand(x.left, y.left, k), right: hand(x.right, y.right, k) },
+            Some(y) => Body {
+                head: limb(&x.head, &y.head, k),
+                left: hand(x.left, y.left, k),
+                right: hand(x.right, y.right, k),
+            },
             None => x,
         }),
     }
@@ -164,7 +194,10 @@ fn blend(a: &Pose, b: &Pose, k: f32) -> Pose {
 
 fn hand(a: Option<Hand>, b: Option<Hand>, k: f32) -> Option<Hand> {
     match (a, b) {
-        (Some(a), Some(b)) => Some(Hand { limb: limb(&a.limb, &b.limb, k), fingers: mix_all(a.fingers, b.fingers, k) }),
+        (Some(a), Some(b)) => Some(Hand {
+            limb: limb(&a.limb, &b.limb, k),
+            fingers: mix_all(a.fingers, b.fingers, k),
+        }),
         _ => a,
     }
 }
@@ -172,10 +205,21 @@ fn hand(a: Option<Hand>, b: Option<Hand>, k: f32) -> Option<Hand> {
 fn limb(a: &Limb, b: &Limb, k: f32) -> Limb {
     // q e -q são o mesmo giro: vai pelo lado mais curto.
     let dot: f32 = a.turn.iter().zip(b.turn).map(|(a, b)| a * b).sum();
-    let to = if dot < 0.0 { b.turn.map(|v| -v) } else { b.turn };
+    let to = if dot < 0.0 {
+        b.turn.map(|v| -v)
+    } else {
+        b.turn
+    };
     let turn = mix_all(a.turn, to, k);
     let len = turn.iter().map(|v| v * v).sum::<f32>().sqrt();
-    Limb { at: mix_all(a.at, b.at, k), turn: if len > 1.0e-3 { turn.map(|v| v / len) } else { a.turn } }
+    Limb {
+        at: mix_all(a.at, b.at, k),
+        turn: if len > 1.0e-3 {
+            turn.map(|v| v / len)
+        } else {
+            a.turn
+        },
+    }
 }
 
 #[cfg(test)]
@@ -183,13 +227,33 @@ mod tests {
     use super::*;
 
     fn pose(x: f32) -> Pose {
-        let turn = |deg: f32| [0.0, (deg.to_radians() / 2.0).sin(), 0.0, (deg.to_radians() / 2.0).cos()];
-        let hand = Hand { limb: Limb { at: [x / 10.0, 1.2, -0.3], turn: turn(x * 90.0) }, fingers: [x; 5] };
+        let turn = |deg: f32| {
+            [
+                0.0,
+                (deg.to_radians() / 2.0).sin(),
+                0.0,
+                (deg.to_radians() / 2.0).cos(),
+            ]
+        };
+        let hand = Hand {
+            limb: Limb {
+                at: [x / 10.0, 1.2, -0.3],
+                turn: turn(x * 90.0),
+            },
+            fingers: [x; 5],
+        };
         Pose {
             at: [x, 0.0, 0.0],
             yaw: 170.0 + 20.0 * x,
             velocity: [10.0, 0.0, 5.0],
-            body: Some(Body { head: Limb { at: [0.0, 1.7, 0.0], turn: turn(0.0) }, left: None, right: Some(hand) }),
+            body: Some(Body {
+                head: Limb {
+                    at: [0.0, 1.7, 0.0],
+                    turn: turn(0.0),
+                },
+                left: None,
+                right: Some(hand),
+            }),
             ..Default::default()
         }
     }
@@ -213,7 +277,10 @@ mod tests {
         let hand = body.right.unwrap();
         assert!(body.left.is_none());
         assert!((hand.limb.at[0] - 0.05).abs() < 1.0e-5 && (hand.fingers[4] - 0.5).abs() < 1.0e-5);
-        assert!((hand.limb.turn[1] - 22.5f32.to_radians().sin()).abs() < 1.0e-4, "metade de 90 graus");
+        assert!(
+            (hand.limb.turn[1] - 22.5f32.to_radians().sin()).abs() < 1.0e-4,
+            "metade de 90 graus"
+        );
     }
 
     #[test]
@@ -227,7 +294,10 @@ mod tests {
     fn a_missing_frame_is_predicted_for_a_moment_and_the_hands_wait() {
         let track = two(false);
         let late = at(&track, 1_130.0);
-        assert!((late.at[0] - 2.0).abs() < 1.0e-3 && late.at[2] == 0.0, "no chão a altura não continua");
+        assert!(
+            (late.at[0] - 2.0).abs() < 1.0e-3 && late.at[2] == 0.0,
+            "no chão a altura não continua"
+        );
         assert_eq!(late.body, pose(1.0).body);
         assert_eq!(at(&track, 9_000.0).at[0], 2.5);
         assert!(track.sample(1_130.0, |_| true).unwrap().at[2] > 0.4);
@@ -236,8 +306,21 @@ mod tests {
     #[test]
     fn a_hand_that_appears_or_vanishes_does_not_fly() {
         let (mut clock, mut track) = (Clock::default(), Track::new(2));
-        let blind = Pose { body: pose(0.0).body.map(|b| Body { right: None, ..b }), ..pose(0.0) };
-        for (seq, p) in [(1, blind), (2, pose(1.0)), (3, Pose { body: None, ..blind })] {
+        let blind = Pose {
+            body: pose(0.0).body.map(|b| Body { right: None, ..b }),
+            ..pose(0.0)
+        };
+        for (seq, p) in [
+            (1, blind),
+            (2, pose(1.0)),
+            (
+                3,
+                Pose {
+                    body: None,
+                    ..blind
+                },
+            ),
+        ] {
             track.push(clock.frame(seq, seq * 30, 0).unwrap(), p, false);
         }
         assert!(at(&track, 45.0).body.unwrap().right.is_none());
@@ -251,9 +334,19 @@ mod tests {
         let first = clock.frame(u32::MAX, u32::MAX - 9, 0).unwrap();
         let second = clock.frame(0, 20, 30).unwrap();
         assert_eq!(second.ms - first.ms, 30);
-        assert_eq!(clock.frame(0, 20, 31), Some(Moment { fresh: false, ..second }), "o mesmo quadro em dois pacotes");
+        assert_eq!(
+            clock.frame(0, 20, 31),
+            Some(Moment {
+                fresh: false,
+                ..second
+            }),
+            "o mesmo quadro em dois pacotes"
+        );
         assert_eq!(clock.frame(u32::MAX, 0, 32), None);
-        assert!(clock.frame(5, 1, 9_000).unwrap().fresh, "depois de um silêncio, recomeça");
+        assert!(
+            clock.frame(5, 1, 9_000).unwrap().fresh,
+            "depois de um silêncio, recomeça"
+        );
         assert_eq!(clock.at(9_100, 75), 26.0);
     }
 
@@ -261,7 +354,13 @@ mod tests {
     fn jitter_does_not_move_the_clock() {
         let mut clock = Clock::default();
         for i in 0..100u32 {
-            clock.frame(i, i * 30, i64::from(i) * 30 + if i % 3 == 0 { 0 } else { 40 }).unwrap();
+            clock
+                .frame(
+                    i,
+                    i * 30,
+                    i64::from(i) * 30 + if i % 3 == 0 { 0 } else { 40 },
+                )
+                .unwrap();
         }
         assert!((clock.at(2_970, 0) - 2_970.0).abs() < 1.0);
     }

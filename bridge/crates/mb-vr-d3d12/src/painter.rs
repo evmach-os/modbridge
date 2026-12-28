@@ -14,6 +14,7 @@ use crate::capture::Taken;
 use crate::color::InputColor;
 use crate::gpu;
 use crate::stereo::Part;
+use crate::wrist::PATCHES;
 
 static VERTEX: &[u8] = include_bytes!("../shaders/tela_vs.cso");
 static PIXEL: &[u8] = include_bytes!("../shaders/tela_ps.cso");
@@ -58,6 +59,10 @@ pub struct Over {
     /// Quanto a marca do tiro aparece, de 0 a 1.
     pub dot: f32,
     pub rest: [f32; 2],
+    /// O mostrador do pulso: ver `wrist::Dial::seen_by`. O quarto valor da segunda linha: 1 = os pedaços saem da tela.
+    pub dial: [[f32; 4]; 3],
+    /// Os pedaços do mostrador: ver `wrist::packed`.
+    pub patches: [[u32; 2]; PATCHES],
 }
 
 pub struct Painter {
@@ -497,6 +502,58 @@ mod tests {
             for x in 0..200 {
                 assert_eq!(ponto(x, y), [0, 0, 255], "({x}, {y})");
             }
+        }
+        drop(painter);
+    }
+
+    #[test]
+    fn a_janela_do_pulso_vai_ate_o_fim_do_que_mostra() {
+        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let fundo = faixas(&mut gpu, (64, 64), [[1.0; 4]; 2]);
+        let (vermelho, nada) = ([1.0, 0.0, 0.0, 1.0], [0.0; 4]);
+        let tamanho = (200, 200);
+        let mut painter =
+            Painter::new(&gpu.device, &gpu.queue, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB).unwrap();
+        let vista = Over {
+            panel: [0.0; 4],
+            // O mostrador do tamanho da vista.
+            dial: [
+                [0.5, 0.0, 0.5, 1.0],
+                [0.0, -0.5, 0.5, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+            ],
+            patches: crate::wrist::packed(&[crate::wrist::Patch {
+                from: [0.0, 0.0, 1.0, 1.0],
+                to: [0.1, 0.1, 0.8, 0.8],
+                flush: true,
+            }]),
+            ..over(tamanho, 0.0)
+        };
+        // Até onde a camada tem algo, e a última linha escurecida pela janela.
+        for (ate, certa) in [(200, 186), (100, 106), (0, 0)] {
+            let camada = recorte(&mut gpu, (200, 200), [vermelho, nada], [120, 0, 200, ate]);
+            let alvo = alvo(&gpu, tamanho);
+            painter
+                .draw(
+                    (&fundo, Part::Whole, Some(&camada)),
+                    &vista,
+                    InputColor::Linear,
+                    200.0,
+                    &alvo,
+                    tamanho,
+                )
+                .unwrap();
+            let rgba = gpu.ler(&alvo, false).unwrap();
+            let escuras = (0..200).filter(|y| rgba[(y * 200 + 10) * 4] < 240).count();
+            let fim = (0..200).rev().find(|y| rgba[(y * 200 + 10) * 4] < 240);
+            assert!(
+                fim.unwrap_or(0).abs_diff(certa) <= 4,
+                "{ate}: {fim:?}, {escuras}"
+            );
+            // O que o jogo pôs na direita começa na esquerda do lugar, em 20.
+            let cheios = |x: usize| rgba[(30 * 200 + x) * 4 + 1] < 20;
+            assert_eq!((cheios(28), cheios(120)), (ate > 0, false), "{ate}");
         }
         drop(painter);
     }

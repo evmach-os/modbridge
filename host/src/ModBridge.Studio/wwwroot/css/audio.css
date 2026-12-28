@@ -1,16 +1,10 @@
 /* Tela Áudio (js/audio.js) e o indicador do microfone na barra de status. Cores dos temas em themes.css. */
 
-.audio-form { gap: 14px; }
-.audio-form h3 { margin: 0; font-size: 13px; color: var(--fg-strong); }
-.audio-intro { margin: 0; max-width: 90ch; line-height: 1.5; }
-.audio-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
-.audio-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.audio-card .field-hint { margin: 0; line-height: 1.45; }
-.audio-status { margin: 0; min-height: 2.8em; line-height: 1.4; color: var(--fg-muted); }
+.audio-live { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 10px 0 14px; }
+.audio-live > .audio-meter-row, .audio-live > .audio-phrase, .audio-live > .audio-online { grid-column: 1 / -1; }
+.audio-status { margin: 0; line-height: 1.4; color: var(--fg-muted); }
 .audio-status.open { color: var(--fg-strong); }
-.audio-label { display: flex; justify-content: space-between; gap: 8px; }
-.audio-value { font-size: 12px; font-variant-numeric: tabular-nums; }
-.audio-card input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.audio-value { min-width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 .audio-meter-row { display: flex; align-items: center; gap: 10px; min-height: 18px; }
 .audio-meter { position: relative; flex: 1; height: 10px; background: var(--bg-input); border-radius: 2px; }
@@ -19,13 +13,6 @@
 .audio-meter.level-speech .audio-fill { background: var(--success); }
 .audio-trigger { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg-strong); }
 .audio-state { flex: 0 0 auto; min-width: 12ch; font-size: 12px; }
-.audio-talk { display: flex; align-items: center; gap: 8px; }
-
-.audio-model .row { flex-wrap: wrap; }
-.audio-download { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.audio-model-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--fg-muted); }
-
-.audio-history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .audio-history { max-height: 190px; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12px; }
 .audio-history li { display: grid; grid-template-columns: 64px 120px 1fr auto; gap: 10px; padding: 3px 0; }
 .audio-history .discarded, .audio-when, .audio-detail { color: var(--fg-muted); }
@@ -42,6 +29,5 @@
   .audio-fill { transition: none; }
 }
 
-.audio-voice .audio-online { margin: 0; line-height: 1.45; color: var(--warning); font-weight: 600; }
-.audio-voice .audio-test { align-items: center; }
-.audio-voice .audio-test .input { flex: 1; }
+.audio-online { margin: 0; line-height: 1.45; color: var(--warning); font-weight: 600; }
+

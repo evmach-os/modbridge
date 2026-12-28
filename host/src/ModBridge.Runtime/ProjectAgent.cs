@@ -35,6 +35,9 @@ public sealed class ProjectAgentOptions
     /// <summary>Jogo aceito (ex.: <c>minecraft</c>); nulo = qualquer jogo.</summary>
     public string? Game { get; set; }
 
+    /// <summary>O projeto roda neste jogo? Consultado a cada procura de sessão (nulo = qualquer jogo).</summary>
+    public Func<string, bool>? AcceptsGame { get; set; }
+
     /// <summary>Log do agente e do projeto.</summary>
     public IScriptLog? Log { get; set; }
 
@@ -49,6 +52,12 @@ public sealed class ProjectAgentOptions
 
     /// <summary>Com vários jogos abertos: qual está na frente (nulo = o mais antigo).</summary>
     public Func<IReadOnlyList<SessionInfo>, SessionInfo?>? Front { get; set; } = FrontGame.Of;
+
+    /// <summary>Pasta dos projetos já compilados (nulo = compila sempre ao ligar).</summary>
+    public string? CompileCacheDirectory { get; set; }
+
+    /// <summary>Compila noutro processo (<see cref="ProjectHostOptions.CompileElsewhere"/>).</summary>
+    public Func<string, CancellationToken, Task>? CompileElsewhere { get; set; }
 
     /// <summary>Quem toca o <c>ctx.Voice</c> dos scripts (nulo = ninguém).</summary>
     public IVoiceOutput? Voice { get; set; }
@@ -325,7 +334,7 @@ public sealed class ProjectAgent : IAsyncDisposable
             {
                 var sessions = await client.ListSessionsAsync(token).ConfigureAwait(false);
                 failures = 0;
-                var pick = PickSession(sessions, manifest.Session, _options.Game, _options.Front);
+                var pick = PickSession(Accepted(sessions), manifest.Session, _options.Game, _options.Front);
                 if (pick is not null)
                 {
                     if (sessions.Count > 1 && string.IsNullOrWhiteSpace(manifest.Session))
@@ -388,6 +397,8 @@ public sealed class ProjectAgent : IAsyncDisposable
             {
                 ProjectDirectory = _options.ProjectDirectory,
                 WatchForChanges = _options.WatchForChanges,
+                CompileCacheDirectory = _options.CompileCacheDirectory,
+                CompileElsewhere = _options.CompileElsewhere,
                 Log = _options.Log,
                 RunOwner = ProjectRunOwners.Background, // .state/execucao.json: o servidor MCP vê que está rodando
                 Voice = _options.Voice,
@@ -560,7 +571,7 @@ public sealed class ProjectAgent : IAsyncDisposable
 
                     // O jogador passou para outro jogo aberto: um nativo (que serve em vários jogos) vai junto.
                     var other = sessions.Count > 1 && _multiGame && string.IsNullOrWhiteSpace(wantedSession) && string.IsNullOrWhiteSpace(_options.Game)
-                        ? _options.Front?.Invoke(sessions)
+                        ? _options.Front?.Invoke(Accepted(sessions))
                         : null;
                     away = other is null || other.Id == sessionId ? 0 : away + 1;
                     if (away >= FollowAfterSeconds)
@@ -679,6 +690,9 @@ public sealed class ProjectAgent : IAsyncDisposable
             .ThenBy(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
     }
+
+    private IReadOnlyList<SessionInfo> Accepted(IReadOnlyList<SessionInfo> sessions) =>
+        _options.AcceptsGame is { } accepts ? sessions.Where(s => accepts(s.Game)).ToList() : sessions;
 
     private static string DescribeWait(string? wantedSession, string? game)
     {

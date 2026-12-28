@@ -74,39 +74,70 @@ impl Body {
     pub fn pack(&self) -> Option<WireBody> {
         let head = pack_limb(&self.head).filter(|_| near(self.head.at, [0.0; 3], MAX_HEAD_M))?;
         let hand = |h: &Option<Hand>| {
-            let h = h.as_ref().filter(|h| near(h.limb.at, self.head.at, MAX_HAND_M))?;
-            Some(WireLimb { fingers: pack_fingers(h.fingers), ..pack_limb(&h.limb)? })
+            let h = h
+                .as_ref()
+                .filter(|h| near(h.limb.at, self.head.at, MAX_HAND_M))?;
+            Some(WireLimb {
+                fingers: pack_fingers(h.fingers),
+                ..pack_limb(&h.limb)?
+            })
         };
-        Some(WireBody { head, left: hand(&self.left), right: hand(&self.right) })
+        Some(WireBody {
+            head,
+            left: hand(&self.left),
+            right: hand(&self.right),
+        })
     }
 
     /// Lê o que veio da rede. `None` = impossível: descarte.
     pub fn unpack(wire: &WireBody) -> Option<Self> {
-        let head = unpack_limb(&wire.head).filter(|h| near(h.at, [0.0; 3], MAX_HEAD_M + ROUNDING_M))?;
+        let head =
+            unpack_limb(&wire.head).filter(|h| near(h.at, [0.0; 3], MAX_HEAD_M + ROUNDING_M))?;
         if wire.head.fingers != 0 {
             return None;
         }
         let hand = |w: &Option<WireLimb>| -> Option<Option<Hand>> {
             let Some(w) = w else { return Some(None) };
             let limb = unpack_limb(w).filter(|l| near(l.at, head.at, MAX_HAND_M + ROUNDING_M))?;
-            Some(Some(Hand { limb, fingers: unpack_fingers(w.fingers)? }))
+            Some(Some(Hand {
+                limb,
+                fingers: unpack_fingers(w.fingers)?,
+            }))
         };
-        Some(Self { head, left: hand(&wire.left)?, right: hand(&wire.right)? })
+        Some(Self {
+            head,
+            left: hand(&wire.left)?,
+            right: hand(&wire.right)?,
+        })
     }
 }
 
 fn near(a: [f32; 3], b: [f32; 3], max: f32) -> bool {
     // Com NaN a comparação é falsa: recusado.
-    a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt() <= max
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a - b).powi(2))
+        .sum::<f32>()
+        .sqrt()
+        <= max
 }
 
 fn pack_limb(l: &Limb) -> Option<WireLimb> {
     let [x, y, z] = l.at.map(|v| (v * 1000.0).round() as i32);
-    Some(WireLimb { x, y, z, turn: pack_turn(l.turn)?, fingers: 0 })
+    Some(WireLimb {
+        x,
+        y,
+        z,
+        turn: pack_turn(l.turn)?,
+        fingers: 0,
+    })
 }
 
 fn unpack_limb(w: &WireLimb) -> Option<Limb> {
-    Some(Limb { at: [w.x, w.y, w.z].map(|v| v as f32 / 1000.0), turn: unpack_turn(w.turn)? })
+    Some(Limb {
+        at: [w.x, w.y, w.z].map(|v| v as f32 / 1000.0),
+        turn: unpack_turn(w.turn)?,
+    })
 }
 
 /// Quaternion em 32 bits, com erro de até 0,3°: 2 bits dizem qual componente é o maior (x, y, z, w) e fica de fora; os
@@ -120,7 +151,9 @@ pub fn pack_turn(q: [f32; 4]) -> Option<u32> {
     // q e -q são o mesmo giro: o que fica de fora é sempre positivo.
     let scale = q[big].signum() / len / ROOT_HALF;
     let rest = (0..4).filter(|i| *i != big);
-    Some(rest.fold(big as u32, |bits, i| bits << 10 | ((q[i] * scale).clamp(-1.0, 1.0) * HALF + HALF).round() as u32))
+    Some(rest.fold(big as u32, |bits, i| {
+        bits << 10 | ((q[i] * scale).clamp(-1.0, 1.0) * HALF + HALF).round() as u32
+    }))
 }
 
 /// O contrário de [`pack_turn`]. `None` = bits que ele nunca escreve, zero inclusive (campo que não veio).
@@ -145,12 +178,15 @@ pub fn unpack_turn(bits: u32) -> Option<[f32; 4]> {
 
 /// Cinco dedos, 5 bits cada, o polegar nos bits mais baixos. O que não for número vira dedo esticado.
 pub fn pack_fingers(fingers: [f32; 5]) -> u32 {
-    fingers.iter().rev().fold(0, |bits, f| bits << 5 | (f.clamp(0.0, 1.0) * FINGER_MAX as f32).round() as u32)
+    fingers.iter().rev().fold(0, |bits, f| {
+        bits << 5 | (f.clamp(0.0, 1.0) * FINGER_MAX as f32).round() as u32
+    })
 }
 
 /// O contrário de [`pack_fingers`]. `None` = bits a mais.
 pub fn unpack_fingers(bits: u32) -> Option<[f32; 5]> {
-    (bits >> 25 == 0).then(|| std::array::from_fn(|i| (bits >> (5 * i) & FINGER_MAX) as f32 / FINGER_MAX as f32))
+    (bits >> 25 == 0)
+        .then(|| std::array::from_fn(|i| (bits >> (5 * i) & FINGER_MAX) as f32 / FINGER_MAX as f32))
 }
 
 #[cfg(test)]
@@ -160,13 +196,32 @@ mod tests {
     const AHEAD: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
     fn body() -> Body {
-        let hand = |x: f32| Hand { limb: Limb { at: [x, 1.2, -0.4], turn: [0.5, -0.5, 0.5, 0.5] }, fingers: [0.0, 0.25, 0.5, 0.75, 1.0] };
-        Body { head: Limb { at: [0.0, 1.7, 0.0], turn: AHEAD }, left: Some(hand(-0.3)), right: Some(hand(0.3)) }
+        let hand = |x: f32| Hand {
+            limb: Limb {
+                at: [x, 1.2, -0.4],
+                turn: [0.5, -0.5, 0.5, 0.5],
+            },
+            fingers: [0.0, 0.25, 0.5, 0.75, 1.0],
+        };
+        Body {
+            head: Limb {
+                at: [0.0, 1.7, 0.0],
+                turn: AHEAD,
+            },
+            left: Some(hand(-0.3)),
+            right: Some(hand(0.3)),
+        }
     }
 
     fn degrees(a: [f32; 4], b: [f32; 4]) -> f32 {
         // Pela distância, não pelo cosseno, que em f32 não enxerga ângulos pequenos.
-        let side = |s: f32| a.iter().zip(b).map(|(a, b)| (a - s * b).powi(2)).sum::<f32>().sqrt();
+        let side = |s: f32| {
+            a.iter()
+                .zip(b)
+                .map(|(a, b)| (a - s * b).powi(2))
+                .sum::<f32>()
+                .sqrt()
+        };
         (4.0 * (side(1.0).min(side(-1.0)) / 2.0).asin()).to_degrees()
     }
 
@@ -175,9 +230,20 @@ mod tests {
         let back = Body::unpack(&body().pack().unwrap()).unwrap();
         assert_eq!(back.head.turn, AHEAD, "olhar para a frente é exato");
         let (sent, got) = (body().right.unwrap(), back.right.unwrap());
-        assert!(near(sent.limb.at, got.limb.at, 0.001) && degrees(sent.limb.turn, got.limb.turn) < 0.2);
-        assert!(sent.fingers.iter().zip(got.fingers).all(|(a, b)| (a - b).abs() < 0.02));
-        let blind = Body { left: None, right: None, ..body() };
+        assert!(
+            near(sent.limb.at, got.limb.at, 0.001) && degrees(sent.limb.turn, got.limb.turn) < 0.2
+        );
+        assert!(
+            sent.fingers
+                .iter()
+                .zip(got.fingers)
+                .all(|(a, b)| (a - b).abs() < 0.02)
+        );
+        let blind = Body {
+            left: None,
+            right: None,
+            ..body()
+        };
         assert_eq!(Body::unpack(&blind.pack().unwrap()).unwrap().left, None);
     }
 
@@ -222,15 +288,54 @@ mod tests {
     fn nonsense_from_the_network_is_refused() {
         let good = body().pack().unwrap();
         let hand = good.left.unwrap();
-        let with = |left: WireLimb| WireBody { left: Some(left), ..good };
+        let with = |left: WireLimb| WireBody {
+            left: Some(left),
+            ..good
+        };
         for (bad, why) in [
             (with(WireLimb { x: -1_600, ..hand }), "mão longe"),
-            (with(WireLimb { y: i32::MIN, ..hand }), "mão no fim do mundo"),
+            (
+                with(WireLimb {
+                    y: i32::MIN,
+                    ..hand
+                }),
+                "mão no fim do mundo",
+            ),
             (with(WireLimb { turn: 0, ..hand }), "sem giro"),
-            (with(WireLimb { turn: u32::MAX, ..hand }), "giro impossível"),
-            (with(WireLimb { fingers: 1 << 25, ..hand }), "dedos demais"),
-            (WireBody { head: WireLimb { y: 3_100, ..good.head }, ..good }, "cabeça longe"),
-            (WireBody { head: WireLimb { fingers: 1, ..good.head }, ..good }, "cabeça com dedos"),
+            (
+                with(WireLimb {
+                    turn: u32::MAX,
+                    ..hand
+                }),
+                "giro impossível",
+            ),
+            (
+                with(WireLimb {
+                    fingers: 1 << 25,
+                    ..hand
+                }),
+                "dedos demais",
+            ),
+            (
+                WireBody {
+                    head: WireLimb {
+                        y: 3_100,
+                        ..good.head
+                    },
+                    ..good
+                },
+                "cabeça longe",
+            ),
+            (
+                WireBody {
+                    head: WireLimb {
+                        fingers: 1,
+                        ..good.head
+                    },
+                    ..good
+                },
+                "cabeça com dedos",
+            ),
             (WireBody::default(), "vazio"),
         ] {
             assert!(Body::unpack(&bad).is_none(), "{why}");

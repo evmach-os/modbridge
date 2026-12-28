@@ -15,8 +15,15 @@ pub const CAPABILITY: &str = "vr.rules";
 /// A capacidade, com o que o jogo sabe fazer: as ações, e os gestos padrão com a ação de cada um.
 pub fn capability(actions: &[&str], gestures: &[(&str, &str)]) -> Capability {
     let value = |kind| Value { kind: Some(kind) };
-    let list = ValueList { values: actions.iter().map(|a| string_value(a)).collect() };
-    let map = ValueMap { fields: gestures.iter().map(|(g, a)| ((*g).to_string(), string_value(a))).collect() };
+    let list = ValueList {
+        values: actions.iter().map(|a| string_value(a)).collect(),
+    };
+    let map = ValueMap {
+        fields: gestures
+            .iter()
+            .map(|(g, a)| ((*g).to_string(), string_value(a)))
+            .collect(),
+    };
     Capability {
         name: CAPABILITY.into(),
         version: 1,
@@ -35,7 +42,12 @@ pub fn build(capability: &Capability, table_: &VrRulesTable) -> Result<Rules, St
 /// O evento `vr.rule` de uma regra cuja ação é do projeto. Mande com `Link::emit_event`.
 pub fn event(rules: &Rules, fired: Fired, frame: &VrFrame, player_id: &str) -> Event {
     let rule = rules.rule(fired.rule);
-    let owner = Value { kind: Some(value::Kind::IntValue(rule.owner.into())) };
-    let data = HashMap::from([("rule".to_string(), string_value(&rule.name)), ("owner".to_string(), owner)]);
+    let owner = Value {
+        kind: Some(value::Kind::IntValue(rule.owner.into())),
+    };
+    let data = HashMap::from([
+        ("rule".to_string(), string_value(&rule.name)),
+        ("owner".to_string(), owner),
+    ]);
     hand_event(EVENT, data, fired.hand, frame, player_id)
 }

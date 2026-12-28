@@ -164,9 +164,15 @@ mod tests {
         let map: PendingMap<u32> = PendingMap::new();
         let (_a, mut ra) = map.register(1);
         let (_b, mut rb) = map.register(2);
-        assert_eq!(map.fail_link(1, || CoreError::Unavailable("caiu".into())), 1);
+        assert_eq!(
+            map.fail_link(1, || CoreError::Unavailable("caiu".into())),
+            1
+        );
         assert!(matches!(ra.try_recv(), Ok(Err(CoreError::Unavailable(_)))));
-        assert!(rb.try_recv().is_err(), "o pedido do link 2 continua pendente");
+        assert!(
+            rb.try_recv().is_err(),
+            "o pedido do link 2 continua pendente"
+        );
         assert_eq!(map.len(), 1);
     }
 

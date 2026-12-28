@@ -79,11 +79,17 @@ async fn screen_capture_on_demand() {
     .await
     .expect("start");
     let a = m
-        .capture_frame(CaptureFrameRequest { timeout_ms: 3000, ..Default::default() })
+        .capture_frame(CaptureFrameRequest {
+            timeout_ms: 3000,
+            ..Default::default()
+        })
         .await
         .expect("primeiro quadro");
     let b = m
-        .capture_frame(CaptureFrameRequest { timeout_ms: 3000, ..Default::default() })
+        .capture_frame(CaptureFrameRequest {
+            timeout_ms: 3000,
+            ..Default::default()
+        })
         .await
         .expect("segundo quadro");
     println!("{a:?} {b:?}");

@@ -309,8 +309,14 @@ mod tests {
         let front = ring.video.front().unwrap();
         assert!(front.keyframe);
         let buffered = ring.buffered_hns();
-        assert!(buffered >= 5 * HNS_PER_SEC, "cobre pelo menos 5 s: {buffered}");
-        assert!(buffered < 6 * HNS_PER_SEC, "descarta GOPs inteiros: {buffered}");
+        assert!(
+            buffered >= 5 * HNS_PER_SEC,
+            "cobre pelo menos 5 s: {buffered}"
+        );
+        assert!(
+            buffered < 6 * HNS_PER_SEC,
+            "descarta GOPs inteiros: {buffered}"
+        );
         assert_eq!(ring.bytes(), ring.video_len() * 100);
     }
 
@@ -338,7 +344,11 @@ mod tests {
         assert_eq!(sel.end, 100 * FRAME);
         assert_eq!(sel.video.len(), 30);
         assert!(sel.video[0].keyframe);
-        assert!(sel.audio.iter().all(|a| a.time >= sel.start && a.time < sel.end));
+        assert!(
+            sel.audio
+                .iter()
+                .all(|a| a.time >= sel.start && a.time < sel.end)
+        );
         assert!(!sel.audio.is_empty());
         assert_eq!(sel.duration_hns(), 3 * HNS_PER_SEC);
 

@@ -16,13 +16,13 @@ use mb_vr::hands::{HANDS, RUMBLE, WORLD, WorldView};
 use mb_vr::math::Vec3;
 use mb_vr::{Hand, HandInput};
 
-use crate::finger::{Act, Finger};
-use crate::glass::{Sample, sample};
 use crate::ink::{Classes, Places, Tree, Walk, object, weak};
-use crate::meter::Meter;
 use crate::pick::Picker;
 use crate::press::{animate, press};
-use crate::tip::{jumped, tip};
+use mb_vr_hands::touch::finger::{Act, Finger};
+use mb_vr_hands::touch::glass::{Sample, sample};
+use mb_vr_hands::touch::meter::Meter;
+use mb_vr_hands::touch::tip::{jumped, tip};
 
 /// De quanto em quanto tempo procurar telas em volta, e quando os botões de uma tela são relidos.
 const LIST_EVERY: Duration = Duration::from_millis(500);
