@@ -411,7 +411,7 @@ máquina), faça isso só em rede confiável.
 
 ## 15. Jogos sem shim: input e captura
 
-Baldur's Gate 3 e The Witcher 3 ainda não têm shim (fases 9 e 10), e o Cyberpunk 2077 sem a DLL fica igual: o bridge não
+Baldur's Gate 3 e The Witcher 3 ainda não têm shim (fases 9 e 10), e o Cyberpunk 2077 e o Dark Souls III sem a DLL ficam iguais: o bridge não
 cria sessão para eles e as capacidades de jogo (`player.*`, `npc.*`, `world.*`...) não existem. Mas
 o input virtual e a captura do bridge atuam no **sistema operacional** e já funcionam em qualquer
 janela:
