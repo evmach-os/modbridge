@@ -15,6 +15,7 @@ public static class GameInstallers
         new ComingSoonInstaller("bg3", "Baldur's Gate 3", 9),
         new ComingSoonInstaller("witcher3", "The Witcher 3", 10),
         new CyberpunkInstaller(),
+        new DarkSouls3Installer(),
     ];
 
     /// <summary>Instalador de um jogo pelo id (sem diferenciar maiúsculas), ou nulo.</summary>
@@ -49,6 +50,12 @@ public static class GameInstallers
         {
             return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "cyberpunk"), Path.Combine("games", "cyberpunk", "dist"),
                 dir => CyberpunkInstaller.Plan(dir).Count > 0);
+        }
+
+        if (string.Equals(gameId, DarkSouls3Installer.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "darksouls3"), Path.Combine("games", "darksouls3", "dist"),
+                dir => DarkSouls3Installer.Plan(dir).Count > 0);
         }
 
         var bundled = PickModFile(Path.Combine(baseDirectory, "mods", gameId), gameId);

@@ -47,6 +47,14 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         CapabilityNames.VrRules,
     ];
 
+    // As que a DLL declara (bridge/adapters/darksouls3).
+    private static readonly string[] s_darkSouls3 =
+    [
+        CapabilityNames.PlayerQuery, CapabilityNames.PlayerInventory, CapabilityNames.PlayerMovement, CapabilityNames.PlayerJump,
+        CapabilityNames.PlayerAttack, CapabilityNames.PlayerUseItem, CapabilityNames.PlayerTeleport, CapabilityNames.NpcQuery,
+        CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
+    ];
+
     private static readonly string[] s_vrchat =
     [
         CapabilityNames.PlayerQuery, CapabilityNames.PlayerMovement, CapabilityNames.PlayerLook, CapabilityNames.PlayerJump,
@@ -130,6 +138,7 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         Fixed("bg3", "Baldur's Gate 3", []),
         Fixed("witcher3", "The Witcher 3", []),
         Fixed("cyberpunk", "Cyberpunk 2077", s_cyberpunk),
+        Fixed("darksouls3", "Dark Souls III", s_darkSouls3),
     }.ToDictionary(g => g.Game, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>O jogo conhece esta capacidade? As do bridge (teclado, tela, clipes) não dependem do jogo.</summary>

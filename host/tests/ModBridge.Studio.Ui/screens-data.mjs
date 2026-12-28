@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const LANGUAGE = { lua: 'lua', typescript: 'typescript' };
-const GROUPS = { geral: 'Geral', minecraft: 'Minecraft', skyrim: 'Skyrim', vrchat: 'VRChat', cyberpunk: 'Cyberpunk 2077', midia: 'Mídia', ia: 'IA local' };
+const GROUPS = { geral: 'Geral', minecraft: 'Minecraft', skyrim: 'Skyrim', vrchat: 'VRChat', cyberpunk: 'Cyberpunk 2077', darksouls3: 'Dark Souls III', midia: 'Mídia', ia: 'IA local' };
 const readManifest = (folder) => JSON.parse(fs.readFileSync(path.join(folder, 'modbridge.project.json'), 'utf8').replace(/^\uFEFF/, ''));
 
 /** Um cartão por exemplo, com as linguagens juntas (a regra de verdade é a do ExampleCatalog.cs, que tem o teste dela). */
@@ -94,6 +94,8 @@ export function studioData({ host, mode, theme }) {
       { gameId: 'minecraft', displayName: 'Minecraft', status: games[1], install: { state: 'outdated', installedVersion: '0.7.0', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'a', displayName: 'Fabric 26.4.1', modsDirectory: 'C:\\Users\\Jogador\\AppData\\Roaming\\.minecraft\\mods', gameVersion: '26.4.1', loaderVersion: '0.18', installedModFile: 'x', installedModVersion: '0.7.0' }] } },
       { gameId: 'skyrim', displayName: 'Skyrim Special Edition', status: games[2], install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 's', displayName: 'Skyrim SE', modsDirectory: `${steam}Skyrim Special Edition\\Data`, gameVersion: '1.7.104' }] },
         skyrim: { gameDirectory: `${steam}Skyrim Special Edition`, skse: 'missing', gameVersion: '1.7.104', gameSupported: true, supportedGameVersion: '1.7.104', supportedSkseVersion: '2.3.0', canLaunch: false, alwaysActive: false, skseArchives: [], skseArchiveName: 'skse64.7z' } },
+      { gameId: 'darksouls3', displayName: 'Dark Souls III', status: null, install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Dark Souls III 1.15.2.0', modsDirectory: `${steam}DARK SOULS III\\Game` }] },
+        darkSouls3: { gameDirectory: `${steam}DARK SOULS III`, chosen: false, gameVersion: '1.15.2.0', gameSupported: true, supportedGameVersion: '1.15.2', files: 'none', foreign: [], running: false, lastStart: null, missingNvidia: ['nvngx_dlssg.dll'], conflicts: [], offlineNotice: 'Com o mod instalado, o Dark Souls III joga só offline.', monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', fill: false } } },
       { gameId: 'vrchat', displayName: 'VRChat', status: null, install: { state: 'notRequired', message: 'Ative o OSC no Menu de Ação, Opções, OSC.', targets: [] } },
       { gameId: 'bg3', displayName: "Baldur's Gate 3", status: null, install: { state: 'notSupportedYet', targets: [] } }] },
     'gamepad/status': { bridgeReachable: true, gamepad: false, keyboard: true, mouse: true, reason: 'O driver ViGEmBus não está instalado.', cliAvailable: true },

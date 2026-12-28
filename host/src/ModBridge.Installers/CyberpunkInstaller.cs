@@ -3,22 +3,6 @@ using System.Text;
 
 namespace ModBridge.Installers;
 
-/// <summary>Situação dos arquivos do ModBridge na pasta do jogo.</summary>
-public enum CyberpunkFilesState
-{
-    /// <summary>Nada nosso.</summary>
-    None,
-
-    /// <summary>Tudo no lugar e igual ao do pacote.</summary>
-    Complete,
-
-    /// <summary>Tudo no lugar, mas de outra versão do ModBridge.</summary>
-    Outdated,
-
-    /// <summary>Falta arquivo, ou a instalação parou no meio.</summary>
-    Incomplete,
-}
-
 /// <summary>Tudo o que o instalador do Cyberpunk achou (o <see cref="GameInstallStatus"/> é um resumo disto).</summary>
 /// <param name="GameDirectory">Pasta do jogo, ou nulo.</param>
 /// <param name="Chosen">A pasta foi escolhida à mão.</param>
@@ -43,7 +27,7 @@ public sealed record CyberpunkDetection(
     string? GameFileVersion,
     string? GameVersion,
     string? Store,
-    CyberpunkFilesState Files,
+    ModFilesState Files,
     IReadOnlyList<string> Foreign,
     string? InstalledVersion,
     bool GameUpdated,
@@ -101,7 +85,7 @@ public sealed class CyberpunkInstallerOptions
 /// Cyberpunk 2077: acha o jogo em qualquer biblioteca da Steam ou na pasta escolhida, confere a
 /// versão do executável e põe, atualiza, conserta ou tira de <c>bin\x64</c> a proxy (<see cref="ProxyDll"/>) e a DLL do ModBridge
 /// (<see cref="PayloadDll"/>). Com o jogo aberto, recusa. Arquivo que não é nosso nunca é trocado nem apagado
-/// (<see cref="CyberpunkManifest"/>). A escolha entre VR e monitor fica fora da pasta do jogo e não exige reinstalar.
+/// (<see cref="DllManifest"/>). A escolha entre VR e monitor fica fora da pasta do jogo e não exige reinstalar.
 /// </summary>
 public sealed class CyberpunkInstaller : IGameModInstaller
 {
@@ -140,7 +124,6 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
     private const string SteamInstallDir = "Cyberpunk 2077";
     private const string Bin = @"bin\x64";
-    private static readonly string[] s_required = [PayloadDll, ProxyDll];
 
     private readonly CyberpunkInstallerOptions _options;
     private readonly Lock _writing = new();
@@ -201,29 +184,28 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         var openXr = OpenXrRuntimes.Describe(_options.OpenXrManifestReader is { } read ? read() : OpenXrRuntimes.ActiveManifest());
         if (game is null)
         {
-            return new CyberpunkDetection(null, false, null, null, null, CyberpunkFilesState.None, [], null, false, vr, VrConfigFile, openXr, [],
+            return new CyberpunkDetection(null, false, null, null, null, ModFilesState.None, [], null, false, vr, VrConfigFile, openXr, [],
                 false, null, false, payload);
         }
 
         var bin = Path.Combine(game, Bin);
         var fileVersion = ReadVersion(Path.Combine(bin, GameExecutable));
-        var manifest = CyberpunkManifest.Load(bin);
-        var bundled = payload is null ? [] : Plan(payload).ToDictionary(p => p.Name, p => SkyrimFileOps.Sha256(p.Source), StringComparer.OrdinalIgnoreCase);
-        var (state, foreign) = Examine(bin, manifest, bundled);
-        if (state == CyberpunkFilesState.Complete && payload is not null && CyberpunkPeople.Stale(payload, game, fileVersion))
+        var manifest = DllManifest.Load(bin);
+        var (state, foreign) = Package.Examine(bin, manifest, payload);
+        if (state == ModFilesState.Complete && payload is not null && CyberpunkPeople.Stale(payload, game, fileVersion))
         {
-            state = CyberpunkFilesState.Outdated;
+            state = ModFilesState.Outdated;
         }
 
         var started = GameStartedAt(game);
-        var last = state == CyberpunkFilesState.None ? null : CyberpunkLogs.LastStart(ProxyLogFiles(game), GameLogFile);
+        var last = state == ModFilesState.None ? null : CyberpunkLogs.LastStart(ProxyLogFiles(game), GameLogFile);
         if (last is not null && manifest is not null && last.At.ToUniversalTime() < manifest.InstalledAt)
         {
             last = null; // de antes desta instalação: não diz nada sobre ela
         }
 
         // Aberto há mais de 20 s sem uma linha da proxy: ela não entrou.
-        var notLoaded = state != CyberpunkFilesState.None && started is { } s && s != DateTime.MinValue
+        var notLoaded = state != ModFilesState.None && started is { } s && s != DateTime.MinValue
                         && DateTime.Now - s > TimeSpan.FromSeconds(20) && (last is null || last.At < s.AddSeconds(-2));
         return new CyberpunkDetection(
             game,
@@ -233,8 +215,8 @@ public sealed class CyberpunkInstaller : IGameModInstaller
             OtherStore(game),
             state,
             foreign,
-            state == CyberpunkFilesState.None ? null : manifest?.Version,
-            state != CyberpunkFilesState.None && manifest?.GameVersion is { } before && fileVersion is not null && before != fileVersion,
+            state == ModFilesState.None ? null : manifest?.Version,
+            state != ModFilesState.None && manifest?.GameVersion is { } before && fileVersion is not null && before != fileVersion,
             vr,
             VrConfigFile,
             openXr,
@@ -248,50 +230,6 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         };
     }
 
-    private static (CyberpunkFilesState State, List<string> Foreign) Examine(
-        string bin, CyberpunkManifest? manifest, IReadOnlyDictionary<string, string> bundled)
-    {
-        var foreign = new List<string>();
-        int ours = 0, missing = 0, different = 0;
-        var names = s_required.Union(bundled.Keys, StringComparer.OrdinalIgnoreCase)
-            .Union(manifest?.Files.Select(f => f.Name) ?? [], StringComparer.OrdinalIgnoreCase);
-        foreach (var name in names)
-        {
-            var path = Path.Combine(bin, name);
-            if (!File.Exists(path))
-            {
-                // DLL que só o pacote novo tem: falta de verdade, mas é atualização, não conserto.
-                if (manifest?.Find(name) is null && !s_required.Contains(name, StringComparer.OrdinalIgnoreCase))
-                {
-                    different++;
-                }
-                else
-                {
-                    missing++;
-                }
-
-                continue;
-            }
-
-            var hash = SkyrimFileOps.Sha256(path);
-            var same = bundled.TryGetValue(name, out var wanted) && string.Equals(wanted, hash, StringComparison.OrdinalIgnoreCase);
-            if (!same && manifest?.Find(name)?.Owns(hash) != true)
-            {
-                foreign.Add(name);
-                continue;
-            }
-
-            ours++;
-            different += bundled.Count > 0 && !same ? 1 : 0;
-        }
-
-        var state = manifest is null && ours == 0 ? CyberpunkFilesState.None
-            : missing > 0 || foreign.Count > 0 || manifest?.Pending == true ? CyberpunkFilesState.Incomplete
-            : different > 0 ? CyberpunkFilesState.Outdated
-            : CyberpunkFilesState.Complete;
-        return (state, foreign);
-    }
-
     private GameInstallStatus ToStatus(CyberpunkDetection d)
     {
         if (d.GameDirectory is not { } game)
@@ -302,11 +240,11 @@ public sealed class CyberpunkInstaller : IGameModInstaller
                 [],
                 null)
             {
-                BundledVersion = d.BundledPayload is null ? null : OwnVersion,
+                BundledVersion = d.BundledPayload is null ? null : DllPackage.OwnVersion,
             };
         }
 
-        var installed = d.Files != CyberpunkFilesState.None;
+        var installed = d.Files != ModFilesState.None;
         var target = new GameInstallTarget(TargetId, $"Cyberpunk 2077 {d.GameVersion ?? d.GameFileVersion}".TrimEnd(), Path.Combine(game, Bin), null)
         {
             InstalledModFile = installed ? Path.Combine(game, Bin, PayloadDll) : null,
@@ -324,17 +262,17 @@ public sealed class CyberpunkInstaller : IGameModInstaller
             { Foreign.Count: > 0 } => (installed ? InstallState.Outdated : InstallState.GameFound,
                 $"Já existe {string.Join(" e ", d.Foreign)} em {Bin}, e não é o do ModBridge. Não mexemos no que não é nosso: "
                 + "remova o mod que usa esse arquivo (ou renomeie-o) e tente de novo."),
-            { Files: CyberpunkFilesState.None } => (InstallState.GameFound, "Jogo encontrado. O ModBridge não está instalado."),
-            { Files: CyberpunkFilesState.Incomplete } => (InstallState.Outdated,
+            { Files: ModFilesState.None } => (InstallState.GameFound, "Jogo encontrado. O ModBridge não está instalado."),
+            { Files: ModFilesState.Incomplete } => (InstallState.Outdated,
                 "A instalação está incompleta: parou no meio, ou o antivírus tirou um arquivo. Repare para corrigir."),
-            { Files: CyberpunkFilesState.Outdated } => (InstallState.Outdated, "Há uma versão diferente do mod neste ModBridge. Atualize."),
+            { Files: ModFilesState.Outdated } => (InstallState.Outdated, "Há uma versão diferente do mod neste ModBridge. Atualize."),
             _ => (InstallState.Installed, $"Instalado, em modo {(d.VrEnabled == true ? "VR" : "monitor")}."),
         };
         return new GameInstallStatus(state, message, installed || (d.GameSupported && d.Foreign.Count == 0) ? [target] : [], null)
         {
             InstalledVersion = installed ? d.InstalledVersion : null,
             InstalledPath = target.InstalledModFile,
-            BundledVersion = d.BundledPayload is null ? null : OwnVersion,
+            BundledVersion = d.BundledPayload is null ? null : DllPackage.OwnVersion,
             Notes = Notes(d),
         };
     }
@@ -342,7 +280,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     private static List<GameNote> Notes(CyberpunkDetection d)
     {
         var notes = new List<GameNote>();
-        if (d.Files != CyberpunkFilesState.None)
+        if (d.Files != ModFilesState.None)
         {
             if (d.VrEnabled == true)
             {
@@ -360,7 +298,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
             }
         }
 
-        notes.AddRange(d.Conflicts.Select(c => new GameNote("mod:" + c.Id, $"Cyberpunk: {c.Name}", c.Text, d.Files != CyberpunkFilesState.None)));
+        notes.AddRange(d.Conflicts.Select(c => new GameNote("mod:" + c.Id, $"Cyberpunk: {c.Name}", c.Text, d.Files != ModFilesState.None)));
         return notes;
     }
 
@@ -415,36 +353,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
         lock (_writing)
         {
-            try
-            {
-                return action(game);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // O Windows também responde "acesso negado" quando o arquivo só está em uso.
-                return Fail($"Não foi possível {what}: " + (CanWrite(Path.Combine(game, Bin))
-                    ? "outro programa está usando os arquivos. Feche o jogo e a Steam e tente de novo."
-                    : $"o Windows não deixou gravar em {Path.Combine(game, Bin)}. "
-                      + "Confira se o antivírus bloqueou ou abra o ModBridge como administrador só para isto."));
-            }
-            catch (IOException ex)
-            {
-                return Fail($"Não foi possível {what}: {ex.Message} Feche o jogo e a Steam e tente de novo.");
-            }
-        }
-    }
-
-    private static bool CanWrite(string directory)
-    {
-        try
-        {
-            using var probe = new FileStream(
-                Path.Combine(directory, Guid.NewGuid().ToString("N") + CyberpunkManifest.TempSuffix), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
+            return DllPackage.Guarded(Path.Combine(game, Bin), what, () => action(game));
         }
     }
 
@@ -456,75 +365,17 @@ public sealed class CyberpunkInstaller : IGameModInstaller
             return Fail(ToStatus(d).Message);
         }
 
-        var plan = Directory.Exists(payload) ? Plan(payload) : [];
-        if (plan.Count == 0)
-        {
-            return Fail($"Faltam {PayloadDll} e {ProxyDll} em {payload}.");
-        }
-
         var bin = Path.Combine(game, Bin);
-        var before = CyberpunkManifest.Load(bin);
-        var next = new CyberpunkManifest { Version = OwnVersion, InstalledAt = DateTime.UtcNow, GameVersion = d.GameFileVersion, Pending = true };
-        foreach (var (source, name) in plan)
+        if (Package.Install(bin, payload, d.GameFileVersion, ct) is { } why)
         {
-            var old = before?.Find(name);
-            var entry = new CyberpunkManifest.Entry { Name = name, Sha256 = CyberpunkManifest.Hash(source) };
-            var path = Path.Combine(bin, name);
-            if (File.Exists(path) && CyberpunkManifest.Hash(path) is var now && !entry.Owns(now) && old?.Owns(now) != true)
-            {
-                return Fail($"Já existe {name} em {bin}, e não é o do ModBridge. Nada foi copiado: remova o mod que usa esse arquivo e tente de novo.");
-            }
-
-            entry.Older = old is null ? [] : [old.Sha256, .. old.Older];
-            next.Files.Add(entry);
+            return Fail(why);
         }
 
-        // Nossos que não vêm mais no pacote: continuam anotados até sair.
-        var gone = before?.Files.Where(f => next.Find(f.Name) is null).ToList() ?? [];
-        next.Files.AddRange(gone);
-
-        ct.ThrowIfCancellationRequested();
-        next.Save(bin);
-        foreach (var (source, name) in plan)
-        {
-            var temp = Path.Combine(bin, name + CyberpunkManifest.TempSuffix);
-            Clear(temp);
-            File.Copy(source, temp, overwrite: true);
-            File.SetAttributes(temp, FileAttributes.Normal);
-            if (!next.Find(name)!.Owns(CyberpunkManifest.Hash(temp)))
-            {
-                throw new IOException($"{name} mudou durante a cópia.");
-            }
-        }
-
-        // Todas copiadas e conferidas: agora só troca. A proxy é a última, porque sem ela o jogo ignora as outras.
-        foreach (var (_, name) in plan)
-        {
-            var path = Path.Combine(bin, name);
-            Clear(path);
-            (_options.FileMover ?? ((from, to) => File.Move(from, to, overwrite: true)))(path + CyberpunkManifest.TempSuffix, path);
-        }
-
-        foreach (var file in gone)
-        {
-            RemoveOurs(bin, file);
-            next.Files.Remove(file);
-        }
-
-        foreach (var file in next.Files)
-        {
-            file.Older = [];
-        }
-
-        next.Pending = false;
-        next.InstalledAt = DateTime.UtcNow;
-        next.Save(bin);
-        File.Delete(Path.Combine(bin, CyberpunkManifest.DevFileName));
         var people = CyberpunkPeople.Install(payload, game, d.GameFileVersion, _options.PeopleBuilder);
         var verb = d.Files switch
         {
-            CyberpunkFilesState.None => "instalado",
-            CyberpunkFilesState.Incomplete => "consertado",
+            ModFilesState.None => "instalado",
+            ModFilesState.Incomplete => "consertado",
             _ => "atualizado",
         };
         return new InstallResult(true, $"ModBridge {verb} no Cyberpunk, em modo {(d.VrEnabled == true ? "VR" : "monitor")}."
@@ -534,72 +385,9 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     private InstallResult Uninstall(string game)
     {
         var bin = Path.Combine(game, Bin);
-        var manifest = CyberpunkManifest.Load(bin) ?? new CyberpunkManifest();
-
-        // Copiadas à mão, sem manifesto: só as idênticas às do pacote.
-        foreach (var (source, name) in Payload() is { } payload ? Plan(payload) : [])
-        {
-            if (manifest.Find(name) is null)
-            {
-                manifest.Files.Add(new CyberpunkManifest.Entry { Name = name, Sha256 = CyberpunkManifest.Hash(source) });
-            }
-        }
-
-        var kept = new List<string>();
-        foreach (var file in manifest.Files.OrderBy(f => string.Equals(f.Name, ProxyDll, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ToList())
-        {
-            Clear(Path.Combine(bin, file.Name + CyberpunkManifest.TempSuffix), delete: true);
-            if (!RemoveOurs(bin, file))
-            {
-                kept.Add(file.Name);
-            }
-        }
-
-        CyberpunkPeople.Remove(game);
-
-        // Por último: se algo acima falhar, o manifesto continua dizendo o que falta tirar.
-        File.Delete(Path.Combine(bin, CyberpunkManifest.FileName + CyberpunkManifest.TempSuffix));
-        File.Delete(Path.Combine(bin, CyberpunkManifest.FileName));
-        File.Delete(Path.Combine(bin, CyberpunkManifest.DevFileName));
+        var kept = Package.Uninstall(bin, Payload(), () => CyberpunkPeople.Remove(game));
         return new InstallResult(true, "ModBridge removido do Cyberpunk."
             + (kept.Count > 0 ? $" {string.Join(" e ", kept)} ficou, porque não é o que instalamos." : string.Empty), null);
-    }
-
-    /// <summary>Apaga o arquivo se o conteúdo for nosso. Falso = é de outro e ficou.</summary>
-    private static bool RemoveOurs(string bin, CyberpunkManifest.Entry file)
-    {
-        var path = Path.Combine(bin, file.Name);
-        if (!File.Exists(path))
-        {
-            return true;
-        }
-
-        if (!file.Owns(CyberpunkManifest.Hash(path)))
-        {
-            return false;
-        }
-
-        Clear(path, delete: true);
-        return true;
-    }
-
-    /// <summary>Tira o "somente leitura" de um arquivo nosso e, se pedido, o apaga.</summary>
-    private static void Clear(string path, bool delete = false)
-    {
-        if (!File.Exists(path))
-        {
-            return;
-        }
-
-        if (File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
-        {
-            File.SetAttributes(path, FileAttributes.Normal);
-        }
-
-        if (delete)
-        {
-            File.Delete(path);
-        }
     }
 
     private static InstallResult Fail(string message) => new(false, message, null);
@@ -624,7 +412,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency), ct);
 
     /// <summary>O que vale com o jogo no monitor.</summary>
-    public CyberpunkMonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(VrConfigFile);
+    public MonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(VrConfigFile);
 
     /// <summary>Muda o que vale no monitor; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
     public Task<InstallResult> SetMonitorPlayAsync(string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, CancellationToken ct = default) =>
@@ -764,18 +552,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         }
 
         var steam = _options.SteamDirectoryLocator is { } locate ? locate() : VRChatInstaller.FindSteamDirectory();
-        if (steam is null || !Directory.Exists(steam))
-        {
-            return (null, false);
-        }
-
-        // Primeiro a biblioteca em que a Steam diz que o jogo está; em outra pode ter sobrado uma pasta antiga.
-        return (VRChatInstaller.ListSteamLibraries(steam)
-            .Select(library => Path.Combine(library, "steamapps"))
-            .Select(apps => (Apps: apps, Dir: SkyrimInstaller.ReadInstallDir(Path.Combine(apps, $"appmanifest_{SteamAppId}.acf"))))
-            .OrderBy(l => l.Dir is null)
-            .Select(l => Path.Combine(l.Apps, "common", l.Dir ?? SteamInstallDir))
-            .FirstOrDefault(IsGame), false);
+        return (SteamGame.Find(steam, SteamAppId, SteamInstallDir, IsGame), false);
     }
 
     private static string? FindIn(string directory) =>
@@ -807,52 +584,11 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         return payload is not null && Plan(payload).Count > 0 ? payload : null;
     }
 
-    /// <summary>As DLLs do pacote (<c>&lt;pasta&gt;\bin\x64\*.dll</c>), com a proxy por último. Vazio se faltar uma das duas nossas.</summary>
-    internal static IReadOnlyList<(string Source, string Name)> Plan(string payload)
-    {
-        var bin = Path.Combine(payload, Bin);
-        if (!s_required.All(n => File.Exists(Path.Combine(bin, n))))
-        {
-            return [];
-        }
+    /// <summary>As DLLs do pacote (<c>&lt;pasta&gt;\bin\x64\*.dll</c>). Vazio se faltar uma das duas nossas.</summary>
+    internal static IReadOnlyList<(string Source, string Name)> Plan(string payload) => new DllPackage(ProxyDll, PayloadDll, Bin, null).Plan(payload);
 
-        return [.. Directory.EnumerateFiles(bin, "*.dll").Select(f => (Source: f, Name: Path.GetFileName(f)))
-            .OrderBy(f => string.Equals(f.Name, ProxyDll, StringComparison.OrdinalIgnoreCase)).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)];
-    }
+    private DllPackage Package => new(ProxyDll, PayloadDll, Bin, _options.FileMover);
 
-    /// <summary>As DLLs não têm versão própria: vale a do ModBridge que as trouxe.</summary>
-    private static string OwnVersion => typeof(CyberpunkInstaller).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-
-    private DateTime? GameStartedAt(string game)
-    {
-        if (_options.GameStartedAt is { } custom)
-        {
-            return custom(game);
-        }
-
-        DateTime? started = null;
-        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(GameExecutable)))
-        {
-            using (process)
-            {
-                try
-                {
-                    // Outra instalação aberta não segura os arquivos desta.
-                    if (process.MainModule?.FileName is not { } file || IsUnder(file, game))
-                    {
-                        started = process.StartTime;
-                    }
-                }
-                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-                {
-                    started ??= DateTime.MinValue; // sem acesso ao processo: na dúvida, está aberto
-                }
-            }
-        }
-
-        return started;
-    }
-
-    private static bool IsUnder(string file, string directory) =>
-        file.StartsWith(Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    private DateTime? GameStartedAt(string game) =>
+        _options.GameStartedAt is { } custom ? custom(game) : SteamGame.StartedAt(GameExecutable, game);
 }

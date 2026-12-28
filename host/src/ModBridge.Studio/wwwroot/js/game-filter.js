@@ -8,9 +8,9 @@ export const ALL = 'todos';
 export const GENERIC = 'generico';
 const STORAGE_KEY = 'mb.galleryGame';
 
-const GAMES = { minecraft: 'Minecraft', skyrim: 'Skyrim', cyberpunk: 'Cyberpunk 2077', vrchat: 'VRChat', bg3: "Baldur's Gate 3", witcher3: 'The Witcher 3' };
+const GAMES = { minecraft: 'Minecraft', skyrim: 'Skyrim', cyberpunk: 'Cyberpunk 2077', darksouls3: 'Dark Souls III', vrchat: 'VRChat', bg3: "Baldur's Gate 3", witcher3: 'The Witcher 3' };
 /** Jogos sempre oferecidos; os outros aparecem quando algum item os cita. */
-const ALWAYS = ['minecraft', 'skyrim', 'cyberpunk', 'vrchat'];
+const ALWAYS = ['minecraft', 'skyrim', 'cyberpunk', 'darksouls3', 'vrchat'];
 
 const norm = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 

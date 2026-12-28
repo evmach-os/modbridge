@@ -26,8 +26,17 @@ function blocks() {
   return `<rect x="690" y="26" width="46" height="46" fill="#fff2b8"/>${ground}<path d="M180 60h70v36h-18v20h-34V96h-18z" fill="#3f7d38"/><rect x="207" y="104" width="16" height="20" fill="#5c4027"/>`;
 }
 
+function keep() {
+  const tower = (x, y, w, color) => `<path d="M${x} 190V${y}l${w / 2}-${w}l${w / 2} ${w}V190z" fill="${color}"/>`;
+  const far = [[60, 96, 26], [120, 78, 30], [700, 84, 28], [770, 60, 34], [840, 92, 24]].map(([x, y, w]) => tower(x, y, w, '#6b4a38')).join('');
+  const near = [[300, 92, 34], [350, 66, 44], [410, 100, 30]].map(([x, y, w]) => tower(x, y, w, '#2a211f')).join('');
+  return `<circle cx="560" cy="74" r="34" fill="#ffcf86"/><circle cx="560" cy="74" r="27" fill="#1d1614"/>${far}<path d="M0 190v-38l180-20 160 22 210-26 170 24 180-18v56z" fill="#3b2c27"/>${near}`
+    + '<path d="M0 190v-16l900-8v24z" fill="#171211"/><path d="M612 176l12-44 4 1-9 44z" fill="#c9c2b8"/><path d="M600 178c-4-14 10-16 8-32 12 8 20 18 14 32z" fill="#ff9b3d"/>';
+}
+
 const ART = {
   cyberpunk: () => frame('cp', '#14304f', '#d8745a', city()),
+  darksouls3: () => frame('ds', '#2b2523', '#a4683f', keep()),
   minecraft: () => frame('mc', '#6fb4ea', '#cfe9fb', blocks()),
   skyrim: () => frame('sk', '#7f97b0', '#dfe7ee', '<path d="M0 190L150 60l80 60L380 20l130 110 90-60 300 120z" fill="#8fa3b8"/><path d="M380 20l46 39-28 6-22 18-26-22-14 4z" fill="#f3f7fb"/><path d="M0 190l210-62 190 40 230-54 270 60v16z" fill="#46586a"/>'),
   vrchat: () => frame('vc', '#1b4d6b', '#69c0c9', '<circle cx="640" cy="104" r="58" fill="#eef8fa"/><path d="M604 158l-14 30 44-20z" fill="#eef8fa"/><circle cx="618" cy="104" r="7" fill="#1b4d6b"/><circle cx="640" cy="104" r="7" fill="#1b4d6b"/><circle cx="662" cy="104" r="7" fill="#1b4d6b"/>'),

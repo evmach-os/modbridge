@@ -186,7 +186,7 @@ sequenceDiagram
 | `Hello` | Tipo | Significado |
 | --- | --- | --- |
 | `protocol_version` (1) | `ProtocolVersion` | Versão que o shim fala (hoje `1.6`; o bridge aceita qualquer `1.x`) |
-| `game` (2) | string | `"minecraft"`, `"bg3"`, `"witcher3"`, `"cyberpunk"` (o mock usa `"mock"`) |
+| `game` (2) | string | `"minecraft"`, `"bg3"`, `"witcher3"`, `"cyberpunk"`, `"darksouls3"` (o mock usa `"mock"`) |
 | `game_version` (3) | string | Versão do jogo, ex.: `"26.4.1"` |
 | `side` (4) | `Side` | `SIDE_CLIENT`, `SIDE_SERVER` ou `SIDE_BOTH` (jogos sem divisão) |
 | `instance_id` (5) | string | Igual para todas as conexões do mesmo processo do jogo (no Minecraft, UUID gerado uma vez por JVM) |

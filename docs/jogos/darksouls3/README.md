@@ -1,0 +1,63 @@
+# Dark Souls III — como jogar com o ModBridge
+
+Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga, o jogo abre normalmente e o motivo aparece na tela Jogar.
+
+> **Só offline.** Mods no online podem banir a conta. Com o mod instalado, o ModBridge fecha a internet para o jogo: sem mensagens,
+> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**. Um save que
+> um mod alterou (almas, itens, posição) continua sendo um risco no online: guarde uma cópia do seu antes.
+
+## Instalar e jogar
+
+1. No ModBridge, abra **Jogar** e escolha **Dark Souls III**.
+2. Aperte **Instalar e jogar** e confirme o aviso do offline.
+3. No jogo, em Sistema › Configurações do PC, deixe o modo de tela em **janela**.
+
+A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs; os saves e as escolhas de imagem ficam.
+
+## Imagem
+
+As escolhas ficam na tela **Jogar** e valem na hora, mesmo com o jogo aberto.
+
+| Opção | O que faz |
+| --- | --- |
+| Tela | "Cheia, sem bordas" enche o monitor em qualquer resolução do jogo |
+| DLSS | O jogo desenha na resolução do menu dele, e a NVIDIA amplia. **DLAA** mantém a resolução e deixa a imagem mais nítida. Pede uma placa RTX |
+| Quadros gerados | Um a mais para cada um do jogo, que para em 60 por segundo. **NVIDIA** pede uma RTX 40 ou mais nova; **Reprojeção** é do ModBridge e serve a qualquer placa |
+| Baixa latência | O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. "Automática" liga com os quadros gerados |
+
+Que resolução escolher no jogo, com o DLSS ligado:
+
+| Monitor | DLAA | Qualidade | Desempenho |
+| --- | --- | --- | --- |
+| 1920x1080 | 1920x1080 | 1280x720 | 960x540 (o jogo não oferece) |
+| 2560x1440 | 2560x1440 | 1706x960 (o jogo não oferece; use 1920x1080 com DLAA ou 1280x720 em Desempenho) | 1280x720 |
+| 3840x2160 | 3840x2160 | 2560x1440 | 1920x1080 |
+
+**Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. **Procurar nos meus jogos** copia os de outro jogo
+seu que tenha DLSS, sem mudar nada nele. Sem eles, a Reprojeção e a baixa latência funcionam.
+
+Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo.
+
+## Mods
+
+Sessão: `darksouls3-1`, com uma partida aberta. O que os scripts podem fazer está na
+[tabela de capacidades](../../../games/darksouls3/README.md#capacidades). Exemplos prontos:
+[host/examples/darksouls3](../../../host/examples/darksouls3/LEIAME.md).
+
+| Item | Valor |
+| --- | --- |
+| Título da janela | `DARK SOULS III` |
+| Processo | `DarkSoulsIII` |
+| Eixo vertical | Y |
+| Parâmetros que dá para mudar | `health`, `focus` e `souls` |
+
+O input virtual e a captura do bridge funcionam como em qualquer jogo: [COMO-RODAR.md §15](../../COMO-RODAR.md#15-jogos-sem-shim-input-e-captura).
+
+## Problemas comuns
+
+| O que aparece | O que fazer |
+| --- | --- |
+| "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
+| O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
+| Nada muda na imagem | O jogo está em tela cheia. Passe para janela |
+| O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `%LOCALAPPDATA%\ModBridge\darksouls3\modbridge-darksouls3.log` |

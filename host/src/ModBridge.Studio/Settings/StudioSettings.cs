@@ -84,6 +84,9 @@ public sealed class StudioSettings
     /// <summary>Pasta do Cyberpunk 2077 escolhida à mão (vazia = procurar na Steam).</summary>
     public string CyberpunkDirectory { get; set; } = string.Empty;
 
+    /// <summary>Pasta do Dark Souls III escolhida à mão (vazia = procurar na Steam).</summary>
+    public string DarkSouls3Directory { get; set; } = string.Empty;
+
     /// <summary>
     /// Caminho do <c>MotorLLM.exe</c> (vazio = desconhecido). Preenchido sozinho quando o processo
     /// <c>MotorLLM</c> é visto rodando; usado por "Abrir motor-llm".
@@ -264,6 +267,7 @@ internal sealed class SettingsStore
         s.ControlAddress = (s.ControlAddress ?? string.Empty).Trim();
         s.ActiveProject = (s.ActiveProject ?? string.Empty).Trim();
         s.CyberpunkDirectory = (s.CyberpunkDirectory ?? string.Empty).Trim();
+        s.DarkSouls3Directory = (s.DarkSouls3Directory ?? string.Empty).Trim();
         s.MotorLlmPath = (s.MotorLlmPath ?? string.Empty).Trim().Trim('"');
         s.AiDefaultModel = StudioAiDefaults.Normalize(s.AiDefaultModel);
         var autoOpen = (s.AutoOpenAiTool ?? string.Empty).Trim().ToLowerInvariant();

@@ -251,6 +251,7 @@ internal static class ExampleCatalog
         "bg3" => ("Baldur's Gate 3", 30),
         "witcher3" => ("The Witcher 3", 40),
         "cyberpunk" => ("Cyberpunk 2077", 50),
+        "darksouls3" => ("Dark Souls III", 60),
         "midia" => ("Mídia (prints e clipes)", 90),
         AiGroup => ("IA local", 95),
         _ => (group, 80),

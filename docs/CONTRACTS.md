@@ -143,7 +143,7 @@ modbridge status [--control <pipe://nome|tcp://host:porta>]
 Identificadores:
 - Rust: crates `mb-proto` (módulo `mb_proto::v1` reexporta `modbridge.v1`), `mb-core`, `mb-gamelink`,
   `mb-server`, `mb-media`, `mb-loader`, `mb-adapter-mock`, `mb-adapter-minecraft`, `mb-adapter-bg3`,
-  `mb-adapter-witcher3`, `mb-adapter-cyberpunk`, `modbridge-bridge-app`; `mb-shim` (cliente Game Link dos shims
+  `mb-adapter-witcher3`, `mb-adapter-cyberpunk`, `mb-adapter-darksouls3`, `modbridge-bridge-app`; `mb-shim` (cliente Game Link dos shims
   nativos, staticlib com API C em `bridge/crates/mb-shim/include/mb_shim.h`; versão própria, 0.5.0).
 - Java: pacote `com.evmach.modbridge`, mod id `modbridge`, protos em `com.evmach.modbridge.protocol.v1`.
 - C#: namespaces `ModBridge.Protocol.V1` (gerado), `ModBridge.Sdk`, `ModBridge.Scripting`, `ModBridge.Host`,
@@ -566,7 +566,7 @@ e as exclui de `ListNpcs`. As features tratam `spawn_companion`, `list_companion
 ## 11. Convenções
 
 - TODO sempre no formato `TODO(fase-N, jogo): descrição` (jogo: `comum`, `minecraft`, `skyrim`,
-  `bg3`, `witcher3`, `cyberpunk`).
+  `bg3`, `witcher3`, `cyberpunk`, `darksouls3`).
 - Nenhum nome, tipo ou constante do Minecraft em `mb-core`, `mb-server`, nos protos ou no
   `ModBridge.Sdk`.
 - Logs: Rust via `tracing`; Java via `org.slf4j.Logger` (Minecraft já traz SLF4J) com prefixo

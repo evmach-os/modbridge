@@ -415,6 +415,16 @@ Só a versão 2.51 da Steam. A tela faz tudo; não é preciso copiar arquivos.
 - **Outros mods** (RED4ext, Cyber Engine Tweaks, ReShade, Vortex…) só geram um aviso; o ModBridge não mexe neles.
 - **Jogo em outra pasta:** use **Trocar…** ou **Escolher a pasta do jogo…**.
 
+### Dark Souls III (tela Jogar)
+
+Só a versão 1.15.2 da Steam, e **só offline**: com o mod instalado, o ModBridge fecha a internet para o jogo, porque mods no online podem banir
+a conta. Remova o mod para voltar ao online.
+
+- O botão grande instala ou atualiza o mod, se faltar, e abre o jogo pela Steam.
+- **Tela, DLSS, quadros gerados e baixa latência** são do ModBridge e valem na hora. O que cada um faz:
+  [guia do Dark Souls III](jogos/darksouls3/README.md#imagem).
+- **Arquivos do DLSS:** aparece quando faltam. **Procurar nos meus jogos** copia os de outro jogo seu.
+
 ### Criar mod conversando (painel Criar mod)
 
 Comece sem projeto: descreva o mod em português ("quero um vendedor de poções que só aparece à noite") e siga o painel.
@@ -567,6 +577,7 @@ A galeria de exemplos abre uma **cópia** do exemplo numa pasta que você escolh
 | `host/examples/midia/` | Ferramentas de mídia do bridge (prints, clipes, replay): ver [MIDIA.md](MIDIA.md). |
 | `host/examples/ia/` | **IA local** (motor-llm): visão, NPC que conversa, decisões tipadas e cérebros; rodam com e sem o motor. Ver [IA.md](IA.md#13-exemplos). |
 | `host/examples/cyberpunk/` | Parceira de rua e gestos das mãos no VR. |
+| `host/examples/darksouls3/` | Placar de batalha, Estus na hora e ponto de retorno. |
 | `host/examples/bg3/`, `witcher3/` | Só um `LEIAME.md` por enquanto: quais exemplos de `geral/` devem funcionar quando o shim existir e ideias de exemplos próprios. |
 
 **Filtro por jogo:** no alto de **Exemplos** e de **Nativos**, escolha ou digite o jogo. Aparece só o que funciona nele, com
@@ -670,6 +681,7 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Endereço do Control API (Avançado) | `pipe://nome` ou `tcp://host:porta` do bridge |
 | IA ligada (`aiEnabled`, em **IA e modelos**) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
 | Pasta do Cyberpunk (`cyberpunkDirectory`) | vazia (padrão) = procurar na Steam; muda no cartão do jogo |
+| Pasta do Dark Souls III (`darkSouls3Directory`) | Idem |
 | Caminho do motor-llm (`motorLlmPath`, em **IA e modelos › Avançado**) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
 | Abrir o motor com o Studio (`startMotorWithStudio`, em **IA e modelos**) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |

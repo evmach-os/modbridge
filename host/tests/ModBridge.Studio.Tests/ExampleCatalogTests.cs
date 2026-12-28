@@ -138,7 +138,7 @@ public sealed class ExampleCatalogTests : IDisposable
         var cards = ExampleCatalog.Load(Path.Combine(root, "examples"));
         int With(string language) => cards.Count(c => c.Versions.Any(v => v.Project.Language == language));
 
-        Assert.Equal((42, 40, 13, 13), (cards.Count, With("csharp"), With("lua"), With("typescript")));
+        Assert.Equal((45, 43, 13, 13), (cards.Count, With("csharp"), With("lua"), With("typescript")));
         Assert.DoesNotContain(cards, c => c.Group == ExampleCatalog.LanguagesGroup);
     }
 

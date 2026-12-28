@@ -105,6 +105,7 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         ["bg3"] = "Baldur's Gate 3",
         ["witcher3"] = "The Witcher 3",
         ["cyberpunk"] = "Cyberpunk 2077",
+        ["darksouls3"] = "Dark Souls III",
         ["mock"] = "Mock (simulado)",
     };
 

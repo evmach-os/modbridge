@@ -26,6 +26,7 @@ public static class GameGuide
         ["bg3"] = ["bg3", "Baldur"],
         ["witcher3"] = ["witcher"],
         ["cyberpunk"] = ["cyberpunk"],
+        ["darksouls3"] = ["darksouls", "Dark Souls"],
     };
 
     private static readonly string[] s_skipDirectories = ["bin", "obj", ".state", ".studio", ".modbridge", ".git", ".vs", ".vscode", ".claude", ".cursor", ".grok", ".github", "node_modules"];

@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Ponto de retorno",
+  "description": "Marca um lugar e volta a ele depois, na mesma área e longe dos inimigos.",
+  "sdkVersion": "0.1",
+  "tickMs": 100,
+  "session": ""
+}

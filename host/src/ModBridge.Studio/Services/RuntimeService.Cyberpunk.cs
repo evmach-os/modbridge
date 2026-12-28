@@ -31,7 +31,7 @@ internal sealed partial class RuntimeService
         await LoggedAsync(await Cyberpunk.SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, ct));
 
     /// <summary><c>cyberpunk/setMonitorPlay</c>.</summary>
-    public async Task<InstallResultDto> SetCyberpunkMonitorPlayAsync(CyberpunkMonitorPlayParams p, CancellationToken ct) =>
+    public async Task<InstallResultDto> SetCyberpunkMonitorPlayAsync(MonitorPlayParams p, CancellationToken ct) =>
         await LoggedAsync(await Cyberpunk.SetMonitorPlayAsync(p.Frames, p.Dlss, p.OwnDlss, p.Latency, ct));
 
     /// <summary>Volta ao VR com o jogo aberto.</summary>

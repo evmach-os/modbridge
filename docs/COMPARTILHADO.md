@@ -36,8 +36,9 @@
 | O VR na API `vr.*` dos mods | `mb-vr-api` |
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |
+| Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, e a janela sem bordas | `mb-d3d11` |
 
-O `mb-vr-d3d12` só atende jogos em **DirectX 12**. Em outra API é preciso primeiro uma captura equivalente.
+O VR do `mb-vr-d3d12` só atende jogos em **DirectX 12**. No monitor, os dois são atendidos.
 
 ## DLSS, quadros gerados e baixa latência
 
@@ -46,10 +47,10 @@ Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e
 
 | | DirectX 12 | DirectX 11 | Jogo sem ele |
 | --- | --- | --- | --- |
-| DLSS | pronto | amplia, testado fora de um jogo | falta: movimento, tremor e resolução dados pelo adaptador, e de onde vêm as DLLs da NVIDIA |
-| Reprojeção (quadros gerados, sem o modelo da NVIDIA) | pronto | falta | pronto com profundidade e câmera; melhor com vetores de movimento |
-| Geração da NVIDIA (DLSS Frame Generation) | pronto; placa RTX 40 ou mais nova | falta: a NVIDIA só a oferece em DirectX 12, então a imagem precisa ser levada para lá | falta: vetores de movimento, profundidade e `nvngx_dlssg.dll` |
-| Baixa latência (o que o Reflex faz) | pronto | testado fora de um jogo | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
+| DLSS e DLAA | pronto | pronto, provado no Dark Souls III | pronto em DirectX 11: o adaptador dá a câmera; o movimento, o tremor e o HUD saem do `mb-d3d11`. Os arquivos da NVIDIA vêm de outro jogo da pessoa |
+| Reprojeção (quadros gerados, sem o modelo da NVIDIA) | pronto | pronto | pronto com profundidade e câmera; melhor com vetores de movimento |
+| Geração da NVIDIA (DLSS Frame Generation) | pronto; placa RTX 40 ou mais nova | pronto: a NVIDIA só a oferece em DirectX 12, então o `mb-d3d11` leva a imagem para lá | pronto, com `nvngx_dlssg.dll` |
+| Baixa latência (o que o Reflex faz) | pronto | pronto | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
 
 ## O que cada jogo entrega para usar
 
