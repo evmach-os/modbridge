@@ -36,6 +36,13 @@ fn main() {
         &CAPABILITIES,
         start(name, x.parse().expect("X")),
     );
+    // Um chefe a mais, para quem já derrotou o primeiro no save de teste.
+    let boss = (true, "Vordt do Vale Boreal".to_string(), false);
+    game.fake.world().marks.insert(13_000_800, boss);
+    // E um inimigo longe de tudo, para o teste com o jogo de verdade.
+    let mut far = game.fake.world().people[&falso::HOLLOW].clone();
+    far.at[0] = 500.0;
+    game.fake.world().people.insert(0x1004_002E, far);
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let words: Vec<&str> = line.split_whitespace().collect();
         let number = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok());
@@ -65,6 +72,12 @@ fn main() {
             Some("mapa") => w.place = words.get(1).copied().unwrap_or_default().into(),
             Some("carrega") => w.loading = whole(1) == Some(1),
             Some("golpe") => w.strike(whole(1).unwrap_or(0), number(2).unwrap_or(0.0) as i32),
+            Some("ataca") => {
+                w.me().striking = true;
+                drop(w);
+                std::thread::sleep(Duration::from_millis(500));
+                game.fake.world().me().striking = false;
+            }
             Some("marca") => {
                 let mark = whole(1).and_then(|id| w.marks.get_mut(&id));
                 if let Some(mark) = mark {

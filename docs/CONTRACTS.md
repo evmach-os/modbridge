@@ -2155,7 +2155,7 @@ modo autônomo só abre um baú com `owned = false`.
 ## 26. Co-op entre computadores (protocolo 1.11)
 
 De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo que
-declare as três capacidades (hoje, o Skyrim e, se o jogador ligar, o Cyberpunk) ou a do progresso (`coop.progress`, §26.8). Quem só
+declare as três capacidades (hoje, o Skyrim, o Dark Souls III e, se o jogador ligar, o Cyberpunk) ou a do progresso (`coop.progress`, §26.8). Quem só
 tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
 
 ### 26.1 Três caminhos

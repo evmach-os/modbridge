@@ -38,6 +38,36 @@ seu que tenha DLSS, sem mudar nada nele. Sem eles, a Reprojeção e a baixa lat�
 
 Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo.
 
+## Jogar com amigos
+
+Cada um no próprio computador, com o próprio jogo e o próprio save, na mesma rede ou por VPN. A sala é do ModBridge e **não usa os
+servidores do jogo**: não precisa de brasa nem de sinal de invocação, e o jogo continua offline. Todos precisam da mesma versão.
+
+1. Todos abrem o jogo pelo ModBridge e entram na partida.
+2. Um abre a sala em **Jogar com amigos** e manda o convite. Os outros colam o convite, e quem abriu aceita cada um.
+3. Encontrem-se na mesma área do jogo.
+
+**O que é de todos**
+
+- Ver o amigo andar, correr e golpear, e falar com ele por voz ou texto.
+- A vida dos inimigos e dos chefes: o golpe de qualquer um vale para todos.
+- Chefes derrotados, fogueiras acesas, portas e escadas abertas com a sala aberta: ficam no save de cada um. Antes da primeira
+  mudança, o ModBridge guarda uma cópia do seu save. Dá para desligar na tela da sala.
+
+**O que é de cada um**: itens, almas, nível, frascos, missões e conversas. Cada jogo dá as próprias recompensas.
+
+**Bom saber**
+
+- O amigo aparece sempre como um cavaleiro, qualquer que seja o equipamento dele.
+- Cada inimigo enfrenta quem está naquele jogo: ele não escolhe entre você e o amigo, e não fere o corpo do amigo.
+- Se um amigo derrotar um chefe **longe de você**, a derrota passa a valer no seu mundo, mas as almas da luta não vêm. Alguns chefes
+  entregam assim mesmo o item que abre o caminho: o Iudex entrega a Espada Serpentina. Para ter a recompensa inteira, lutem juntos,
+  ou desligue "Dividir chefes e lugares de descanso".
+- Um chefe que já estava na sua tela quando a derrota chegou continua lá até a área recarregar: saia para o menu e continue.
+- Quem morre volta à própria fogueira e pode ir de novo até os amigos.
+- Dois personagens seus com o mesmo nome e a mesma classe contam como o mesmo save.
+- Baús, elevadores e alavancas não são divididos.
+
 ## Mods
 
 Sessão: `darksouls3-1`, com uma partida aberta. O que os scripts podem fazer está na

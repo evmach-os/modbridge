@@ -20,6 +20,9 @@ public sealed class DarkSouls3CoopTests
     private const uint Hollow = 0x10040044;
     private const uint Boss = 14_000_800;
     private const uint Bonfire = 14_000_001;
+    private const uint OtherBoss = 13_000_800;
+    /// <summary>Um vazio que está de pé no jogo de verdade; o outro só aparece mais tarde na história.</summary>
+    private const uint Awake = 0x1004002E;
     private const uint Door = 64_000_250;
 
     /// <summary>Onde o jogo de verdade procura o bridge no teste ao vivo.</summary>
@@ -153,12 +156,36 @@ public sealed class DarkSouls3CoopTests
                 }
             }
 
-            a.Say($"golpe {Hollow} 100");
-            await WaitAsync("a vida do inimigo é a do jogo da Ana", n => n.Id == $"0x{Hollow:x8}" && Math.Abs((n.Health / n.MaxHealth) - 0.75) < 0.01);
-            a.Say($"golpe {Hollow} 900");
-            await WaitAsync("o inimigo caiu", n => n.Id == $"0x{Hollow:x8}" && !n.Alive);
+            // Quem abriu o jogo golpeia o inimigo de verdade; a Ana, ao lado dele, golpeia o ar.
+            Note("golpeie o vazio");
+            var near = (await FindAsync(n => n.Id == $"0x{Awake:x8}"))!.Position;
+            a.Say(FormattableString.Invariant($"poe {Awake} {near.X:F2} {near.Y:F2} {near.Z:F2}"));
+            a.Say(FormattableString.Invariant($"poe {0x10068000u} {near.X:F2} {near.Y:F2} {near.Z + 1.5:F2}"));
+            await Task.Delay(2500, Ct);
+            for (var i = 0; i < 3; i++)
+            {
+                near = (await FindAsync(n => n.Id == $"0x{Awake:x8}"))!.Position;
+                var friend = (await FindAsync(n => n.Id == body.Id))?.Position;
+                Note($"vazio em {near}, corpo em {friend}");
+                a.Say("ataca");
+                await Task.Delay(1500, Ct);
+                var now = await FindAsync(n => n.Id == $"0x{Awake:x8}");
+                Note($"a imitação do golpe: vazio com {now?.Health}; no jogo da Ana, {(await a.WorldAsync()).People.First(p => p.Id == Awake).Health}");
+            }
+
+            for (var i = 0; i < 150 && (await a.WorldAsync()).People.First(p => p.Id == Awake).Health == 400; i++)
+            {
+                await Task.Delay(100, Ct);
+            }
+
+            Note($"depois do golpe de quem joga, no jogo da Ana: {(await a.WorldAsync()).People.First(p => p.Id == Awake).Health}, e aqui {(await FindAsync(n => n.Id == $"0x{Awake:x8}"))?.Health}");
+            Assert.NotEqual(400, (await a.WorldAsync()).People.First(p => p.Id == Awake).Health);
+            a.Say($"golpe {Awake} 100");
+            await WaitAsync("a vida do inimigo é a do jogo da Ana", n => n.Id == $"0x{Awake:x8}" && n.Health / n.MaxHealth < 0.76);
+            a.Say($"golpe {Awake} 900");
+            await WaitAsync("o inimigo caiu", n => n.Id == $"0x{Awake:x8}" && !n.Alive);
             a.Say($"marca {Door}");
-            a.Say($"marca {Boss}");
+            a.Say($"marca {OtherBoss}");
             await a.UntilAsync("tempo de gravar", _ => guest.View.Progress is { } p && p.Items.Count(i => i.Result == Coop.Rules.ProgressResult.Applied) == 2);
             Note("porta e chefe gravados no save de verdade: " + string.Join("; ", guest.View.Progress!.Items.Select(i => i.Name)));
             Assert.True(b.HasCopy);
@@ -184,6 +211,7 @@ public sealed class DarkSouls3CoopTests
         finally
         {
             Note(string.Join(" | ", guest.View.Lines.Select(l => l.Text)) + " | problema: " + guest.View.Progress?.Problem);
+            Note(string.Join(" | ", guest.View.Progress?.Items.Select(i => $"{i.Name}: {i.Result}") ?? []));
             Note(b.LogText);
         }
     }

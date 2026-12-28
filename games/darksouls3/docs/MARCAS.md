@@ -59,9 +59,37 @@ Grupos que existem: 0, 1, 2, 5, 6 e 7.
 
 - Marcas de porta de outros mapas: só `64000260` foi testada. Ela vai para o save: ligada e salva pelo menu do jogo, continuou
   ligada na abertura seguinte. Fechado à força antes de salvar, o jogo a perde.
-- Com `14000800` ligada, o Iudex ainda aparece na lista de personagens ao abrir a partida. Não foi olhado se ele está na arena.
-- Escrever num chefe entrega a recompensa a quem recebe a marca. No co-op, é preciso decidir se isso é o que se quer.
-- A escrita é um bit por vez, sem perder as marcas vizinhas, mas foi feita fora da thread do jogo.
+- O que a marca de cada chefe entrega: só a do Iudex foi vista (veja abaixo).
+- Uma porta que já está na tela, aberta pela marca de um amigo. A marca é gravada; a porta em si não foi olhada.
+
+## O que cada marca entrega (co-op)
+
+A marca só chega a quem **não** derrotou o chefe. Quem lutou junto já a tem, pelo próprio jogo, e nada é escrito de novo: é o que
+evita a recompensa em dobro.
+
+| Marca escrita | O que veio | O que não veio |
+| --- | --- | --- |
+| Iudex Gundyr (`14000800`) | Espada Serpentina, o item que abre o caminho | Almas |
+| Outros chefes | Não conferido | Não conferido |
+| Porta (`64000250`) | Nada | – |
+
+**Chefe já na arena**: escrita a marca, o Iudex continuou ajoelhado no lugar. Depois de sair para o menu e continuar, ele não estava
+mais lá e o jogo o lia com vida 0. Descansar numa fogueira deve fazer o mesmo, mas não foi testado.
+
+## Personagens criados (co-op)
+
+| O quê | Onde (1.15.2) |
+| --- | --- |
+| Criador de personagens do jogo (`CSDebugChrCreator`) | `[WorldChrMan + 0x3018]`; pedido em `+0x110`, passo em `+0x48` e `+0x4C`, criado em `+0x1C8` |
+| Identificador do criado | `0x1007000N`; lista em `WorldChrMan + 0x68` |
+| Remover | `0x8DBC30(WorldChrMan, personagem)`: some na hora, e o lugar serve para outro |
+| Não morrer por golpe | bit `0x1` em `[módulos + 0x18] + 0x1C0`. Vida 0 escrita direto mata assim mesmo |
+
+- O corpo do amigo é o `c1280`, no time 2. A 1 m de um vazio ativo, os golpes dele não tiraram vida.
+- Ele só anda para onde olha, e leva até 1 s para dar meia-volta.
+- **Vida 0 escrita num inimigo** é uma derrota normal: o jogo toca a queda e dá as almas a quem está jogando.
+- Personagem com animação `-1` está **desligado**: aparece na lista, mas não no jogo, e golpe nenhum o acerta. Não serve para teste.
+- Os golpes da pessoa são as animações `23030000`, `23030010` e `23030020` (os três da sequência com a espada).
 
 ## Chefes
 

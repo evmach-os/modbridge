@@ -117,6 +117,8 @@ pub const NOT_APPLICABLE: &[&str] = &[
     names::VR_HAPTICS,
     names::VR_GESTURE,
     names::VR_RULES,
+    // Protocolo 1.15: o plugin ainda não divide o progresso.
+    names::COOP_PROGRESS,
 ];
 
 /// Formata um RefID como o contrato espera (`"0x00012345"`).
