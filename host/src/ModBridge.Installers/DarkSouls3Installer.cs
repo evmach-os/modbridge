@@ -45,9 +45,6 @@ public sealed class DarkSouls3InstallerOptions
     /// <summary><c>%LOCALAPPDATA%</c>.</summary>
     public string? LocalAppDataDirectory { get; init; }
 
-    /// <summary><c>%APPDATA%</c>, onde o jogo grava.</summary>
-    public string? AppDataDirectory { get; init; }
-
     /// <summary>Quando o jogo desta pasta foi aberto (nulo = fechado).</summary>
     public Func<string, DateTime?>? GameStartedAt { get; init; }
 
@@ -88,7 +85,8 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
     /// <summary>O que a pessoa precisa saber antes de instalar.</summary>
     public const string OfflineNotice =
         "Com o mod instalado, o Dark Souls III joga só offline: o ModBridge fecha a internet para ele, porque mods no online podem banir a conta. "
-        + "Para voltar ao online, remova o mod.";
+        + "Para voltar ao online, remova o mod. "
+        + "Os saves de jogar com o mod ficam numa pasta do ModBridge. Na primeira vez ela recebe uma cópia dos seus, e os seus não são mais tocados.";
 
     private const string SteamInstallDir = "DARK SOULS III";
     private const string Bin = "Game";
@@ -124,12 +122,12 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
         ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ModBridge", Id);
 
+    /// <summary>Os saves de jogar com o mod: <c>ModBridge\saves\darksouls3</c>. Quem a cria e a enche é a DLL, na primeira abertura. O save
+    /// normal do jogo (<c>%APPDATA%\DarkSoulsIII</c>) nunca é tocado.</summary>
+    public string SavesDirectory => Path.Combine(Path.GetDirectoryName(DataDirectory)!, "saves", Id);
+
     /// <inheritdoc />
-    public GameSaves? FindSaves()
-    {
-        var folder = Path.Combine(_options.AppDataDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DarkSoulsIII");
-        return Directory.Exists(folder) ? new GameSaves(folder, "*.sl2") : null;
-    }
+    public GameSaves? FindSaves() => Directory.Exists(SavesDirectory) ? new GameSaves(SavesDirectory, "*.sl2") : null;
 
     /// <summary>As escolhas de imagem.</summary>
     public string ConfigFile => Path.Combine(DataDirectory, "vr.toml");
@@ -278,7 +276,8 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
             var kept = Package.Uninstall(Path.Combine(game, Bin), Payload());
             return kept.Count > 0
                 ? Fail($"{string.Join(" e ", kept)} mudou depois da instalação e ficou na pasta. Antes de jogar online, confira a pasta do jogo.")
-                : new InstallResult(true, "ModBridge removido do Dark Souls III. O jogo volta a acessar a internet.", null);
+                : new InstallResult(true, "ModBridge removido do Dark Souls III. O jogo volta a acessar a internet e a usar o seu save normal. "
+                    + $"Os saves de jogar com o mod continuam em {SavesDirectory}.", null);
         }), ct);
     }
 

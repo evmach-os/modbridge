@@ -40,7 +40,6 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,
         BundledPayloadLocator = () => _payload,
         LocalAppDataDirectory = Path.Combine(_root, "LocalAppData"),
-        AppDataDirectory = Path.Combine(_root, "AppData"),
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
         FileMover = _mover,
@@ -214,10 +213,10 @@ public sealed class DarkSouls3InstallerTests : IDisposable
     }
 
     [Fact]
-    public void Saves_AreWhereTheGameWritesThem()
+    public void Saves_AreInTheModBridgeFolder_NeverTheNormalOnes()
     {
         Assert.Null(New().FindSaves());
-        var folder = Path.Combine(_root, "AppData", "DarkSoulsIII");
+        var folder = Path.Combine(_root, "LocalAppData", "ModBridge", "saves", "darksouls3");
         Write(Path.Combine(folder, "0110", "DS30000.sl2"), "save");
         Assert.Equal(new GameSaves(folder, "*.sl2"), New().FindSaves());
     }

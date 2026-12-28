@@ -3,8 +3,11 @@
 Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga, o jogo abre normalmente e o motivo aparece na tela Jogar.
 
 > **Só offline.** Mods no online podem banir a conta. Com o mod instalado, o ModBridge fecha a internet para o jogo: sem mensagens,
-> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**. Um save que
-> um mod alterou (almas, itens, posição) continua sendo um risco no online: guarde uma cópia do seu antes.
+> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**.
+>
+> **O save é separado.** Com o mod, o jogo usa `%LOCALAPPDATA%\ModBridge\saves\darksouls3`. Na primeira vez, essa pasta recebe uma cópia dos
+> seus saves; depois disso, o que você faz com o mod não aparece no save normal, nem o contrário. Nunca copie um save de lá para o jogo
+> online: almas, itens ou chefes alterados podem banir a conta.
 
 ## Instalar e jogar
 
@@ -12,7 +15,8 @@ Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga,
 2. Aperte **Instalar e jogar** e confirme o aviso do offline.
 3. No jogo, em Sistema › Configurações do PC, deixe o modo de tela em **janela**.
 
-A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs; os saves e as escolhas de imagem ficam.
+A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs: o jogo volta ao seu save normal, e os saves do mod e as escolhas
+de imagem ficam guardados.
 
 ## Imagem
 

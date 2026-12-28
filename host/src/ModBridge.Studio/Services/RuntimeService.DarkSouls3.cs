@@ -53,7 +53,8 @@ internal sealed partial class RuntimeService
                 d.MissingNvidia,
                 d.Conflicts,
                 DarkSouls3Installer.OfflineNotice,
-                installer.MonitorPlay);
+                installer.MonitorPlay,
+                installer.FindSaves()?.Directory);
         }
         catch (Exception ex)
         {
