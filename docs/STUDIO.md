@@ -380,7 +380,7 @@ que vem depois, com os botões **Parar** e **Pode ir**.
 
 ### Jogar com amigos (botão Amigos)
 
-De 2 a 8 pessoas no Skyrim, cada uma no seu computador, na mesma rede ou por Hamachi, Radmin VPN ou parecido. Todos precisam da mesma
+Funciona no Skyrim, no Cyberpunk 2077 e no [Dark Souls III](jogos/darksouls3/README.md#jogar-com-amigos). No Skyrim, de 2 a 8 pessoas, cada uma no seu computador, na mesma rede ou por Hamachi, Radmin VPN ou parecido. Todos precisam da mesma
 versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz o quê.
 
 1. Quem recebe os amigos (o **host**) abre o Skyrim num save, clica em **Amigos**, escolhe o tamanho (até 2, 4 ou 8; o padrão é 4) e
@@ -396,6 +396,9 @@ versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz 
 - **Lutar e saquear juntos** só vale na região em que o host está. Fora dela, use **Ir até o host** (não funciona em combate).
 - **Se o host sair, a sala acaba.** Quem cair tem 10 s para voltar no mesmo lugar.
 - **Use um save separado** para o co-op. Missões, diálogos e casas continuam de cada um.
+- **Progresso dividido** (hoje, só no Dark Souls III): portas, atalhos, chefes e lugares de descanso feitos com a sala aberta valem no save de
+  cada um. A tela tem uma chave para o mundo e outra para os chefes, e mostra o que já passou. Antes da primeira mudança, ela guarda uma
+  cópia do seu save; **Restaurar** a traz de volta, com o jogo fechado.
 - A sala usa a porta UDP 47810, criptografada, aberta só enquanto ela existir.
 
 ### Cyberpunk 2077 (tela Jogar)
