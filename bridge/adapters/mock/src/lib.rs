@@ -69,6 +69,7 @@
 //!
 //! Protocolo 1.13 (VR, CONTRACTS §27): um jogador de VR simulado, com gestos e botões por `/mb vr ...`. Módulo `vr`.
 //! Protocolo 1.14: aceita as regras de gestos dos projetos; o gesto padrão é `draw` (lateral no quadril saca e guarda a arma).
+//! Protocolo 1.15: portas, alavanca e chefe que o co-op divide, com `/mb progress ...`. Módulo `progress`.
 
 mod autonomy;
 mod blocks;
@@ -76,6 +77,7 @@ mod commands;
 mod gear;
 mod perception;
 mod player_tasks;
+mod progress;
 pub mod rng;
 pub mod rpg;
 mod vr;

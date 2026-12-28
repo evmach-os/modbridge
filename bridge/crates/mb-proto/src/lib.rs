@@ -85,10 +85,12 @@ pub const PROTOCOL_MAJOR: u32 = 1;
 /// `vr.gesture` e as capacidades `vr.status`, `vr.pose`, `vr.input`, `vr.haptics` e `vr.gesture`.
 /// 1.14 (aditivo, CONTRACTS §27.6): regras de gestos do VR por projeto — `Vr.SetRules` / `ClearRules` / `GetRules`,
 /// `Command.vr_rules`, evento `vr.rule` e a capacidade `vr.rules`.
+/// 1.15 (aditivo, CONTRACTS §26.8): progresso dividido no co-op — `CoopRequest.progress_watch` / `progress_apply`, evento
+/// `coop.progress` e a capacidade `coop.progress`.
 ///
-/// O bridge aceita shims de qualquer `minor` com o mesmo `major` (1.0–1.14; um shim antigo só
+/// O bridge aceita shims de qualquer `minor` com o mesmo `major` (1.0–1.15; um shim antigo só
 /// não usa as novidades).
-pub const PROTOCOL_MINOR: u32 = 14;
+pub const PROTOCOL_MINOR: u32 = 15;
 
 /// Versão dos componentes Rust do ModBridge: a da tag, que chega por `MODBRIDGE_VERSAO` (docs/VERSOES.md).
 pub const BRIDGE_VERSION: &str = match option_env!("MODBRIDGE_VERSAO") {

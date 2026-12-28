@@ -437,7 +437,7 @@ mod tests {
             ack.protocol_version,
             Some(ProtocolVersion {
                 major: 1,
-                minor: 14
+                minor: 15
             })
         );
 
@@ -606,7 +606,7 @@ mod tests {
                     a.protocol_version,
                     Some(ProtocolVersion {
                         major: 1,
-                        minor: 14
+                        minor: 15
                     })
                 );
             }

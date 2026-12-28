@@ -467,6 +467,7 @@ mod tests {
             names::COOP_POSE,
             names::COOP_PUPPET,
             names::COOP_COMBAT,
+            names::COOP_PROGRESS,
             // Protocolo 1.13: o mod do Minecraft não tem VR.
             names::VR_STATUS,
             names::VR_POSE,

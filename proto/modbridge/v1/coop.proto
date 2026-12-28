@@ -91,7 +91,8 @@ message CoopPoseFrame {
 }
 
 // ---- 3. Primitivas no jogo ----------------------------------------------
-// Capacidades: "coop.pose" (stream, share, unshare), "coop.puppet" (puppet_*) e "coop.combat" (life, guard, loot_*).
+// Capacidades: "coop.pose" (stream, share, unshare), "coop.puppet" (puppet_*), "coop.combat" (life, guard, loot_*) e
+// "coop.progress" (progress_*, protocolo 1.15). O reset vale com qualquer uma delas.
 
 message CoopRequest {
   string session = 1;
@@ -113,6 +114,8 @@ message CoopRequest {
     CoopDoor door = 16;
     CoopLootRemove loot_remove = 17;
     CoopExperience experience = 18;
+    CoopProgressWatch progress_watch = 19;
+    CoopProgressApply progress_apply = 20;
   }
 }
 
@@ -244,6 +247,27 @@ message CoopExperience {
   // O inimigo neste jogo (vazio = não está aqui).
   string entity_id = 1;
   double amount = 2;
+}
+
+// Protocolo 1.15: o progresso do mundo e da história (§26.8). Enquanto ligado, cada mudança que acontece jogando vira o evento
+// coop.progress; o que já estava no save, não. Repetir é seguro e devolve o estado de agora. Responde em data:
+//  - marks: lista de mapas { key, kind ("world" ou "milestone"), name, state, max }: TUDO que este jogo aceita dividir;
+//  - saves e save_files (opcionais): a pasta dos saves e o padrão dos arquivos ("*.sl2"), para a cópia de segurança.
+message CoopProgressWatch {
+  bool enabled = 1;
+}
+
+// Uma marca do progresso. A chave é a mesma em todos os computadores com a mesma versão do jogo. O estado só cresce: 0 = como o
+// jogo começa; 1 = feito; mais que isso, etapas.
+message CoopProgressMark {
+  string key = 1;
+  uint32 state = 2;
+}
+
+// Leva estas marcas ao estado pedido, no save daqui, sem gerar coop.progress de volta. Nunca baixa um estado. Responde em
+// data.applied e data.refused (chave que o jogo não divide); a que não vier em nenhuma das duas é pedida de novo depois.
+message CoopProgressApply {
+  repeated CoopProgressMark marks = 1;
 }
 
 // Abre ou fecha uma porta (sem atravessar, sem destrancar e sem gerar coop.door de volta).

@@ -251,11 +251,7 @@ impl MockWorld {
             Op::GetCompanionInventory(r) => self.cmd_get_companion_inventory(r),
             Op::GetPerception(r) => self.cmd_get_perception(r),
             Op::SetPerceptionParams(r) => self.cmd_set_perception_params(r),
-            // Protocolo 1.11: o jogo simulado não declara `coop.*`; o core recusa antes de chegar aqui.
-            Op::Coop(_) => Err(fail(
-                ResultCode::Unsupported,
-                "o jogo simulado não tem co-op",
-            )),
+            Op::Coop(r) => self.cmd_coop(r),
             Op::VrHaptics(r) => self.cmd_vr_haptics(r),
             Op::VrRules(r) => self.cmd_vr_rules(r),
         }

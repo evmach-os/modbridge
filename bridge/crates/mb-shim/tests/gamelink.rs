@@ -71,7 +71,7 @@ impl Conn {
             },
             protocol_version: Some(ProtocolVersion {
                 major: 1,
-                minor: 14,
+                minor: 15,
             }),
             bridge_version: "teste".into(),
             heartbeat_interval_ms: 1000,
@@ -204,7 +204,7 @@ fn hello_command_result_snapshot_events_and_goodbye() {
         hello.protocol_version,
         Some(ProtocolVersion {
             major: 1,
-            minor: 14
+            minor: 15
         })
     );
     assert_eq!(hello.capabilities[0].name, "companion.control");

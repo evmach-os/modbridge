@@ -37,7 +37,7 @@ use crate::vr_rules;
 
 /// Versão do protocolo falada pelo mb-shim (igual a `MB_PROTOCOL_MAJOR/MINOR` do header).
 pub const PROTOCOL_MAJOR: u32 = 1;
-pub const PROTOCOL_MINOR: u32 = 14;
+pub const PROTOCOL_MINOR: u32 = 15;
 
 /// Estados (`MB_STATE_*`).
 pub const STATE_DISCONNECTED: i32 = 0;

@@ -354,7 +354,11 @@ impl<E: Engine> Coop<E> {
             Action::Experience(_) => {
                 return Err(unsupported("aqui cada jogo cuida da própria experiência"));
             }
-            Action::PuppetEquip(_) | Action::PuppetAction(_) | Action::Door(_) => {
+            Action::PuppetEquip(_)
+            | Action::PuppetAction(_)
+            | Action::Door(_)
+            | Action::ProgressWatch(_)
+            | Action::ProgressApply(_) => {
                 return Err(unsupported("o Cyberpunk ainda não faz isto no co-op"));
             }
         }

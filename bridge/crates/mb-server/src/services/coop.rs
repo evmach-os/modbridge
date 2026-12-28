@@ -41,10 +41,12 @@ impl CoopService {
             .core
             .session_info(requested)
             .map_err(status_from_core)?;
+        // Basta dividir o progresso: ver os outros é um extra.
+        use mb_core::capability::names::{COOP_PROGRESS, COOP_PUPPET};
         if info
             .capabilities
             .iter()
-            .any(|c| c.name == mb_core::capability::names::COOP_PUPPET)
+            .any(|c| c.name == COOP_PUPPET || c.name == COOP_PROGRESS)
         {
             Ok(info.id)
         } else {
@@ -254,6 +256,10 @@ impl Coop for CoopService {
     }
 }
 
+/// Marcas de progresso por pedido, e o tamanho da chave.
+const MAX_MARKS: usize = 256;
+const MAX_KEY: usize = 128;
+
 const ITEMS: &str = "cada item exige `id` e `count` > 0";
 
 fn bad_items(items: &[CoopItem]) -> bool {
@@ -299,6 +305,16 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
         Some(Action::Experience(a)) if !(a.amount.is_finite() && a.amount > 0.0) => {
             Some("`amount` é um número finito > 0")
         }
+        Some(Action::ProgressApply(a)) if a.marks.is_empty() || a.marks.len() > MAX_MARKS => {
+            Some("`marks` leva de 1 a 256 marcas")
+        }
+        Some(Action::ProgressApply(a))
+            if a.marks
+                .iter()
+                .any(|m| m.key.trim().is_empty() || m.key.len() > MAX_KEY || m.state == 0) =>
+        {
+            Some("cada marca exige `key` (até 128 bytes) e `state` > 0")
+        }
         _ => None,
     };
     problem.map_or(Ok(()), |p| {
@@ -326,6 +342,32 @@ mod tests {
             0.0
         );
         assert_eq!(max_speed(&[]), 0.0);
+    }
+
+    #[test]
+    fn progress_marks_are_checked() {
+        let ok = |marks: Vec<(&str, u32)>| {
+            let marks = marks
+                .into_iter()
+                .map(|(key, state)| mb_proto::v1::CoopProgressMark {
+                    key: key.into(),
+                    state,
+                })
+                .collect();
+            validate(&CoopRequest {
+                session: String::new(),
+                action: Some(Action::ProgressApply(mb_proto::v1::CoopProgressApply {
+                    marks,
+                })),
+            })
+            .is_ok()
+        };
+        assert!(ok(vec![("porta:1", 1), ("chefe:1", 2)]));
+        assert!(!ok(vec![]));
+        assert!(!ok(vec![("porta:1", 0)]), "nada volta ao começo");
+        assert!(!ok(vec![(" ", 1)]));
+        assert!(!ok(vec![(&"x".repeat(129), 1)]));
+        assert!(!ok(vec![("a", 1); 257]));
     }
 
     #[test]

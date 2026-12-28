@@ -138,7 +138,7 @@ pub const PLAYER_TASK_EVENT_TYPES: &[&str] = &[PLAYER_TASK_PROGRESS, PLAYER_TASK
 ///   [`COMPANION_EVENT_TYPES`]);
 /// - protocolo 1.9: `dialogue.*` → `events.dialogue`, `quest.*` → `events.quest`,
 ///   `location.*` → `events.location`;
-/// - protocolo 1.11: `coop.*` → `coop.pose`;
+/// - protocolo 1.11: `coop.*` → `coop.pose`; 1.15: `coop.progress` → `coop.progress`;
 /// - protocolo 1.13: `vr.*` → `vr.gesture`; 1.14: `vr.rule` → `vr.rules`;
 /// - tipo desconhecido: `None`.
 ///
@@ -167,6 +167,8 @@ pub fn covering_capability(event_type: &str) -> Option<&'static str> {
         Some(names::EVENTS_QUEST)
     } else if ty.starts_with("location.") {
         Some(names::EVENTS_LOCATION)
+    } else if ty == names::COOP_PROGRESS {
+        Some(names::COOP_PROGRESS)
     } else if ty.starts_with("coop.") {
         Some(names::COOP_POSE)
     } else if ty == mb_vr_rules::EVENT {
@@ -505,6 +507,8 @@ mod tests {
             covering_capability(LOCATION_CHANGED),
             Some("events.location")
         );
+        assert_eq!(covering_capability("coop.door"), Some("coop.pose"));
+        assert_eq!(covering_capability("coop.progress"), Some("coop.progress"));
         assert_eq!(covering_capability(SESSION_OPENED), None);
         assert_eq!(covering_capability(ENTITY_UPDATED), None);
         assert_eq!(covering_capability("x.y"), None);
