@@ -1,148 +1,6 @@
-//! As contas: onde a tela do HUD fica na vista de cada olho. Nada aqui aloca nem espera.
-//!
-//! ```text
-//!  tela do HUD (-1..1) ─► painel parado à frente da cabeça ─► direção vista por cada olho ─► metade da imagem (-1..1)
-//! ```
-//!
-//! Tudo isso é uma escala e uma soma por eixo, então cabe na matriz da câmera plana com que o jogo desenha o HUD.
+//! O bloco de constantes com que o jogo desenha o HUD. Onde o painel fica para cada olho é conta do [`mb_vr::hud`].
 
-use mb_cyberpunk_stereo::Eyes;
-
-/// O painel do HUD, parado em relação à cabeça.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Panel {
-    /// Metros.
-    pub distance: f32,
-    pub width: f32,
-    /// Largura sobre altura da tela do jogo.
-    pub aspect: f32,
-}
-
-impl Panel {
-    /// Perto de 2 m, com as bordas a uns 38° do centro: é o maior que ainda cabe na parte que os dois olhos veem.
-    pub const DISTANCE: f32 = 2.0;
-    pub const WIDTH: f32 = 3.1;
-
-    pub fn new(aspect: f32) -> Self {
-        Self {
-            distance: Self::DISTANCE,
-            width: Self::WIDTH,
-            aspect,
-        }
-    }
-
-    /// Tangente do centro até a borda, em x e em y.
-    pub fn reach(&self) -> [f32; 2] {
-        let x = self.width / 2.0 / self.distance;
-        [x, x / self.aspect]
-    }
-}
-
-/// De um ponto da tela do HUD para a imagem de um olho: `ponto * scale + offset`, os dois de -1 a 1 com y para cima.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Map {
-    pub scale: [f32; 2],
-    pub offset: [f32; 2],
-}
-
-/// O mapa do olho esquerdo e o do direito.
-pub fn maps(eyes: &Eyes, panel: &Panel) -> [Map; 2] {
-    let reach = panel.reach();
-    let fovs = eyes.rendered();
-    [0, 1].map(|i| {
-        let f = fovs[i];
-        let (l, r, u, d) = (f.left.tan(), f.right.tan(), f.up.tan(), f.down.tan());
-        let per_tangent = [2.0 / (r - l), 2.0 / (u - d)];
-        // O painel está à direita do olho esquerdo e à esquerda do direito.
-        let side = if i == 0 { 0.5 } else { -0.5 };
-        let parallax = side * eyes.separation / panel.distance;
-        Map {
-            scale: [reach[0] * per_tangent[0], reach[1] * per_tangent[1]],
-            offset: [
-                parallax * per_tangent[0] + eyes.eye[i].shift_x,
-                eyes.eye[i].shift_y,
-            ],
-        }
-    })
-}
-
-/// De onde o jogo projeta um ponto do mundo na tela do HUD (de -1 a 1) para onde ele tem de ficar no painel. A conta do
-/// jogo usa a câmera do meio, bem mais larga que o painel.
-pub fn world_map(eyes: &Eyes, panel: &Panel) -> Map {
-    let c = eyes.centre;
-    let y = (c.fov.to_radians() / 2.0).tan();
-    let reach = panel.reach();
-    let scale = [y * c.aspect / reach[0], y / reach[1]];
-    Map {
-        scale,
-        offset: [-c.shift_x * scale[0], -c.shift_y * scale[1]],
-    }
-}
-
-/// Quanto um marcador anda na imagem de um olho para ficar na distância do seu ponto, e não na do painel.
-///
-/// O jogo projeta o ponto pela câmera do meio e pela de um olho, e soma a diferença à posição no olho esquerdo e a
-/// tira no direito, já na imagem do olho. A lente do olho entraria nessa diferença, que é só do painel.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Depth {
-    /// Tamanho de uma tangente na imagem, e o deslocamento da lente: câmera do meio e um olho.
-    pub centre: [f32; 2],
-    pub eye: [f32; 2],
-    /// Paralaxe do painel, em tangente. O olho direito vê o contrário do esquerdo.
-    pub panel: f32,
-}
-
-impl Depth {
-    /// Mais perto que isto, o marcador para: é onde os olhos já cruzam demais.
-    const NEAREST: f32 = 0.4;
-
-    /// O do olho esquerdo e o do direito.
-    pub fn of(eyes: &Eyes, panel: &Panel) -> [Self; 2] {
-        let lens = |w: &mb_cyberpunk_stereo::eyes::Window| {
-            let y = (w.fov.to_radians() / 2.0).tan();
-            [1.0 / (y * w.aspect), w.shift_x]
-        };
-        let half = eyes.separation / 2.0 / panel.distance;
-        [(0, half), (1, -half)].map(|(i, panel)| Self {
-            centre: lens(&eyes.centre),
-            eye: lens(&eyes.eye[i]),
-            panel,
-        })
-    }
-
-    /// Na imagem do olho. `centre` e `eye`: o mesmo ponto na horizontal, de -1 a 1, como o jogo o projeta por cada câmera.
-    pub fn shift(&self, centre: f32, eye: f32) -> f32 {
-        self.tangent(centre, eye) * self.eye[0]
-    }
-
-    /// Idem, em tangente.
-    pub fn tangent(&self, centre: f32, eye: f32) -> f32 {
-        let tangent = |x: f32, [scale, shift]: [f32; 2]| (x - shift) / scale;
-        let own = (tangent(eye, self.eye) - tangent(centre, self.centre)) * self.panel.signum();
-        let panel = self.panel.abs();
-        let own = own.clamp(0.0, panel * Panel::DISTANCE / Self::NEAREST);
-        (own - panel) * self.panel.signum()
-    }
-}
-
-impl Map {
-    pub fn apply(&self, p: [f32; 2]) -> [f32; 2] {
-        [0, 1].map(|i| p[i] * self.scale[i] + self.offset[i])
-    }
-
-    /// O mapa do caminho de volta. Se o HUD é movido numa imagem só, é ele que deixa os marcadores onde estavam.
-    pub fn inverse(&self) -> Self {
-        Self {
-            scale: self.scale.map(|s| 1.0 / s),
-            offset: [0, 1].map(|i| -self.offset[i] / self.scale[i]),
-        }
-    }
-
-    /// O caminho de volta.
-    pub fn undo(&self, p: [f32; 2]) -> [f32; 2] {
-        [0, 1].map(|i| (p[i] - self.offset[i]) / self.scale[i])
-    }
-}
+pub use mb_vr::hud::*;
 
 /// O bloco de constantes que a câmera plana do jogo manda para a placa, em números de 4 bytes.
 pub type Block = [f32; BLOCK_BYTES / 4];
@@ -206,6 +64,7 @@ pub fn block(width: u32, height: u32, eye: u8, map: &Map) -> Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mb_vr::lens::Eyes;
     use mb_vr::math::{Fov, Pose, Quat, Vec3};
 
     fn quest() -> Eyes {
@@ -291,7 +150,7 @@ mod tests {
         let eyes = quest();
         let panel = Panel::new(16.0 / 9.0);
         let depth = Depth::of(&eyes, &panel);
-        let lens = |w: &mb_cyberpunk_stereo::eyes::Window, t: f32| {
+        let lens = |w: &mb_vr::lens::Window, t: f32| {
             t / ((w.fov.to_radians() / 2.0).tan() * w.aspect) + w.shift_x
         };
         for (t, metres) in [(0.0f32, 2.0f32), (0.2, 10.0), (-0.3, 500.0), (0.1, 0.8)] {

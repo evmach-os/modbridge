@@ -2,6 +2,7 @@
 
 use mb_cyberpunk_rtti::memory::{Memory, u32_at, u64_at};
 use mb_cyberpunk_rtti::version::{VERSIONS, sha256_hex};
+pub use mb_vr::camera::Source;
 
 /// Trecho de código que tem de ser idêntico: início, tamanho e SHA-256 (endereços em RVA).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,17 +146,6 @@ pub fn hash(memory: &impl Memory, base: u64, code: &Code) -> Option<String> {
     memory
         .block(base + u64::from(code.rva), code.len as usize)
         .map(|b| sha256_hex(&b))
-}
-
-/// De onde vem a imagem agora.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// O jogador controla a câmera: posição e rotação livres.
-    Player,
-    /// O jogo controla (cena, aparelho): só a posição é livre.
-    Game,
-    /// Câmera especial fora da pilha (modo foto e semelhantes): não mexemos.
-    Special,
 }
 
 /// Leitura do `CameraSystem` num quadro.

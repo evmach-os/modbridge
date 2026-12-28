@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::time::Instant;
 
 use mb_cyberpunk_hud::apart::{self, RENDER_TARGET, Surface};
-use mb_cyberpunk_hud::pairs::Pairs;
+use mb_vr::pairs::Pairs;
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::keep::{DepthCopies, Texture};
 

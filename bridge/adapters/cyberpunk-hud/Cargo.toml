@@ -13,8 +13,6 @@ doctest = false
 [dependencies]
 mb-cyberpunk-rtti.workspace = true
 mb-cyberpunk-stereo.workspace = true
-
-[dev-dependencies]
 mb-vr.workspace = true
 
 [target.'cfg(windows)'.dependencies]

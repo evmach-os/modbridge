@@ -2,7 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use mb_vr::math::{Pose, Quat, Vec3};
+use crate::coords::EngineAxes;
+use crate::math::{Pose, Quat, Vec3};
 
 /// Quadros guardados: bem mais do que o jogo tem em andamento.
 const KEPT: usize = 32;
@@ -41,13 +42,13 @@ impl History {
     }
 
     /// `camera` é a rotação final entregue ao jogo, nos eixos dele.
-    pub fn push(&mut self, at: Instant, head: Pose, aside: f32, camera: Quat) {
+    pub fn push(&mut self, at: Instant, head: Pose, aside: f32, camera: Quat, axes: &EngineAxes) {
         self.entries[self.next] = Some(Entry {
             at,
             head,
             aside,
-            forward: camera.rotate(Vec3::new(0.0, 1.0, 0.0)),
-            up: camera.rotate(Vec3::new(0.0, 0.0, 1.0)),
+            forward: camera.rotate(axes.direction_to_engine(Vec3::FORWARD)),
+            up: camera.rotate(axes.direction_to_engine(Vec3::UP)),
         });
         self.next = (self.next + 1) % KEPT;
     }
@@ -84,7 +85,7 @@ mod tests {
         let look = |i| yaw(i).rotate(Vec3::new(0.0, 1.0, 0.0));
         let up = Vec3::new(0.0, 0.0, 1.0);
         assert!(h.find(ms(0), look(0), up).is_none());
-        (0..100).for_each(|i| h.push(ms(i * 12), head(i), 0.03, yaw(i)));
+        (0..100).for_each(|i| h.push(ms(i * 12), head(i), 0.03, yaw(i), &EngineAxes::Z_UP));
         let (found, aside, age) = h.find(ms(99 * 12), look(96), up).unwrap();
         assert_eq!((found, aside), (head(96), 0.03));
         assert_eq!(age, Duration::from_millis(36));

@@ -10,21 +10,29 @@
 //! | [`fake`] | runtime falso, para testar sem headset |
 //! | [`runtime`] | o que a sessão espera de um runtime |
 //! | [`math`], [`coords`], [`origin`] | projeção, poses, eixos do motor, postura |
+//! | [`lens`] | lentes do headset nos números de uma câmera de jogo |
+//! | [`camera`], [`history`] | a câmera do jogo com a cabeça, e com que cabeça cada imagem foi feita |
+//! | [`hud`], [`pairs`] | o HUD num painel diante dos olhos, e de que quadro ele é |
 //! | [`gesture`] | velocidade da mão, zonas e segurar para acionar |
 //! | [`head`] | a cabeça e os olhos do usuário para a câmera de um jogo |
 //! | [`hands`] | as mãos para o jogo e a vibração de volta |
 //! | [`png`] | gravar uma imagem em PNG |
 
+pub mod camera;
 pub mod coords;
 pub mod error;
 pub mod fake;
 pub mod gesture;
 pub mod hands;
 pub mod head;
+pub mod history;
+pub mod hud;
+pub mod lens;
 pub mod math;
 #[cfg(windows)]
 pub mod openxr;
 pub mod origin;
+pub mod pairs;
 pub mod png;
 pub mod runtime;
 pub mod session;

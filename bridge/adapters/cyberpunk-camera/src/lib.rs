@@ -9,13 +9,13 @@
 //!
 //! - [`turn_on`] e [`turn_off`] são a entrada da DLL. Desligado, não há gancho no jogo.
 //! - [`layout`]: endereços, formatos e a conferência do código antes de ligar;
-//! - [`history`]: com que cabeça cada imagem foi feita;
-//! - [`view`]: as contas de cada quadro, sem nada do Windows.
+//! - [`view`]: a câmera do jogo em bytes.
+//!
+//! As contas (câmera firme, entrada suave, com que cabeça cada imagem foi feita) são do `mb-vr`, para qualquer jogo.
 //!
 //! A pose vem do `mb_vr::head::SLOT`. Como a função foi achada: `games/cyberpunk/docs/rtti-notes.md`, §8.
 //! Código próprio, sem RED4ext, redscript nem Cyber Engine Tweaks.
 
-pub mod history;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hook;
 pub mod layout;
