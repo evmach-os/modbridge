@@ -283,7 +283,15 @@ unsafe extern "C" fn on_sleep(frame: *const c_void) -> i32 {
     times::answer();
     let instead = INSTEAD.load(Acquire);
     if instead != 0 && KNOWN.load(Acquire) {
-        TAKEN.store(true, Release);
+        if !TAKEN.swap(true, AcqRel) {
+            // Só reter os pedidos deixava o driver como o jogo pediu por último, por baixo do outro.
+            let last = *LAST.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(mut o) = last {
+                (o.mode, o.frame_limit_us) = (0, 0);
+                // SAFETY: a função do Streamline, com uma cópia das opções do próprio jogo.
+                unsafe { SET_OPTIONS.get::<SetOptions>()(&o) };
+            }
+        }
         // SAFETY: só `replace` grava ali, sempre uma `fn()`.
         unsafe { std::mem::transmute::<usize, fn()>(instead)() };
         wait_more();
@@ -387,7 +395,11 @@ mod tests {
         frame();
         ask(2);
         frame();
-        assert_eq!(seen(), ["nosso", "ritmo", "nosso", "ritmo"]);
+        assert_eq!(
+            seen(),
+            ["jogo desligado", "nosso", "ritmo", "nosso", "ritmo"],
+            "o do jogo não fica ligado por baixo"
+        );
         replace(None);
         frame();
         frame();

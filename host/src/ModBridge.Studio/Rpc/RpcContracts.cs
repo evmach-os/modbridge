@@ -424,13 +424,13 @@ internal sealed record CyberpunkCardDto(
     string Frames = "off",
     string Dlss = "game",
     bool OwnDlss = true,
-    string Reflex = "on");
+    string Latency = "on");
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, bool? HudOnScreen = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Reflex = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, bool? HudOnScreen = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

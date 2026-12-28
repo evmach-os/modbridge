@@ -14,6 +14,9 @@ const MARGIN: f64 = 0.000_7;
 /// Quanto cada quadro muda as médias.
 const NEW: f64 = 0.1;
 const MOST: usize = 8;
+/// Sem nenhuma entrega por este tempo, com o jogo parado no começo de um quadro, não há mais nenhum a caminho.
+const DRAINED: Duration = Duration::from_millis(90);
+const DRAIN_AT_MOST: Duration = Duration::from_millis(300);
 
 /// Em segundos: a média, e quanto ela costuma errar.
 #[derive(Debug, Default, Clone, Copy)]
@@ -37,6 +40,8 @@ pub struct Queue {
     /// Entregues e ainda não prontos.
     given: VecDeque<(u64, Instant)>,
     number: u64,
+    /// A última entrega.
+    presented: Option<Instant>,
     /// Quando a placa terminou o último.
     done: Option<Instant>,
     /// Do começo do quadro até ele ser entregue.
@@ -64,6 +69,18 @@ impl Queue {
         at
     }
 
+    /// Quem entra com o jogo andando não viu começar os quadros que já estão a caminho, e contaria um a menos para sempre. O jogo
+    /// parou em `from`: eles já saíram todos? `true` = a conta recomeçou certa.
+    pub fn drained(&mut self, from: Instant, now: Instant) -> bool {
+        let last = self.presented.map_or(from, |p| p.max(from));
+        let over = now.saturating_duration_since(last) >= DRAINED
+            || now.saturating_duration_since(from) >= DRAIN_AT_MOST;
+        if over {
+            self.started.clear();
+        }
+        over
+    }
+
     fn best(&self) -> Option<Instant> {
         let (done, lead, work) = (self.done?, self.lead.value?, self.work.value?);
         let ahead = self.started.len() + self.given.len();
@@ -82,6 +99,7 @@ impl Queue {
                 self.lead.add(took.as_secs_f64());
             }
         }
+        self.presented = Some(now);
         self.number += 1;
         self.given.push_back((self.number, now));
         self.number
@@ -186,6 +204,21 @@ mod tests {
     fn uma_cena_mais_leve_nao_fica_presa_no_ritmo_antigo() {
         let held = play(|_| 4.0, |i| if i < 100 { 30.0 } else { 10.0 }, true);
         assert!(held.rate > 92.0, "{}", held.rate);
+    }
+
+    #[test]
+    fn entrar_com_o_jogo_andando_espera_os_que_estao_a_caminho() {
+        let (mut q, zero) = (Queue::default(), Instant::now());
+        let at = |ms: u64| zero + Duration::from_millis(ms);
+        q.start(at(0), false);
+        assert!(!q.drained(at(10), at(20)));
+        q.present(at(40));
+        q.start(at(41), false);
+        assert!(!q.drained(at(10), at(125)), "saiu um há 85 ms");
+        assert!(q.drained(at(10), at(131)));
+        assert!(q.started.is_empty());
+        q.present(at(300));
+        assert!(q.drained(at(10), at(311)), "não segura o jogo para sempre");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! O Reflex do processo: quem escolhe, quem começa os quadros e quem apresenta ficam em threads e módulos diferentes.
+//! A baixa latência do processo: quem escolhe, quem começa os quadros e quem apresenta ficam em threads e módulos diferentes.
 //!
 //! ```text
 //!  choose(modo) ─┐
@@ -106,12 +106,15 @@ impl Ready {
         }
     }
 
-    /// Deixa o driver desligado, como num jogo sem Reflex.
+    /// Deixa o driver desligado, como num jogo sem Reflex. A espera própria volta a contar do zero.
     fn leave(&self) {
-        if let Kind::Driver(driver) = &self.kind
-            && self.applied().0.take().is_some()
-        {
-            let _ = driver.set(Mode::Off, false);
+        match &self.kind {
+            Kind::Own(own) => own.leave(),
+            Kind::Driver(driver) => {
+                if self.applied().0.take().is_some() {
+                    let _ = driver.set(Mode::Off, false);
+                }
+            }
         }
     }
 }
@@ -228,7 +231,7 @@ pub fn summary() -> String {
     let (n, us) = (WAITS.swap(0, Relaxed), WAITED_US.swap(0, Relaxed));
     let s = state();
     let Some((mode, _)) = s.choice else {
-        return "Reflex do mod: fora de uso".into();
+        return "baixa latência do mod: fora de uso".into();
     };
     let kind = match (&s.ready, &s.failed) {
         (_, Some(e)) => format!("não dá: {e}"),
@@ -246,7 +249,7 @@ pub fn summary() -> String {
         },
     };
     format!(
-        "Reflex do mod: {mode:?}, {kind}; {n} esperas de {:.2} ms em média",
+        "baixa latência do mod: {mode:?}, {kind}; {n} esperas de {:.2} ms em média",
         us as f64 / 1e3 / n.max(1) as f64
     )
 }

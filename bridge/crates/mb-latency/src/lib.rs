@@ -1,6 +1,6 @@
-//! # mb-reflex
+//! # mb-latency
 //!
-//! O Reflex do ModBridge: segura o começo de cada quadro até pouco antes de a placa precisar dele. O jogo lê os comandos mais tarde,
+//! A baixa latência do ModBridge: segura o começo de cada quadro até pouco antes de a placa precisar dele. O jogo lê os comandos mais tarde,
 //! e eles aparecem mais cedo. O jogo não precisa ter Reflex. **Não conhece nenhum jogo.** Direct3D 11 e 12.
 //!
 //! ```text
@@ -8,7 +8,7 @@
 //! ```
 //!
 //! - Numa placa NVIDIA quem espera é o driver ([`driver`]). Nas outras, a conta é nossa ([`queue`]).
-//! - Se o jogo tem o Reflex dele, os dois nunca valem juntos: quem usa retém os pedidos do jogo enquanto o nosso estiver ligado.
+//! - Se o jogo tem o Reflex dele, os dois nunca valem juntos: quem usa retém os pedidos do jogo enquanto a nossa estiver ligada.
 
 #![cfg(all(windows, target_arch = "x86_64"))]
 

@@ -103,9 +103,9 @@ from = "mod"
 # "game" (o do menu do jogo), "dlaa", "quality", "balanced", "performance" ou "ultra".
 mode = "game"
 
-[reflex]
-# O jogo lê os comandos mais tarde, e eles aparecem mais cedo: "on" (o do ModBridge), "boost" (ele, com a placa sempre na
-# frequência máxima), "off" ou "game" (o do jogo).
+[latency]
+# O jogo lê os comandos mais tarde, e eles aparecem mais cedo: "on" (a do ModBridge), "boost" (ela, com a placa sempre na
+# frequência máxima), "off" ou "game" (a do jogo, como o Reflex da NVIDIA).
 mode = "on"
 
 [comfort]
@@ -156,7 +156,7 @@ white_nits = 200.0
 | `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
 | `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
 | `dlss.mode` | `game`, `dlaa`, `quality`, `balanced`, `performance` ou `ultra` |
-| `reflex.mode` | `on`, `boost`, `off` ou `game` |
+| `latency.mode` | `on`, `boost`, `off` ou `game` |
 | `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |

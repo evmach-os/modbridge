@@ -1,6 +1,6 @@
 //! Um jogo de mentira, sem janela, com a placa no limite: a espera na fila tem de cair sem perder velocidade.
 //!
-//! Precisa de uma placa NVIDIA: `cargo test --release -p mb-reflex -- --ignored --test-threads=1`.
+//! Precisa de uma placa NVIDIA: `cargo test --release -p mb-latency -- --ignored --test-threads=1`.
 
 #![cfg(all(windows, target_arch = "x86_64"))]
 
@@ -8,9 +8,9 @@ use std::sync::mpsc::channel;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use mb_reflex::driver::Marker;
-use mb_reflex::service::{self, Place};
-use mb_reflex::{Gpu, Mode};
+use mb_latency::driver::Marker;
+use mb_latency::service::{self, Place};
+use mb_latency::{Gpu, Mode};
 use windows::Win32::Foundation::{HANDLE, HMODULE};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -396,7 +396,7 @@ fn sem_placa_nvidia_vale_a_espera_propria_e_fora_de_uso_ninguem_espera() {
     service::choose(None);
     service::gpu(Some(game.gpu()));
     service::begin();
-    assert_eq!(service::summary(), "Reflex do mod: fora de uso");
+    assert_eq!(service::summary(), "baixa latência do mod: fora de uso");
     service::choose(Some((Mode::On, Place::Game)));
     play(&mut game, 1, 20, Place::Game);
     let text = service::summary();

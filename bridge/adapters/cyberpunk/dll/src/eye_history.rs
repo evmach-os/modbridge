@@ -112,7 +112,7 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             mb_vr_d3d12::pace::PACE.take_seen(),
             mb_vr_d3d12::pace::PACE.calls(),
             mb_framegen::reflex::summary(),
-            mb_reflex::service::summary()
+            mb_latency::service::summary()
         ),
         // Processador, placa e resposta, por quadro.
         ["tempos"] => mb_framegen::reflex::times::ask(),
@@ -157,19 +157,19 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
         }
         // `vr9 espera propria|driver`
         ["espera", which] => {
-            mb_reflex::service::prefer_own(which == "propria");
+            mb_latency::service::prefer_own(which == "propria");
             std::thread::sleep(std::time::Duration::from_millis(500));
-            mb_reflex::service::summary()
+            mb_latency::service::summary()
         }
         // `vr9 resposta on|boost|off|game`
         ["resposta", which] => {
-            let all = mb_vr_d3d12::config::Reflex::ALL;
+            let all = mb_vr_d3d12::config::Latency::ALL;
             let Some(choice) = all.into_iter().find(|r| r.name() == which) else {
                 return "ERRO vr9 resposta on|boost|off|game".into();
             };
-            crate::own_reflex::configure(choice);
+            crate::own_latency::configure(choice);
             std::thread::sleep(std::time::Duration::from_millis(500));
-            mb_reflex::service::summary()
+            mb_latency::service::summary()
         }
         ["dlss", _] => {
             let mode = number(1).filter(|n| *n >= 0.0).map(|n| n as u32);

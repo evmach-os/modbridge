@@ -441,9 +441,9 @@ export async function openPlayPage(page) {
           options: [['game', 'O do menu do jogo'], ['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']],
           value: cp.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
         })),
-        setRow('Reflex', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
-          options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligado'], ['game', 'Do jogo']], value: cp.reflex || 'on', label: 'Reflex',
-          onChange: (value) => setPlay({ reflex: value }),
+        setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
+          options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada'], ['game', 'Do jogo (Reflex)']], value: cp.latency || 'on', label: 'Baixa latência',
+          onChange: (value) => setPlay({ latency: value }),
         })),
         setRow('Andar para onde', 'O que vale como "em frente" no analógico', select({
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',

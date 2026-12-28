@@ -612,7 +612,7 @@ impl Capture {
 
     pub fn after_present(&self, swapchain: usize) {
         if self.known.load(Acquire) == swapchain {
-            mb_reflex::service::after_present();
+            mb_latency::service::after_present();
         }
     }
 
@@ -624,7 +624,7 @@ impl Capture {
         }
         if self.known.load(Acquire) == address {
             self.ours.fetch_add(1, Relaxed);
-            mb_reflex::service::before_present();
+            mb_latency::service::before_present();
             if !self.want.load(Acquire) {
                 return;
             }
@@ -851,7 +851,7 @@ impl Capture {
             *self.window.lock().unwrap_or_else(PoisonError::into_inner) =
                 Window::new(d.OutputWindow);
         }
-        mb_reflex::service::gpu(Some(mb_reflex::Gpu::D3d12(device.clone(), queue.clone())));
+        mb_latency::service::gpu(Some(mb_latency::Gpu::D3d12(device.clone(), queue.clone())));
         inner.source = Some(Source {
             swapchain: address,
             device: device.clone(),
@@ -1115,7 +1115,7 @@ impl Capture {
         self.want.store(false, Release);
         self.known.store(0, Release);
         self.searching.store(false, Release);
-        mb_reflex::service::gpu(None);
+        mb_latency::service::gpu(None);
         inner.source = None;
         inner.search = None;
         inner.search_presents = 0;

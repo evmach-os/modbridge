@@ -15,7 +15,7 @@ members = [
     "crates/mb-vr-sim",
     "crates/mb-framegen",
     "crates/mb-dlss",
-    "crates/mb-reflex",
+    "crates/mb-latency",
     "crates/mb-gesture",
     "crates/mb-vr-rules",
     "crates/mb-vr-hands",
@@ -68,7 +68,7 @@ mb-vr-api = { path = "crates/mb-vr-api" }
 mb-vr-d3d12 = { path = "crates/mb-vr-d3d12" }
 mb-framegen = { path = "crates/mb-framegen" }
 mb-dlss = { path = "crates/mb-dlss" }
-mb-reflex = { path = "crates/mb-reflex" }
+mb-latency = { path = "crates/mb-latency" }
 mb-cyberpunk-rtti = { path = "adapters/cyberpunk-rtti" }
 mb-cyberpunk-camera = { path = "adapters/cyberpunk-camera" }
 mb-cyberpunk-stereo = { path = "adapters/cyberpunk-stereo" }

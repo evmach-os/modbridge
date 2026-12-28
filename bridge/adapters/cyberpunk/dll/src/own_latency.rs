@@ -1,17 +1,17 @@
-//! O Reflex do mod (`mb-reflex`) no lugar do do Cyberpunk. O jogo chama o dele no começo de cada quadro: é ali que o nosso espera.
+//! A baixa latência do mod (`mb-latency`) no lugar do Reflex do Cyberpunk. O jogo chama o dele no começo de cada quadro: é ali que a nossa espera.
 
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 
 use mb_framegen::reflex;
-use mb_reflex::service::{self, Place};
-use mb_vr_d3d12::config::Reflex;
+use mb_latency::service::{self, Place};
+use mb_vr_d3d12::config::Latency;
 
 static IN_VR: AtomicBool = AtomicBool::new(false);
-static CHOICE: Mutex<Reflex> = Mutex::new(Reflex::On);
+static CHOICE: Mutex<Latency> = Mutex::new(Latency::On);
 
 /// O que o arquivo pede.
-pub fn configure(choice: Reflex) {
+pub fn configure(choice: Latency) {
     *CHOICE.lock().unwrap_or_else(PoisonError::into_inner) = choice;
     follow();
 }
@@ -33,7 +33,7 @@ fn follow() {
             }));
         }
         None => {
-            // O nosso sai do driver antes de o do jogo voltar.
+            // A nossa sai do driver antes de o do jogo voltar.
             service::choose(None);
             reflex::replace(None);
         }

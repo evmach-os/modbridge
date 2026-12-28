@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, Dlss, KeysConfig, Mode, Reflex, StereoMode, VrConfig, Walk, has_main_eye,
+    ComfortConfig, Dlss, KeysConfig, Latency, Mode, StereoMode, VrConfig, Walk, has_main_eye,
     with_main_eye, with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
@@ -104,10 +104,10 @@ pub struct Options {
     pub more_frames: MoreFrames,
     /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
     pub dlss: bool,
-    /// Alguém chama o Reflex do mod a cada quadro do jogo, conforme [`VrConfig::reflex`].
-    pub reflex: bool,
-    /// O jogo tem Reflex próprio, e quem usa segue [`Reflex::Game`].
-    pub game_reflex: bool,
+    /// Alguém chama a baixa latência do mod a cada quadro do jogo, conforme [`VrConfig::latency`].
+    pub latency: bool,
+    /// O jogo tem a dele, como o Reflex da NVIDIA, e quem usa segue [`Latency::Game`].
+    pub game_latency: bool,
     /// O jogo tem geração de quadros própria, e quem usa segue [`Choice::Game`].
     pub game_frames: bool,
     /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
@@ -145,8 +145,8 @@ impl Options {
             image_scope: Arc::new(|_| None),
             more_frames: Arc::new(|| false),
             dlss: false,
-            reflex: false,
-            game_reflex: false,
+            latency: false,
+            game_latency: false,
             game_frames: false,
             default_stereo: StereoMode::Mono,
             hotkeys: true,
@@ -453,7 +453,7 @@ impl Control {
             Command::Frames => return self.other_frames(),
             Command::Dlss => return self.other_dlss(),
             Command::DlssFrom => return self.whose_dlss(),
-            Command::Reflex => return self.other_reflex(),
+            Command::Latency => return self.other_latency(),
             Command::Eye => return self.compare(),
             Command::PickEye => return self.pick(),
             Command::Screen => Active::Screen,
@@ -565,16 +565,16 @@ impl Control {
         self.sound(MB_OK);
     }
 
-    fn other_reflex(&mut self) {
-        if !self.options.reflex {
+    fn other_latency(&mut self) {
+        if !self.options.latency {
             return self.sound(MB_ICONHAND);
         }
-        let mut next = self.config.reflex.next();
-        if next == Reflex::Game && !self.options.game_reflex {
+        let mut next = self.config.latency.next();
+        if next == Latency::Game && !self.options.game_latency {
             next = next.next();
         }
-        self.config.reflex = next;
-        self.keep("reflex", "mode", next.name());
+        self.config.latency = next;
+        self.keep("latency", "mode", next.name());
         self.sound(MB_OK);
     }
 
@@ -975,7 +975,7 @@ impl Control {
             scope: self.options.image_scope.clone(),
             more_frames: self.options.more_frames.clone(),
             dlss: self.options.dlss,
-            reflex: self.options.reflex,
+            latency: self.options.latency,
             capture: Arc::new(Capture::new(
                 self.options.log.clone(),
                 self.options.image_head.clone(),

@@ -1,11 +1,11 @@
-# mb-reflex
+# mb-latency
 
-O Reflex do ModBridge, em Direct3D 11 e 12, com ou sem VR. Não conhece nenhum jogo. Segura o começo de cada quadro até pouco antes de
+A baixa latência do ModBridge, em Direct3D 11 e 12, com ou sem VR. Não conhece nenhum jogo. Segura o começo de cada quadro até pouco antes de
 a placa precisar dele: o jogo lê os comandos mais tarde, e eles aparecem mais cedo.
 
 | Placa | Quem espera |
 | --- | --- |
-| NVIDIA | o driver, pela `nvapi64.dll` do Windows (`driver`) |
+| NVIDIA | o driver (NVIDIA Reflex), pela `nvapi64.dll` do Windows (`driver`) |
 | outras, ou driver sem Reflex | a conta daqui (`queue`), com o tempo de verdade de cada quadro na placa (`own`) |
 
 Com muito trabalho além do jogo na placa, como um segundo olho, a do driver segura demais: `service::prefer_own(true)` põe a daqui
@@ -26,5 +26,5 @@ devolve o do jogo ao sair: o driver é um só, e os dois nunca valem juntos.
 
 ## Testes
 
-A conta roda em qualquer computador. Na placa: `cargo test --release -p mb-reflex -- --ignored --test-threads=1`, um jogo de mentira
+A conta roda em qualquer computador. Na placa: `cargo test --release -p mb-latency -- --ignored --test-threads=1`, um jogo de mentira
 sem janela nas duas APIs.

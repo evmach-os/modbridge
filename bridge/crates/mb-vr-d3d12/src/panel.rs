@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, Dlss, Reflex, StereoMode, Walk};
+use crate::config::{ComfortConfig, Dlss, Latency, StereoMode, Walk};
 use crate::hotkeys::Command;
 use crate::pace::Choice;
 
@@ -60,7 +60,7 @@ pub struct Facts {
     /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
     pub dlss: Option<(bool, Option<Dlss>)>,
     /// `None` = o jogo ainda não o usa.
-    pub reflex: Option<Reflex>,
+    pub latency: Option<Latency>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,14 +210,14 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 };
                 all.push(row(Act::Change(Command::Dlss), "Modo do DLSS", now));
             }
-            if let Some(reflex) = facts.reflex {
-                let now = match reflex {
-                    Reflex::On => "do ModBridge",
-                    Reflex::Boost => "do ModBridge, com Boost",
-                    Reflex::Off => "desligado",
-                    Reflex::Game => "do jogo",
+            if let Some(latency) = facts.latency {
+                let now = match latency {
+                    Latency::On => "do ModBridge",
+                    Latency::Boost => "do ModBridge, com Boost",
+                    Latency::Off => "desligada",
+                    Latency::Game => "a do jogo",
                 };
-                all.push(row(Act::Change(Command::Reflex), "Reflex", now));
+                all.push(row(Act::Change(Command::Latency), "Baixa latência", now));
             }
             all.push(row(Act::Open(Page::Main), "Voltar", ""));
             all
@@ -580,7 +580,7 @@ mod tests {
         },
         frames: Choice::Off,
         dlss: Some((true, None)),
-        reflex: Some(Reflex::On),
+        latency: Some(Latency::On),
     };
 
     struct Test {
@@ -727,7 +727,7 @@ mod tests {
             Command::Frames,
             Command::DlssFrom,
             Command::Dlss,
-            Command::Reflex,
+            Command::Latency,
         ];
         for command in all {
             assert_eq!(t.tap(a()), Some(command), "mudar não fecha");
@@ -751,7 +751,7 @@ mod tests {
             ]
         );
         // O que o jogo não usa não aparece.
-        (t.facts.dlss, t.facts.reflex) = (None, None);
+        (t.facts.dlss, t.facts.latency) = (None, None);
         assert_eq!(values(&t.facts).len(), 3);
     }
 

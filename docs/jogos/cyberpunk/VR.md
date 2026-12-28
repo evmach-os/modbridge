@@ -49,8 +49,8 @@ Pesou? `resolution = "monitor"` em `[stereo]` volta à metade do monitor por olh
 No modo desempenho, escolha o olho que recebe a imagem original: **F8 + O** alterna entre as duas opções, sem dizer qual é
 qual, e **F8 + P** fica com a que você viu melhor.
 
-**Reflex:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Imagem: o do
-ModBridge (padrão), ele com Boost, desligado ou o do jogo. A baixa latência forçada no painel da NVIDIA vale por cima da escolha.
+**Baixa latência:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Imagem: a do
+ModBridge (padrão), ela com Boost, desligada ou a do jogo (o Reflex da NVIDIA). A baixa latência forçada no painel da NVIDIA vale por cima da escolha.
 
 **Reprojeção:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Imagem. Quem faz os quadros é o ModBridge, com a posição
 atual da cabeça, nos dois modos. A do menu do jogo fica desligada em VR: as imagens dela não chegam ao headset e deixam o jogo mais lento. Vale na hora. **F8 + G** também troca. Se o jogo não

@@ -1231,8 +1231,8 @@ dependencies = [
  "mb-cyberpunk-touch",
  "mb-dlss",
  "mb-framegen",
+ "mb-latency",
  "mb-loader",
- "mb-reflex",
  "mb-shim",
  "mb-vr",
  "mb-vr-api",
@@ -1345,6 +1345,13 @@ name = "mb-gesture"
 version = "0.0.0"
 
 [[package]]
+name = "mb-latency"
+version = "0.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "mb-loader"
 version = "0.0.0"
 dependencies = [
@@ -1406,13 +1413,6 @@ version = "0.0.0"
 dependencies = [
  "mb-loader",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "mb-reflex"
-version = "0.0.0"
-dependencies = [
- "windows",
 ]
 
 [[package]]
@@ -1490,8 +1490,8 @@ dependencies = [
 name = "mb-vr-d3d12"
 version = "0.0.0"
 dependencies = [
+ "mb-latency",
  "mb-loader",
- "mb-reflex",
  "mb-vr",
  "openxr",
  "toml",

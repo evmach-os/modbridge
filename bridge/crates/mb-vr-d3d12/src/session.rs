@@ -74,7 +74,7 @@ pub struct Shared {
     pub scope: ImageScope,
     pub more_frames: MoreFrames,
     pub dlss: bool,
-    pub reflex: bool,
+    pub latency: bool,
     pub capture: Arc<Capture>,
     pub log: Log,
     pub connect: Connect,
@@ -112,7 +112,7 @@ impl Shared {
     pub fn set_stereo(&self, mode: StereoMode) {
         // Com um olho feito aqui, a espera do driver conta o nosso trabalho como se fosse do jogo: a placa ficava 22% parada, e o
         // jogo caía de 56 para 42 quadros por segundo.
-        mb_reflex::service::prefer_own(mode == StereoMode::Depth);
+        mb_latency::service::prefer_own(mode == StereoMode::Depth);
         *self.stereo.lock().unwrap_or_else(PoisonError::into_inner) = mode;
     }
 
@@ -144,7 +144,7 @@ impl Shared {
             comfort: config.comfort,
             frames: config.frames,
             dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
-            reflex: self.reflex.then_some(config.reflex),
+            latency: self.latency.then_some(config.latency),
         }
     }
 }

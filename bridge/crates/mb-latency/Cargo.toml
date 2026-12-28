@@ -1,6 +1,6 @@
 [package]
-name = "mb-reflex"
-description = "ModBridge: resposta rápida aos comandos (Reflex da NVIDIA, ou espera própria nas outras placas), em Direct3D 11 e 12, sem conhecer nenhum jogo"
+name = "mb-latency"
+description = "ModBridge: baixa latência (Reflex da NVIDIA, ou espera própria nas outras placas), em Direct3D 11 e 12, sem conhecer nenhum jogo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

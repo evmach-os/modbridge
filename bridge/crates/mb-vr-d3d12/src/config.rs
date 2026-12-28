@@ -25,8 +25,8 @@ pub struct VrConfig {
     pub dlss: Option<Dlss>,
     /// Quem amplia é o DLSS do ModBridge, e não o do jogo.
     pub own_dlss: bool,
-    /// De quem é o Reflex, e como.
-    pub reflex: Reflex,
+    /// De quem é a baixa latência, e como.
+    pub latency: Latency,
 }
 
 impl Default for VrConfig {
@@ -43,14 +43,14 @@ impl Default for VrConfig {
             frames: Choice::default(),
             dlss: None,
             own_dlss: true,
-            reflex: Reflex::default(),
+            latency: Latency::default(),
         }
     }
 }
 
 /// A resposta rápida aos comandos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Reflex {
+pub enum Latency {
     /// O do ModBridge.
     #[default]
     On,
@@ -61,7 +61,7 @@ pub enum Reflex {
     Game,
 }
 
-impl Reflex {
+impl Latency {
     /// Na ordem em que o painel passa por elas.
     pub const ALL: [Self; 4] = [Self::On, Self::Boost, Self::Off, Self::Game];
 
@@ -82,11 +82,11 @@ impl Reflex {
 
     /// `None` = o do jogo.
     #[cfg(windows)]
-    pub fn ours(self) -> Option<mb_reflex::Mode> {
+    pub fn ours(self) -> Option<mb_latency::Mode> {
         match self {
-            Self::On => Some(mb_reflex::Mode::On),
-            Self::Boost => Some(mb_reflex::Mode::Boost),
-            Self::Off => Some(mb_reflex::Mode::Off),
+            Self::On => Some(mb_latency::Mode::On),
+            Self::Boost => Some(mb_latency::Mode::Boost),
+            Self::Off => Some(mb_latency::Mode::Off),
             Self::Game => None,
         }
     }
@@ -617,10 +617,10 @@ impl VrConfig {
                     _ => None,
                 })
                 .unwrap_or(true),
-            reflex: r
-                .get(("reflex", "mode"), |v| {
+            latency: r
+                .get(("latency", "mode"), |v| {
                     let name = v.as_str()?;
-                    Reflex::ALL.into_iter().find(|m| m.name() == name)
+                    Latency::ALL.into_iter().find(|m| m.name() == name)
                 })
                 .unwrap_or_default(),
             comfort: ComfortConfig {
@@ -913,16 +913,19 @@ mod tests {
     }
 
     #[test]
-    fn o_reflex_tem_quatro_escolhas_e_o_padrao_e_o_nosso() {
-        let read = |text: &str| VrConfig::parse(text).unwrap().0.reflex;
-        assert_eq!(read(""), Reflex::On);
-        assert_eq!(read("[reflex]\nmode = \"outro\"\n"), Reflex::On);
-        let mut now = Reflex::On;
-        for _ in Reflex::ALL {
-            assert_eq!(read(&format!("[reflex]\nmode = \"{}\"\n", now.name())), now);
+    fn a_baixa_latencia_tem_quatro_escolhas_e_o_padrao_e_o_nosso() {
+        let read = |text: &str| VrConfig::parse(text).unwrap().0.latency;
+        assert_eq!(read(""), Latency::On);
+        assert_eq!(read("[latency]\nmode = \"outro\"\n"), Latency::On);
+        let mut now = Latency::On;
+        for _ in Latency::ALL {
+            assert_eq!(
+                read(&format!("[latency]\nmode = \"{}\"\n", now.name())),
+                now
+            );
             now = now.next();
         }
-        assert_eq!(now, Reflex::On);
+        assert_eq!(now, Latency::On);
     }
 
     #[test]

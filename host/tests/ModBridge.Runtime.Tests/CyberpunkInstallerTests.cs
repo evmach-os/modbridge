@@ -679,11 +679,11 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, "game"));
         File.WriteAllText(VrToml, "[dlss]\nmode = \"outro\"\n");
         Assert.Equal("game", New().VrPlay.Dlss);
-        Assert.Equal("on", New().VrPlay.Reflex);
-        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, reflex: "game");
-        Assert.Equal("game", New().VrPlay.Reflex);
-        Assert.Contains("[reflex]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, reflex: "outro"));
+        Assert.Equal("on", New().VrPlay.Latency);
+        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "game");
+        Assert.Equal("game", New().VrPlay.Latency);
+        Assert.Contains("[latency]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "outro"));
     }
 
     [Fact]

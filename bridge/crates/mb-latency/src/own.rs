@@ -1,5 +1,6 @@
 //! A espera própria, para qualquer placa: a conta de [`Queue`] com os tempos de verdade.
 
+use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -76,6 +77,8 @@ pub struct Own {
     fence: Fence,
     /// Os quadros a esperar. Soltar termina a thread.
     given: Mutex<Sender<u64>>,
+    /// Viu começar todos os quadros a caminho.
+    counted: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -93,7 +96,7 @@ impl Own {
         let event = event.0 as usize;
         let (theirs, watched) = (queue.clone(), fence.clone());
         std::thread::Builder::new()
-            .name("mb-reflex".into())
+            .name("mb-latency".into())
             .spawn(move || {
                 let event = HANDLE(event as *mut _);
                 for n in inbox {
@@ -112,11 +115,19 @@ impl Own {
             queue,
             fence,
             given: Mutex::new(given),
+            counted: AtomicBool::new(false),
         })
     }
 
     /// Uma vez por quadro, antes de ler os comandos. Com `hold` falso, só mede.
     pub fn begin(&self, hold: bool) {
+        if hold && !self.counted.load(Acquire) {
+            let from = Instant::now();
+            while !lock(&self.queue).drained(from, Instant::now()) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            self.counted.store(true, Release);
+        }
         let until = lock(&self.queue).start(Instant::now(), hold);
         loop {
             let left = until.saturating_duration_since(Instant::now());
@@ -128,6 +139,11 @@ impl Own {
                 std::hint::spin_loop();
             }
         }
+    }
+
+    /// Os próximos quadros começam sem ele ver.
+    pub fn leave(&self) {
+        self.counted.store(false, Release);
     }
 
     /// Antes do `Present`, na thread dele.
