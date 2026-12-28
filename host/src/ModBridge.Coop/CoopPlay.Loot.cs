@@ -290,6 +290,12 @@ public sealed partial class CoopPlay
 
     private async Task OpenAsync(OpenNote n, CancellationToken ct)
     {
+        // O convidado pode ver um baú antes da próxima leitura daqui: sem reler, ele sairia da divisão.
+        if (n.Object is { Key: 0, Id: { Length: > 0 } asked } && !_objects.ContainsKey(asked))
+        {
+            await TryAsync("baús", () => LockLootAsync(ct)).ConfigureAwait(false);
+        }
+
         if (n.From != Self && n.Object is { Key: 0, Id: { } id } && _objects.TryGetValue(id, out var quest) && OfQuest(quest))
         {
             await ToPeerAsync(n.From, new NoticeNote("Isto é de uma missão: fica com o host."), ct).ConfigureAwait(false);

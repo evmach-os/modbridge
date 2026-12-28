@@ -49,6 +49,19 @@ public sealed partial class PlayTests
     }
 
     [Fact]
+    public async Task Chest_TheHostHasNotSeenYet_IsStillShared()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party.Loot("arca", new LootItem("rifle", "Rifle", 1));
+        Assert.True(party[1].Objects.TryTake(out var chest));
+        await party.Until(() => party[2].Did(r => r.LootLock?.EntityId == "arca"), "a arca travada");
+
+        party[1].Objects.Add(chest);
+        party[2].Open("arca");
+        await party.Until(() => party[2].Got("rifle") == 1, "Bia com o rifle");
+    }
+
+    [Fact]
     public async Task QuestChest_IsOnlyTheHosts()
     {
         await using var party = await Party.OpenAsync(new());

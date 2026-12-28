@@ -7,6 +7,27 @@ namespace ModBridge.Memory.Tests;
 public sealed class JsonMemoryStoreTests : MemoryStoreTestsBase
 {
     protected override MemoryStorage Storage => MemoryStorage.Json;
+
+    [Fact]
+    public async Task Closing_WaitsForAFileSomeoneElseIsHolding()
+    {
+        var store = NewStore();
+        var lia = store.Get("Lia", "mundo-a");
+        lia.Remember("primeiro");
+        await store.FlushAsync(TestContext.Current.CancellationToken);
+        lia.Remember("segundo");
+
+        var file = Directory.EnumerateFiles(Root, "*.json", SearchOption.AllDirectories).Single();
+        var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var closing = store.DisposeAsync().AsTask();
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        Assert.False(closing.IsCompleted);
+        await held.DisposeAsync();
+        await closing;
+
+        await using var again = NewStore();
+        Assert.Equal(2, again.Get("Lia", "mundo-a").EpisodeCount);
+    }
 }
 
 /// <summary>Os mesmos testes da memória nos dois formatos (JSON e SQLite).</summary>
@@ -633,7 +654,8 @@ public abstract class MemoryStoreTestsBase : IDisposable
             Assert.Equal(Workers * PerWorker * 0.001, memory.About("Steve").Affinity, 3);
         }
 
-        await using (var store = NewStore())
+        // Com o limite padrão (300), abrir já começaria a resumir os 400 em segundo plano.
+        await using (var store = NewStore(max: 10_000, keep: 5_000))
         {
             Assert.Equal(Workers * PerWorker, store.Get("Lia", WorldA).EpisodeCount);
         }
