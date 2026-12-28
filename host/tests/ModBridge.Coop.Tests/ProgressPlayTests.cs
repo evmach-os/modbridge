@@ -125,6 +125,20 @@ public sealed partial class PlayTests
     }
 
     [Fact]
+    public void Book_TellsTheRoom_EvenWhenTheListIsReadBeforeTheNews()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        CoopProgressInfo lever = new("alavanca", CoopProgressKinds.World, "Alavanca", 0, 2);
+        var book = new ProgressBook();
+        book.Learn([lever], _ => true);
+        book.Learn([lever with { State = 2 }], _ => true); // a releitura passou na frente dos dois avisos
+
+        Assert.Equal(1u, book.Happened("alavanca", 1, "eu", true, now)!.State);
+        Assert.Equal(2u, book.Happened("alavanca", 2, "eu", true, now)!.State);
+        Assert.Null(book.Happened("alavanca", 2, "eu", true, now));
+    }
+
+    [Fact]
     public void Book_AcceptsAMarkFromAnUnloadedArea_OnlyWhenTheGameSaysSo()
     {
         var now = DateTimeOffset.UnixEpoch;

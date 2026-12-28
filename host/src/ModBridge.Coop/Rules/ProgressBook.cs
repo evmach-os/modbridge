@@ -107,15 +107,16 @@ public sealed class ProgressBook
         }
     }
 
-    /// <summary>O jogo daqui avisou. Devolve o que contar à sala; nulo = nada (já era assim, já se sabia ou a pessoa não divide isto).</summary>
+    /// <summary>O jogo daqui avisou. Devolve o que contar à sala; nulo = nada (a sala já sabia ou a pessoa não divide isto). O estado
+    /// lido em <see cref="Learn"/> não conta: a leitura pode chegar antes do aviso, e o jogo só avisa o que mudou jogando.</summary>
     public ProgressMark? Happened(string key, uint state, string self, bool share, DateTimeOffset now)
     {
-        if (!_known.TryGetValue(key, out var info) || state == 0 || state > info.Max || state <= Here(key))
+        if (!_known.TryGetValue(key, out var info) || state == 0 || state > info.Max)
         {
             return null;
         }
 
-        _here[key] = state;
+        _here[key] = Math.Max(Here(key), state);
         var entry = _room.GetValueOrDefault(key);
         if (entry?.State >= state)
         {
