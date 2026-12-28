@@ -80,6 +80,7 @@ internal static class PlanTestKit
 /// Runner dos planos (NIVEL-4-E-PLANOS §9.1) com habilidades e condições falsas: pular, sucesso, falha com alternativa,
 /// prazo, parado, revisão, ajuste, cancelar, pergunta (WaitingAnswer) e o ponto do nível 4.
 /// </summary>
+[Collection(TimedCollection.Name)]
 public sealed class PlanRunnerTests
 {
     private readonly CapturingLog _log = new("planos", echo: false);
