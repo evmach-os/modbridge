@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_cyberpunk_stereo::{depth, wide};
-use mb_vr::math::{Pose, Quat, Vec3};
+use mb_vr::lens::planes;
+use mb_vr::math::Vec3;
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::keep::DepthCopies;
 use mb_vr_d3d12::stereo::{Depth, Hands, Motion};
@@ -156,11 +157,7 @@ pub fn image_depth() -> Option<Depth> {
     let camera = mb_framegen::presenting_camera()?;
     let frame = mb_framegen::presenting_frame()?;
     let (texture, area) = DEPTHS.of(frame)?;
-    // `p = a + b / z`, com o perto em 1.
-    let (a, b) = (camera.view_to_clip[2][2], camera.view_to_clip[3][2]);
-    if !(b > 0.0 && a.abs() < 0.5) {
-        return None;
-    }
+    let (near, far) = planes(&camera.view_to_clip)?;
     // Vetores sem o movimento da câmera pediriam outra conta.
     let motion = (camera.motion)
         .filter(|m| m.with_camera)
@@ -168,14 +165,16 @@ pub fn image_depth() -> Option<Depth> {
     Some(Depth {
         texture,
         state: Default::default(),
-        near: b / (1.0 - a),
-        far: (a < 0.0).then(|| -b / a),
+        near,
+        far,
         reversed: true,
         area,
         hands: wide::hands_depth().map(hands),
-        camera: camera
-            .position
-            .and_then(|at| place(at, camera.forward, camera.up)),
+        camera: camera.position.and_then(|at| {
+            let [at, forward, up] =
+                [at, camera.forward, camera.up].map(|[x, y, z]| Vec3::new(x, y, z));
+            mb_cyberpunk_hands::axes().pose_looking(at, forward, up)
+        }),
         motion: motion.map(|(m, (texture, area))| Motion {
             texture,
             state: Default::default(),
@@ -183,24 +182,6 @@ pub fn image_depth() -> Option<Depth> {
             scale: m.scale,
         }),
     })
-}
-
-/// A câmera do jogo (direita +X, frente +Y, cima +Z, em metros) nos nossos eixos.
-fn place(at: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> Option<Pose> {
-    let ours = |[x, y, z]: [f32; 3]| Vec3::new(x, z, -y);
-    let (forward, up) = (ours(forward).normalized()?, ours(up).normalized()?);
-    // Primeiro vira para a frente certa, depois acerta a inclinação.
-    let axis = Vec3::FORWARD.cross(forward);
-    let first = if axis.length() < 1e-4 && forward.dot(Vec3::FORWARD) < 0.0 {
-        Quat::from_yaw(std::f32::consts::PI)
-    } else {
-        let turn = axis.length().atan2(forward.dot(Vec3::FORWARD));
-        Quat::from_axis_angle(axis, turn)
-    };
-    let now = first.rotate(Vec3::UP);
-    let roll = now.cross(up).dot(forward).atan2(now.dot(up));
-    let rotation = (Quat::from_axis_angle(forward, roll) * first).normalized();
-    Some(Pose::new(ours(at), rotation))
 }
 
 /// `p' = escala * (perto / z) + soma`, ao contrário.
@@ -215,22 +196,6 @@ fn hands(h: wide::HandsDepth) -> Hands {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_camera_do_jogo_vira_a_nossa() {
-        for (forward, up) in [
-            ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
-            ([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
-            ([1.0, 0.0, 0.0], [0.0, 0.6, 0.8]),
-            ([0.0, 0.6, -0.8], [0.0, 0.8, 0.6]),
-        ] {
-            let pose = place([1.0, 2.0, 3.0], forward, up).unwrap();
-            assert_eq!(pose.position, Vec3::new(1.0, 3.0, -2.0));
-            let ours = |[x, y, z]: [f32; 3]| Vec3::new(x, z, -y);
-            assert!(pose.rotation.rotate(Vec3::FORWARD).distance(ours(forward)) < 1e-3);
-            assert!(pose.rotation.rotate(Vec3::UP).distance(ours(up)) < 1e-3);
-        }
-    }
 
     #[test]
     fn a_conta_das_maos_desfaz_a_do_jogo() {

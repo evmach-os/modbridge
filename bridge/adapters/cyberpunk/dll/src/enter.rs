@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 use mb_cyberpunk_call::Inside;
 
-use crate::save::{self, Check, No, reasons};
+use mb_vr_d3d12::begin::No;
+
+use crate::save::{self, Check, reasons};
 
 /// O save foi pedido e o mundo de antes ainda está de pé.
 static ASKED: AtomicBool = AtomicBool::new(false);
@@ -108,7 +110,7 @@ pub fn state(inside: &Inside) -> String {
     if let Some([x, y, z]) = place {
         let _ = write!(out, " em {x:.2} {y:.2} {z:.2}");
     }
-    let vr = crate::vr_api::VR.get().map(|v| v.status());
+    let vr = crate::VR.get().map(|v| v.status());
     let _ = write!(out, " travas={} vr={vr:?}", locks.join(","));
     out
 }

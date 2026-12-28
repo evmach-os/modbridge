@@ -153,6 +153,13 @@ pub fn metres(view_to_clip: &[[f32; 4]; 4], depth: f32) -> Option<f32> {
     (distance.is_finite() && distance > 0.0).then_some(distance)
 }
 
+/// O perto e o longe (`None` = infinito), em metros, de uma projeção (vetor em linha) com o perto em 1. `None` = não é uma.
+pub fn planes(view_to_clip: &[[f32; 4]; 4]) -> Option<(f32, Option<f32>)> {
+    // `p = a + b / z`.
+    let (a, b) = (view_to_clip[2][2], view_to_clip[3][2]);
+    (b > 0.0 && a.abs() < 0.5).then(|| (b / (1.0 - a), (a < 0.0).then(|| -b / a)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,5 +276,19 @@ mod tests {
             }
         }
         assert_eq!(metres(&[[0.0; 4]; 4], 0.5), None);
+    }
+
+    #[test]
+    fn os_planos_voltam_da_projecao() {
+        let mut m = [[0.0; 4]; 4];
+        (m[2][2], m[3][2]) = (0.0, 0.1);
+        assert_eq!(planes(&m), Some((0.1, None)));
+        let (n, f) = (0.1f32, 100.0f32);
+        (m[2][2], m[3][2]) = (n / (n - f), f * n / (f - n));
+        let (near, far) = planes(&m).unwrap();
+        assert!((near - n).abs() < 1e-4 && (far.unwrap() - f).abs() < 0.1);
+        // Perto em zero.
+        (m[2][2], m[3][2]) = (1.0, -0.1);
+        assert_eq!(planes(&m), None);
     }
 }

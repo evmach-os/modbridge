@@ -35,7 +35,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mb_cyberpunk_rtti::session;
@@ -47,6 +47,8 @@ use mb_vr_d3d12::{Active, Log, Options};
 use windows_sys::Win32::System::LibraryLoader::{
     FindResourceW, GetModuleFileNameW, LoadResource, LockResource, SizeofResource,
 };
+
+static VR: OnceLock<mb_vr_d3d12::Vr> = OnceLock::new();
 
 const EXECUTABLE: &str = "Cyberpunk2077.exe";
 
@@ -232,7 +234,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.image_scope = Arc::new(scope::of_image);
     match mb_vr_d3d12::start(options) {
         // Fica até o jogo fechar: soltar desligaria.
-        Ok(vr) => vr_api::VR.set(vr).is_ok(),
+        Ok(vr) => VR.set(vr).is_ok(),
         Err(e) => {
             log.line(format!("VR desligado: não criei a thread: {e}"));
             false

@@ -31,6 +31,8 @@ pub mod screen;
 mod ahead;
 mod aim;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod begin;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod capture;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod color;
@@ -45,6 +47,8 @@ pub mod hooks;
 pub mod hotkeys;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod keep;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod one_eye;
 pub mod pace;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod painter;
@@ -65,7 +69,9 @@ pub mod stereo;
 #[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 pub mod tape;
 #[cfg(all(windows, target_arch = "x86_64"))]
-mod whole;
+pub mod two_eyes;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod whole;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod window;
 

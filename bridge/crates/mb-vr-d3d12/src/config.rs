@@ -115,6 +115,18 @@ pub struct StereoConfig {
     pub sharp: bool,
 }
 
+/// A imagem de cada olho, na tela do Quest 3. Um jogo cria o vídeo antes de haver headset para perguntar.
+pub const EYE_SIZE: [u32; 2] = [2064, 2208];
+
+impl VrConfig {
+    /// O jogo vai abrir em VR, desenhando os dois olhos, na resolução do headset? No monitor a janela fica do tamanho dele.
+    /// Só para um jogo cujo padrão é o modo `full`.
+    pub fn opens_sharp(&self) -> bool {
+        let full = matches!(self.stereo.mode, None | Some(StereoMode::Full));
+        self.enabled && self.stereo.sharp && full
+    }
+}
+
 impl Default for StereoConfig {
     fn default() -> Self {
         Self {
@@ -742,5 +754,16 @@ mod tests {
         ] {
             assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");
         }
+    }
+
+    #[test]
+    fn so_quem_abre_em_vr_com_dois_olhos_muda_o_tamanho() {
+        let sharp = |text: &str| VrConfig::parse(text).unwrap().0.opens_sharp();
+        assert!(sharp("enabled = true\n"));
+        assert!(!sharp(""));
+        assert!(!sharp("enabled = true\n[stereo]\nmode = \"depth\"\n"));
+        assert!(!sharp(
+            "enabled = true\n[stereo]\nresolution = \"monitor\"\n"
+        ));
     }
 }

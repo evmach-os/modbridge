@@ -1,8 +1,9 @@
 //! A luneta: dentro do vidro, a imagem do olho aparece ampliada em volta do ponto mirado. O resto da vista fica como está,
 //! porque um zoom na vista inteira enjoa.
 
-use std::sync::Arc;
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use mb_vr::math::{Pose, Vec3};
 
@@ -26,6 +27,52 @@ pub struct Scope {
 
 /// A luneta de quando a imagem foi feita. Roda na thread de VR: rápido e sem espera.
 pub type ImageScope = Arc<dyn Fn(Instant) -> Option<Scope> + Send + Sync>;
+
+/// Uma imagem usa a luneta do quadro dela, com esta folga.
+const NEAR_ENOUGH: Duration = Duration::from_millis(40);
+const KEPT: usize = 32;
+
+/// As lunetas dos últimos quadros, a mais nova primeiro.
+pub struct Scopes(Mutex<VecDeque<(Instant, Scope)>>);
+
+impl Default for Scopes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Scopes {
+    pub const fn new() -> Self {
+        Self(Mutex::new(VecDeque::new()))
+    }
+
+    fn all(&self) -> MutexGuard<'_, VecDeque<(Instant, Scope)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `at`: quando a cabeça deste quadro foi lida.
+    pub fn push(&self, at: Instant, scope: Scope) {
+        let mut all = self.all();
+        all.truncate(KEPT - 1);
+        all.push_front((at, scope));
+    }
+
+    pub fn clear(&self) {
+        self.all().clear();
+    }
+
+    pub fn newest(&self) -> Option<(Instant, Scope)> {
+        self.all().front().copied()
+    }
+
+    /// A luneta de quando a imagem foi feita.
+    pub fn of_image(&self, at: Instant) -> Option<Scope> {
+        let away = |t: Instant| t.max(at) - t.min(at);
+        let all = self.all();
+        let (t, scope) = all.iter().min_by_key(|(t, _)| away(*t))?;
+        (away(*t) <= NEAR_ENOUGH).then_some(*scope)
+    }
+}
 
 /// Até onde, do meio (0) para a beira do vidro (1), a imagem se amplia em volta do próprio ponto mirado. Com ele mais longe, vale
 /// o lugar mais próximo: mais perto da beira, a parte ampliada sairia do vidro.
@@ -154,6 +201,20 @@ mod tests {
         };
         let over = far.seen_by(eye(0.0)).unwrap();
         assert!((over.aimed[1] + 0.19 / 30.0).abs() < 1e-5 && over.dot == 1.0);
+    }
+
+    #[test]
+    fn a_imagem_usa_a_luneta_do_quadro_dela() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let all = Scopes::new();
+        for (at, zoom) in [(16, 2.0), (32, 3.0)] {
+            all.push(t + ms(at), Scope { zoom, ..scope() });
+        }
+        assert_eq!(all.of_image(t + ms(18)).map(|s| s.zoom), Some(2.0));
+        assert_eq!(all.of_image(t + ms(200)), None);
+        (0..100).for_each(|i| all.push(t + ms(i), scope()));
+        assert_eq!(all.all().len(), KEPT);
     }
 
     #[test]

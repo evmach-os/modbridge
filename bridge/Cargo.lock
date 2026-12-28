@@ -1233,6 +1233,7 @@ dependencies = [
  "mb-loader",
  "mb-shim",
  "mb-vr",
+ "mb-vr-api",
  "mb-vr-d3d12",
  "mb-vr-rules",
  "windows-sys 0.101.0",
@@ -1455,6 +1456,15 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows",
+]
+
+[[package]]
+name = "mb-vr-api"
+version = "0.0.0"
+dependencies = [
+ "mb-shim",
+ "mb-vr",
+ "mb-vr-d3d12",
 ]
 
 [[package]]

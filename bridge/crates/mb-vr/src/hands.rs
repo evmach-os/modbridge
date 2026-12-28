@@ -37,6 +37,13 @@ pub struct WorldView {
 }
 
 impl WorldView {
+    /// Um ponto do mundo no espaço do headset: o contrário de [`Self::place`].
+    pub fn seen(&self, point: Vec3, axes: &EngineAxes) -> Vec3 {
+        let back = self.camera.rotation.conjugate();
+        let local = back.rotate(point - self.camera.position);
+        self.head.transform_point(axes.point_from_engine(local))
+    }
+
     /// Uma pose do [`HandsSlot`] no mundo do jogo: fica diante da câmera exatamente como está diante dos olhos.
     pub fn place(&self, pose: Pose, axes: &EngineAxes) -> Pose {
         let seen = self.head.inverse() * pose;
@@ -464,5 +471,21 @@ mod tests {
         std::thread::sleep(RENEW);
         out.update(&mut session);
         assert_eq!(count(), 2);
+    }
+
+    #[test]
+    fn do_mundo_para_o_headset_e_de_volta() {
+        let axes = EngineAxes::Z_UP;
+        let view = WorldView {
+            camera: Pose::new(
+                Vec3::new(-1400.0, 1200.0, 30.0),
+                Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), 0.7),
+            ),
+            aim: Quat::default(),
+            head: Pose::new(Vec3::new(0.1, 1.6, -0.2), Quat::from_yaw(0.4)),
+        };
+        let p = Vec3::new(0.05, 1.5, -0.4);
+        let world = view.place(Pose::new(p, Quat::default()), &axes).position;
+        assert!((view.seen(world, &axes) - p).length() < 1e-3);
     }
 }

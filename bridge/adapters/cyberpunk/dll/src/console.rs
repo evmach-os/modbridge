@@ -28,7 +28,7 @@ fn shortcut(letter: &str) -> Result<String, String> {
         "f8" => Recenter,
         _ => return Err("atalho t, v, d, g, o, p ou f8".into()),
     };
-    let vr = crate::vr_api::VR.get().ok_or("o VR não começou")?;
+    let vr = crate::VR.get().ok_or("o VR não começou")?;
     vr.command(command);
     Ok(format!("pedido; antes: {:?}", vr.status()))
 }

@@ -4,29 +4,9 @@ use std::path::PathBuf;
 
 use mb_cyberpunk_call::{Arg, Held, Inside, Reply};
 use mb_cyberpunk_rtti::names::cname;
+use mb_vr_d3d12::begin::No;
 
 const GAME: &str = "ScriptGameInstance";
-
-/// Por que o save ainda não abre.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum No {
-    /// Perguntar de novo daqui a pouco.
-    Yet(&'static str),
-    /// Não adianta insistir.
-    Never(String),
-}
-
-impl From<String> for No {
-    fn from(e: String) -> Self {
-        Self::Never(e)
-    }
-}
-
-impl From<&str> for No {
-    fn from(e: &str) -> Self {
-        Self::Never(e.into())
-    }
-}
 
 /// O que o jogo guarda ao lado de um save.
 pub struct Save {

@@ -6,7 +6,7 @@ use mb_framegen::per_eye::{self, Lens};
 #[cfg(debug_assertions)]
 use std::ffi::c_void;
 
-use crate::both_eyes::Lenses;
+use mb_vr_d3d12::two_eyes::{Lenses, sides};
 
 /// Só para comparar em testes: a geração de quadros do jogo continua com o VR ligado.
 #[cfg(debug_assertions)]
@@ -50,12 +50,7 @@ unsafe fn record_clean(
 
 /// Os olhos que o jogo desenha agora. `None` = um só.
 pub fn set(eyes: Option<&Lenses>) {
-    per_eye::set_eyes(eyes.map(|e| {
-        e.map(|(pose, f)| Lens {
-            aside: pose.position.x,
-            tangents: [f.left, f.right, f.up, f.down].map(f32::tan),
-        })
-    }));
+    per_eye::set_eyes(eyes.map(|e| sides(e).map(|(aside, tangents)| Lens { aside, tangents })));
 }
 
 #[cfg(debug_assertions)]

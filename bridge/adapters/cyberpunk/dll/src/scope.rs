@@ -1,17 +1,15 @@
 //! A luneta da arma na mão: onde está o vidro, para onde o tiro vai e quanto o jogo ampliaria. O zoom do jogo aumentaria a vista
 //! inteira; aqui ele só vale dentro do vidro (`mb_vr_d3d12::scope`).
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};
 use std::sync::{Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_cyberpunk_call::{Arg, Held, Inside};
 use mb_cyberpunk_rtti::names::{cname, tweak_id};
-use mb_vr::coords::EngineAxes;
 use mb_vr::hands::{WORLD, WorldView};
-use mb_vr::math::{Quat, Vec3};
-use mb_vr_d3d12::scope::Scope;
+use mb_vr::math::Vec3;
+use mb_vr_d3d12::scope::{Scope, Scopes};
 
 /// O vidro de uma luneta a partir da arma, nos eixos do jogo (direita, frente, cima), em metros.
 #[derive(Debug, Clone, Copy)]
@@ -42,16 +40,12 @@ const AIMING: i64 = 6;
 const FAR: f32 = 200.0;
 /// Antes disto o raio bateria na própria pessoa.
 const CLOSE: f32 = 1.0;
-/// Uma imagem usa a luneta do quadro dela, com esta folga.
-const NEAR_ENOUGH: Duration = Duration::from_millis(40);
-const KEPT: usize = 32;
-
 /// Um vidro em teste, pelo console, no lugar do medido, com o zoom.
 #[cfg(debug_assertions)]
 static TRIED: Mutex<Option<([f32; 6], f32)>> = Mutex::new(None);
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
-static SEEN: Mutex<VecDeque<(Instant, Scope)>> = Mutex::new(VecDeque::new());
+static SEEN: Scopes = Scopes::new();
 static COUNT: AtomicU64 = AtomicU64::new(0);
 static SPENT: AtomicU64 = AtomicU64::new(0);
 static ERROR: Mutex<String> = Mutex::new(String::new());
@@ -83,9 +77,7 @@ pub fn watch() -> Result<(), String> {
             }
             let Some(armed) = &armed else { return };
             if let Some((at, scope)) = note(look(inside, armed)).flatten() {
-                let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-                seen.truncate(KEPT - 1);
-                seen.push_front((at, scope));
+                SEEN.push(at, scope);
                 COUNT.fetch_add(1, Relaxed);
                 SPENT.fetch_add(now.elapsed().as_nanos() as u64, Relaxed);
             }
@@ -97,8 +89,7 @@ pub fn watch() -> Result<(), String> {
 
 pub fn stop() {
     WATCHING.store(false, SeqCst);
-    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-    seen.clear();
+    SEEN.clear();
 }
 
 pub fn summary() -> String {
@@ -110,14 +101,7 @@ pub fn summary() -> String {
 
 /// A luneta de quando a imagem foi feita.
 pub fn of_image(at: Instant) -> Option<Scope> {
-    let seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-    closest(&seen, at)
-}
-
-fn closest(seen: &VecDeque<(Instant, Scope)>, at: Instant) -> Option<Scope> {
-    let away = |t: Instant| t.max(at) - t.min(at);
-    let (t, scope) = seen.iter().min_by_key(|(t, _)| away(*t))?;
-    (away(*t) <= NEAR_ENOUGH).then_some(*scope)
+    SEEN.of_image(at)
 }
 
 fn note<T>(result: Result<T, String>) -> Option<T> {
@@ -209,12 +193,12 @@ fn look(inside: &Inside, armed: &Armed) -> Result<Option<(Instant, Scope)>, Stri
     let along = |metres| from + shot.rotation.rotate(Vec3::new(0.0, metres, 0.0));
     let target = hit(inside, along(CLOSE), along(FAR))?.unwrap_or(along(FAR));
     let scope = Scope {
-        glass: seen(&view, glass, &axes),
+        glass: view.seen(glass, &axes),
         radius: armed.glass.radius,
         flat: armed.glass.flat,
         bend: armed.glass.bend,
-        target: seen(&view, target, &axes),
-        far: seen(&view, along(FAR), &axes),
+        target: view.seen(target, &axes),
+        far: view.seen(along(FAR), &axes),
         zoom: armed.zoom,
     };
     Ok(Some((at, scope)))
@@ -225,13 +209,6 @@ fn placed(matrix: &[f32], [x, y, z]: [f32; 3]) -> Option<Vec3> {
     let row = |i: usize| Vec3::new(matrix[i], matrix[i + 1], matrix[i + 2]);
     let valid = matrix.len() == 16 && matrix.iter().all(|v| v.is_finite());
     valid.then(|| row(0) * x + row(4) * y + row(8) * z + row(12))
-}
-
-/// Um ponto do mundo no espaço do headset: o contrário de [`WorldView::place`].
-fn seen(view: &WorldView, point: Vec3, axes: &EngineAxes) -> Vec3 {
-    let back: Quat = view.camera.rotation.conjugate();
-    let local = back.rotate(point - view.camera.position);
-    view.head.transform_point(axes.point_from_engine(local))
 }
 
 /// O que há no caminho do tiro.
@@ -297,12 +274,11 @@ pub fn console(inside: &Inside, numbers: &str) -> Result<String, String> {
         head: Default::default(),
         ..view
     };
-    let at = |p| placed(&place, p).map(|p| seen(&own, p, &axes));
+    let at = |p| placed(&place, p).map(|p| own.seen(p, &axes));
     let root = at([0.0; 3]).ok_or("a arma não tem lugar")?;
     let [x, y, z] =
         [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|p| at(p).map(|p| p - root));
-    let kept = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let last = kept.front().map(|(t, scope)| (t.elapsed(), *scope));
+    let last = SEEN.newest().map(|(t, scope)| (t.elapsed(), scope));
     Ok(format!(
         "arma {root:?}\neixos {x:?} {y:?} {z:?}\ncabeça {:?}\nluneta {last:?}\n{}",
         view.head,
@@ -313,22 +289,6 @@ pub fn console(inside: &Inside, numbers: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mb_vr::math::Pose;
-
-    #[test]
-    fn do_mundo_para_o_headset_e_de_volta() {
-        let axes = mb_cyberpunk_hands::axes();
-        let turn = |z: f32| Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), z);
-        let view = WorldView {
-            camera: Pose::new(Vec3::new(-1400.0, 1200.0, 30.0), turn(0.7)),
-            aim: Quat::default(),
-            head: Pose::new(Vec3::new(0.1, 1.6, -0.2), Quat::from_yaw(0.4)),
-        };
-        let p = Vec3::new(0.05, 1.5, -0.4);
-        let world = view.place(Pose::new(p, Quat::default()), &axes).position;
-        let back = seen(&view, world, &axes);
-        assert!((back - p).length() < 1e-3, "{back:?}");
-    }
 
     #[test]
     fn a_matriz_da_peca() {
@@ -338,23 +298,5 @@ mod tests {
         let p = placed(&m, [0.1, 0.2, 0.3]).unwrap();
         assert!((p - Vec3::new(9.8, 20.1, 30.3)).length() < 1e-4);
         assert!(placed(&m[..12], [0.0; 3]).is_none());
-    }
-
-    #[test]
-    fn a_imagem_usa_a_luneta_do_quadro_dela() {
-        let t = Instant::now();
-        let scope = |zoom| Scope {
-            glass: Vec3::ZERO,
-            radius: 0.02,
-            flat: 1.0,
-            bend: 0.0,
-            target: Vec3::ZERO,
-            far: Vec3::ZERO,
-            zoom,
-        };
-        let ms = Duration::from_millis;
-        let all = VecDeque::from([(t + ms(32), scope(3.0)), (t + ms(16), scope(2.0))]);
-        assert_eq!(closest(&all, t + ms(18)).map(|s| s.zoom), Some(2.0));
-        assert_eq!(closest(&all, t + ms(200)), None);
     }
 }
