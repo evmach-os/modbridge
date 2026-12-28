@@ -32,6 +32,7 @@ const SHADER: &[u8] = include_bytes!("../shaders/entrega_cs.cso");
 /// Uma sendo mostrada, uma pronta, uma a caminho e uma para o jogo.
 const SLOTS: usize = 4;
 const BODIES: usize = 16;
+const WAIT_MS: u32 = 2000;
 /// Um corpo que andou mais que isto num quadro (metros) mudou de lugar de uma vez: não há movimento a seguir.
 const JUMP: f32 = 3.0;
 
@@ -328,6 +329,8 @@ struct Work {
     copies: u64,
     read: ID3D12Fence,
     reads: u64,
+    /// A última leitura que já foi mandada à placa.
+    returned: u64,
     /// Separa os lugares destes dos de um tamanho anterior.
     turn: usize,
 }
@@ -496,6 +499,7 @@ impl Work {
                 signal: made(signal)?,
                 copies: 0,
                 reads: 0,
+                returned: 0,
                 turn,
             })
         }
@@ -591,6 +595,16 @@ impl Work {
             }
         }
         Some(best)
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        // Soltar uma textura com a placa ainda usando, de qualquer um dos lados, derruba o jogo.
+        let copied = mb_vr_d3d12::wait(&self.copied, self.copies, WAIT_MS);
+        if !copied || !mb_vr_d3d12::wait(&self.read, self.returned, WAIT_MS) {
+            std::mem::forget(std::mem::take(&mut self.slots));
+        }
     }
 }
 
@@ -745,14 +759,18 @@ impl Feed for Game {
 
     fn set_want(&self, want: bool) {
         WANT.store(want, Relaxed);
-        if !want && let Some(inner) = inner().as_mut() {
-            inner.work = None;
-            inner.copies = Copies::default();
+        if !want {
+            let old = inner().as_mut().and_then(|inner| {
+                inner.copies = Copies::default();
+                inner.work.take()
+            });
+            // Fora da trava: espera a placa.
+            drop(old);
         }
     }
 
     fn prepare(&self) -> Result<()> {
-        let (game, image, turn) = {
+        let (game, image, turn, old) = {
             let mut guard = inner();
             let Some(inner) = guard.as_mut() else {
                 return Ok(());
@@ -766,10 +784,10 @@ impl Feed for Game {
             if (inner.work.as_ref()).is_some_and(|w| w.image == image && w.game == game) {
                 return Ok(());
             }
-            inner.work = None;
             inner.turn += 1;
-            (game, image, inner.turn)
+            (game, image, inner.turn, inner.work.take())
         };
+        drop(old);
         // Fora da trava: leva décimos de segundo, e o jogo não pode esperar.
         let work = Work::new(&game, image, turn)?;
         if let Some(inner) = inner().as_mut().filter(|i| i.turn == turn) {
@@ -840,7 +858,9 @@ impl Feed for Game {
             }
             let slot = &mut work.slots[t.index() % SLOTS];
             slot.state = State::Free;
-            if !used {
+            if used {
+                work.returned = work.returned.max(t.value);
+            } else {
                 slot.read_until = 0;
             }
         }

@@ -238,6 +238,29 @@ fn run(line: &str) -> String {
                 mb_latency::service::summary()
             )
         }
+        // Trabalho a mais para a placa em cada quadro, para ver a fila encher.
+        ["carga", copies] => {
+            mb_d3d11::probe::LOAD.store(copies.parse().unwrap_or(0), Release);
+            "carregada".into()
+        }
+        // Do comando até a imagem.
+        ["atraso", times] => {
+            let game = mb_d3d11::probe::Game {
+                look: || {
+                    let ahead = mb_vr::math::Vec3::FORWARD;
+                    let v = crate::scene::look()?.camera.rotation.rotate(ahead);
+                    Some([v.x, v.y, v.z])
+                },
+                turn: |right, time| {
+                    let side = if right { 0.8 } else { -0.8 };
+                    pad::press(0, Some([0.0, 0.0, side, 0.0]), time);
+                },
+            };
+            match mb_d3d11::probe::run(game, times.parse().unwrap_or(20)) {
+                Ok(text) => text,
+                Err(e) => format!("ERRO {e}"),
+            }
+        }
         ["fita", count, path] => {
             let patience = Duration::from_secs(8);
             let count = count.parse().unwrap_or(8);

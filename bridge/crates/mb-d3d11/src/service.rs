@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use mb_latency::Mode;
 use mb_latency::service::{self as latency, Place};
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::config::{MonitorConfig, MonitorFrames, VrConfig};
@@ -52,6 +53,12 @@ impl Wish {
     }
 }
 
+/// Com quadros gerados a placa trabalha mais, e uma fila cheia atrasa os dois: sem escolha da pessoa, a espera liga junto.
+fn waits(c: &MonitorConfig) -> Option<Mode> {
+    let ours = c.latency.ours();
+    ours.or((c.frames != MonitorFrames::Game).then_some(Mode::On))
+}
+
 /// Liga. `dir`: a pasta do `vr.toml`. Não chame da thread de desenho do jogo.
 pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
     let game = feed::start(options)?;
@@ -70,7 +77,7 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
                     new.frames,
                     new.latency.name()
                 ));
-                latency::choose(new.latency.ours().map(|m| (m, Place::AfterPresent)));
+                latency::choose(waits(&new).map(|m| (m, Place::AfterPresent)));
                 if new.frames != now.frames {
                     show.stop(&game);
                 }
@@ -93,6 +100,15 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn made_frames_bring_the_wait_unless_refused() {
+        let with = |text: &str| waits(&VrConfig::parse(text).unwrap().0.monitor);
+        assert_eq!(with(""), None);
+        assert_eq!(with("[monitor]\nframes = \"nvidia\"\n"), Some(Mode::On));
+        let refused = "[monitor]\nframes = \"nvidia\"\nlatency = \"off\"\n";
+        assert_eq!(with(refused), Some(Mode::Off));
+    }
 
     #[test]
     fn the_file_is_read_again_only_when_it_changes() {

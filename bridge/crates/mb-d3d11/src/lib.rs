@@ -9,6 +9,8 @@
 pub mod feed;
 pub mod picture;
 pub mod present;
+#[cfg(debug_assertions)]
+pub mod probe;
 pub mod service;
 pub mod targets;
 pub mod trace;

@@ -87,6 +87,20 @@ impl Feed for Arc<Capture> {
     }
 }
 
+/// Só para testes: quando o jogo entregou a imagem, se é a própria ou uma gerada com ela, e quando foi para a tela.
+#[cfg(debug_assertions)]
+pub static SHOWN_AT: std::sync::Mutex<Vec<(Instant, bool, Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[cfg(debug_assertions)]
+fn note(at: Instant, real: bool) {
+    let mut all = SHOWN_AT.lock().unwrap_or_else(|e| e.into_inner());
+    if all.len() > 300 {
+        all.remove(0);
+    }
+    all.push((at, real, Instant::now()));
+}
+
 enum Maker {
     Nvidia(Box<Halfway>),
     Reprojection(Box<Ahead>),
@@ -178,6 +192,8 @@ impl Flat {
         if let Some(p) = &self.held {
             self.over.show(&p.left.texture, layer_of(&p.left))?;
             SHOWN[0].fetch_add(1, Relaxed);
+            #[cfg(debug_assertions)]
+            note(p.left.at, true);
         }
         Ok(())
     }
@@ -185,7 +201,12 @@ impl Flat {
     fn made(&mut self, texture: &ID3D12Resource) -> Result<()> {
         SHOWN[1].fetch_add(1, Relaxed);
         let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
-        self.over.show(texture, layer)
+        self.over.show(texture, layer)?;
+        #[cfg(debug_assertions)]
+        if let Some(p) = &self.held {
+            note(p.left.at, false);
+        }
+        Ok(())
     }
 
     /// Uma imagem nova do jogo.
@@ -313,6 +334,11 @@ impl Show {
             Err(e) => {
                 self.failures += 1;
                 log.line(format!("sem VR: os quadros gerados pararam: {e}"));
+                // SAFETY: device vivo.
+                let lost = feed.device().map(|d| unsafe { d.GetDeviceRemovedReason() });
+                if let Some(Err(e)) = lost {
+                    log.line(format!("a placa soltou o jogo: {e}"));
+                }
                 stop(&mut self.flat, feed);
                 feed.set_want(false);
                 std::thread::park_timeout(CALM_DOWN);
