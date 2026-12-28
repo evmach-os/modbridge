@@ -44,12 +44,33 @@ impl Default for StartConfig {
     }
 }
 
+/// Quem diz para onde é "em frente" no analógico de andar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Walk {
+    /// Para onde a pessoa olha.
+    #[default]
+    Head,
+    /// Para onde aponta a mão do analógico: dá para andar para um lado olhando para outro.
+    Hand,
+}
+
+impl Walk {
+    /// Como no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Head => "head",
+            Self::Hand => "hand",
+        }
+    }
+}
+
 /// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComfortConfig {
     /// Graus por toque do analógico. 0 = giro suave.
     pub turn_step: f32,
     pub weapon_hand: Eye,
+    pub walk: Walk,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
     pub body_height: f32,
@@ -67,6 +88,7 @@ impl Default for ComfortConfig {
         Self {
             turn_step: 0.0,
             weapon_hand: Eye::Right,
+            walk: Walk::Head,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -86,6 +108,8 @@ pub struct StereoConfig {
     pub main_eye: Eye,
     /// Maior imagem por olho, em relação ao tamanho que o headset sugere.
     pub scale: f32,
+    /// O jogo desenha na resolução do headset, e não na do monitor. Só na abertura, e se o jogo souber.
+    pub sharp: bool,
 }
 
 impl Default for StereoConfig {
@@ -94,6 +118,7 @@ impl Default for StereoConfig {
             mode: None,
             main_eye: Eye::Right,
             scale: 1.0,
+            sharp: true,
         }
     }
 }
@@ -441,6 +466,13 @@ impl VrConfig {
                     })
                     .unwrap_or(stereo.main_eye),
                 scale: r.number(("stereo", "scale"), stereo.scale, 0.3, 2.0),
+                sharp: r
+                    .get(("stereo", "resolution"), |v| match v.as_str()? {
+                        "headset" => Some(true),
+                        "monitor" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(stereo.sharp),
             },
             frames: r
                 .get(("frames", "ratio"), |v| {
@@ -453,6 +485,14 @@ impl VrConfig {
                 weapon_hand: r
                     .get(("comfort", "weapon_hand"), side)
                     .unwrap_or(comfort.weapon_hand),
+                walk: r
+                    .get(("comfort", "walk"), |v| {
+                        let name = v.as_str()?;
+                        [Walk::Head, Walk::Hand]
+                            .into_iter()
+                            .find(|w| w.name() == name)
+                    })
+                    .unwrap_or(comfort.walk),
                 seated: r
                     .get(("comfort", "posture"), |v| match v.as_str()? {
                         "standing" => Some(false),
@@ -501,7 +541,7 @@ mod tests {
         let (c, avisos) = VrConfig::parse(
             "\u{feff}enabled = true\nmode = \"screen\"\n[keys]\nhold = \"f9\"\nscreen = \"home\"\n[screen]\nwidth = 5\ndistance = 3.5\nheight = -0.2\ncurvature = 0.5\n\
              recenter = 7\n[image]\nmax_width = 2560\nhdr = \"hdr10\"\nwhite_nits = 300\n\
-             [stereo]\nmode = \"depth\"\nmain_eye = \"left\"\nscale = 0.8\n",
+             [stereo]\nmode = \"depth\"\nmain_eye = \"left\"\nscale = 0.8\nresolution = \"monitor\"\n",
         )
         .unwrap();
         assert!(avisos.is_empty(), "{avisos:?}");
@@ -542,7 +582,8 @@ mod tests {
             StereoConfig {
                 mode: Some(StereoMode::Depth),
                 main_eye: Eye::Left,
-                scale: 0.8
+                scale: 0.8,
+                sharp: false,
             }
         );
     }
@@ -633,6 +674,7 @@ mod tests {
         let c = ComfortConfig {
             turn_step: 45.0,
             weapon_hand: Eye::Left,
+            walk: Walk::Hand,
             seated: true,
             body_height: 0.9,
             body_width: 1.2,
@@ -640,16 +682,17 @@ mod tests {
             vignette: 0.6,
             drop_weapon: true,
         };
-        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nposture = \"seated\"\n\
+        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nposture = \"seated\"\n\
                      body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
                      drop_weapon = true\n";
         assert_eq!(ler(texto), (c, 0));
-        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nposture = 1\n";
+        let ruim =
+            "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nposture = 1\n";
         let limite = ComfortConfig {
             turn_step: 90.0,
             ..Default::default()
         };
-        assert_eq!(ler(ruim), (limite, 3));
+        assert_eq!(ler(ruim), (limite, 4));
     }
 
     /// O exemplo do README é o que o usuário copia: tem de ser válido e igual aos padrões.
@@ -679,6 +722,7 @@ mod tests {
             "main_eye",
             "turn_step",
             "weapon_hand",
+            "walk",
             "posture",
             "body_height",
             "body_width",

@@ -25,6 +25,9 @@ const MARGIN: f32 = 0.05;
 /// Quanto esperar o headset dizer onde estão os olhos.
 const EYES_WAIT: Duration = Duration::from_secs(2);
 
+/// A imagem de cada olho: a tela do Quest 3. O jogo cria o vídeo antes de haver headset para perguntar.
+const EYE: [u32; 2] = [2064, 2208];
+
 pub type Lenses = [(Pose, Fov); 2];
 
 /// Mudança na distância entre os olhos (metros) ou na lente (radianos) que vale refazer as câmeras do jogo.
@@ -39,7 +42,15 @@ static SHOWN: AtomicU32 = AtomicU32::new(0);
 /// Deixa os dois olhos prontos para F8 + V. Só vale na abertura do jogo, então roda mesmo com o VR desligado; quem não
 /// quer escreve `mode = "mono"` no `vr.toml`.
 pub fn prepare(log: &FileLog, config: &Path) {
-    if !refused(&std::fs::read_to_string(config).unwrap_or_default()) {
+    let text = std::fs::read_to_string(config).unwrap_or_default();
+    if !refused(&text) {
+        if sharp(&text) {
+            let [width, height] = EYE;
+            log.line(match stereo::resolution::ask(width * 2, height) {
+                Ok(()) => format!("imagem: {width} x {height} por olho"),
+                Err(e) => format!("imagem do tamanho do monitor: {e}"),
+            });
+        }
         let start = Instant::now();
         log.line(match stereo::prepare() {
             Ok(()) => format!(
@@ -52,6 +63,14 @@ pub fn prepare(log: &FileLog, config: &Path) {
             ),
         });
     }
+}
+
+/// O jogo vai abrir em VR, desenhando os dois olhos, na resolução do headset? No monitor a janela fica do tamanho dele.
+fn sharp(text: &str) -> bool {
+    VrConfig::parse(text).is_ok_and(|(c, _)| {
+        let full = matches!(c.stereo.mode, None | Some(StereoMode::Full));
+        c.enabled && c.stereo.sharp && full
+    })
 }
 
 fn refused(text: &str) -> bool {
@@ -75,6 +94,7 @@ pub fn switch(mode: StereoMode, log: &Log) -> bool {
                 if let Err(e) = hud::turn_off() {
                     log.line(e);
                 }
+                log.line(stereo::resolution::summary());
                 log.line(stereo::summary());
                 if let Err(e) = stereo::turn_off() {
                     log.line(format!("dois olhos: {e}"));

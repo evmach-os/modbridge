@@ -6,9 +6,10 @@
 
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::aim::{between, name};
-use crate::arm::{Arm, Bone, Limb, model, put, reach};
-use crate::hand::mix;
+use crate::aim::name;
+use mb_vr_hands::stance::between_bones;
+
+use crate::arm::{Arm, Bone, Limb, between, mix, model, put, reach};
 
 const CHAIN: [u64; 5] = [
     name("Spine"),
@@ -78,6 +79,9 @@ pub struct Room {
     pub below: f32,
 }
 
+/// A postura de V: coluna, ombros, braços e antebraços.
+pub type Stance = mb_vr_hands::stance::Stance<11>;
+
 impl Torso {
     pub fn find(names: &[u64], parents: &[i16], arms: &[Arm; 2]) -> Option<Self> {
         let mut chain = [0; 5];
@@ -123,6 +127,53 @@ impl Torso {
     /// Os braços como a animação os deixou: para guardar antes de [`Self::settle`].
     pub fn limbs(&self, bones: &[Bone], arms: &[Arm; 2]) -> [Limb; 2] {
         [0, 1].map(|i| Limb::new(bones, arms[i], self.shoulders[i]))
+    }
+
+    fn stance_bones(&self, arms: &[Arm; 2]) -> [Option<usize>; 11] {
+        let [a, b, c, d, e] = self.chain.map(Some);
+        let [left, right] = self.shoulders;
+        let [[la, lb, _], [ra, rb, _]] = arms.map(|arm| arm.map(Some));
+        [a, b, c, d, e, left, right, la, lb, ra, rb]
+    }
+
+    /// A postura de agora.
+    pub fn stance(&self, bones: &[Bone], arms: &[Arm; 2]) -> Stance {
+        mb_vr_hands::stance::Stance(self.stance_bones(arms).map(|i| bones.get(i?).copied()))
+    }
+
+    /// Põe V na postura `stance`, com as mãos e o que está preso ao corpo onde a animação os deixou. `weight` = quanto do
+    /// caminho. Devolve os braços da postura, antes de esticados até as mãos da animação.
+    pub fn stand(
+        &self,
+        bones: &mut [Bone],
+        parents: &[i16],
+        arms: &[Arm; 2],
+        stance: &Stance,
+        weight: f32,
+    ) -> Option<[Limb; 2]> {
+        if weight <= 0.0 {
+            return Some(self.limbs(bones, arms));
+        }
+        let hands = arms.map(|a| model(bones, parents, a[2]));
+        let mut kept = [Pose::IDENTITY; KEPT];
+        for (pose, bone) in kept.iter_mut().zip(self.kept()) {
+            *pose = model(bones, parents, *bone)?;
+        }
+        for (i, to) in self.stance_bones(arms).into_iter().zip(stance.0) {
+            if let Some((i, to)) = i.zip(to) {
+                bones[i] = between_bones(bones[i], to, weight);
+            }
+        }
+        for (pose, bone) in kept.iter().zip(self.kept()) {
+            put(bones, parents, *bone, *pose)?;
+        }
+        let limbs = self.limbs(bones, arms);
+        for (limb, hand) in limbs.iter().zip(hands) {
+            let hand = hand?;
+            limb.extend(bones, parents, hand.position)?;
+            reach(bones, parents, limb.arm, hand)?;
+        }
+        Some(limbs)
     }
 
     fn kept(&self) -> &[usize] {
@@ -345,6 +396,34 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_stance_brings_the_chest_and_the_elbows_back_but_not_the_hands() {
+        let (still, p, t, arms) = body(0.0);
+        let stance = t.stance(&still, &arms);
+        // A arma inclina o tronco e leva as mãos para outro lugar.
+        let (mut b, ..) = body(0.12);
+        let wrists = arms.map(|a| at(&b, &p, a[2]));
+        let limbs = t.stand(&mut b, &p, &arms, &stance, 1.0).unwrap();
+        for i in 1..=5 {
+            assert!(at(&b, &p, i).distance(at(&still, &p, i)) < 1e-3, "osso {i}");
+        }
+        for (arm, was) in arms.iter().zip(wrists) {
+            assert!(at(&b, &p, arm[2]).distance(was) < 2e-3);
+        }
+        // Uma mão ao alcance: o braço nasce do ombro da postura, mesmo que a mão da animação o tenha esticado.
+        for (limb, arm) in limbs.iter().zip(arms) {
+            limb.extend(&mut b, &p, at(&still, &p, arm[2])).unwrap();
+            assert!(at(&b, &p, arm[0]).distance(at(&still, &p, arm[0])) < 1e-3);
+        }
+        assert!(t.stance(&b, &arms).apart(&stance) < 1e-2);
+        // Sem peso, nada muda.
+        let (mut b, ..) = body(0.12);
+        let before = b.clone();
+        t.stand(&mut b, &p, &arms, &stance, 0.0).unwrap();
+        assert_eq!(b, before);
+        assert!((t.stance(&b, &arms).apart(&stance) - 0.6).abs() < 1e-2);
+    }
+
+    #[test]
     fn half_the_weight_is_half_the_way_and_any_pose_fits() {
         let (b, p, t, arms) = body(0.25);
         let neck = at(&b, &p, 5);
@@ -528,7 +607,7 @@ mod tests {
         t.settle(&mut b, &p, &arms, eye, ROOM, 1.0).unwrap();
         let far = at(&b, &p, arms[1][2]) + Vec3::new(0.0, 3.0, 0.0);
         limbs[1].extend(&mut b, &p, far).unwrap();
-        assert!((long(&b) / whole - 1.1).abs() < 1e-3);
+        assert!((long(&b) / whole - mb_vr_hands::limb::LONGER).abs() < 1e-3);
     }
 
     #[test]

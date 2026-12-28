@@ -89,6 +89,7 @@ recenter = 0
 main_eye = "right"
 # Maior imagem por olho em "full" e "depth", em relação ao tamanho que o headset sugere. Menor = mais leve, menos nítido.
 scale = 1.0
+resolution = "headset"
 
 [frames]
 # Quadros gerados para cada tantos do jogo, com a geração de quadros ligada no menu dele: "1:1", "2:3", "1:2", "1:3" ou "auto".
@@ -100,6 +101,8 @@ ratio = "1:1"
 turn_step = 0
 # A mão da arma: "right" ou "left". Em "left", os botões e analógicos trocam de lado também.
 weapon_hand = "right"
+# Para onde é "em frente" no analógico de andar: "head" (para onde você olha) ou "hand" (para onde aponta a mão do analógico).
+walk = "head"
 # "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
 posture = "standing"
 # Medidas do corpo em relação às comuns. Mude se a mão não achar os coldres.
@@ -136,9 +139,11 @@ white_nits = 200.0
 | `stereo.mode` | `mono`, `full` ou `depth` |
 | `stereo.main_eye` | `left` ou `right` |
 | `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
+| `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
 | `frames.ratio` | `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
+| `comfort.walk` | `head` ou `hand` |
 | `comfort.posture` | `standing` ou `seated` |
 | `comfort.body_height`, `comfort.body_width` | 0,5 a 1,5 |
 | `comfort.finger_ahead` | -0,1 a 0,1 |

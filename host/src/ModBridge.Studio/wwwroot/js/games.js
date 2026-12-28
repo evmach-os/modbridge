@@ -407,6 +407,7 @@ export async function openPlayPage(page) {
     const place = vr ? 'em VR' : 'no monitor';
     const waits = vr && vrProgram && !cp.running && headset.state === 'missing';
     const setStart = (params) => act('vr', 'cyberpunk/setVrStart', params, true);
+    const setPlay = (params) => act('vr', 'cyberpunk/setVrPlay', params, true);
     const text = cp.running ? 'Jogo aberto' : busy.has('install') ? 'Instalando o mod…' : busy.has('launch') ? 'Abrindo…'
       : complete ? (waits ? 'Abrir e esperar o headset' : `Jogar ${place}`) : `${{ none: 'Instalar', incomplete: 'Reparar', outdated: 'Atualizar' }[cp.files]} e jogar`;
     const play = async () => {
@@ -424,6 +425,14 @@ export async function openPlayPage(page) {
       cp.conflicts.map((c) => checkLine(false, c.name, c.text)),
       modRow(card),
       vr ? [
+        setRow('Imagem', 'Qualidade: o jogo desenha os dois olhos. Desempenho: desenha um e o outro é refeito, com mais quadros por segundo', select({
+          options: [['quality', 'Qualidade'], ['performance', 'Desempenho']], value: cp.performance ? 'performance' : 'quality', label: 'Imagem',
+          onChange: (value) => setPlay({ performance: value === 'performance' }),
+        })),
+        setRow('Andar para onde', 'O que vale como "em frente" no analógico', select({
+          options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',
+          onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
+        })),
         toggleRow('Continuar do último save', cp.menuOnMonitor ? 'Só com o menu no headset' : 'Cinco segundos para escolher outro', cp.continueLast && !cp.menuOnMonitor, (value) => setStart({ continueLast: value }), { disabled: working() || cp.menuOnMonitor }),
         setRow('No menu do jogo', 'O 3D entra só dentro da fase', select({
           options: [['headset', 'Tela grande no headset'], ['monitor', 'Só no monitor']], value: cp.menuOnMonitor ? 'monitor' : 'headset', label: 'No menu do jogo',

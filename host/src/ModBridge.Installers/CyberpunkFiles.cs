@@ -183,7 +183,7 @@ internal static partial class CyberpunkVrConfig
         try
         {
             var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
-            string? Value(string key) => Find(lines, key) is var (_, at) && at >= 0 ? StartLine().Match(lines[at]).Groups["value"].Value : null;
+            string? Value(string key) => ReadKey(lines, StartSection, key);
             return new CyberpunkVrStart(Value("continue_last") != "false", Value("menu") is "\"monitor\"" or "'monitor'",
                 long.TryParse(Value("enter"), System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0);
         }
@@ -194,19 +194,60 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava <c>[start]</c>, sem mexer no resto do arquivo.</summary>
-    public static void SetStart(string file, CyberpunkVrStart start)
+    public static void SetStart(string file, CyberpunkVrStart start) => Put(file,
+        (StartSection, "continue_last", start.ContinueLast ? "true" : "false"),
+        (StartSection, "menu", start.MenuOnMonitor ? "\"monitor\"" : "\"headset\""),
+        (StartSection, "enter", start.Enter.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>Como se joga em VR. Sem arquivo ou sem a chave, o padrão da DLL.</summary>
+    public static CyberpunkVrPlay GetPlay(string file)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return new CyberpunkVrPlay(false, false);
+        }
+    }
+
+    /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
+    public static void SetPlay(string file, bool? performance, bool? walkByHand)
+    {
+        List<(string, string, string)> changes = [];
+        if (performance is { } fast)
+        {
+            changes.Add(("stereo", "mode", fast ? "\"depth\"" : "\"full\""));
+        }
+
+        if (walkByHand is { } hand)
+        {
+            changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        Put(file, [.. changes]);
+    }
+
+    private static string? ReadKey(List<string> lines, string section, string key) =>
+        Find(lines, section, key) is var (_, at) && at >= 0 ? StartLine().Match(lines[at]).Groups["value"].Value : null;
+
+    private static void Put(string file, params (string Section, string Key, string Value)[] changes)
     {
         var text = File.Exists(file) ? s_utf8.GetString(File.ReadAllBytes(file)) : NewFile + "enabled = false\r\n";
         var end = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = Split(text);
-        Put("continue_last", start.ContinueLast ? "true" : "false");
-        Put("menu", start.MenuOnMonitor ? "\"monitor\"" : "\"headset\"");
-        Put("enter", start.Enter.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var (name, key, value) in changes)
+        {
+            One(name, key, value);
+        }
+
         Write(file, string.Concat(lines));
 
-        void Put(string key, string value)
+        void One(string name, string key, string value)
         {
-            var (section, at) = Find(lines, key);
+            var (section, at) = Find(lines, name, key);
             if (at >= 0)
             {
                 var m = StartLine().Match(lines[at]);
@@ -221,7 +262,7 @@ internal static partial class CyberpunkVrConfig
                     lines[^1] += end;
                 }
 
-                lines.Add($"[{StartSection}]{end}");
+                lines.Add($"[{name}]{end}");
                 section = lines.Count - 1;
             }
             else if (!lines[section].EndsWith('\n'))
@@ -233,10 +274,10 @@ internal static partial class CyberpunkVrConfig
         }
     }
 
-    /// <summary>A linha de <c>[start]</c> e a da chave nela, ou -1.</summary>
-    private static (int Section, int At) Find(List<string> lines, string key)
+    /// <summary>A linha da seção e a da chave nela, ou -1.</summary>
+    private static (int Section, int At) Find(List<string> lines, string name, string key)
     {
-        var section = lines.FindIndex(l => SectionLine().IsMatch(l) && l.Split('#')[0].Trim() == $"[{StartSection}]");
+        var section = lines.FindIndex(l => SectionLine().IsMatch(l) && l.Split('#')[0].Trim() == $"[{name}]");
         if (section < 0)
         {
             return (-1, -1);
@@ -340,6 +381,11 @@ internal static partial class CyberpunkVrConfig
 /// <param name="MenuOnMonitor">O headset só liga dentro da partida.</param>
 /// <param name="Enter">Mudar o número liga o VR de novo com o jogo aberto.</param>
 public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, long Enter);
+
+/// <summary>Como se joga em VR: <c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>.</summary>
+/// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
+/// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand);
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>
 /// <param name="At">Quando a proxy foi carregada.</param>

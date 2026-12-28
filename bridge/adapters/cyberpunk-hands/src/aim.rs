@@ -5,7 +5,8 @@
 //! mão aponta. Cada chumbinho mantém o seu desvio, então a abertura da arma continua a do jogo.
 
 use mb_vr::hands::WorldView;
-use mb_vr::math::{Pose, Quat, Vec3};
+use mb_vr::math::{Pose, Vec3};
+use mb_vr_hands::limb::between;
 
 /// Nome no formato do jogo (FNV-1a de 64 bits).
 pub const fn name(text: &str) -> u64 {
@@ -185,33 +186,10 @@ fn dot(a: Vec3, b: Vec3) -> f32 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
-/// O menor giro que leva `a` até `b` (os dois com tamanho 1).
-pub(crate) fn between(a: Vec3, b: Vec3) -> Quat {
-    let d = dot(a, b);
-    if d < -0.9999 {
-        // Opostos: qualquer eixo perpendicular serve.
-        let axis = if a.x.abs() < 0.9 {
-            Vec3::new(1.0, 0.0, 0.0)
-        } else {
-            Vec3::new(0.0, 1.0, 0.0)
-        };
-        let c = cross(a, axis);
-        return Quat::new(c.x, c.y, c.z, 0.0).normalized();
-    }
-    let c = cross(a, b);
-    Quat::new(c.x, c.y, c.z, 1.0 + d).normalized()
-}
-
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::new(
-        a.y * b.z - a.z * b.y,
-        a.z * b.x - a.x * b.z,
-        a.x * b.y - a.y * b.x,
-    )
-}
-
 #[cfg(test)]
 mod tests {
+    use mb_vr::math::Quat;
+
     use super::*;
 
     const UP: Vec3 = Vec3::new(0.0, 0.0, 1.0);

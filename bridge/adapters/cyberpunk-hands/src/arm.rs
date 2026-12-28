@@ -6,21 +6,12 @@
 use mb_vr::hands::WorldView;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::aim::{between, name};
-use crate::hand::{Hand, mix};
+pub use mb_vr_hands::limb::{Arm, Bone, Limb};
+pub(crate) use mb_vr_hands::limb::{between, mix, model, put, quat, reach};
 
-/// Um osso na pose do jogo, contado a partir do osso pai.
-#[repr(C, align(16))]
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bone {
-    pub position: [f32; 4],
-    pub rotation: [f32; 4],
-    pub scale: [f32; 4],
-}
-const _: () = assert!(size_of::<Bone>() == 48);
+use crate::aim::name;
+use crate::hand::Hand;
 
-/// Mais fundo que isto na árvore de ossos não é um corpo.
-const DEPTH: usize = 32;
 /// Do pulso (o osso da mão) até a palma, onde fica o controle.
 const PALM: f32 = 0.08;
 /// Dos ossos da mão até a palma, onde o controle encosta.
@@ -30,17 +21,6 @@ const SAME_WEAPON: f32 = 0.5;
 /// Numa arma longa, a outra mão fica mais longe, mas à frente (cosseno).
 const LONG_WEAPON: f32 = 0.85;
 const LONG_LINE: f32 = 0.8;
-/// O braço nunca fica totalmente reto: o cotovelo perderia o lado.
-const STRETCH: f32 = 0.995;
-/// Quanto um braço pode crescer para a mão chegar ao lugar: o do V é mais curto que muitos. Mais que isto se nota, e então é
-/// melhor a mão ficar a alguns centímetros.
-const LONGER: f32 = 1.10;
-/// Quanto a clavícula gira para levar o ombro à frente, em radianos: 30 graus, o que uma pessoa consegue.
-const SHRUG: f32 = 0.52;
-
-/// Ombro, cotovelo e pulso.
-pub type Arm = [usize; 3];
-
 pub(crate) const FINGERS: usize = 20;
 /// Todos os ossos que [`follow`] pode mudar cabem aqui.
 pub const TOUCHED: usize = 6 + 2 + 2 * FINGERS;
@@ -141,27 +121,6 @@ impl Skeleton {
         let fingers = self.fingers.into_iter().flatten().flatten();
         arms.chain(fingers).chain(self.held.into_iter().flatten())
     }
-}
-
-/// Um osso contado a partir do corpo. `None` = a árvore ou a pose não faz sentido.
-pub(crate) fn model(bones: &[Bone], parents: &[i16], bone: usize) -> Option<Pose> {
-    let mut out = Pose::IDENTITY;
-    let mut at = bone;
-    for _ in 0..DEPTH {
-        let b = bones.get(at)?;
-        let [x, y, z, _] = b.position;
-        let [i, j, k, r] = b.rotation;
-        let length = i * i + j * j + k * k + r * r;
-        if !(0.9..1.1).contains(&length) || !(x + y + z).is_finite() {
-            return None;
-        }
-        out = Pose::new(Vec3::new(x, y, z), Quat::new(i, j, k, r)) * out;
-        match usize::try_from(*parents.get(at)?) {
-            Ok(parent) => at = parent,
-            Err(_) => return Some(out),
-        }
-    }
-    None
 }
 
 /// Na animação, as duas mãos seguram a arma?
@@ -295,22 +254,6 @@ fn follow_mirrored(
     Some(())
 }
 
-/// Põe um osso em `at`, contado a partir do corpo.
-pub(crate) fn put(bones: &mut [Bone], parents: &[i16], bone: usize, at: Pose) -> Option<()> {
-    let local = match usize::try_from(*parents.get(bone)?) {
-        Ok(parent) => model(bones, parents, parent)?.inverse() * at,
-        Err(_) => at,
-    };
-    let (p, q) = (local.position, local.rotation.normalized());
-    if !p.is_finite() || !(q.x + q.y + q.z + q.w).is_finite() {
-        return None;
-    }
-    let b = bones.get_mut(bone)?;
-    b.position = [p.x, p.y, p.z, b.position[3]];
-    b.rotation = [q.x, q.y, q.z, q.w];
-    Some(())
-}
-
 /// Como os eixos dos ossos de uma mão viram os da outra: o sinal de cada eixo.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Flip([f32; 3]);
@@ -435,93 +378,6 @@ pub fn follow_free(
     Some(to.position - reached)
 }
 
-/// Um braço como a animação o deixou. Tudo o que o alonga parte daqui: dois ajustes no mesmo quadro não se somam.
-#[derive(Clone, Copy)]
-pub struct Limb {
-    pub arm: Arm,
-    /// A clavícula. `None` = o ombro não se mexe.
-    shoulder: Option<usize>,
-    saved: [Option<Bone>; 4],
-}
-
-impl Limb {
-    pub fn new(bones: &[Bone], arm: Arm, shoulder: Option<usize>) -> Self {
-        let [a, b, c] = arm;
-        Self {
-            arm,
-            shoulder,
-            saved: [shoulder, Some(a), Some(b), Some(c)].map(|i| bones.get(i?).copied()),
-        }
-    }
-
-    /// Prepara o braço para chegar a `to`, contado a partir do corpo: o ombro vai à frente, e só o que ainda faltar o estica.
-    pub(crate) fn extend(&self, bones: &mut [Bone], parents: &[i16], to: Vec3) -> Option<()> {
-        let [a, b, c] = self.arm;
-        for (i, bone) in [self.shoulder, Some(a), Some(b), Some(c)]
-            .into_iter()
-            .zip(self.saved)
-        {
-            if let Some((i, bone)) = i.zip(bone) {
-                *bones.get_mut(i)? = bone;
-            }
-        }
-        if let Some(shoulder) = self.shoulder {
-            shrug(bones, parents, shoulder, self.arm, to)?;
-        }
-        lengthen(bones, parents, self.arm, to)
-    }
-}
-
-/// Gira a clavícula só o bastante para o braço alcançar `to`, até [`SHRUG`].
-fn shrug(bones: &mut [Bone], parents: &[i16], shoulder: usize, arm: Arm, to: Vec3) -> Option<()> {
-    let at = model(bones, parents, shoulder)?;
-    let [a, b, c] = arm.map(|i| model(bones, parents, i));
-    let (a, b, c) = (a?.position, b?.position, c?.position);
-    let whole = (a.distance(b) + b.distance(c)) * STRETCH;
-    if a.distance(to) <= whole {
-        return Some(());
-    }
-    let bone = a - at.position;
-    let Some((from, want)) = bone.normalized().zip((to - at.position).normalized()) else {
-        return Some(());
-    };
-    let angle = from.dot(want).clamp(-1.0, 1.0).acos();
-    if angle < 1e-3 {
-        return Some(());
-    }
-    let full = between(from, want);
-    let turn = |part: f32| mix(Quat::IDENTITY, full, part);
-    // O menor giro que alcança: a distância só diminui no caminho.
-    let (mut low, mut high) = (0.0, (SHRUG / angle).min(1.0));
-    for _ in 0..8 {
-        let middle = (low + high) / 2.0;
-        let there = at.position + turn(middle).rotate(bone);
-        if there.distance(to) > whole {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    let rotation = (turn(high) * at.rotation).normalized();
-    put(bones, parents, shoulder, Pose::new(at.position, rotation))
-}
-
-/// Estica o braço o quanto falta para chegar a `to`, até [`LONGER`] vezes. Perto, não muda nada.
-fn lengthen(bones: &mut [Bone], parents: &[i16], [upper, fore, hand]: Arm, to: Vec3) -> Option<()> {
-    let [a, b, c] = [upper, fore, hand].map(|i| model(bones, parents, i));
-    let (a, b, c) = (a?.position, b?.position, c?.position);
-    let whole = (a.distance(b) + b.distance(c)) * STRETCH;
-    let more = (a.distance(to) / whole).clamp(1.0, LONGER);
-    if more > 1.0 {
-        for bone in [fore, hand] {
-            for v in &mut bones[bone].position[..3] {
-                *v *= more;
-            }
-        }
-    }
-    Some(())
-}
-
 /// Onde o pulso tem de ficar, contado a partir do corpo.
 fn target(
     view: &WorldView,
@@ -544,55 +400,10 @@ fn target(
     )
 }
 
-/// Leva o pulso até `target`. Devolve até onde ele chegou.
-pub(crate) fn reach(bones: &mut [Bone], parents: &[i16], arm: Arm, target: Pose) -> Option<Vec3> {
-    let [shoulder, elbow, wrist] = [0, 1, 2].map(|i| model(bones, parents, arm[i]));
-    let (shoulder, elbow, wrist) = (shoulder?, elbow?, wrist?);
-    let (upper, fore) = (
-        elbow.position - shoulder.position,
-        wrist.position - elbow.position,
-    );
-    let (a, b) = (upper.length(), fore.length());
-    let way = target.position - shoulder.position;
-    let line = way.normalized()?;
-    if !target.position.is_finite() || a < 0.01 || b < 0.01 {
-        return None;
-    }
-    let far = way.length().clamp((a - b).abs() + 0.01, (a + b) * STRETCH);
-    // O cotovelo fica do lado em que a animação o deixou.
-    let side = |v: Vec3| (v - line * v.dot(line)).normalized();
-    let side = side(upper).or_else(|| side(Vec3::new(0.0, 0.0, -1.0)))?;
-    let along = (a * a - b * b + far * far) / (2.0 * far);
-    let out = (a * a - along * along).max(0.0).sqrt();
-    let new_elbow = line * along + side * out;
-    let end = line * far;
-
-    let turn = between(upper.normalized()?, new_elbow.normalized()?);
-    let new_upper = turn * shoulder.rotation;
-    let bent = turn.rotate(fore).normalized()?;
-    let new_fore = between(bent, (end - new_elbow).normalized()?) * turn * elbow.rotation;
-    let parent = shoulder.rotation * quat(bones[arm[0]].rotation).conjugate();
-    let new = [
-        parent.conjugate() * new_upper,
-        new_upper.conjugate() * new_fore,
-        new_fore.conjugate() * target.rotation,
-    ]
-    .map(Quat::normalized);
-    if !new.iter().all(|q| (q.x + q.y + q.z + q.w).is_finite()) {
-        return None;
-    }
-    for (bone, q) in arm.into_iter().zip(new) {
-        bones[bone].rotation = [q.x, q.y, q.z, q.w];
-    }
-    Some(shoulder.position + end)
-}
-
-pub(crate) fn quat([x, y, z, w]: [f32; 4]) -> Quat {
-    Quat::new(x, y, z, w)
-}
-
 #[cfg(test)]
 mod tests {
+    use mb_vr_hands::limb::{LONGER, STRETCH};
+
     use super::*;
 
     const Z: Vec3 = Vec3::new(0.0, 0.0, 1.0);
@@ -732,18 +543,6 @@ mod tests {
                 assert_eq!((new.position, new.scale), (old.position, old.scale));
             }
         }
-    }
-
-    #[test]
-    fn too_far_the_arm_points_there() {
-        let (mut bones, parents, s) = body();
-        let shoulder = model(&bones, &parents, s.arms[1][0]).unwrap().position;
-        let t = Pose::new(shoulder + Vec3::new(0.0, 3.0, 0.0), Quat::IDENTITY);
-        let end = reach(&mut bones, &parents, s.arms[1], t).unwrap();
-        assert!(
-            end.distance(shoulder + Vec3::new(0.0, 0.56 * STRETCH, 0.0)) < 1e-3,
-            "{end:?}"
-        );
     }
 
     #[test]

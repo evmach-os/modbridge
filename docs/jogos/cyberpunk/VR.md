@@ -40,6 +40,12 @@ Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
 - **Desempenho:** o jogo desenha um olho e o ModBridge monta o outro pela distância de cada ponto. É mais leve. Pode aparecer
   um contorno em volta de vidro, fumaça e objetos muito perto.
 
+Escolha em **Jogar**, na linha **Imagem**, ou no painel do headset.
+
+No modo qualidade o jogo desenha 2064 x 2208 por olho, a resolução da tela do Quest 3, em vez de dividir a do monitor. Vale ao
+abrir o jogo já em VR, com a janela **sem bordas**; a janela passa das bordas do monitor, e a opção de resolução do jogo não muda.
+Pesou? `resolution = "monitor"` em `[stereo]` volta à metade do monitor por olho.
+
 No modo desempenho, escolha o olho que recebe a imagem original: **F8 + O** alterna entre as duas opções, sem dizer qual é
 qual, e **F8 + P** fica com a que você viu melhor.
 
@@ -72,6 +78,11 @@ Começa em 1:1: uma imagem gerada para cada uma do jogo. **F8 + G** troca; se o 
 De mãos vazias, os dedos seguem o controle: gatilho fecha o indicador, lateral fecha os outros três, e o polegar em cima de um
 botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
 
+## Andar
+
+Para a frente é para onde você olha. Em **Jogar**, na linha **Andar para onde**, ou no painel, em Conforto, dá para trocar para
+onde a mão sem arma aponta.
+
 ## Conforto
 
 O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
@@ -81,6 +92,7 @@ O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as op�
 [comfort]
 turn_step = 30         # gira em passos de 30 graus; 0 = suave
 vignette = 0.4         # escurece as bordas ao andar e girar; 0 = desligada
+walk = "hand"          # andar para onde a mão aponta; "head" = para onde você olha
 weapon_hand = "left"   # canhoto
 posture = "seated"     # jogar sentado
 body_height = 0.95     # se a mão não achar os coldres
@@ -96,7 +108,7 @@ Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por 
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
 | Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar** no painel (ou um toque em **F8**) |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
-| Pouco fps | Ligue a geração de quadros do jogo, use o modo desempenho e abaixe `scale` em `[stereo]` |
+| Pouco fps | Ligue a geração de quadros do jogo, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |
 | O jogo atualizou | O VR não liga numa versão desconhecida. Espere uma versão nova do ModBridge |
 

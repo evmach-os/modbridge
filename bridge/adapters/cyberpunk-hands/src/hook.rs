@@ -10,6 +10,7 @@ use mb_loader::hooks::{HookError, InlineHook, VtableHook};
 use mb_vr::hands::{HANDS, RUMBLE, WORLD};
 use mb_vr::head::{FOLLOWING, SLOT};
 use mb_vr::{Hand, InputState};
+use mb_vr_hands::walk::Walk;
 
 use crate::act;
 use crate::layout::{self, Layout, RUMBLE_INDEX, WINDOW};
@@ -108,6 +109,7 @@ struct Pad {
     pulls: Pulls,
     mapper: Mapper,
     snap: Snap,
+    walk: Walk,
     /// Desde quando o Y está seguro.
     wheel: Option<Instant>,
     last: Gamepad,
@@ -120,6 +122,7 @@ impl Pad {
             pulls: Pulls::new(),
             mapper: Mapper::new(KEYS),
             snap: Snap::new(KEYS),
+            walk: Walk::new(),
             wheel: None,
             last: Gamepad {
                 buttons: 0,
@@ -466,6 +469,9 @@ fn joined(real: State) -> State {
             let on_foot = moved.is_some() && !act::spot().in_vehicle();
             let pointing = right_stick(&mut vr, open, on_foot);
             act::set_wheel(wheel, pointing);
+            if on_foot && !wheel {
+                vr.left = walked(&mut pad.walk, &input, vr.left);
+            }
             vr.buttons |= act::tapped();
             let turns = on_foot && !wheel;
             snapped(&mut pad.snap, vr, turns)
@@ -514,6 +520,19 @@ fn right_stick(pad: &mut Gamepad, wheel: bool, on_foot: bool) -> bool {
         pad.right[1] = 0;
     }
     false
+}
+
+/// O analógico de andar, a partir de para onde a pessoa olha ou a mão dele aponta.
+fn walked(walk: &mut Walk, input: &InputState, stick: [i16; 2]) -> [i16; 2] {
+    let Some(view) = WORLD.read() else {
+        return stick;
+    };
+    let hand = input.hands[usize::from(act::fit().left_handed)].aim;
+    let toward = match hand.filter(|_| act::walk_by_hand()) {
+        Some(aim) => view.place(aim, &crate::axes()).rotation,
+        None => view.camera.rotation,
+    };
+    walk.step(&crate::axes(), view.aim, toward, stick)
 }
 
 /// O giro em passos, se escolhido. `playing` = a pé, com a câmera do jogador; num menu ou veículo, o analógico é só um analógico.

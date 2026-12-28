@@ -24,7 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, KeysConfig, Mode, StereoMode, VrConfig, has_main_eye, with_main_eye, with_value,
+    ComfortConfig, KeysConfig, Mode, StereoMode, VrConfig, Walk, has_main_eye, with_main_eye,
+    with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
 use crate::pace::{Choice, PACE};
@@ -416,7 +417,7 @@ impl Control {
                 }
                 return;
             }
-            Command::TurnStep | Command::Vignette | Command::Posture => {
+            Command::TurnStep | Command::Walk | Command::Vignette | Command::Posture => {
                 return self.other_comfort(command);
             }
             Command::Enter | Command::Leave => {
@@ -560,6 +561,13 @@ impl Control {
             Command::TurnStep => {
                 c.turn_step = panel::next(&panel::TURNS, c.turn_step);
                 ("turn_step", c.turn_step.to_string())
+            }
+            Command::Walk => {
+                c.walk = match c.walk {
+                    Walk::Head => Walk::Hand,
+                    Walk::Hand => Walk::Head,
+                };
+                ("walk", format!("\"{}\"", c.walk.name()))
             }
             Command::Vignette => {
                 c.vignette = panel::next(&panel::VIGNETTES, c.vignette);

@@ -653,6 +653,23 @@ public sealed class CyberpunkInstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task VrPlay_ChangesOnlyWhatWasAsked()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
+        File.WriteAllText(VrToml, "enabled = true\n[comfort] # corpo\nvignette = 0.5\n[stereo]\nmode = \"full\" # meu\n[start]\nenter = 4\n");
+        Assert.Equal(new CyberpunkVrPlay(false, false), New().VrPlay);
+
+        Assert.True((await New().SetVrPlayAsync(true, null, TestUtil.Ct)).Success);
+        Assert.Equal(new CyberpunkVrPlay(true, false), New().VrPlay);
+        Assert.True((await New().SetVrPlayAsync(null, true, TestUtil.Ct)).Success);
+
+        Assert.Equal(new CyberpunkVrPlay(true, true), New().VrPlay);
+        Same("enabled = true\n[comfort] # corpo\nwalk = \"hand\"\nvignette = 0.5\n[stereo]\nmode = \"depth\" # meu\n[start]\nenter = 4\n", VrToml);
+        await New().SetVrPlayAsync(false, false, TestUtil.Ct);
+        Assert.Equal(new CyberpunkVrPlay(false, false), New().VrPlay);
+    }
+
+    [Fact]
     public async Task EnterVr_OnlyWithTheGameOpen()
     {
         Game();

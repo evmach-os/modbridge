@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, StereoMode};
+use crate::config::{ComfortConfig, StereoMode, Walk};
 use crate::hotkeys::Command;
 
 /// A combinação segurada por este tempo sai do VR.
@@ -177,6 +177,14 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                     "suave".to_string()
                 } else {
                     format!("{:.0}° por toque", c.turn_step)
+                },
+            ),
+            row(
+                Act::Change(Command::Walk),
+                "Andar para onde",
+                match c.walk {
+                    Walk::Head => "você olha",
+                    Walk::Hand => "a mão aponta",
                 },
             ),
             row(
@@ -498,6 +506,7 @@ mod tests {
         comfort: ComfortConfig {
             turn_step: 0.0,
             weapon_hand: mb_vr::Eye::Right,
+            walk: Walk::Head,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,

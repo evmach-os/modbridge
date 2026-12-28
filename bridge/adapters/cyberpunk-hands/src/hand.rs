@@ -5,8 +5,7 @@
 
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::aim::between;
-use crate::arm::{Bone, FINGERS as DIGITS, quat};
+use crate::arm::{Bone, FINGERS as DIGITS, between, mix, quat};
 use crate::fingers::Shape;
 
 /// Indicador, médio, anelar e mínimo.
@@ -298,19 +297,6 @@ fn basis(front: Vec3, up: Vec3) -> Option<Quat> {
 fn blend(bone: &mut Bone, to: Quat, weight: f32) {
     let q = mix(quat(bone.rotation), to, weight);
     bone.rotation = [q.x, q.y, q.z, q.w];
-}
-
-/// Entre dois giros próximos, pelo caminho curto.
-pub fn mix(a: Quat, b: Quat, t: f32) -> Quat {
-    let same = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
-    let s = if same < 0.0 { -t } else { t };
-    Quat::new(
-        a.x * (1.0 - t) + b.x * s,
-        a.y * (1.0 - t) + b.y * s,
-        a.z * (1.0 - t) + b.z * s,
-        a.w * (1.0 - t) + b.w * s,
-    )
-    .normalized()
 }
 
 fn position(bone: &Bone) -> Vec3 {

@@ -13,13 +13,19 @@
 //! | [`holster`] | que arma fica em que lugar do corpo |
 //! | [`fingers`] | botões e toques → quanto cada dedo fecha |
 //! | [`pad`] | controles do headset → controle comum; volante; giro em passos |
+//! | [`limb`] | o braço do personagem até a mão da pessoa, com o cotovelo sempre dobrado |
+//! | [`stance`] | a postura de mãos vazias, que vale também com arma |
+//! | [`walk`] | andar para onde a cabeça ou a mão aponta |
 //! | [`moves`] | os movimentos de [`Gesture`], e os estados que duram enquanto a mão está ali |
 
 pub mod body;
 pub mod fingers;
 pub mod holster;
+pub mod limb;
 pub mod moves;
 pub mod pad;
+pub mod stance;
+pub mod walk;
 
 /// O que o jogador tem na mão.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

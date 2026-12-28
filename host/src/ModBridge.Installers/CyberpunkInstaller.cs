@@ -610,14 +610,26 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     public CyberpunkVrStart VrStart => CyberpunkVrConfig.GetStart(VrConfigFile);
 
     /// <summary>Muda como o VR começa. Vale na próxima abertura; mudar <see cref="CyberpunkVrStart.Enter"/> vale na hora.</summary>
-    public Task<InstallResult> SetVrStartAsync(Func<CyberpunkVrStart, CyberpunkVrStart> change, CancellationToken ct = default) => Task.Run(() =>
+    public Task<InstallResult> SetVrStartAsync(Func<CyberpunkVrStart, CyberpunkVrStart> change, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(change);
+        return WriteVrAsync(() => CyberpunkVrConfig.SetStart(VrConfigFile, change(VrStart)), ct);
+    }
+
+    /// <summary>Como se joga em VR.</summary>
+    public CyberpunkVrPlay VrPlay => CyberpunkVrConfig.GetPlay(VrConfigFile);
+
+    /// <summary>Muda como se joga em VR; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
+    public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, CancellationToken ct = default) =>
+        WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand), ct);
+
+    private Task<InstallResult> WriteVrAsync(Action write, CancellationToken ct) => Task.Run(() =>
+    {
         lock (_writing)
         {
             try
             {
-                CyberpunkVrConfig.SetStart(VrConfigFile, change(VrStart));
+                write();
                 return new InstallResult(true, "Escolha guardada.", VrConfigFile);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)

@@ -242,6 +242,12 @@ pub fn start(log: &FileLog, dir: &Path) {
                         mb_cyberpunk_hands::arm_hook::TORSO.store(ours, SeqCst);
                         Ok(format!("tronco nosso: {ours}"))
                     }
+                    // Com arma, a postura de mãos vazias ou a da animação do jogo.
+                    "postura nossa" | "postura do jogo" => {
+                        let ours = owned.ends_with("nossa");
+                        mb_cyberpunk_hands::arm_hook::STANCE.store(ours, SeqCst);
+                        Ok(format!("postura nossa: {ours}"))
+                    }
                     line => match (line.strip_prefix("aparelhos"), line.strip_prefix("luneta")) {
                         (Some(part), _) => mb_cyberpunk_touch::world::devices(inside, part.trim()),
                         // Onde a arma está para o headset, e um vidro de teste.

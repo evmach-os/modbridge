@@ -70,6 +70,8 @@ mod whole;
 mod window;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub use config::Walk;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub use control::{Options, Vr, start};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use hotkeys::Command;

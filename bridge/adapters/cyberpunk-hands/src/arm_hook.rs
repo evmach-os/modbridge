@@ -14,12 +14,14 @@ use mb_vr::hands::{HANDS, WORLD, WorldView};
 use mb_vr::head::FOLLOWING;
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{HandInput, InputState};
+use mb_vr_hands::stance::Kept;
 
+use crate::arm::mix;
 use crate::arm::{
     Body, Bone, How, Limb, Skeleton, TOUCHED, both_hold, follow, follow_free, model, on_foot,
 };
 use crate::fingers::{Context, Live, Thing};
-use crate::hand::{Hand, mix};
+use crate::hand::Hand;
 use crate::layout::{self, Layout};
 use crate::moves::Item;
 use crate::torso::{self, Torso};
@@ -42,6 +44,8 @@ const RETRY: Duration = Duration::from_secs(2);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// Só para comparar no console de desenvolvimento.
 pub static TORSO: AtomicBool = AtomicBool::new(true);
+/// Com arma, o tronco e os braços ficam na postura de mãos vazias. Falso só para comparar.
+pub static STANCE: AtomicBool = AtomicBool::new(true);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: Mutex<Option<(u64, InlineHook)>> = Mutex::new(None);
 
@@ -95,6 +99,8 @@ struct Free {
     level: f32,
     /// Quanto do recuo do tronco já vale.
     settled: f32,
+    /// A postura de mãos vazias, e quanto dela vale agora. `None` = ainda não foi vista.
+    kept: Kept<11>,
     /// A última câmera e as últimas mãos, e há quantas poses elas não mudam.
     last: Option<(WorldView, InputState)>,
     missed: u32,
@@ -135,6 +141,7 @@ impl Free {
             seat: None,
             level: 0.0,
             settled: 0.0,
+            kept: Kept::new(),
             last: None,
             missed: 0,
             tips: [None; 2],
@@ -377,7 +384,7 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         }
         on_foot(&view)
     };
-    let (item, fit) = (act::item(), act::fit());
+    let (item, fit) = (free.kept.holds(act::item(), dt), act::fit());
     let armed = usize::from(!fit.left_handed);
     let weapon = matches!(item, Item::Gun | Item::Blade | Item::Arms);
     // SAFETY: a pose tem um osso por item do esqueleto, e só esta thread mexe nela durante a chamada.
@@ -438,12 +445,24 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         bones,
         saved: std::array::from_fn(|_| touched.next().map(|i| (i, pose[i]))),
     };
+    let on_foot_now = act::spot() == act::Spot::OnFoot;
     let mut move_all = || {
         let camera = model(pose, parents, skeleton.camera)?.position;
-        let limbs = match &torso {
+        let mut limbs = match &torso {
             Some(torso) => torso.limbs(pose, &skeleton.arms),
             None => skeleton.arms.map(|a| Limb::new(pose, a, None)),
         };
+        if let Some(torso) = &torso {
+            let arms = &skeleton.arms;
+            // A animação com arma inclina o tronco para trás: o peito vem para o rosto, e o braço nasce de outro lugar.
+            let ours = on_foot_now && STANCE.load(Relaxed);
+            let empty = ours && item == Item::Empty && !act::busy();
+            let now = torso.stance(pose, arms);
+            let kept = free.kept.step(&now, empty, ours && weapon, dt);
+            if let Some((stance, weight)) = kept.filter(|_| on_foot_now) {
+                limbs = torso.stand(pose, parents, arms, &stance, weight)?;
+            }
+        }
         if let Some(torso) = &torso {
             let eye = Body::new(pose, parents, &skeleton, &view, turn)?.eye(&view);
             let arms = &skeleton.arms;

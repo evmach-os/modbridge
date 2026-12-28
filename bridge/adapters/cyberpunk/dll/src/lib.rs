@@ -192,6 +192,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.ready = Arc::new(begin::ready);
     options.on_comfort = Arc::new(|c| {
         mb_cyberpunk_hands::act::set_turn_step(c.turn_step);
+        mb_cyberpunk_hands::act::set_walk_by_hand(c.walk == mb_vr_d3d12::Walk::Hand);
         mb_cyberpunk_touch::set_finger_ahead(c.finger_ahead);
         mb_cyberpunk_hands::act::set_fit(mb_cyberpunk_hands::body::Fit {
             height: c.body_height * if c.seated { 0.85 } else { 1.0 },
