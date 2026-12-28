@@ -19,7 +19,12 @@ pub struct Mark {
 pub struct Progress {
     pub watching: bool,
     known: BTreeMap<u32, Mark>,
+    /// O que virou novidade, e quando.
+    news: HashMap<u32, i64>,
 }
+
+/// O aviso e a lista vão por caminhos diferentes: se a lista chegasse antes já com a novidade, a sala a tomaria por antiga.
+const ON_THE_WAY_MS: i64 = 3_000;
 
 fn key(id: u32) -> String {
     format!("flag:{id}")
@@ -67,15 +72,18 @@ impl Progress {
     /// Fora da partida: a próxima leitura é o ponto de partida, e não novidade.
     pub fn leave(&mut self) {
         self.known.clear();
+        self.news.clear();
     }
 
     /// Uma leitura. Devolve o que acaba de acontecer. Uma marca que ainda não conhecíamos (o mapa dela carregou agora) não é novidade.
-    pub fn read(&mut self, now: Vec<Mark>) -> Vec<HashMap<String, Value>> {
+    pub fn read(&mut self, marks: Vec<Mark>, now: i64) -> Vec<HashMap<String, Value>> {
         let mut news = Vec::new();
-        for mark in now {
+        self.news.retain(|_, at| now - *at < ON_THE_WAY_MS);
+        for mark in marks {
             let old = self.known.get(&mark.id).map(|m| m.on);
             if old == Some(false) && mark.on && self.watching {
                 news.push(mark.fields());
+                self.news.insert(mark.id, now);
             }
             self.known.insert(mark.id, mark);
         }
@@ -85,6 +93,9 @@ impl Progress {
     pub fn catalog(&self) -> Value {
         let marks = self.known.values().map(|m| {
             let mut fields = m.fields();
+            if self.news.contains_key(&m.id) {
+                fields.insert("state".into(), number(0));
+            }
             fields.insert("max".into(), number(1));
             Value {
                 kind: Some(Kind::MapValue(ValueMap { fields })),
@@ -160,17 +171,31 @@ mod tests {
             watching: true,
             ..Progress::default()
         };
-        assert!(p.read(vec![mark(14_000_800, true)]).is_empty());
-        assert!(p.read(vec![mark(64_000_250, true)]).is_empty(), "mapa novo");
-        p.read(vec![mark(13_000_800, false)]);
-        let news = p.read(vec![mark(13_000_800, true)]);
+        assert!(p.read(vec![mark(14_000_800, true)], 1).is_empty());
+        assert!(
+            p.read(vec![mark(64_000_250, true)], 1).is_empty(),
+            "mapa novo"
+        );
+        p.read(vec![mark(13_000_800, false)], 1);
+        let news = p.read(vec![mark(13_000_800, true)], 1);
         assert_eq!(news[0]["key"], string_value("flag:13000800"));
         assert_eq!(news[0]["kind"], string_value("milestone"));
+        // A lista só a mostra feita depois que o aviso teve tempo de chegar.
+        let state = |p: &Progress| match p.catalog().kind {
+            Some(Kind::ListValue(l)) => match &l.values[0].kind {
+                Some(Kind::MapValue(m)) => m.fields["state"].clone(),
+                _ => number(9),
+            },
+            _ => number(9),
+        };
+        assert_eq!(state(&p), number(0));
+        p.read(vec![mark(13_000_800, true)], 1 + ON_THE_WAY_MS);
+        assert_eq!(state(&p), number(1));
         // O save anterior foi carregado.
         p.leave();
-        assert!(p.read(vec![mark(13_000_800, false)]).is_empty());
+        assert!(p.read(vec![mark(13_000_800, false)], 1).is_empty());
         p.leave();
-        assert!(p.read(vec![mark(13_000_800, true)]).is_empty());
+        assert!(p.read(vec![mark(13_000_800, true)], 1).is_empty());
     }
 
     #[test]
@@ -179,7 +204,7 @@ mod tests {
             watching: true,
             ..Progress::default()
         };
-        p.read(vec![mark(14_000_800, true), mark(13_000_800, false)]);
+        p.read(vec![mark(14_000_800, true), mark(13_000_800, false)], 1);
         let all = p.sort(&asked(&[
             ("flag:14000800", 1),
             ("flag:13000800", 1),
@@ -199,6 +224,6 @@ mod tests {
             _ => 0,
         };
         assert_eq!((texts("applied"), texts("refused")), (2, 6));
-        assert!(p.read(vec![mark(13_000_800, true)]).is_empty());
+        assert!(p.read(vec![mark(13_000_800, true)], 1).is_empty());
     }
 }

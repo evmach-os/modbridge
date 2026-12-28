@@ -200,7 +200,7 @@ impl Coop {
             let done = self.conceive(game, id, p, all, now);
             return done.err().map(|e| answer(id, Err(e)));
         }
-        Some(answer(id, self.act(game, request, all)))
+        Some(answer(id, self.act(game, request, all, now)))
     }
 
     fn conceive(
@@ -230,6 +230,7 @@ impl Coop {
         game: &mut impl Engine,
         request: &CoopRequest,
         all: &[Someone],
+        now: i64,
     ) -> Result<Data, Fault> {
         let find = |id: u32| all.iter().find(|s| s.id == id);
         let action = request.action.as_ref();
@@ -262,6 +263,7 @@ impl Coop {
             Action::PuppetAction(a) => {
                 let who = self.puppet(a.key)?;
                 if matches!(a.action.as_str(), "attack" | "power_attack") {
+                    self.room.echo(who, now);
                     game.strike(who);
                 }
             }
@@ -280,10 +282,10 @@ impl Coop {
                 )]));
             }
             Action::LootLock(_) => {}
-            Action::ProgressWatch(w) => return self.watch(game, w.enabled),
+            Action::ProgressWatch(w) => return self.watch(game, w.enabled, now),
             Action::ProgressApply(a) => {
                 me(all).ok_or_else(closed)?;
-                self.look(game)?;
+                self.look(game, now)?;
                 let mut asked = self.progress.sort(&a.marks);
                 let wanted = std::mem::take(&mut asked.wanted);
                 let done = if wanted.is_empty() {
@@ -331,6 +333,7 @@ impl Coop {
         if l.damage > 0.0 {
             let lost = l.damage.min(f64::from(who.health[0])).ceil() as i32;
             if who.alive() && !self.room.is_friend(id) {
+                self.room.owed(id, who.health[0] - lost);
                 game.add_health(id, -lost);
             }
             return Ok(());
@@ -348,15 +351,16 @@ impl Coop {
             return Ok(());
         }
         if let Some(right) = self.room.impose(who, l.health, max, l.dead) {
+            self.room.owed(id, right);
             game.set_health(id, right);
         }
         Ok(())
     }
 
-    fn watch(&mut self, game: &mut impl Engine, on: bool) -> Result<Data, Fault> {
+    fn watch(&mut self, game: &mut impl Engine, on: bool, now: i64) -> Result<Data, Fault> {
         // Já ligado, o que mudou desde a última leitura ainda é novidade.
         if on {
-            self.look(game)?;
+            self.look(game, now)?;
         }
         self.progress.watching = on;
         let mut data = HashMap::from([
@@ -376,9 +380,9 @@ impl Coop {
     }
 
     /// Lê o progresso. O que mudou desde a última leitura fica para o próximo passo contar.
-    fn look(&mut self, game: &mut impl Engine) -> Result<(), Fault> {
+    fn look(&mut self, game: &mut impl Engine, now: i64) -> Result<(), Fault> {
         let marks = game.marks().ok_or_else(closed)?;
-        let news = self.progress.read(marks);
+        let news = self.progress.read(marks, now);
         self.room.news.extend(news);
         Ok(())
     }
@@ -439,12 +443,15 @@ impl Coop {
         };
         if self.progress.watching && now - self.looked_ms >= MARKS_MS {
             self.looked_ms = now;
-            let _ = self.look(game);
+            let _ = self.look(game, now);
         }
         let news = std::mem::take(&mut self.room.news);
         let told = |data| event("coop.progress", Some(player.id), None, data);
         out.events.extend(news.into_iter().map(told));
         self.room.see(all, place, now);
+        for hit in self.room.echoes(all, now) {
+            game.add_health(hit.id, hit.back);
+        }
         for hit in self.room.hits(all) {
             if hit.back > 0 {
                 game.add_health(hit.id, hit.back);
@@ -473,10 +480,13 @@ impl Coop {
             match step {
                 Step::Go(way) => game.steer(id, way),
                 Step::Jump(at, yaw) => game.place(id, at, yaw),
+                Step::Again => self.room.drop_body(id),
             }
         }
-        for spawn in self.room.lost(all, now) {
+        for (old, spawn) in self.room.lost(all, now) {
             if self.births.iter().all(|b| b.spawn.key != spawn.key) {
+                // Pode só ter caído longe demais para ser lido.
+                game.remove(old);
                 self.births.push(Birth {
                     request: None,
                     spawn,

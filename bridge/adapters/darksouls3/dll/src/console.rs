@@ -253,6 +253,36 @@ fn run(line: &str) -> String {
             }
             format!("{:?} em {:x?}", flags.get(id), flags.find(id))
         }
+        // Guia um personagem por um tempo: quem, o rumo, a força dele e por quanto tempo.
+        ["guia", id, x, z, ms] => {
+            let number = |t: &str| t.parse::<f32>().unwrap_or(0.0);
+            let (x, z) = (number(x), number(z));
+            let until = std::time::Instant::now() + Duration::from_millis(number(ms) as u64);
+            let Some(table) = objects::mover() else {
+                return "sem quem move".into();
+            };
+            let _ = crate::walk::start(table);
+            let mut path = String::new();
+            while std::time::Instant::now() < until {
+                let all = session::beings();
+                let who = all.iter().find(|b| Some(b.handle.into()) == hex(id));
+                let Some((b, mover)) = who.and_then(|b| Some((b, b.mover?))) else {
+                    return "sumiu".into();
+                };
+                let yaw = (-x).atan2(-z);
+                let turn = yaw - b.yaw;
+                let course = crate::walk::Course {
+                    ahead: [x, z],
+                    yaw,
+                    turn: turn.sin().atan2(turn.cos()),
+                    calm: true,
+                };
+                crate::walk::steer(mover, course);
+                let _ = write!(path, "{:.2},{:.2} ", b.position[0], b.position[2]);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            path
+        }
         // Uma função do jogo, chamada dentro de um quadro: o lugar no executável e os argumentos.
         ["chama", at, ref with @ ..] => {
             let at = module_base() + hex(at).unwrap_or(0);

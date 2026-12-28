@@ -1,6 +1,6 @@
 //! Um Dark Souls III de mentira para testar o co-op sem o jogo: `almas_falsas 127.0.0.1:PORTA NOME X`.
 //!
-//! Pela entrada, uma ordem por linha: `anda X`, `vai X Y Z SEGUNDOS`, `mapa NOME`, `carrega 0|1`, `golpe ID VIDA`, `marca ID` (a pessoa fez aquilo
+//! Pela entrada, uma ordem por linha: `anda X`, `vai X Y Z SEGUNDOS`, `poe ID X Y Z`, `mapa NOME`, `carrega 0|1`, `golpe ID VIDA`, `marca ID` (a pessoa fez aquilo
 //! no mundo dela), `volta` (carregou um save anterior: nada foi feito) e `ver`, que escreve o mundo numa linha de JSON. O fim da
 //! entrada fecha o jogo.
 
@@ -55,6 +55,13 @@ fn main() {
                     std::thread::sleep(Duration::from_millis(16));
                 }
             }
+            Some("poe") => {
+                let at = std::array::from_fn(|k| number(k + 2).unwrap_or(0.0));
+                let who = whole(1).and_then(|id| w.people.get_mut(&id));
+                if let Some(p) = who {
+                    p.at = at;
+                }
+            }
             Some("mapa") => w.place = words.get(1).copied().unwrap_or_default().into(),
             Some("carrega") => w.loading = whole(1) == Some(1),
             Some("golpe") => w.strike(whole(1).unwrap_or(0), number(2).unwrap_or(0.0) as i32),
@@ -74,8 +81,8 @@ fn main() {
 fn json(w: &falso::World) -> String {
     let people = w.people.iter().map(|(id, p)| {
         format!(
-            "{{\"id\":{id},\"name\":{:?},\"x\":{},\"health\":{},\"friend\":{},\"made\":{}}}",
-            p.name, p.at[0], p.health[0], p.friend, p.made
+            "{{\"id\":{id},\"name\":{:?},\"x\":{},\"health\":{},\"friend\":{},\"made\":{},\"z\":{},\"strikes\":{}}}",
+            p.name, p.at[0], p.health[0], p.friend, p.made, p.at[2], p.strikes
         )
     });
     let marks = w.marks.iter().filter(|(_, m)| m.2).map(|(id, _)| id);

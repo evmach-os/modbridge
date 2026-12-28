@@ -35,6 +35,12 @@ const JUMP_M: f32 = 5.0;
 const JUMP_UP_M: f32 = 2.5;
 /// O jogo leva uns quadros para mostrar quem foi levado.
 const AGAIN_MS: i64 = 300;
+/// Levado estas vezes seguidas, e continua longe.
+const TRIES: u32 = 2;
+/// Depois de repetir o golpe de um amigo, por este tempo e a esta distância dele, o que um inimigo perde é por conta da imitação: já
+/// valeu no jogo do amigo. A não ser que a pessoa também esteja golpeando.
+const ECHO_MS: i64 = 1_800;
+const ECHO_M: f32 = 5.0;
 /// O inimigo daqui se separou do de quem hospeda.
 const APART_M: f32 = 6.0;
 const LOST_M: f32 = 15.0;
@@ -58,6 +64,8 @@ pub enum Kind {
 pub enum Step {
     Go(Way),
     Jump([f32; 3], f32),
+    /// O jogo o devolve sempre que é levado: some e nasce de novo, no lugar certo.
+    Again,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +92,9 @@ struct Following {
     track: Track,
     seen_ms: i64,
     jumped_ms: i64,
+    jumps: u32,
+    /// O último golpe repetido.
+    struck_ms: i64,
 }
 
 struct Guard {
@@ -91,6 +102,8 @@ struct Guard {
     right: i32,
     /// Quanto vale cada ponto daqui para quem hospeda.
     scale: f64,
+    /// A vida mudou por nossa conta depois da última leitura, que já não vale; e o que faltava contar dela.
+    changed: Option<i32>,
 }
 
 #[derive(Default)]
@@ -124,6 +137,9 @@ pub struct Room {
     clocks: HashMap<u32, Clock>,
     following: HashMap<u32, Following>,
     guards: HashMap<u32, Guard>,
+    /// A vida de cada um na última leitura, e quando a pessoa golpeou.
+    lives: HashMap<u32, i32>,
+    blow_ms: Option<i64>,
     /// Progresso a contar no próximo passo.
     pub news: Vec<HashMap<String, Value>>,
     /// Pedidos de corpo retirados antes de ele nascer.
@@ -253,7 +269,8 @@ impl Room {
         self.paths
             .retain(|id, _| all.iter().any(|s| s.id == *id && s.alive()));
         for f in self.following.values_mut() {
-            if f.seen_ms == 0 || all.iter().any(|s| s.id == f.id) {
+            let dropped = f.seen_ms < 0;
+            if f.seen_ms == 0 || !dropped && all.iter().any(|s| s.id == f.id) {
                 f.seen_ms = now;
             }
         }
@@ -335,6 +352,8 @@ impl Room {
             track: Track::new(UP),
             seen_ms: 0,
             jumped_ms: 0,
+            jumps: 0,
+            struck_ms: i64::MIN / 2,
         };
         self.following.insert(key, new);
     }
@@ -351,7 +370,7 @@ impl Room {
             return false;
         };
         let old = std::mem::replace(&mut f.id, id);
-        (f.seen_ms, f.jumped_ms) = (0, 0);
+        (f.seen_ms, f.jumped_ms, f.jumps) = (0, 0, 0);
         if let Some(g) = self.guards.remove(&old) {
             self.guards.insert(id, g);
         }
@@ -403,6 +422,62 @@ impl Room {
 
     // ---- vida
 
+    /// O corpo de um amigo repete o golpe dele.
+    pub fn echo(&mut self, id: u32, now: i64) {
+        if let Some(f) = self.following.values_mut().find(|f| f.id == id) {
+            f.struck_ms = now;
+        }
+    }
+
+    /// O que a imitação de um golpe tirou dos inimigos, para devolver. Antes de [`Room::hits`].
+    pub fn echoes(&mut self, all: &[Someone], now: i64) -> Vec<Hit> {
+        if all.iter().any(|s| s.player && s.striking) {
+            self.blow_ms = Some(now);
+        }
+        let mine = self.blow_ms.is_some_and(|at| now - at < ECHO_MS);
+        let friends: Vec<(u32, [f32; 3], bool)> = (self.following.values())
+            .filter(|f| f.kind == Kind::Friend)
+            .filter_map(|f| {
+                let at = all.iter().find(|s| s.id == f.id)?.at;
+                Some((f.id, at, now - f.struck_ms < ECHO_MS))
+            })
+            .collect();
+        let mut back = Vec::new();
+        for s in all {
+            let old = self.lives.insert(s.id, s.health[0]);
+            let lost = old.map_or(0, |old| old - s.health[0]);
+            let near = |f: &(u32, [f32; 3], bool)| f.2 && flat(f.1, s.at) < ECHO_M;
+            let fits = lost > 0 && s.alive() && !s.player && !mine;
+            if !fits || friends.iter().any(|f| f.0 == s.id) || !friends.iter().any(near) {
+                continue;
+            }
+            // A vida imposta por quem hospeda também baixa: essa vale.
+            if self
+                .guards
+                .get(&s.id)
+                .is_some_and(|g| g.changed.is_some() || g.right <= s.health[0])
+            {
+                continue;
+            }
+            self.lives.insert(s.id, s.health[0] + lost);
+            if let Some(g) = self.guards.get_mut(&s.id) {
+                g.changed = Some(0);
+            }
+            back.push(Hit {
+                id: s.id,
+                back: lost,
+                amount: 0.0,
+            });
+        }
+        self.lives.retain(|id, _| all.iter().any(|s| s.id == *id));
+        back
+    }
+
+    /// A vida mudou por nossa conta: não é golpe de ninguém.
+    pub fn owed(&mut self, id: u32, health: i32) {
+        self.lives.insert(id, health);
+    }
+
     pub fn guard(&mut self, id: u32, on: bool, who: Option<&Someone>) {
         if !on {
             self.guards.remove(&id);
@@ -410,6 +485,7 @@ impl Room {
             let fresh = || Guard {
                 right: who.health[0],
                 scale: 1.0,
+                changed: None,
             };
             self.guards.entry(id).or_insert_with(fresh);
         }
@@ -429,10 +505,10 @@ impl Room {
         };
         if let Some(g) = self.guards.get_mut(&who.id) {
             // Um golpe daqui, ainda não contado, continua valendo.
-            let uncounted = (g.right - who.health[0]).max(0);
-            (g.right, g.scale) = (right, max / local);
+            let uncounted = (g.changed).unwrap_or((g.right - who.health[0]).max(0));
+            (g.right, g.scale, g.changed) = (right, max / local, Some(uncounted));
             let now = if dead { 0 } else { (right - uncounted).max(1) };
-            return (now != who.health[0]).then_some(now);
+            return Some(now);
         }
         (right != who.health[0]).then_some(right)
     }
@@ -448,6 +524,9 @@ impl Room {
             let Some(g) = self.guards.get_mut(&s.id) else {
                 continue;
             };
+            if g.changed.take().is_some() {
+                continue;
+            }
             let lost = g.right - s.health[0];
             if lost <= 0 {
                 // Cura, ou a área recarregou.
@@ -503,9 +582,18 @@ impl Room {
             if apart > limit || above > JUMP_UP_M && f.kind != Kind::Bound {
                 if now - f.jumped_ms >= AGAIN_MS {
                     f.jumped_ms = now;
-                    steps.push((f.id, Step::Jump(goal.at, goal.yaw)));
+                    f.jumps += 1;
+                    let step = if f.jumps > TRIES && f.kind == Kind::Friend {
+                        Step::Again
+                    } else {
+                        Step::Jump(goal.at, goal.yaw)
+                    };
+                    steps.push((f.id, step));
                 }
                 continue;
+            }
+            if now - f.jumped_ms >= AGAIN_MS {
+                f.jumps = 0;
             }
             if f.kind == Kind::Bound && (apart <= APART_M || flat(who.at, me.at) <= FIGHT_M) {
                 continue;
@@ -516,17 +604,27 @@ impl Room {
                 (apart / RUSH_M).clamp(0.4, 1.0)
             };
             let ahead = [0, 2].map(|i| (goal.at[i] - who.at[i]) / apart.max(1e-3) * pace);
-            let way = Way {
-                ahead,
-                yaw: goal.yaw,
+            // O corpo só anda para onde olha; parado, olha para onde o amigo olha.
+            let yaw = if pace > 0.0 {
+                (-ahead[0]).atan2(ahead[1]).to_degrees()
+            } else {
+                goal.yaw
             };
+            let way = Way { ahead, yaw };
             steps.push((f.id, Step::Go(way)));
         }
         steps
     }
 
+    /// Este corpo não serve mais: volta já.
+    pub fn drop_body(&mut self, id: u32) {
+        if let Some(f) = self.following.values_mut().find(|f| f.id == id) {
+            f.seen_ms = i64::MIN / 2;
+        }
+    }
+
     /// Os corpos de amigos que o jogo apagou e já podem voltar, onde o amigo está agora.
-    pub fn lost(&mut self, all: &[Someone], now: i64) -> Vec<CoopPuppetSpawn> {
+    pub fn lost(&mut self, all: &[Someone], now: i64) -> Vec<(u32, CoopPuppetSpawn)> {
         let Some(me) = all.iter().find(|s| s.player) else {
             return Vec::new();
         };
@@ -540,10 +638,11 @@ impl Room {
             let near = goal.filter(|g| gone && flat(g.at, me.at) < FAR_M);
             if let Some(goal) = near {
                 let [x, y, z] = goal.at.map(f64::from);
-                back.push(CoopPuppetSpawn {
+                let spawn = CoopPuppetSpawn {
                     position: Some(Vec3 { x, y, z }),
                     ..spawn.clone()
-                });
+                };
+                back.push((f.id, spawn));
             }
         }
         back
@@ -618,15 +717,21 @@ mod tests {
         let Some((5, Step::Go(way))) = r.steps(&all, 200).pop() else {
             panic!("não andou")
         };
-        assert_eq!(way.ahead, [1.0, 0.0]);
+        assert_eq!((way.ahead, way.yaw), ([1.0, 0.0], -90.0));
         all[1].at[0] = 2.9;
         assert!(matches!(r.steps(&all, 200)[..], [(5, Step::Go(w))] if w.ahead == [0.0; 2]));
         all[1].at[0] = -9.0;
         assert!(matches!(r.steps(&all, 400)[..], [(5, Step::Jump(..))]));
         assert!(r.steps(&all, 500).is_empty(), "espera o jogo mostrar");
+        assert!(matches!(r.steps(&all, 700)[..], [(5, Step::Jump(..))]));
+        assert_eq!(r.steps(&all, 1000), [(5, Step::Again)]);
+        r.drop_body(5);
+        assert_eq!(r.lost(&all, 1000).len(), 1);
+        assert!(r.replace(9, 5));
+        r.see(&all, "m40_00", 1010);
         // Outro mapa não vale, nem corpo sumido há pouco.
         assert!(r.lost(&all, 400).is_empty());
-        assert_eq!(r.lost(&all[..1], 9000)[0].position.unwrap().x, 3.0);
+        assert_eq!(r.lost(&all[..1], 9000)[0].1.position.unwrap().x, 3.0);
         assert!(r.replace(9, 6));
         assert_eq!((r.current(5), r.first(6)), (6, 5));
     }
@@ -649,6 +754,8 @@ mod tests {
         let mut who = someone(5, 0.0, 100);
         r.guard(5, true, Some(&who));
         assert_eq!(r.impose(&who, 200.0, 400.0, false), Some(50));
+        // A leitura é de antes da vida nova: não é cura, nem golpe na próxima.
+        assert!(r.hits(&[who.clone()]).is_empty());
         who.health[0] = 50;
         assert!(r.hits(&[who.clone()]).is_empty());
         who.health[0] = 40;
@@ -659,7 +766,9 @@ mod tests {
         };
         assert_eq!(r.hits(&[who.clone()]), [hit]);
         // A vida nova chega junto com outro golpe, que ainda não foi contado.
+        assert_eq!(r.impose(&who, 180.0, 400.0, false), Some(35));
         assert_eq!(r.impose(&who, 160.0, 400.0, false), Some(30));
+        assert!(r.hits(&[who.clone()]).is_empty());
         who.health[0] = 30;
         assert_eq!(r.hits(&[who.clone()])[0].amount, 40.0);
         // Um golpe que mata: a cópia daqui já caiu.
@@ -671,6 +780,29 @@ mod tests {
         who.health[0] = 9;
         r.guard(5, false, None);
         assert_eq!(r.impose(&who, 0.0, 400.0, true), Some(0));
+    }
+
+    #[test]
+    fn a_copied_blow_costs_nothing_here() {
+        let mut r = open();
+        r.follow(9, 5, Kind::Friend, None);
+        let scene = |health, striking| {
+            let mut me = someone(1, 0.0, 100);
+            me.striking = striking;
+            [me, someone(5, 3.0, 100), someone(6, 4.0, health)]
+        };
+        assert!(r.echoes(&scene(100, false), 5_000).is_empty());
+        assert!(
+            r.echoes(&scene(90, false), 5_010).is_empty(),
+            "o jogo tirou"
+        );
+        r.echo(5, 5_020);
+        let back = r.echoes(&scene(70, false), 5_030);
+        assert_eq!((back[0].id, back[0].back, back[0].amount), (6, 20, 0.0));
+        assert!(r.echoes(&scene(90, false), 5_040).is_empty());
+        // A pessoa também golpeou: na dúvida, vale.
+        assert!(r.echoes(&scene(80, true), 5_050).is_empty());
+        assert!(r.echoes(&scene(60, false), 9_000).is_empty());
     }
 
     #[test]

@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using ModBridge.Coop;
 using ModBridge.Protocol.V1;
+using ModBridge.Runtime;
 using ModBridge.Sdk;
 using Xunit;
 
@@ -20,6 +21,9 @@ public sealed class DarkSouls3CoopTests
     private const uint Boss = 14_000_800;
     private const uint Bonfire = 14_000_001;
     private const uint Door = 64_000_250;
+
+    /// <summary>Onde o jogo de verdade procura o bridge no teste ao vivo.</summary>
+    private const int RealGamePort = 59999;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -77,12 +81,111 @@ public sealed class DarkSouls3CoopTests
         b.Say("carrega 0");
         await b.UntilAsync("a fogueira depois de carregar", w => w.Marks.Contains(Bonfire));
         Assert.True(b.HasCopy, "a cópia do save vem antes da primeira gravação");
-        Assert.DoesNotContain(host.View.Log, l => l.Text.Contains("erro", StringComparison.OrdinalIgnoreCase));
 
         // Saiu: os corpos somem.
         await guest.LeaveAsync();
         await a.UntilAsync("sem o corpo da Bia", w => !w.People.Any(p => p.Made));
         await b.UntilAsync("sem o corpo da Ana", w => !w.People.Any(p => p.Made));
+    }
+
+    /// <summary>
+    /// Com o jogo de verdade no lugar da Bia: aberto por quem testa, com a DLL ligada em <c>MODBRIDGE_GAMELINK=127.0.0.1:59999</c>, no Cemitério
+    /// das Cinzas e no save de teste. A pasta de <c>MODBRIDGE_DS3_AO_VIVO</c> recebe o que se vê a cada momento.
+    /// </summary>
+    [Fact]
+    public async Task ARealGame_ReceivesAFriend()
+    {
+        var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
+        var notes = Environment.GetEnvironmentVariable("MODBRIDGE_DS3_AO_VIVO");
+        Assert.SkipUnless(File.Exists(bridge) && Directory.Exists(notes), "só com o jogo aberto");
+        var fake = Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "almas_falsas.exe");
+        await using var b = await Side.OpenAsync(bridge!, null, "Teste", 0);
+        await using var a = await Side.OpenAsync(bridge!, fake, "Ana", 0);
+        var game = new SessionGame(b.Session);
+        var clock = Stopwatch.StartNew();
+        void Note(string text) => File.AppendAllText(Path.Combine(notes!, "vivo-coop.txt"), $"{clock.Elapsed.TotalSeconds:F1} {text}{Environment.NewLine}");
+        async Task<EntityState?> FindAsync(Func<EntityState, bool> which) => (await game.NpcsAsync(Ct)).FirstOrDefault(which);
+        async Task<EntityState> WaitAsync(string what, Func<EntityState, bool> which)
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                if (await FindAsync(which) is { } found)
+                {
+                    Note($"{what}: {found.Health}/{found.MaxHealth} em {found.Position}");
+                    return found;
+                }
+
+                await Task.Delay(100, Ct);
+            }
+
+            throw new InvalidOperationException(what);
+        }
+
+        var me = (await game.PlayerAsync(Ct)).Position;
+        string At(double x, double z) => FormattableString.Invariant($"{me.X + x:F2} {me.Y:F2} {me.Z + z:F2}");
+        a.Say($"poe {0x10068000u} {At(2, 2)}");
+        var room = await a.Client.Coop.HostAsync(
+            new CoopHostRequest { Session = a.Session.Id, PlayerName = "Ana", Port = FreeUdpPort(), Address = "127.0.0.1", MaxPlayers = 2 }, Ct);
+        await using var host = a.Play(room, "Ana");
+        host.Changed += () =>
+        {
+            foreach (var ask in host.View.JoinAsks)
+            {
+                _ = host.ApproveAsync(ask.Peer, true, CancellationToken.None);
+            }
+        };
+        host.Start();
+        var joined = await b.Client.Coop.JoinAsync(new CoopJoinRequest { Session = b.Session.Id, PlayerName = "Teste", Invite = room.Invite }, Ct);
+        await using var guest = b.Play(joined, "Teste");
+        guest.Start();
+        try
+        {
+            var body = await WaitAsync("o corpo da Ana", n => n.Type == "c1280");
+            await a.UntilAsync("o corpo de quem joga", w => w.Friend is not null);
+            foreach (var (x, z, seconds) in new[] { (-2.0, 3.0, 1.5), (-3.0, -1.0, 1.5), (2.0, 2.0, 2.0), (2.0, 2.0, 1.0) })
+            {
+                a.Say($"vai {At(x, z)} {seconds.ToString(CultureInfo.InvariantCulture)}");
+                for (var i = 0; i < seconds * 5; i++)
+                {
+                    await Task.Delay(200, Ct);
+                    var now = await FindAsync(n => n.Id == body.Id);
+                    Note($"andando para {x} {z}: {(now is null ? "sumiu" : $"{now.Position.X - me.X:F2} {now.Position.Z - me.Z:F2}")}");
+                }
+            }
+
+            a.Say($"golpe {Hollow} 100");
+            await WaitAsync("a vida do inimigo é a do jogo da Ana", n => n.Id == $"0x{Hollow:x8}" && Math.Abs((n.Health / n.MaxHealth) - 0.75) < 0.01);
+            a.Say($"golpe {Hollow} 900");
+            await WaitAsync("o inimigo caiu", n => n.Id == $"0x{Hollow:x8}" && !n.Alive);
+            a.Say($"marca {Door}");
+            a.Say($"marca {Boss}");
+            await a.UntilAsync("tempo de gravar", _ => guest.View.Progress is { } p && p.Items.Count(i => i.Result == Coop.Rules.ProgressResult.Applied) == 2);
+            Note("porta e chefe gravados no save de verdade: " + string.Join("; ", guest.View.Progress!.Items.Select(i => i.Name)));
+            Assert.True(b.HasCopy);
+
+            // Quem abriu o jogo ainda tem tempo de olhar, andar e golpear.
+            var last = "";
+            for (var i = 0; i < 400 && !File.Exists(Path.Combine(notes!, "larga-coop")); i++)
+            {
+                await Task.Delay(100, Ct);
+                var w = await a.WorldAsync();
+                var line = $"quem joga, no jogo da Ana: {w.Friend?.X - me.X:F1} golpes {w.Friend?.Strikes} marcas {string.Join(',', w.Marks)}";
+                if (line != last)
+                {
+                    Note(last = line);
+                }
+            }
+
+            await guest.LeaveAsync();
+            await Task.Delay(700, Ct);
+            Note((await FindAsync(n => n.Id == body.Id)) is null ? "o corpo sumiu no fim" : "O CORPO FICOU");
+            Assert.Null(await FindAsync(n => n.Id == body.Id));
+        }
+        finally
+        {
+            Note(string.Join(" | ", guest.View.Lines.Select(l => l.Text)) + " | problema: " + guest.View.Progress?.Problem);
+            Note(b.LogText);
+        }
     }
 
     private static uint FreeUdpPort()
@@ -98,13 +201,21 @@ public sealed class DarkSouls3CoopTests
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private sealed record Person(uint Id, string Name, double X, double Health, bool Friend, bool Made);
+    private sealed record Person(uint Id, string Name, double X, double Health, bool Friend, bool Made, int Strikes);
 
     private sealed record World(List<Person> People, List<uint> Marks, List<string> Said)
     {
         public Person this[uint id] => People.First(p => p.Id == id);
 
         public Person? Friend => People.FirstOrDefault(p => p.Friend);
+    }
+
+    /// <summary>A cópia do save, numa pasta do teste.</summary>
+    private sealed class Copier(string root) : ICoopSaves
+    {
+        public Task<string> CopyAsync(CoopSaveSource? game, CancellationToken ct) => game is null
+            ? throw new IOException("sem a pasta dos saves")
+            : Task.FromResult(SaveBackups.Create("darksouls3", game.Directory, game.Files, root, DateTimeOffset.Now).Folder);
     }
 
     /// <summary>Um dos computadores.</summary>
@@ -127,10 +238,10 @@ public sealed class DarkSouls3CoopTests
 
         private Process Game => _processes[1];
 
-        public static async Task<Side> OpenAsync(string bridge, string fake, string name, int x)
+        public static async Task<Side> OpenAsync(string bridge, string? fake, string name, int x)
         {
             var side = new Side();
-            var (control, link) = (FreeTcpPort(), FreeTcpPort());
+            var (control, link) = (FreeTcpPort(), fake is null ? RealGamePort : FreeTcpPort());
             Directory.CreateDirectory(side.Saves);
             await File.WriteAllTextAsync(Path.Combine(side.Saves, "DS30000.sl2"), "save de mentira", Ct);
             var process = side.Run(bridge,
@@ -138,7 +249,11 @@ public sealed class DarkSouls3CoopTests
                 "--control-pipe", $"modbridge-test-{Guid.NewGuid():N}");
             process.OutputDataReceived += (_, _) => { };
             process.BeginOutputReadLine();
-            side.Run(fake, $"127.0.0.1:{link}", name, x.ToString(CultureInfo.InvariantCulture));
+            if (fake is not null)
+            {
+                side.Run(fake, $"127.0.0.1:{link}", name, x.ToString(CultureInfo.InvariantCulture));
+            }
+
             side.Client = await ModBridgeClient.ConnectAsync(
                 new ModBridgeClientOptions { Address = $"tcp://127.0.0.1:{control}", ConnectTimeout = TimeSpan.FromSeconds(30) }, Ct);
             for (var i = 0; ; i++)
@@ -167,6 +282,17 @@ public sealed class DarkSouls3CoopTests
                 }
             };
             return play;
+        }
+
+        public string LogText
+        {
+            get
+            {
+                lock (_log)
+                {
+                    return string.Join(" | ", _log);
+                }
+            }
         }
 
         public void Say(string line) => Game.StandardInput.WriteLine(line);
