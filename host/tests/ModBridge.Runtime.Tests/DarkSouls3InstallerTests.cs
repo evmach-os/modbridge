@@ -12,6 +12,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
     private readonly string _game;
     private readonly string _payload;
     private readonly List<ProcessStartInfo> _started = [];
+    private string _home;
     private DateTime? _running;
     private Action<string, string>? _mover;
 
@@ -20,6 +21,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         _common = Path.Combine(_root, "Steam", "steamapps", "common");
         _game = Path.Combine(_common, "DARK SOULS III");
         _payload = Path.Combine(_root, "dist");
+        _home = Path.Combine(_root, "Programa", "dados");
         Game("1.15.2.0");
         Pack("v1");
     }
@@ -30,7 +32,9 @@ public sealed class DarkSouls3InstallerTests : IDisposable
 
     private string Mod => Path.Combine(Bin, "modbridge_darksouls3.dll");
 
-    private string Data => Path.Combine(_root, "LocalAppData", "ModBridge", "darksouls3");
+    private string HomeFile => Path.Combine(Bin, "modbridge-dados.txt");
+
+    private string Data => Path.Combine(_home, "darksouls3");
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
@@ -39,7 +43,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         SteamDirectoryLocator = () => Path.Combine(_root, "Steam"),
         FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,
         BundledPayloadLocator = () => _payload,
-        LocalAppDataDirectory = Path.Combine(_root, "LocalAppData"),
+        HomeDirectory = _home,
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
         FileMover = _mover,
@@ -216,9 +220,33 @@ public sealed class DarkSouls3InstallerTests : IDisposable
     public void Saves_AreInTheModBridgeFolder_NeverTheNormalOnes()
     {
         Assert.Null(New().FindSaves());
-        var folder = Path.Combine(_root, "LocalAppData", "ModBridge", "saves", "darksouls3");
+        var folder = Path.Combine(_home, "saves", "darksouls3");
         Write(Path.Combine(folder, "0110", "DS30000.sl2"), "save");
         Assert.Equal(new GameSaves(folder, "*.sl2"), New().FindSaves());
+    }
+
+    [Fact]
+    public async Task TheGame_IsToldWhereTheDataIs_AndTheSavesFollowTheChoice()
+    {
+        Assert.True((await Install()).Success);
+        Assert.Equal(_home, File.ReadAllText(HomeFile));
+        var before = Path.Combine(_home, "saves", "darksouls3", "0110", "DS30000.sl2");
+        Write(before, "com o mod");
+        Write(Path.Combine(Data, "vr.toml"), "antes");
+
+        _home = Path.Combine(_root, "Outra", "dados");
+        Write(Path.Combine(Data, "vr.toml"), "daqui");
+        Assert.True(New().Launch().Success);
+
+        Assert.Equal(_home, File.ReadAllText(HomeFile));
+        Assert.Equal("com o mod", File.ReadAllText(Path.Combine(_home, "saves", "darksouls3", "0110", "DS30000.sl2")));
+        Assert.Equal("daqui", File.ReadAllText(Path.Combine(Data, "vr.toml"))); // o que já existe na nova não é trocado
+        Assert.True(File.Exists(before));
+
+        var target = Assert.Single(New().Detect().Targets);
+        Assert.True((await New().UninstallAsync(target, TestUtil.Ct)).Success);
+        Assert.False(File.Exists(HomeFile));
+        Assert.True(File.Exists(before));
     }
 
     [Fact]

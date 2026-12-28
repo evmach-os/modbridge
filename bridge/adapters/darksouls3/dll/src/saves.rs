@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use mb_loader::filelog::FileLog;
@@ -22,10 +22,10 @@ pub fn folder() -> Option<&'static PathBuf> {
 }
 
 /// Daqui em diante o jogo só mexe na nossa pasta. Em erro, ele segue na dele, e o mod não pode ligar.
-pub fn keep_apart(log: &FileLog) -> Result<(), String> {
+pub fn keep_apart(home: &Path, log: &FileLog) -> Result<(), String> {
     let folders = Folders {
         original: original().ok_or("não achei a pasta dos saves")?,
-        ours: saves::folder("darksouls3").ok_or("sem a pasta LOCALAPPDATA")?,
+        ours: saves::folder(home, "darksouls3"),
         save: SAVE,
     };
     let count = saves::prepare(&folders)?;

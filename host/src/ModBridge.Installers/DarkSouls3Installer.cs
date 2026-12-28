@@ -42,8 +42,8 @@ public sealed class DarkSouls3InstallerOptions
     /// <summary>Pasta com as DLLs do pacote (nulo = <see cref="GameInstallers.FindBundledMod(string)"/>).</summary>
     public Func<string?>? BundledPayloadLocator { get; init; }
 
-    /// <summary><c>%LOCALAPPDATA%</c>.</summary>
-    public string? LocalAppDataDirectory { get; init; }
+    /// <summary>A pasta de dados do ModBridge (nulo = a que está em uso).</summary>
+    public string? HomeDirectory { get; init; }
 
     /// <summary>Quando o jogo desta pasta foi aberto (nulo = fechado).</summary>
     public Func<string, DateTime?>? GameStartedAt { get; init; }
@@ -115,16 +115,15 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
     /// <summary>Pasta escolhida à mão no Studio (nulo = procurar na Steam).</summary>
     public string? ChosenDirectory { get; set; }
 
-    /// <summary>Configuração, logs e arquivos da NVIDIA. Sempre a do Windows: é nela que a DLL procura.</summary>
-    public string DataDirectory => Path.Combine(
-        _options.LocalAppDataDirectory
-        ?? Environment.GetEnvironmentVariable("LOCALAPPDATA")
-        ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ModBridge", Id);
+    /// <summary>A pasta de dados que a pessoa escolheu. O jogo a conhece pelo <see cref="GameHome"/>.</summary>
+    private string Home => _options.HomeDirectory ?? GameHome.Current;
 
-    /// <summary>Os saves de jogar com o mod: <c>ModBridge\saves\darksouls3</c>. Quem a cria e a enche é a DLL, na primeira abertura. O save
+    /// <summary>Configuração, logs e arquivos da NVIDIA.</summary>
+    public string DataDirectory => Path.Combine(Home, Id);
+
+    /// <summary>Os saves de jogar com o mod: <c>saves\darksouls3</c> na pasta de dados. Quem a cria e a enche é a DLL, na primeira abertura. O save
     /// normal do jogo (<c>%APPDATA%\DarkSoulsIII</c>) nunca é tocado.</summary>
-    public string SavesDirectory => Path.Combine(Path.GetDirectoryName(DataDirectory)!, "saves", Id);
+    public string SavesDirectory => Path.Combine(Home, "saves", Id);
 
     /// <inheritdoc />
     public GameSaves? FindSaves() => Directory.Exists(SavesDirectory) ? new GameSaves(SavesDirectory, "*.sl2") : null;
@@ -138,7 +137,7 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
     private DllPackage Package => new(ProxyDll, PayloadDll, Bin, _options.FileMover);
 
     private string[] ProxyLogFiles(string game) =>
-        [Path.Combine(game, Bin, "modbridge.log"), Path.Combine(Path.GetDirectoryName(DataDirectory)!, "modbridge.log")];
+        [Path.Combine(game, Bin, "modbridge.log"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModBridge", "modbridge.log")];
 
     /// <summary>O <c>modbridge.log</c> escrito por último (diagnóstico), ou nulo.</summary>
     public string? LastProxyLog() =>
@@ -273,7 +272,7 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
         ArgumentNullException.ThrowIfNull(target);
         return Task.Run(() => Guarded(target, "remover", game =>
         {
-            var kept = Package.Uninstall(Path.Combine(game, Bin), Payload());
+            var kept = Package.Uninstall(Path.Combine(game, Bin), Payload(), () => GameHome.Forget(Path.Combine(game, Bin)));
             return kept.Count > 0
                 ? Fail($"{string.Join(" e ", kept)} mudou depois da instalação e ficou na pasta. Antes de jogar online, confira a pasta do jogo.")
                 : new InstallResult(true, "ModBridge removido do Dark Souls III. O jogo volta a acessar a internet e a usar o seu save normal. "
@@ -312,6 +311,8 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
         {
             return Fail(why);
         }
+
+        TellHome(bin);
 
         var verb = d.Files switch
         {
@@ -372,6 +373,8 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
     /// <summary>Pasta do jogo a partir do que o usuário escolheu (o jogo, a <c>Game</c> ou uma biblioteca), ou nulo.</summary>
     public string? ResolveGameDirectory(string directory) => FindIn(directory);
 
+    private void TellHome(string bin) => GameHome.Tell(bin, Home, Id, Path.Combine("saves", Id));
+
     /// <summary>Abre pela Steam; fora de uma biblioteca dela, pelo executável.</summary>
     public InstallResult Launch()
     {
@@ -386,6 +389,21 @@ public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
         }
 
         var exe = Path.Combine(game, Bin, GameExecutable);
+        if (DllManifest.Load(Path.GetDirectoryName(exe)!) is not null)
+        {
+            try
+            {
+                lock (_writing)
+                {
+                    TellHome(Path.GetDirectoryName(exe)!);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return Fail($"Não foi possível preparar os seus saves: {ex.Message}");
+            }
+        }
+
         var steam = game.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase);
         try
         {

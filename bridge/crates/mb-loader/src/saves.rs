@@ -34,10 +34,9 @@ pub struct Folders {
     pub save: &'static str,
 }
 
-/// A pasta dos saves de um jogo com o mod.
-pub fn folder(game: &str) -> Option<PathBuf> {
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    Some(base.join("ModBridge").join("saves").join(game))
+/// A pasta dos saves de um jogo com o mod, dentro da pasta de dados ([`crate::home`]).
+pub fn folder(home: &Path, game: &str) -> PathBuf {
+    home.join("saves").join(game)
 }
 
 // ---- a primeira cópia

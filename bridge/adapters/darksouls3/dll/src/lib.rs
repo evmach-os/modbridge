@@ -30,8 +30,8 @@ use std::path::{Path, PathBuf};
 
 use mb_d3d11::feed::{Marks, Options};
 use mb_loader::filelog::FileLog;
-use mb_loader::offline;
 use mb_loader::pe::{Pe, Version};
+use mb_loader::{home, offline};
 use mb_vr_d3d12::Log;
 
 const EXECUTABLE: &str = "DarkSoulsIII.exe";
@@ -78,8 +78,9 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     drop(file);
     log.line(format!("Dark Souls III {version}: versão conhecida"));
     // Antes de tudo o que mexe no jogo: um save que o mod alterou não pode ir parar na pasta de sempre.
-    saves::keep_apart(log)?;
-    let dir = data_dir().ok_or("sem a pasta LOCALAPPDATA")?;
+    let home = home::find(exe.parent().unwrap_or(Path::new(".")))?;
+    saves::keep_apart(&home, log)?;
+    let dir = data_dir(&home);
     objects::watch(log.clone())?;
     if let Err(e) = pad::start() {
         log.line(format!("sem os comandos de andar e atacar: {e}"));
@@ -117,12 +118,10 @@ fn check(version: Option<&Version>) -> Result<&'static str, String> {
 }
 
 /// Onde ficam a configuração e os logs.
-fn data_dir() -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-        .join("ModBridge")
-        .join("darksouls3");
+fn data_dir(home: &Path) -> PathBuf {
+    let dir = home.join("darksouls3");
     let _ = std::fs::create_dir_all(&dir);
-    Some(dir)
+    dir
 }
 
 #[cfg(test)]

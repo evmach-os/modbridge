@@ -22,6 +22,7 @@
 pub mod classes;
 #[cfg(windows)]
 pub mod filelog;
+pub mod home;
 pub mod hooks;
 pub mod memory;
 #[cfg(all(windows, target_arch = "x86_64"))]

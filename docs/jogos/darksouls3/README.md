@@ -5,7 +5,8 @@ Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga,
 > **Só offline.** Mods no online podem banir a conta. Com o mod instalado, o ModBridge fecha a internet para o jogo: sem mensagens,
 > invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**.
 >
-> **O save é separado.** Com o mod, o jogo usa `%LOCALAPPDATA%\ModBridge\saves\darksouls3`. Na primeira vez, essa pasta recebe uma cópia dos
+> **O save é separado.** Com o mod, o jogo usa `saves\darksouls3` na [pasta de dados](../../COMO-RODAR.md#pacote-pronto-modbridgeexe-e-modo-portátil) do
+> ModBridge: `dados` ao lado do programa ou `%ProgramData%\Evmach\ModBridge`, a que você escolheu. Na primeira vez, essa pasta recebe uma cópia dos
 > seus saves; depois disso, o que você faz com o mod não aparece no save normal, nem o contrário. Nunca copie um save de lá para o jogo
 > online: almas, itens ou chefes alterados podem banir a conta. Se o mod não conseguir separar os saves, ele não liga: a tela **Jogar**
 > diz o motivo, e o jogo abre offline com o seu save normal.
@@ -92,9 +93,12 @@ O input virtual e a captura do bridge funcionam como em qualquer jogo: [COMO-ROD
 
 ## Problemas comuns
 
+Se você mudou o ModBridge de lugar, abra o jogo por ele uma vez: é assim que o jogo fica sabendo da pasta nova. Se a pasta antiga ainda
+existir, os saves vão junto.
+
 | O que aparece | O que fazer |
 | --- | --- |
 | "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
 | O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
 | Nada muda na imagem | O jogo está em tela cheia. Passe para janela |
-| O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `%LOCALAPPDATA%\ModBridge\darksouls3\modbridge-darksouls3.log` |
+| O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `darksouls3\modbridge-darksouls3.log`, na pasta de dados |
