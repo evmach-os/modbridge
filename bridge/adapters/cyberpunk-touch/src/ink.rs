@@ -11,7 +11,7 @@ use std::time::Instant;
 use mb_cyberpunk_call::{Arg, Held, Inside};
 use mb_cyberpunk_rtti::names::cname;
 
-use crate::glass::Rect;
+use mb_vr_hands::touch::glass::Rect;
 
 const MAX_PIECES: usize = 4096;
 const MAX_DEPTH: usize = 32;

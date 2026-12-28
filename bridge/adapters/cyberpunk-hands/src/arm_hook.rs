@@ -14,18 +14,17 @@ use mb_vr::hands::{HANDS, WORLD, WorldView};
 use mb_vr::head::FOLLOWING;
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{HandInput, InputState};
+use mb_vr_hands::arm::{Body, How, both_hold, follow, follow_free, on_foot};
+use mb_vr_hands::limb::{Bone, Limb, mix, model};
+use mb_vr_hands::skeleton::{Skeleton, TOUCHED};
 use mb_vr_hands::stance::Kept;
 
-use crate::arm::mix;
-use crate::arm::{
-    Body, Bone, How, Limb, Skeleton, TOUCHED, both_hold, follow, follow_free, model, on_foot,
-};
 use crate::fingers::{Context, Live, Thing};
 use crate::hand::Hand;
 use crate::layout::{self, Layout};
 use crate::moves::Item;
 use crate::torso::{self, Torso};
-use crate::{act, aim_hook};
+use crate::{act, aim_hook, person};
 
 type Apply = extern "system-unwind" fn(*mut u8, *mut u8, *mut u8, u32) -> usize;
 
@@ -411,6 +410,7 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         mirror: item != Item::Arms && skeleton.can_mirror(),
         body: turn,
         level: free.level,
+        axes: crate::axes(),
     };
     let drawn = [0, 1].map(|h| {
         let (body, carrying) = act::hints(h);
@@ -464,11 +464,11 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
             }
         }
         if let Some(torso) = &torso {
-            let eye = Body::new(pose, parents, &skeleton, &view, turn)?.eye(&view);
+            let eye = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?.eye(&view);
             let arms = &skeleton.arms;
             let room = match act::spot().in_vehicle() {
-                true => torso::SEATED,
-                false => torso::ROOM,
+                true => person::SEATED,
+                false => person::ROOM,
             };
             let moved = torso.settle(pose, parents, arms, eye, room, free.settled)?;
             BACK.fetch_max((moved * 1000.0) as u32, Relaxed);
@@ -484,7 +484,7 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         let Some(hands) = &hands else {
             return turn_all(pose);
         };
-        let body = Body::new(pose, parents, &skeleton, &view, turn)?;
+        let body = Body::new(pose, parents, &skeleton, &view, &crate::axes(), turn)?;
         for (h, (hand, drawn)) in hands.iter().zip(drawn).enumerate() {
             if item == Item::Gun && h == armed && !act::busy() {
                 hand.trigger(pose, &drawn.shape, 1.0);
@@ -574,7 +574,7 @@ fn player(rig: *const u8, names: &[u64], parents: &[i16]) -> Option<Known> {
     if slot.load(Relaxed) == mark {
         return None;
     }
-    let Some(skeleton) = Skeleton::find(names, parents) else {
+    let Some(skeleton) = Skeleton::find(names, parents, &person::OWN) else {
         slot.store(mark, Relaxed);
         return None;
     };

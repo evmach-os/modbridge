@@ -9,12 +9,9 @@
 //!
 //! A mão só diz qual botão foi tocado. Preço, senha, permissão, som e animação continuam sendo do jogo.
 //!
-//! - [`glass`]: do dedo no mundo ao ponto na tela, sem nada do Windows nem do jogo;
-//! - [`finger`]: apertar, soltar e arrastar, também sem o jogo;
-//! - `tip`: onde está a ponta do indicador;
+//! - [`mb_vr_hands::touch`]: do dedo no mundo ao ponto na tela; apertar, soltar e arrastar. Serve a qualquer jogo;
 //! - `pick`: a função do jogo que diz que ponto da tela um raio acerta;
 //! - `ink`: os botões e as listas de uma tela;
-//! - `meter`: quanto tempo isto toma de cada quadro;
 //! - `press`: a ação de cada tipo de botão;
 //! - [`world`]: a ligação com o jogo, quadro a quadro;
 //! - [`layout`]: endereços e a conferência do código antes de ligar.
@@ -25,29 +22,17 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 
-pub mod finger;
-pub mod glass;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod ink;
 pub mod layout;
-#[cfg_attr(
-    not(all(windows, target_arch = "x86_64")),
-    expect(dead_code, reason = "só a ligação com o jogo usa")
-)]
-mod meter;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod pick;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod press;
-#[cfg_attr(
-    not(all(windows, target_arch = "x86_64")),
-    expect(dead_code, reason = "só a ligação com o jogo usa")
-)]
-mod tip;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod world;
 
-pub use tip::Index;
+pub use mb_vr_hands::touch::tip::Index;
 
 static TOUCHING: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 

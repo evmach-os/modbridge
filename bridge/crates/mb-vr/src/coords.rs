@@ -21,6 +21,14 @@ impl EngineAxes {
         units_per_meter: 1.0,
     };
 
+    /// Direita em +X, frente em +Y e cima em +Z, em metros.
+    pub const Z_UP: Self = Self {
+        right: Vec3::new(1.0, 0.0, 0.0),
+        up: Vec3::new(0.0, 0.0, 1.0),
+        forward: Vec3::new(0.0, 1.0, 0.0),
+        units_per_meter: 1.0,
+    };
+
     /// `None` se os eixos não forem unitários e perpendiculares, ou a escala não for positiva.
     pub fn new(right: Vec3, up: Vec3, forward: Vec3, units_per_meter: f32) -> Option<Self> {
         let unitario = |v: Vec3| (v.length() - 1.0).abs() < 1e-4;

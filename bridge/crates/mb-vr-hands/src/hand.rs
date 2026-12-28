@@ -5,8 +5,9 @@
 
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::arm::{Bone, FINGERS as DIGITS, between, mix, quat};
 use crate::fingers::Shape;
+use crate::limb::{Bone, between, mix, quat};
+use crate::skeleton::FINGERS as DIGITS;
 
 /// Indicador, médio, anelar e mínimo.
 const FINGERS: usize = 4;
@@ -307,7 +308,7 @@ fn position(bone: &Bone) -> Vec3 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::arm::model;
+    use crate::limb::model;
 
     /// A mão direita do jogo, em repouso: braço aberto, palma para baixo, polegar para a frente. Só as posições importam;
     /// os giros são quaisquer, para nada depender deles. A esquerda é o espelho.

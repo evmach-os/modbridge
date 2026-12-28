@@ -15,6 +15,12 @@ pub struct Meter {
     worst: AtomicU64,
 }
 
+impl Default for Meter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Meter {
     pub const fn new() -> Self {
         Self {

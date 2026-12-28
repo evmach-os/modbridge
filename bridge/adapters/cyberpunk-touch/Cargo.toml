@@ -13,6 +13,7 @@ doctest = false
 [dependencies]
 mb-cyberpunk-rtti.workspace = true
 mb-vr.workspace = true
+mb-vr-hands.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 mb-cyberpunk-call.workspace = true

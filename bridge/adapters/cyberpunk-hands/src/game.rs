@@ -15,9 +15,9 @@ use crate::act::{self, Spot};
 use crate::body::Place;
 use crate::holster::{Size, arrange};
 use crate::moves::{Action, Item};
-use crate::ready::{Ready, Step};
-use crate::threat::{NEAR, Notice, Threat, raised};
 use crate::wheel::Wheel;
+use mb_vr_hands::ready::{Gun, Ready, Step};
+use mb_vr_hands::threat::{NEAR, Notice, Threat, raised};
 
 /// `gamedataItemType`.
 const FIRST_WEAPON: i64 = 76;
@@ -142,7 +142,7 @@ impl Watch {
             };
             // Num veículo o gatilho acelera.
             let on_trigger = spot == Spot::OnFoot && !busy && on_trigger();
-            match self.ready.step(now, gun, on_trigger) {
+            match self.ready.step(now, state_of(gun), on_trigger) {
                 Some(Step::Keep) if note(keep_ready(inside, player)).is_some() => {
                     KEPT.fetch_add(1, Relaxed);
                 }
@@ -283,6 +283,15 @@ fn on_trigger() -> bool {
         let hand = input.hands[hand];
         hand.touch.trigger || hand.trigger > 0.0
     })
+}
+
+/// `gamePSMRangedWeaponStates`.
+fn state_of(gun: i64) -> Gun {
+    match gun {
+        5 => Gun::Ready,
+        6 => Gun::Lowered,
+        _ => Gun::Other,
+    }
 }
 
 /// O jogo guarda a hora em que a arma ficou pronta e a baixa quando essa hora fica velha. Aqui ela vira a de agora, como quando

@@ -3,7 +3,7 @@
 //! Aperta quando atravessa a tela, vindo de fora, e só volta a apertar depois de sair 2 cm: a mão tremendo no vidro não
 //! aperta duas vezes. Numa lista que rola, o toque só vira aperto quando o dedo sai, porque antes pode virar arrasto.
 
-use crate::glass::Sample;
+use super::glass::Sample;
 
 /// Metros até a tela em que o toque vale.
 const PRESS: f32 = 0.004;

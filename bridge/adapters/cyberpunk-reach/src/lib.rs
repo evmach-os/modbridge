@@ -10,8 +10,7 @@
 //! A mão só escolhe. O que dá para fazer, o som, a animação e as regras continuam sendo do jogo, e por isso o mesmo caminho
 //! serve para itens, caixas, portas, botões, elevadores, máquinas e pessoas.
 //!
-//! - [`pick`]: a escolha, sem nada do Windows nem do jogo;
-//! - [`talk`]: responder diálogos, também sem nada do jogo;
+//! - [`mb_vr_hands::reach`]: a escolha da coisa e da resposta, que serve a qualquer jogo;
 //! - [`look`]: o gancho no olhar do jogador;
 //! - [`world`]: a ligação com o jogo, quadro a quadro;
 //! - [`layout`]: endereços e a conferência do código antes de ligar.
@@ -24,8 +23,7 @@ mod boards;
 pub mod layout;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod look;
-pub mod pick;
-pub mod talk;
+pub use mb_vr_hands::reach::{pick, talk};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod world;
 #[cfg(all(windows, target_arch = "x86_64"))]

@@ -3,14 +3,13 @@
 //! A animação do jogo continua valendo (dedos, recuo, recarga): muda só para onde o ombro, o cotovelo e o pulso giram. A
 //! arma está presa à mão e vai junto. Nada estica: longe demais, o braço para no alcance dele.
 
+use mb_vr::coords::EngineAxes;
 use mb_vr::hands::WorldView;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-pub use mb_vr_hands::limb::{Arm, Bone, Limb};
-pub(crate) use mb_vr_hands::limb::{between, mix, model, put, quat, reach};
-
-use crate::aim::name;
 use crate::hand::Hand;
+use crate::limb::{Bone, Limb, mix, model, put, reach};
+use crate::skeleton::{FINGERS, Skeleton};
 
 /// Do pulso (o osso da mão) até a palma, onde fica o controle.
 const PALM: f32 = 0.08;
@@ -21,112 +20,10 @@ const SAME_WEAPON: f32 = 0.5;
 /// Numa arma longa, a outra mão fica mais longe, mas à frente (cosseno).
 const LONG_WEAPON: f32 = 0.85;
 const LONG_LINE: f32 = 0.8;
-pub(crate) const FINGERS: usize = 20;
-/// Todos os ossos que [`follow`] pode mudar cabem aqui.
-pub const TOUCHED: usize = 6 + 2 + 2 * FINGERS;
-
-/// Onde estão, num esqueleto, os ossos que usamos.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Skeleton {
-    pub count: usize,
-    pub camera: usize,
-    /// Esquerdo e direito.
-    pub arms: [Arm; 2],
-    /// Os mesmos dedos em cada mão. Vazio se algum faltar.
-    fingers: Option<[[usize; FINGERS]; 2]>,
-    /// Onde a arma e o que a outra mão segura ficam presos: esquerda e direita.
-    held: Option<[usize; 2]>,
-}
-
-const CAMERA: u64 = name("Torso_fppCamera_Aim_JNT");
-const ARMS: [[u64; 3]; 2] = [
-    [name("LeftArm"), name("LeftForeArm"), name("LeftHand")],
-    [name("RightArm"), name("RightForeArm"), name("RightHand")],
-];
-
-macro_rules! hand {
-    ($side:literal) => {
-        [
-            name(concat!($side, "InHandThumb")),
-            name(concat!($side, "HandThumb1")),
-            name(concat!($side, "HandThumb2")),
-            name(concat!($side, "InHandIndex")),
-            name(concat!($side, "HandIndex1")),
-            name(concat!($side, "HandIndex2")),
-            name(concat!($side, "HandIndex3")),
-            name(concat!($side, "InHandMiddle")),
-            name(concat!($side, "HandMiddle1")),
-            name(concat!($side, "HandMiddle2")),
-            name(concat!($side, "HandMiddle3")),
-            name(concat!($side, "InHandRing")),
-            name(concat!($side, "HandRing1")),
-            name(concat!($side, "HandRing2")),
-            name(concat!($side, "HandRing3")),
-            name(concat!($side, "InHandPinky")),
-            name(concat!($side, "HandPinky1")),
-            name(concat!($side, "HandPinky2")),
-            name(concat!($side, "HandPinky3")),
-            name(concat!($side, "Hand")),
-        ]
-    };
-}
-/// O último é a própria mão: preenche o lugar e nunca é espelhado como dedo.
-const HANDS: [[u64; FINGERS]; 2] = [hand!("Left"), hand!("Right")];
-const HELD: [u64; 2] = [name("WeaponLeft"), name("WeaponRight")];
-
-impl Skeleton {
-    /// O esqueleto do jogador em primeira pessoa: só ele tem o osso da câmera e os dois braços inteiros.
-    pub fn find(names: &[u64], parents: &[i16]) -> Option<Self> {
-        let at = |name: u64| names.iter().position(|n| *n == name);
-        let parent = |i: usize| usize::try_from(*parents.get(i)?).ok();
-        let mut arms = [[0; 3]; 2];
-        for (arm, names) in arms.iter_mut().zip(ARMS) {
-            let [upper, fore, hand] = [at(names[0])?, at(names[1])?, at(names[2])?];
-            if parent(fore)? != upper || parent(hand)? != fore {
-                return None;
-            }
-            *arm = [upper, fore, hand];
-        }
-        let mut fingers = [[0; FINGERS]; 2];
-        let mut all = true;
-        for (to, name) in fingers.iter_mut().flatten().zip(HANDS.iter().flatten()) {
-            match at(*name) {
-                Some(i) => *to = i,
-                None => all = false,
-            }
-        }
-        let held = at(HELD[0]).zip(at(HELD[1])).map(|(l, r)| [l, r]);
-        Some(Self {
-            count: names.len(),
-            camera: at(CAMERA)?,
-            arms,
-            fingers: all.then_some(fingers),
-            held,
-        })
-    }
-
-    /// Os ossos dos dedos de cada mão: 3 do polegar e 4 de cada um dos outros.
-    pub fn digits(&self) -> Option<[[usize; FINGERS]; 2]> {
-        self.fingers
-    }
-
-    /// Dá para pôr a arma na mão esquerda?
-    pub fn can_mirror(&self) -> bool {
-        self.fingers.is_some() && self.held.is_some()
-    }
-
-    /// Os ossos que [`follow`] pode mudar.
-    pub fn touched(&self) -> impl Iterator<Item = usize> {
-        let arms = self.arms.into_iter().flatten();
-        let fingers = self.fingers.into_iter().flatten().flatten();
-        arms.chain(fingers).chain(self.held.into_iter().flatten())
-    }
-}
-
 /// Na animação, as duas mãos seguram a arma?
 pub fn both_hold(bones: &[Bone], parents: &[i16], s: &Skeleton) -> bool {
     let [left, right] = s.arms.map(|a| model(bones, parents, a[2]));
-    // O jogo só tem animações de destro.
+    // As animações são de destro.
     right.zip(left).is_some_and(|(r, l)| same_weapon(r, l))
 }
 
@@ -148,6 +45,8 @@ pub struct How {
     /// 1 = o cano aponta para onde a mão aponta, como quer que a animação segure a arma (relaxada, ela fica uns 30° torta);
     /// 0 = a mão só gira a animação, como numa recarga.
     pub level: f32,
+    /// Os eixos do jogo.
+    pub axes: EngineAxes,
 }
 
 /// O corpo a pé: só gira na horizontal, e olha para onde a câmera do jogo olha.
@@ -203,7 +102,7 @@ pub fn follow(
     Some(())
 }
 
-/// O jogo só tem animações de destro. Aqui as mãos trocam de lado por um espelho em pé, ao longo da arma: cada uma faz o que
+/// Para jogos que só têm animações de destro. Aqui as mãos trocam de lado por um espelho em pé, ao longo da arma: cada uma faz o que
 /// a outra fazia. A arma não é espelhada (a escrita dela ficaria ao contrário): só muda de mão.
 fn follow_mirrored(
     bones: &mut [Bone],
@@ -321,11 +220,12 @@ impl Body {
         parents: &[i16],
         s: &Skeleton,
         view: &WorldView,
+        axes: &EngineAxes,
         turn: Quat,
     ) -> Option<Self> {
         Some(Self {
             turn,
-            eyes: view.place(Pose::IDENTITY, &crate::axes()).position,
+            eyes: view.place(Pose::IDENTITY, axes).position,
             camera: model(bones, parents, s.camera)?.position,
         })
     }
@@ -388,7 +288,7 @@ fn target(
     how: &How,
 ) -> Pose {
     let to_body = how.body.conjugate();
-    let eyes = view.place(Pose::IDENTITY, &crate::axes()).position;
+    let eyes = view.place(Pose::IDENTITY, &how.axes).position;
     let palm = hand.rotation.rotate(Vec3::new(0.0, PALM, 0.0));
     // A animação pronta aponta a arma para o meio da tela; a relaxada, não.
     let aim = to_body * view.aim;
@@ -401,12 +301,18 @@ fn target(
 }
 
 #[cfg(test)]
-mod tests {
-    use mb_vr_hands::limb::{LONGER, STRETCH};
-
+pub(crate) mod tests {
     use super::*;
+    use crate::limb::{LONGER, STRETCH};
+    use crate::skeleton::{ARMS, Own, name};
+    use crate::skeleton::{HANDS, TOUCHED};
 
     const Z: Vec3 = Vec3::new(0.0, 0.0, 1.0);
+
+    pub(crate) const OWN: Own = Own {
+        camera: name("Camera"),
+        held: [name("WeaponLeft"), name("WeaponRight")],
+    };
 
     fn limbs(bones: &[Bone], s: &Skeleton) -> [Limb; 2] {
         s.arms.map(|a| Limb::new(bones, a, None))
@@ -414,7 +320,7 @@ mod tests {
 
     /// Quadril, câmera e os dois braços, com giros quaisquer em cada osso.
     fn body() -> (Vec<Bone>, Vec<i16>, Skeleton) {
-        let mut names = vec![name("Root"), name("Torso_fppCamera_Aim_JNT")];
+        let mut names = vec![name("Root"), name("Camera")];
         let mut parents = vec![-1i16, 0];
         let bone = |p: [f32; 3], axis: Vec3, angle: f32| {
             let q = Quat::from_axis_angle(axis, angle);
@@ -434,7 +340,7 @@ mod tests {
             bones.push(bone([0.0, 0.29, 0.0], Z, 0.5 * side));
             bones.push(bone([0.0, 0.27, 0.0], x, 0.8));
         }
-        let s = Skeleton::find(&names, &parents).unwrap();
+        let s = Skeleton::find(&names, &parents, &OWN).unwrap();
         (bones, parents, s)
     }
 
@@ -453,6 +359,7 @@ mod tests {
             mirror: left,
             body: on_foot(v),
             level: 0.0,
+            axes: EngineAxes::Z_UP,
         }
     }
 
@@ -474,7 +381,7 @@ mod tests {
                 let hand = Pose::new(
                     v.place(
                         Pose::new(Vec3::new(0.1, -0.2, -0.3), Quat::IDENTITY),
-                        &crate::axes(),
+                        &EngineAxes::Z_UP,
                     )
                     .position,
                     on_foot(&v) * turned(-20.0, 15.0),
@@ -502,9 +409,9 @@ mod tests {
         let v = view(0.8);
         let turn = Quat::from_axis_angle(Z, 0.5);
         let mut bones = start.clone();
-        let b = Body::new(&bones, &parents, &s, &v, turn).unwrap();
+        let b = Body::new(&bones, &parents, &s, &v, &EngineAxes::Z_UP, turn).unwrap();
         let seen = Pose::new(Vec3::new(0.2, -0.25, -0.3), Quat::IDENTITY);
-        let place = v.place(seen, &crate::axes());
+        let place = v.place(seen, &EngineAxes::Z_UP);
         let limbs = limbs(&bones, &s);
         follow_free(&mut bones, &parents, &limbs[1], &hand, &b, place, 1.0).unwrap();
         let wrist = model(&bones, &parents, s.arms[1][2]).unwrap().position;
@@ -522,7 +429,7 @@ mod tests {
             name("RightForeArm"),
             name("RightHand"),
         ];
-        assert!(Skeleton::find(&npc, &parents).is_none());
+        assert!(Skeleton::find(&npc, &parents, &OWN).is_none());
     }
 
     #[test]
@@ -557,12 +464,12 @@ mod tests {
         let mut gaps = Vec::new();
         for ahead in [0.4, 0.55, 0.6, 0.9] {
             let mut bones = start.clone();
-            let b = Body::new(&bones, &parents, &s, &v, on_foot(&v)).unwrap();
+            let b = Body::new(&bones, &parents, &s, &v, &EngineAxes::Z_UP, on_foot(&v)).unwrap();
             let eyes = model(&bones, &parents, s.camera).unwrap().position;
             let shoulder = model(&bones, &parents, arm[0]).unwrap().position;
             let at = shoulder + Vec3::new(0.0, ahead + PALM, 0.0) - eyes;
             let seen = Pose::new(Vec3::new(at.x, at.z, -at.y), Quat::IDENTITY);
-            let place = v.place(seen, &crate::axes());
+            let place = v.place(seen, &EngineAxes::Z_UP);
             let limb = Limb::new(&bones, arm, None);
             let missing = follow_free(&mut bones, &parents, &limb, &hand, &b, place, 1.0).unwrap();
             let wrist = model(&bones, &parents, arm[2]).unwrap().position;
@@ -589,7 +496,7 @@ mod tests {
             let before = model(&bones, &parents, s.arms[1][2]).unwrap();
             // 20 cm à direita, 35 à frente e 25 abaixo dos olhos, virada 0,4 para a esquerda.
             let seen = Pose::new(Vec3::new(0.2, -0.25, -0.35), Quat::from_yaw(0.4));
-            let hand = v.place(seen, &crate::axes());
+            let hand = v.place(seen, &EngineAxes::Z_UP);
             let limbs = limbs(&bones, &s);
             follow(&mut bones, &parents, &s, &limbs, &v, hand, &how(&v, false)).unwrap();
             let after = model(&bones, &parents, s.arms[1][2]).unwrap();
@@ -612,7 +519,7 @@ mod tests {
     /// O mesmo corpo com dedos e o lugar da arma. Os eixos da mão esquerda são os da direita ao contrário, como no jogo.
     fn armed_body() -> (Vec<Bone>, Vec<i16>, Skeleton) {
         let (mut bones, mut parents, s) = body();
-        let mut names = vec![name("Root"), CAMERA];
+        let mut names = vec![name("Root"), OWN.camera];
         names.extend(ARMS.into_iter().flatten());
         // As duas mãos são o espelho uma da outra.
         let right = model(&bones, &parents, s.arms[1][2]).unwrap();
@@ -629,7 +536,7 @@ mod tests {
                     scale: [1.0; 4],
                 });
             }
-            names.push(HELD[h]);
+            names.push(OWN.held[h]);
             parents.push(s.arms[h][2] as i16);
             bones.push(Bone {
                 position: [0.08 * side, 0.03 * side, 0.0, 1.0],
@@ -637,7 +544,7 @@ mod tests {
                 scale: [1.0; 4],
             });
         }
-        let s = Skeleton::find(&names, &parents).unwrap();
+        let s = Skeleton::find(&names, &parents, &OWN).unwrap();
         (bones, parents, s)
     }
 
@@ -652,7 +559,7 @@ mod tests {
         let v = view(0.7);
         let hand = v.place(
             Pose::new(Vec3::new(-0.2, -0.25, -0.35), Quat::from_yaw(0.3)),
-            &crate::axes(),
+            &EngineAxes::Z_UP,
         );
         let limbs = limbs(&bones, &s);
         follow(&mut bones, &parents, &s, &limbs, &v, hand, &how(&v, true)).unwrap();

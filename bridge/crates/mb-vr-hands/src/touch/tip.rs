@@ -13,7 +13,7 @@ pub struct Index {
 
 /// A ponta que toca as telas.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Tip {
+pub struct Tip {
     pub at: Vec3,
     /// Veio do esqueleto, e não da estimativa.
     pub seen: bool,
@@ -21,7 +21,7 @@ pub(crate) struct Tip {
 
 /// `grip` é a empunhadura e `forward`, para onde o controle aponta; `None` = o headset não vê a mão. `estimate` é a
 /// distância até a ponta quando o esqueleto não diz onde ela está, e `adjust` é o ajuste do usuário, somado nos dois casos.
-pub(crate) fn tip(
+pub fn tip(
     aim: Option<(Vec3, Vec3)>,
     index: Option<Index>,
     estimate: f32,
@@ -42,7 +42,7 @@ pub(crate) fn tip(
 }
 
 /// Trocar entre o esqueleto e a estimativa move a ponta alguns centímetros de uma vez: isso não é um toque.
-pub(crate) fn jumped(before: Option<bool>, now: Option<Tip>) -> bool {
+pub fn jumped(before: Option<bool>, now: Option<Tip>) -> bool {
     now.is_some_and(|t| before.is_some_and(|b| b != t.seen))
 }
 

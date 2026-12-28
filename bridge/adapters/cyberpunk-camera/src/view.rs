@@ -23,14 +23,8 @@ const STEADY: f32 = 0.017_453;
 const STEADY_HEIGHT: i32 = 655;
 
 /// Eixos do jogo: +X direita, +Z cima, +Y frente, em metros.
-pub fn axes() -> EngineAxes {
-    EngineAxes::new(
-        Vec3::new(1.0, 0.0, 0.0),
-        Vec3::new(0.0, 0.0, 1.0),
-        Vec3::new(0.0, 1.0, 0.0),
-        1.0,
-    )
-    .expect("eixos perpendiculares")
+pub const fn axes() -> EngineAxes {
+    EngineAxes::Z_UP
 }
 
 /// Os dados que o jogo passa para montar a câmera: posição (3 inteiros), rotação em +0x10, campo de visão em +0x20

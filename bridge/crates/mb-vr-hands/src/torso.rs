@@ -1,4 +1,4 @@
-//! O tronco de V fora do rosto do usuário.
+//! O tronco do personagem fora do rosto do usuário.
 //!
 //! No jogo comum a câmera e o corpo se inclinam juntos. No VR só a cabeça do usuário se inclina, e uma animação pode deixar o
 //! peito colado nos olhos, ou os olhos dentro do pescoço aberto. Aqui a coluna recua só o que falta, a partir da cintura: os
@@ -6,10 +6,9 @@
 
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::aim::name;
-use mb_vr_hands::stance::between_bones;
-
-use crate::arm::{Arm, Bone, Limb, between, mix, model, put, reach};
+use crate::limb::{Arm, Bone, Limb, between, mix, model, put, reach};
+use crate::skeleton::name;
+use crate::stance::between_bones;
 
 const CHAIN: [u64; 5] = [
     name("Spine"),
@@ -31,21 +30,8 @@ const ENOUGH: f32 = 0.001;
 const FAR: f32 = 0.36;
 const FADE: f32 = 0.1;
 
-/// Medido no jogo, dos olhos à base do pescoço: 19 cm para trás em pé, 7 num carro, 8 com alguém no ombro e 5 ao pegar a pessoa.
-/// Com 19, do meio dos olhos ao decote são 22 cm; com 26, uns 26, como num corpo de verdade.
-pub const ROOM: Room = Room {
-    behind: 0.26,
-    below: 0.11,
-};
-
-/// Num banco o encosto está logo atrás: com 26 cm ele corta o peito, e com 19 o buraco do pescoço já não se via em pé.
-pub const SEATED: Room = Room {
-    behind: 0.20,
-    ..ROOM
-};
-
-/// A cintura fica pelo menos a isto da coluna esticada abaixo do pescoço. Ao pegar alguém V se agacha por meio segundo com a
-/// coluna dobrada em 13 cm, e recuá-la assim rasga o corpo. O mesmo vale para quem se agacha de verdade com V em pé: o quadril
+/// A cintura fica pelo menos a isto da coluna esticada abaixo do pescoço. Ao pegar alguém o personagem se agacha por meio segundo com a
+/// coluna dobrada em 13 cm, e recuá-la assim rasga o corpo. O mesmo vale para quem se agacha de verdade com o personagem em pé: o quadril
 /// desce, os joelhos dobram e os pés não saem do chão.
 const UPRIGHT: f32 = 0.85;
 /// O quadril nunca chega a menos que isto dos pés.
@@ -79,8 +65,8 @@ pub struct Room {
     pub below: f32,
 }
 
-/// A postura de V: coluna, ombros, braços e antebraços.
-pub type Stance = mb_vr_hands::stance::Stance<11>;
+/// A postura do personagem: coluna, ombros, braços e antebraços.
+pub type Stance = crate::stance::Stance<11>;
 
 impl Torso {
     pub fn find(names: &[u64], parents: &[i16], arms: &[Arm; 2]) -> Option<Self> {
@@ -138,10 +124,10 @@ impl Torso {
 
     /// A postura de agora.
     pub fn stance(&self, bones: &[Bone], arms: &[Arm; 2]) -> Stance {
-        mb_vr_hands::stance::Stance(self.stance_bones(arms).map(|i| bones.get(i?).copied()))
+        crate::stance::Stance(self.stance_bones(arms).map(|i| bones.get(i?).copied()))
     }
 
-    /// Põe V na postura `stance`, com as mãos e o que está preso ao corpo onde a animação os deixou. `weight` = quanto do
+    /// Põe o personagem na postura `stance`, com as mãos e o que está preso ao corpo onde a animação os deixou. `weight` = quanto do
     /// caminho. Devolve os braços da postura, antes de esticados até as mãos da animação.
     pub fn stand(
         &self,
@@ -310,7 +296,13 @@ impl Torso {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arm::quat;
+    use crate::limb::quat;
+    use crate::skeleton::Skeleton;
+
+    const ROOM: Room = Room {
+        behind: 0.26,
+        below: 0.11,
+    };
 
     const NEAR: Room = Room {
         behind: 0.1,
@@ -461,7 +453,7 @@ mod tests {
             let parents: Vec<i16> = (0..count)
                 .map(|i| i32::from_le_bytes(raw[own(i) + 8..][..4].try_into().unwrap()) as i16)
                 .collect();
-            let s = crate::arm::Skeleton::find(&names, &parents).unwrap();
+            let s = Skeleton::find(&names, &parents, &crate::arm::tests::OWN).unwrap();
             let t = Torso::find(&names, &parents, &s.arms).unwrap();
             let each = (HEAD + count * 24) * 4;
             let (mut last, mut jump, mut most, mut least) = (None::<Vec3>, 0f32, 0f32, 9f32);
@@ -552,7 +544,7 @@ mod tests {
         }
     }
 
-    /// V agachado, com o quadril quase na altura dos olhos e a coluna dobrada ao meio.
+    /// O personagem agachado, com o quadril quase na altura dos olhos e a coluna dobrada ao meio.
     #[test]
     fn a_folded_spine_opens_below_the_eyes() {
         let (mut b, p, t, arms) = body(0.1);
@@ -577,7 +569,7 @@ mod tests {
         assert!(now[0].z < was[0].z);
     }
 
-    /// O usuário se agacha de verdade e V continua em pé no jogo.
+    /// O usuário se agacha de verdade e o personagem continua em pé no jogo.
     #[test]
     fn someone_crouching_bends_the_knees_and_keeps_the_feet() {
         let (mut b, p, t, arms) = body(0.0);
@@ -607,7 +599,7 @@ mod tests {
         t.settle(&mut b, &p, &arms, eye, ROOM, 1.0).unwrap();
         let far = at(&b, &p, arms[1][2]) + Vec3::new(0.0, 3.0, 0.0);
         limbs[1].extend(&mut b, &p, far).unwrap();
-        assert!((long(&b) / whole - mb_vr_hands::limb::LONGER).abs() < 1e-3);
+        assert!((long(&b) / whole - crate::limb::LONGER).abs() < 1e-3);
     }
 
     #[test]

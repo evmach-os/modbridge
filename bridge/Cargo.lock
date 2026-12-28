@@ -1271,6 +1271,7 @@ dependencies = [
  "mb-gesture",
  "mb-loader",
  "mb-vr",
+ "mb-vr-hands",
 ]
 
 [[package]]
@@ -1300,6 +1301,7 @@ dependencies = [
  "mb-cyberpunk-call",
  "mb-cyberpunk-rtti",
  "mb-vr",
+ "mb-vr-hands",
 ]
 
 [[package]]

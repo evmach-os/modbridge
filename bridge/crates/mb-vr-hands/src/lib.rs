@@ -14,17 +14,35 @@
 //! | [`fingers`] | botões e toques → quanto cada dedo fecha |
 //! | [`pad`] | controles do headset → controle comum; volante; giro em passos |
 //! | [`limb`] | o braço do personagem até a mão da pessoa, com o cotovelo sempre dobrado |
+//! | [`skeleton`] | os ossos do personagem, achados pelos nomes |
+//! | [`arm`] | a mão da arma e a mão livre vão até os controles; o modo canhoto |
+//! | [`hand`] | a mão desenhada: cada dedo, e a ponta do indicador |
+//! | [`torso`] | o tronco fora do rosto, agachar e virar o corpo |
+//! | [`aim`] | o tiro sai pela mão |
+//! | [`ready`] | a arma pronta quando a pessoa quer atirar |
+//! | [`touch`] | tocar uma tela do mundo com o dedo |
+//! | [`reach`] | que coisa a mão quer; responder um diálogo apontando |
+//! | [`threat`] | ameaçar com a arma |
 //! | [`stance`] | a postura de mãos vazias, que vale também com arma |
 //! | [`walk`] | andar para onde a cabeça ou a mão aponta |
 //! | [`moves`] | os movimentos de [`Gesture`], e os estados que duram enquanto a mão está ali |
 
+pub mod aim;
+pub mod arm;
 pub mod body;
 pub mod fingers;
+pub mod hand;
 pub mod holster;
 pub mod limb;
 pub mod moves;
 pub mod pad;
+pub mod reach;
+pub mod ready;
+pub mod skeleton;
 pub mod stance;
+pub mod threat;
+pub mod torso;
+pub mod touch;
 pub mod walk;
 
 /// O que o jogador tem na mão.

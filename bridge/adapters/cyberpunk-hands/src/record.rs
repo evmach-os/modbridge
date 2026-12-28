@@ -12,7 +12,7 @@ use mb_vr::hands::WorldView;
 use mb_vr::math::{Pose, Quat};
 
 use crate::act;
-use crate::arm::Bone;
+use mb_vr_hands::limb::Bone;
 
 /// ms, lugar; câmera, mira e cabeça; o corpo; o rumo dos gestos.
 const HEAD: usize = 2 + 7 + 4 + 7 + 4 + 1;
