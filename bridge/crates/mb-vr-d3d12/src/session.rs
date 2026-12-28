@@ -74,6 +74,7 @@ pub struct Shared {
     pub scope: ImageScope,
     pub more_frames: MoreFrames,
     pub dlss: bool,
+    pub reflex: bool,
     pub capture: Arc<Capture>,
     pub log: Log,
     pub connect: Connect,
@@ -140,6 +141,7 @@ impl Shared {
             comfort: config.comfort,
             frames: config.frames,
             dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
+            reflex: self.reflex.then_some(config.reflex),
         }
     }
 }

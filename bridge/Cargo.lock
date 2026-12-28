@@ -1232,6 +1232,7 @@ dependencies = [
  "mb-dlss",
  "mb-framegen",
  "mb-loader",
+ "mb-reflex",
  "mb-shim",
  "mb-vr",
  "mb-vr-api",
@@ -1408,6 +1409,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-reflex"
+version = "0.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "mb-script"
 version = "0.0.0"
 dependencies = [
@@ -1483,6 +1491,7 @@ name = "mb-vr-d3d12"
 version = "0.0.0"
 dependencies = [
  "mb-loader",
+ "mb-reflex",
  "mb-vr",
  "openxr",
  "toml",

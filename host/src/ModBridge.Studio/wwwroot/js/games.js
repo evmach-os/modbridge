@@ -429,9 +429,9 @@ export async function openPlayPage(page) {
           options: [['quality', 'Qualidade'], ['performance', 'Desempenho']], value: cp.performance ? 'performance' : 'quality', label: 'Imagem',
           onChange: (value) => setPlay({ performance: value === 'performance' }),
         })),
-        setRow('Quadros gerados', 'O ModBridge cria imagens entre as do jogo, para o movimento ficar mais liso', select({
-          options: [['off', 'Desligados'], ['1:1', '1 para cada 1 do jogo'], ['2:3', '2 para cada 3 do jogo'], ['1:2', '1 para cada 2 do jogo'], ['1:3', '1 para cada 3 do jogo'], ['auto', 'Automático']],
-          value: cp.frames || 'off', label: 'Quadros gerados', onChange: (value) => setPlay({ frames: value }),
+        setRow('Reprojeção', 'Cria imagens entre as do jogo, para o movimento ficar mais liso', select({
+          options: [['off', 'Desligada'], ['1:1', '1 para cada 1 do jogo'], ['2:3', '2 para cada 3 do jogo'], ['1:2', '1 para cada 2 do jogo'], ['1:3', '1 para cada 3 do jogo'], ['auto', 'Automática']],
+          value: cp.frames || 'off', label: 'Reprojeção', onChange: (value) => setPlay({ frames: value }),
         })),
         setRow('DLSS', 'Quem amplia a imagem. O do ModBridge cuida de cada olho separado', select({
           options: [['mod', 'Do ModBridge'], ['game', 'Do jogo']], value: cp.ownDlss === false ? 'game' : 'mod', label: 'DLSS',
@@ -440,6 +440,10 @@ export async function openPlayPage(page) {
         setRow('Modo do DLSS', 'Vale só em VR; ao sair, volta o do menu do jogo', select({
           options: [['game', 'O do menu do jogo'], ['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']],
           value: cp.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
+        })),
+        setRow('Reflex', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
+          options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligado'], ['game', 'Do jogo']], value: cp.reflex || 'on', label: 'Reflex',
+          onChange: (value) => setPlay({ reflex: value }),
         })),
         setRow('Andar para onde', 'O que vale como "em frente" no analógico', select({
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',

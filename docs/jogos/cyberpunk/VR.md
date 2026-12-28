@@ -29,7 +29,7 @@ O jogo abre sem a janela da CD Projekt RED. Se você usa mods do próprio jogo (
 | **F8 + V** | liga ou desliga o VR |
 | **F8 + T** | liga ou desliga só uma tela grande à sua frente |
 | **F8 + D** | troca o 3D: qualidade ou desempenho |
-| **F8 + G** | troca os quadros gerados: desligados, 1:1, 2:3, 1:2, 1:3 ou automática |
+| **F8 + G** | troca a reprojeção: desligada, 1:1, 2:3, 1:2, 1:3 ou automática |
 | **F8** | centraliza |
 
 Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
@@ -49,7 +49,10 @@ Pesou? `resolution = "monitor"` em `[stereo]` volta à metade do monitor por olh
 No modo desempenho, escolha o olho que recebe a imagem original: **F8 + O** alterna entre as duas opções, sem dizer qual é
 qual, e **F8 + P** fica com a que você viu melhor.
 
-**Quadros gerados:** escolha em **Jogar** ou no painel do headset, em Imagem. Quem faz os quadros é o ModBridge, com a posição
+**Reflex:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Imagem: o do
+ModBridge (padrão), ele com Boost, desligado ou o do jogo. A baixa latência forçada no painel da NVIDIA vale por cima da escolha.
+
+**Reprojeção:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Imagem. Quem faz os quadros é o ModBridge, com a posição
 atual da cabeça, nos dois modos. A do menu do jogo fica desligada em VR: as imagens dela não chegam ao headset e deixam o jogo mais lento. Vale na hora. **F8 + G** também troca. Se o jogo não
 alcançar o ritmo da proporção, use 1 para cada 1 ou a automática.
 
@@ -119,7 +122,7 @@ Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por 
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
 | Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar** no painel (ou um toque em **F8**) |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
-| Pouco fps | Ligue os quadros gerados, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
+| Pouco fps | Ligue a reprojeção, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |
 | O jogo atualizou | O VR não liga numa versão desconhecida. Espere uma versão nova do ModBridge |
 

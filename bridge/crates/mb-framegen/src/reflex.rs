@@ -6,6 +6,9 @@
 //! A escolha da pessoa (`mode`) nunca muda. Só `frameLimitUs`, que o cabeçalho dá como independente dela, pode ser trocado, e só a
 //! pedido.
 //!
+//! Com outro Reflex no lugar ([`replace`]), os pedidos do jogo ficam guardados e nada dele chega ao driver, que é um só para os
+//! dois; ao sair, o último pedido dele volta a valer.
+//!
 //! Estruturas descritas a partir de `sl_reflex.h` e `sl_pcl.h` do Streamline, (c) 2022-2023 NVIDIA CORPORATION, MIT.
 
 use std::ffi::{c_char, c_void};
@@ -45,6 +48,10 @@ static SET_OPTIONS: Original = Original::new();
 static HOOKS: Mutex<[Option<InlineHook>; 2]> = Mutex::new([None, None]);
 /// Quem mais espera, depois do Reflex. 0 = ninguém.
 static ALSO: AtomicUsize = AtomicUsize::new(0);
+/// Quem espera no lugar do Reflex do jogo. 0 = ninguém.
+static INSTEAD: AtomicUsize = AtomicUsize::new(0);
+/// O outro já esperou: o driver não está mais como o jogo pediu.
+static TAKEN: AtomicBool = AtomicBool::new(false);
 /// O limite pedido por nós, em microssegundos, e o que está valendo. 0 = o do jogo.
 static LIMIT: AtomicU32 = AtomicU32::new(0);
 static APPLIED: AtomicU32 = AtomicU32::new(0);
@@ -220,6 +227,12 @@ pub fn also_wait(wait: Option<fn()>) {
     ALSO.store(wait.map_or(0, |f| f as usize), Release);
 }
 
+/// `begin` no lugar da espera do Reflex do jogo, na thread dele. `None` = o do jogo volta, com as opções que ele pediu por último.
+/// Vale do próximo quadro em diante, e só depois de o jogo dizer as opções dele: sem elas não haveria o que devolver.
+pub fn replace(begin: Option<fn()>) {
+    INSTEAD.store(begin.map_or(0, |f| f as usize), Release);
+}
+
 /// Pede ao próprio Reflex um limite entre quadros. 0 = o do jogo. Vale do próximo quadro em diante.
 pub fn set_limit(microseconds: u32) {
     LIMIT.store(microseconds, Release);
@@ -252,6 +265,9 @@ unsafe extern "C" fn on_options(options: *const Options) -> i32 {
         kept.base.next = std::ptr::null();
         *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(kept);
         KNOWN.store(true, Release);
+        if INSTEAD.load(Acquire) != 0 {
+            return 0;
+        }
         let ours = with_ours(*o);
         if (ours.mode, ours.frame_limit_us) != (o.mode, o.frame_limit_us) {
             // SAFETY: uma cópia completa do que o jogo passou.
@@ -263,7 +279,18 @@ unsafe extern "C" fn on_options(options: *const Options) -> i32 {
 }
 
 unsafe extern "C" fn on_sleep(frame: *const c_void) -> i32 {
-    let changed = LIMIT.load(Acquire) != APPLIED.load(Acquire)
+    #[cfg(debug_assertions)]
+    times::answer();
+    let instead = INSTEAD.load(Acquire);
+    if instead != 0 && KNOWN.load(Acquire) {
+        TAKEN.store(true, Release);
+        // SAFETY: só `replace` grava ali, sempre uma `fn()`.
+        unsafe { std::mem::transmute::<usize, fn()>(instead)() };
+        wait_more();
+        return 0;
+    }
+    let changed = TAKEN.swap(false, AcqRel)
+        || LIMIT.load(Acquire) != APPLIED.load(Acquire)
         || MODE.load(Acquire) != APPLIED_MODE.load(Acquire);
     if changed && KNOWN.load(Acquire) {
         let last = *LAST.lock().unwrap_or_else(PoisonError::into_inner);
@@ -272,19 +299,21 @@ unsafe extern "C" fn on_sleep(frame: *const c_void) -> i32 {
             unsafe { SET_OPTIONS.get::<SetOptions>()(&o) };
         }
     }
-    #[cfg(debug_assertions)]
-    times::answer();
     let start = Instant::now();
     // SAFETY: argumento do jogo, sem mudança.
     let result = unsafe { SLEEP.get::<Sleep>()(frame) };
     SLEPT.fetch_add(start.elapsed().as_micros() as u64, Relaxed);
     SLEEPS.fetch_add(1, Relaxed);
+    wait_more();
+    result
+}
+
+fn wait_more() {
     let also = ALSO.load(Acquire);
     if also != 0 {
         // SAFETY: só `also_wait` grava ali, sempre uma `fn()`.
         unsafe { std::mem::transmute::<usize, fn()>(also)() };
     }
-    result
 }
 
 /// As opções do jogo e a espera média desde a última pergunta.
@@ -314,6 +343,66 @@ pub fn summary() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static CALLS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+    fn note(what: &'static str) {
+        CALLS.lock().unwrap().push(what);
+    }
+
+    unsafe extern "C" fn game_sleep(_: *const c_void) -> i32 {
+        note("espera do jogo");
+        0
+    }
+
+    unsafe extern "C" fn game_options(o: *const Options) -> i32 {
+        // SAFETY: opções vivas durante a chamada.
+        note(["jogo desligado", "jogo ligado", "jogo com Boost"][unsafe { (*o).mode } as usize]);
+        0
+    }
+
+    #[test]
+    fn com_o_nosso_nada_do_jogo_chega_ao_driver_e_na_saida_volta_o_ultimo_pedido() {
+        SLEEP.put(game_sleep as *const () as usize);
+        SET_OPTIONS.put(game_options as *const () as usize);
+        let ask = |mode| {
+            // SAFETY: só números e ponteiros, com zeros válidos.
+            let mut o: Options = unsafe { std::mem::zeroed() };
+            (o.base.kind, o.mode) = (OPTIONS, mode);
+            // SAFETY: opções completas.
+            assert_eq!(unsafe { on_options(&o) }, 0);
+        };
+        // SAFETY: o quadro só é repassado.
+        let frame = || assert_eq!(unsafe { on_sleep(std::ptr::null()) }, 0);
+        let seen = || std::mem::take(&mut *CALLS.lock().unwrap());
+        also_wait(Some(|| note("ritmo")));
+        replace(Some(|| note("nosso")));
+        frame();
+        assert_eq!(
+            seen(),
+            ["espera do jogo", "ritmo"],
+            "sem saber o que devolver"
+        );
+        ask(1);
+        frame();
+        ask(2);
+        frame();
+        assert_eq!(seen(), ["nosso", "ritmo", "nosso", "ritmo"]);
+        replace(None);
+        frame();
+        frame();
+        assert_eq!(
+            seen(),
+            [
+                "jogo com Boost",
+                "espera do jogo",
+                "ritmo",
+                "espera do jogo",
+                "ritmo"
+            ]
+        );
+        also_wait(None);
+    }
 
     #[test]
     fn tipo_escrito_como_no_cabecalho() {

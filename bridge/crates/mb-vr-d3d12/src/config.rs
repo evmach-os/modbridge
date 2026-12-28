@@ -25,6 +25,8 @@ pub struct VrConfig {
     pub dlss: Option<Dlss>,
     /// Quem amplia é o DLSS do ModBridge, e não o do jogo.
     pub own_dlss: bool,
+    /// De quem é o Reflex, e como.
+    pub reflex: Reflex,
 }
 
 impl Default for VrConfig {
@@ -41,6 +43,51 @@ impl Default for VrConfig {
             frames: Choice::default(),
             dlss: None,
             own_dlss: true,
+            reflex: Reflex::default(),
+        }
+    }
+}
+
+/// A resposta rápida aos comandos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Reflex {
+    /// O do ModBridge.
+    #[default]
+    On,
+    /// Ele, com a placa sempre na frequência máxima.
+    Boost,
+    Off,
+    /// O do jogo, como está no menu dele.
+    Game,
+}
+
+impl Reflex {
+    /// Na ordem em que o painel passa por elas.
+    pub const ALL: [Self; 4] = [Self::On, Self::Boost, Self::Off, Self::Game];
+
+    /// O nome no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Boost => "boost",
+            Self::Off => "off",
+            Self::Game => "game",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|r| *r == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// `None` = o do jogo.
+    #[cfg(windows)]
+    pub fn ours(self) -> Option<mb_reflex::Mode> {
+        match self {
+            Self::On => Some(mb_reflex::Mode::On),
+            Self::Boost => Some(mb_reflex::Mode::Boost),
+            Self::Off => Some(mb_reflex::Mode::Off),
+            Self::Game => None,
         }
     }
 }
@@ -570,6 +617,12 @@ impl VrConfig {
                     _ => None,
                 })
                 .unwrap_or(true),
+            reflex: r
+                .get(("reflex", "mode"), |v| {
+                    let name = v.as_str()?;
+                    Reflex::ALL.into_iter().find(|m| m.name() == name)
+                })
+                .unwrap_or_default(),
             comfort: ComfortConfig {
                 turn_step: r.number(("comfort", "turn_step"), comfort.turn_step, 0.0, 90.0),
                 weapon_hand: r
@@ -857,6 +910,19 @@ mod tests {
         assert!(own(""));
         assert!(own("[dlss]\nfrom = \"mod\"\n"));
         assert!(!own("[dlss]\nfrom = \"game\"\n"));
+    }
+
+    #[test]
+    fn o_reflex_tem_quatro_escolhas_e_o_padrao_e_o_nosso() {
+        let read = |text: &str| VrConfig::parse(text).unwrap().0.reflex;
+        assert_eq!(read(""), Reflex::On);
+        assert_eq!(read("[reflex]\nmode = \"outro\"\n"), Reflex::On);
+        let mut now = Reflex::On;
+        for _ in Reflex::ALL {
+            assert_eq!(read(&format!("[reflex]\nmode = \"{}\"\n", now.name())), now);
+            now = now.next();
+        }
+        assert_eq!(now, Reflex::On);
     }
 
     #[test]

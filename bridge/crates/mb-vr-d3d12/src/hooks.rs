@@ -189,7 +189,8 @@ fn is_real(flags: DXGI_PRESENT) -> bool {
     flags.0 & DXGI_PRESENT_TEST.0 == 0
 }
 
-fn after_present(outer: &Outer, result: HRESULT) {
+fn after_present(outer: &Outer, this: *mut c_void, result: HRESULT) {
+    tell(outer, false, |c| c.after_present(this as usize));
     if result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET {
         tell(outer, true, |c| c.device_lost(&result.message()));
     }
@@ -207,7 +208,7 @@ unsafe extern "system" fn present(this: *mut c_void, sync: u32, flags: DXGI_PRES
             });
         }
         let result = PRESENT.get::<PresentFn>()(this, sync, flags);
-        after_present(&outer, result);
+        after_present(&outer, this, result);
         result
     }
 }
@@ -226,7 +227,7 @@ unsafe extern "system" fn present1(
             });
         }
         let result = PRESENT1.get::<Present1Fn>()(this, sync, flags, parameters);
-        after_present(&outer, result);
+        after_present(&outer, this, result);
         result
     }
 }

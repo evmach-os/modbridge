@@ -27,6 +27,7 @@ mb-cyberpunk-touch.workspace = true
 mb-cyberpunk-hud.workspace = true
 mb-dlss.workspace = true
 mb-framegen.workspace = true
+mb-reflex.workspace = true
 mb-vr.workspace = true
 mb-vr-api.workspace = true
 mb-vr-d3d12.workspace = true

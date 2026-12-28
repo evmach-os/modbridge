@@ -208,11 +208,11 @@ internal static partial class CyberpunkVrConfig
             return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
                 ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'",
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
-                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"));
+                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "reflex", "mode"), CyberpunkVrPlay.ReflexChoices));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkVrPlay(false, false, false, CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true);
+            return new CyberpunkVrPlay(false, false, false, CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.ReflexChoices[0]);
         }
 
         // Um valor que a DLL não conhece vale o padrão, como nela.
@@ -221,7 +221,7 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen, string? frames = null, string? dlss = null, bool? ownDlss = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen, string? frames = null, string? dlss = null, bool? ownDlss = null, string? reflex = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -252,6 +252,11 @@ internal static partial class CyberpunkVrConfig
         if (ownDlss is { } own)
         {
             changes.Add(("dlss", "from", own ? "\"mod\"" : "\"game\""));
+        }
+
+        if (reflex is not null)
+        {
+            changes.Add(("reflex", "mode", Known(reflex, CyberpunkVrPlay.ReflexChoices)));
         }
 
         Put(file, [.. changes]);
@@ -416,16 +421,20 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
 /// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
 /// <param name="HudOnScreen">O HUD fica sempre à vista; senão, no pulso, como um relógio.</param>
-/// <param name="Frames">Quadros gerados pelo ModBridge para cada tantos do jogo. Os do próprio jogo não chegam ao headset.</param>
+/// <param name="Frames">Reprojeção: quadros gerados pelo ModBridge para cada tantos do jogo. Os do próprio jogo não chegam ao headset.</param>
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen, string Frames, string Dlss, bool OwnDlss)
+/// <param name="Reflex">O do ModBridge, ele com Boost, nenhum ou o do jogo.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen, string Frames, string Dlss, bool OwnDlss, string Reflex)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> FrameChoices { get; } = ["off", "1:1", "2:3", "1:2", "1:3", "auto"];
 
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> DlssChoices { get; } = ["game", "dlaa", "quality", "balanced", "performance", "ultra"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> ReflexChoices { get; } = ["on", "boost", "off", "game"];
 }
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>

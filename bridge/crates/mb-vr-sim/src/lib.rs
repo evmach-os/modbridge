@@ -136,6 +136,25 @@ struct Delay {
     /// A última imagem, quando ela mudou, e, desde o salto, o maior intervalo entre entregas e o maior tempo com ela igual.
     last: Option<(Instant, Vec<u8>, Instant)>,
     worst: [Duration; 2],
+    /// Desde o salto: quando cada imagem foi entregue, em ms, e quanto mudou.
+    after: Vec<(f32, f32)>,
+}
+
+/// Por onde a mão passa, no olho direito.
+const WHERE: tap::Part = [0.3, 0.4, 0.7, 0.7];
+/// Quanto olhar depois de cada salto, em ms.
+const WATCH: f32 = 500.0;
+
+/// Quando a mudança passou da metade de onde ela parou, e onde parou. `None` = a mão mal aparece, ou se perde no ruído da cena.
+fn arrival(after: &[(f32, f32)], noise: f32) -> (Option<f32>, f32) {
+    let mut end: Vec<f32> = after.iter().rev().take(12).map(|(_, m)| *m).collect();
+    end.sort_by(f32::total_cmp);
+    let Some(&end) = end.get(end.len() / 2) else {
+        return (None, 0.0);
+    };
+    let clear = end > 12.0 && end > noise * 4.0;
+    let at = after.iter().find(|(_, m)| clear && *m >= end / 2.0);
+    (at.map(|(ms, _)| *ms), end)
 }
 
 /// Quanto por mil dos pontos mudou de verdade.
@@ -264,6 +283,7 @@ impl Sim {
                         waiting: VecDeque::new(),
                         last: None,
                         worst: [Duration::ZERO; 2],
+                        after: Vec::new(),
                     });
                 }
                 ("gravar", &[n, ref rest @ ..]) => {
@@ -379,7 +399,7 @@ impl Sim {
     fn measure_delay(&mut self) -> Option<()> {
         let queue = self.queue.as_ref()?;
         let d = self.delay.as_mut()?;
-        let tap = Tap::take(queue, &runtime::imagem_do_olho(1)?.0).ok()?;
+        let tap = Tap::take_part(queue, &runtime::imagem_do_olho(1)?.0, WHERE).ok()?;
         d.waiting.push_back((Instant::now(), tap));
         let mut over = false;
         while !over && let Some((shown, tap)) = d.waiting.pop_front_if(|(_, t)| t.is_ready()) {
@@ -495,13 +515,14 @@ impl Delay {
             let Some(took) = shown.checked_duration_since(at) else {
                 return false;
             };
-            let seen = moved > self.noise * 3.0 + 4.0;
-            if seen || ms(took) > 400.0 {
+            self.after.push((ms(took), moved));
+            if ms(took) > WATCH {
+                let (seen, end) = arrival(&std::mem::take(&mut self.after), self.noise);
                 use std::io::Write as _;
                 let line = format!(
-                    "{};{:.1};{moved:.1};{:.1};{:.1};{:.1}\n",
-                    if seen { "viu" } else { "não viu" },
-                    ms(took),
+                    "{};{:.1};{end:.1};{:.1};{:.1};{:.1}\n",
+                    if seen.is_some() { "viu" } else { "não viu" },
+                    seen.unwrap_or(0.0),
                     self.noise,
                     ms(self.worst[0]),
                     ms(self.worst[1]),
@@ -919,6 +940,26 @@ mod tests {
 
     /// A última medida acaba com cópias ainda a caminho.
     #[test]
+    fn a_mao_chega_no_meio_da_mudanca_e_o_ruido_nao_conta() {
+        let run = |start: f32, end: f32| -> Vec<(f32, f32)> {
+            (0..60)
+                .map(|i| i as f32 * 8.3)
+                .map(|ms| (ms, if ms < start { 5.0 } else { end }))
+                .collect()
+        };
+        let (at, end) = arrival(&run(100.0, 44.0), 2.0);
+        assert!((100.0..109.0).contains(&at.unwrap()), "{at:?}");
+        assert_eq!(end, 44.0);
+        assert_eq!(arrival(&run(100.0, 6.0), 0.4).0, None, "a mão não aparece");
+        assert_eq!(
+            arrival(&run(100.0, 44.0), 20.0).0,
+            None,
+            "a cena muda tanto quanto"
+        );
+        assert_eq!(arrival(&[], 0.0).0, None);
+    }
+
+    #[test]
     fn o_fim_do_atraso_nao_solta_copias_a_caminho() {
         tap::tests::a_placa_termina_antes(|copia| {
             drop(Delay {
@@ -931,6 +972,7 @@ mod tests {
                 waiting: [(Instant::now(), copia)].into(),
                 last: None,
                 worst: [Duration::ZERO; 2],
+                after: Vec::new(),
             });
         });
     }

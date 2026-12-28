@@ -55,6 +55,8 @@ pub enum Command {
     Dlss,
     /// O DLSS do ModBridge ou o do jogo. Idem.
     DlssFrom,
+    /// A próxima escolha do Reflex. Idem.
+    Reflex,
     /// Liga o VR, ou deixa como está.
     Enter,
     /// Sai do VR, ou deixa como está.

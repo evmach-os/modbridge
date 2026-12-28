@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, Dlss, StereoMode, Walk};
+use crate::config::{ComfortConfig, Dlss, Reflex, StereoMode, Walk};
 use crate::hotkeys::Command;
 use crate::pace::Choice;
 
@@ -59,6 +59,8 @@ pub struct Facts {
     pub frames: Choice,
     /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
     pub dlss: Option<(bool, Option<Dlss>)>,
+    /// `None` = o jogo ainda não o usa.
+    pub reflex: Option<Reflex>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,10 +185,10 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 ),
                 row(
                     Act::Change(Command::Frames),
-                    "Quadros gerados",
+                    "Reprojeção",
                     &match facts.frames {
-                        Choice::Off => "desligados".to_string(),
-                        Choice::Auto => "automático".to_string(),
+                        Choice::Off => "desligada".to_string(),
+                        Choice::Auto => "automática".to_string(),
                         Choice::Game => "os do jogo".to_string(),
                         Choice::Fixed(r) => {
                             let (made, real) = r.counts();
@@ -207,6 +209,15 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                     Some(Dlss::Ultra) => "Ultradesempenho",
                 };
                 all.push(row(Act::Change(Command::Dlss), "Modo do DLSS", now));
+            }
+            if let Some(reflex) = facts.reflex {
+                let now = match reflex {
+                    Reflex::On => "do ModBridge",
+                    Reflex::Boost => "do ModBridge, com Boost",
+                    Reflex::Off => "desligado",
+                    Reflex::Game => "do jogo",
+                };
+                all.push(row(Act::Change(Command::Reflex), "Reflex", now));
             }
             all.push(row(Act::Open(Page::Main), "Voltar", ""));
             all
@@ -569,6 +580,7 @@ mod tests {
         },
         frames: Choice::Off,
         dlss: Some((true, None)),
+        reflex: Some(Reflex::On),
     };
 
     struct Test {
@@ -715,6 +727,7 @@ mod tests {
             Command::Frames,
             Command::DlssFrom,
             Command::Dlss,
+            Command::Reflex,
         ];
         for command in all {
             assert_eq!(t.tap(a()), Some(command), "mudar não fecha");
@@ -729,11 +742,16 @@ mod tests {
             all.into_iter().map(|(_, r)| r.value).collect::<Vec<_>>()
         };
         assert_eq!(
-            values(&t.facts)[1..4],
-            ["2 para cada 3 do jogo", "do jogo", "Qualidade"]
+            values(&t.facts)[1..5],
+            [
+                "2 para cada 3 do jogo",
+                "do jogo",
+                "Qualidade",
+                "do ModBridge"
+            ]
         );
-        // Um jogo sem DLSS não mostra a linha.
-        t.facts.dlss = None;
+        // O que o jogo não usa não aparece.
+        (t.facts.dlss, t.facts.reflex) = (None, None);
         assert_eq!(values(&t.facts).len(), 3);
     }
 
@@ -765,27 +783,32 @@ mod tests {
         let mut t = Test::new();
         t.tap(combo());
         // A mão na altura da segunda linha: o meio dela em metros, a partir do centro da folha.
-        let (_, h) = t.panel.view(t.now, &t.facts, None).unwrap().0.size();
-        let y = (h as f32 / 2.0 - (HEAD + ROW * 3 / 2) as f32) * WIDE / WIDTH as f32;
-        let aim = |x: f32, trigger| {
+        let second = |t: &Test| {
+            let (_, h) = t.panel.view(t.now, &t.facts, None).unwrap().0.size();
+            (h as f32 / 2.0 - (HEAD + ROW * 3 / 2) as f32) * WIDE / WIDTH as f32
+        };
+        let aim = |x: f32, y: f32, trigger| {
             press(|h| {
                 let at = Vec3::new(x, y - BELOW, -0.3);
                 h[1].aim = Some(Pose::new(at, Quat::IDENTITY));
                 h[1].trigger = trigger;
             })
         };
-        t.hold(30, aim(0.1, 0.0));
+        let y = second(&t);
+        t.hold(30, aim(0.1, y, 0.0));
         assert_eq!(t.selected(), Some("Imagem"));
-        let out = t.hold(30, aim(0.1, 1.0));
+        let out = t.hold(30, aim(0.1, y, 1.0));
         assert!(out.iter().all(|o| o.command.is_none()));
         assert_eq!(t.selected(), Some("Modo"), "abriu a página");
-        t.hold(30, aim(0.1, 0.0));
-        let out = t.hold(30, aim(0.1, 1.0));
+        // As páginas não têm a mesma altura.
+        let y = second(&t);
+        t.hold(30, aim(0.1, y, 0.0));
+        let out = t.hold(30, aim(0.1, y, 1.0));
         assert_eq!(out[0].command, Some(Command::Frames), "a segunda linha");
         assert_eq!(out.len(), 1);
         // Fora da folha o gatilho não faz nada.
-        t.hold(30, aim(0.9, 0.0));
-        assert!(t.hold(30, aim(0.9, 1.0)).is_empty());
+        t.hold(30, aim(0.9, y, 0.0));
+        assert!(t.hold(30, aim(0.9, y, 1.0)).is_empty());
     }
 
     #[test]

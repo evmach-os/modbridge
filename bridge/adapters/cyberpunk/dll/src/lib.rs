@@ -26,6 +26,7 @@ mod hud_layer;
 mod menu;
 mod notice;
 mod own_dlss;
+mod own_reflex;
 mod pairing;
 mod save;
 mod scope;
@@ -128,6 +129,7 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
                 vr_log.line(format!("o jogo não segue o ritmo dos quadros gerados: {e}"));
             }
             mb_framegen::reflex::also_wait(Some(|| mb_vr_d3d12::pace::PACE.wait()));
+            own_reflex::in_vr(true);
             if let Err(e) = mb_cyberpunk_stereo::effects::hide() {
                 vr_log.line(format!("efeitos de tela continuam ligados: {e}"));
             }
@@ -136,6 +138,8 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         } else {
             mb_cyberpunk_stereo::effects::restore();
             mb_framegen::reflex::also_wait(None);
+            own_reflex::in_vr(false);
+            vr_log.line(mb_reflex::service::summary());
             mb_framegen::stop_watching_cameras();
             vr_log.line(mb_cyberpunk_camera::summary());
             mb_cyberpunk_camera::turn_off().map(|()| "a câmera é a do jogo")
@@ -192,7 +196,10 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     });
     options.ground = Arc::new(ground);
     let line = Log::clone(&options.log);
-    options.on_config = Arc::new(move |config| begin::configure(config, &line));
+    options.on_config = Arc::new(move |config| {
+        own_reflex::configure(config.reflex);
+        begin::configure(config, &line);
+    });
     options.in_world = Arc::new(begin::in_world);
     options.ready = Arc::new(begin::ready);
     options.on_comfort = Arc::new(|c| {
@@ -231,6 +238,8 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     });
     options.more_frames = Arc::new(buffers::more_frames);
     options.dlss = true;
+    options.reflex = true;
+    options.game_reflex = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
     options.image_overlay = Arc::new(depth_eye::image_overlay);

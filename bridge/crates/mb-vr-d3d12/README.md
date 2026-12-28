@@ -30,7 +30,7 @@ Ficam como reserva. Com o jogo em foco:
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
 | **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
-| **F8 + G** | passa para a próxima escolha de quadros gerados: desligados, 1:1, 2:3, 1:2, 1:3 e automática |
+| **F8 + G** | passa para a próxima escolha da reprojeção: desligada, 1:1, 2:3, 1:2, 1:3 e automática |
 | **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
 | **F8 + P** | fica com a opção que está aparecendo |
 | **F8** (um toque) | recentraliza |
@@ -92,7 +92,7 @@ scale = 1.0
 resolution = "headset"
 
 [frames]
-# Quadros gerados para cada tantos do jogo: "off", "1:1", "2:3", "1:2", "1:3", "auto" ou, se o jogo
+# Reprojeção: quadros gerados para cada tantos do jogo: "off", "1:1", "2:3", "1:2", "1:3", "auto" ou, se o jogo
 # deixar escolher, "game" (os dele).
 # Num headset de 120 Hz o jogo faz 60, 72, 80 ou 90 por segundo; "auto" usa a maior taxa que ele aguenta.
 ratio = "off"
@@ -102,6 +102,11 @@ ratio = "off"
 from = "mod"
 # "game" (o do menu do jogo), "dlaa", "quality", "balanced", "performance" ou "ultra".
 mode = "game"
+
+[reflex]
+# O jogo lê os comandos mais tarde, e eles aparecem mais cedo: "on" (o do ModBridge), "boost" (ele, com a placa sempre na
+# frequência máxima), "off" ou "game" (o do jogo).
+mode = "on"
 
 [comfort]
 # Graus que cada toque para o lado gira: 30 ou 45, por exemplo. 0 = giro suave.
@@ -151,6 +156,7 @@ white_nits = 200.0
 | `stereo.scale` | 0,3 a 2. Só reduz: a imagem nunca fica maior que a do jogo |
 | `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
 | `dlss.mode` | `game`, `dlaa`, `quality`, `balanced`, `performance` ou `ultra` |
+| `reflex.mode` | `on`, `boost`, `off` ou `game` |
 | `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |

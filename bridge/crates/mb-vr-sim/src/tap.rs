@@ -75,14 +75,40 @@ fn footprint(
     (place, total)
 }
 
+/// Um pedaço da imagem, em partes dela: esquerda, topo, direita e fundo.
+pub type Part = [f32; 4];
+
+/// O lugar de só um pedaço, e o pedaço em pontos.
+fn part_of(
+    (mut place, _): (D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u64),
+    part: Part,
+) -> (D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u64, D3D12_BOX) {
+    let f = &mut place.Footprint;
+    let at = |size: u32, part: f32| (size as f32 * part.clamp(0.0, 1.0)) as u32;
+    let area = D3D12_BOX {
+        left: at(f.Width, part[0]),
+        top: at(f.Height, part[1]),
+        front: 0,
+        right: at(f.Width, part[2]),
+        bottom: at(f.Height, part[3]),
+        back: 1,
+    };
+    (f.Width, f.Height) = (area.right - area.left, area.bottom - area.top);
+    f.RowPitch = (f.Width * 4).next_multiple_of(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    let total = u64::from(f.RowPitch) * u64::from(f.Height);
+    (place, total, area)
+}
+
 impl Parts {
     fn is_ready(&self) -> bool {
         // SAFETY: fence viva.
         unsafe { self.fence.GetCompletedValue() >= self.value }
     }
 
-    fn new(device: &ID3D12Device, image: &ID3D12Resource) -> Result<Self> {
-        let (place, total) = footprint(device, image);
+    fn new(
+        device: &ID3D12Device,
+        (place, total): (D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u64),
+    ) -> Result<Self> {
         let mut buffer: Option<ID3D12Resource> = None;
         // SAFETY: device vivo; as estruturas vivem até o fim das chamadas.
         unsafe {
@@ -136,7 +162,7 @@ impl Tap {
         let device = device.ok_or_else(Error::empty)?;
         let ready = || free().iter().filter(|p| p.is_ready()).count();
         while ready() < count {
-            let new = Parts::new(&device, image)?;
+            let new = Parts::new(&device, footprint(&device, image))?;
             free().push(new);
         }
         Ok(())
@@ -144,11 +170,20 @@ impl Tap {
 
     /// Entra na fila do aplicativo, depois do desenho desta imagem.
     pub fn take(queue: &ID3D12CommandQueue, image: &ID3D12Resource) -> Result<Self> {
+        Self::take_part(queue, image, [0.0, 0.0, 1.0, 1.0])
+    }
+
+    /// Só um pedaço: quem mede a cada quadro não pode pesar.
+    pub fn take_part(
+        queue: &ID3D12CommandQueue,
+        image: &ID3D12Resource,
+        part: Part,
+    ) -> Result<Self> {
         let mut device: Option<ID3D12Device> = None;
         // SAFETY: fila viva; destino válido.
         unsafe { queue.GetDevice(&mut device) }?;
         let device = device.ok_or_else(Error::empty)?;
-        let (place, _) = footprint(&device, image);
+        let (place, total, area) = part_of(footprint(&device, image), part);
         let old = {
             let mut free = free();
             let at = free.iter().position(|p| p.place == place && p.is_ready());
@@ -156,7 +191,7 @@ impl Tap {
         };
         let new = match old {
             Some(p) => p,
-            None => Parts::new(&device, image)?,
+            None => Parts::new(&device, (place, total))?,
         };
         // Já como `Tap`: um erro no meio também devolve as peças.
         let mut tap = Self(ManuallyDrop::new(new));
@@ -189,7 +224,7 @@ impl Tap {
             allocator.Reset()?;
             list.Reset(allocator, None)?;
             gpu::transicao(list, image, target, copy);
-            list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+            list.CopyTextureRegion(&to, 0, 0, 0, &from, Some(&area));
             ManuallyDrop::drop(&mut from.pResource);
             ManuallyDrop::drop(&mut to.pResource);
             gpu::transicao(list, image, copy, target);
@@ -247,6 +282,20 @@ impl Tap {
 pub mod tests {
     use super::*;
     use crate::gpu::donos;
+
+    #[test]
+    fn um_pedaco_cabe_na_memoria_dele() {
+        let mut whole = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+        (whole.Footprint.Width, whole.Footprint.Height) = (2064, 2208);
+        let (place, total, area) = part_of((whole, 0), [0.25, 0.5, 0.75, 1.0]);
+        let f = place.Footprint;
+        assert_eq!((f.Width, f.Height, f.RowPitch), (1032, 1104, 4352));
+        assert_eq!(
+            (area.left, area.top, area.right, area.bottom),
+            (516, 1104, 1548, 2208)
+        );
+        assert_eq!(total, 4352 * 1104);
+    }
 
     /// As cópias largadas são de todos os testes.
     static UM_POR_VEZ: Mutex<()> = Mutex::new(());

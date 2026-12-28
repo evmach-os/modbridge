@@ -24,8 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, Dlss, KeysConfig, Mode, StereoMode, VrConfig, Walk, has_main_eye, with_main_eye,
-    with_value,
+    ComfortConfig, Dlss, KeysConfig, Mode, Reflex, StereoMode, VrConfig, Walk, has_main_eye,
+    with_main_eye, with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
 use crate::pace::{Choice, PACE};
@@ -104,6 +104,10 @@ pub struct Options {
     pub more_frames: MoreFrames,
     /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
     pub dlss: bool,
+    /// Alguém chama o Reflex do mod a cada quadro do jogo, conforme [`VrConfig::reflex`].
+    pub reflex: bool,
+    /// O jogo tem Reflex próprio, e quem usa segue [`Reflex::Game`].
+    pub game_reflex: bool,
     /// O jogo tem geração de quadros própria, e quem usa segue [`Choice::Game`].
     pub game_frames: bool,
     /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
@@ -141,6 +145,8 @@ impl Options {
             image_scope: Arc::new(|_| None),
             more_frames: Arc::new(|| false),
             dlss: false,
+            reflex: false,
+            game_reflex: false,
             game_frames: false,
             default_stereo: StereoMode::Mono,
             hotkeys: true,
@@ -447,6 +453,7 @@ impl Control {
             Command::Frames => return self.other_frames(),
             Command::Dlss => return self.other_dlss(),
             Command::DlssFrom => return self.whose_dlss(),
+            Command::Reflex => return self.other_reflex(),
             Command::Eye => return self.compare(),
             Command::PickEye => return self.pick(),
             Command::Screen => Active::Screen,
@@ -555,6 +562,19 @@ impl Control {
         self.config.own_dlss = !self.config.own_dlss;
         let name = if self.config.own_dlss { "mod" } else { "game" };
         self.keep("dlss", "from", name);
+        self.sound(MB_OK);
+    }
+
+    fn other_reflex(&mut self) {
+        if !self.options.reflex {
+            return self.sound(MB_ICONHAND);
+        }
+        let mut next = self.config.reflex.next();
+        if next == Reflex::Game && !self.options.game_reflex {
+            next = next.next();
+        }
+        self.config.reflex = next;
+        self.keep("reflex", "mode", next.name());
         self.sound(MB_OK);
     }
 
@@ -955,6 +975,7 @@ impl Control {
             scope: self.options.image_scope.clone(),
             more_frames: self.options.more_frames.clone(),
             dlss: self.options.dlss,
+            reflex: self.options.reflex,
             capture: Arc::new(Capture::new(
                 self.options.log.clone(),
                 self.options.image_head.clone(),
@@ -1055,9 +1076,9 @@ impl Control {
 /// "1 gerado para cada 2 reais".
 fn in_words(choice: Choice) -> String {
     let ratio = match choice {
-        Choice::Off => return "Quadros gerados: desligados".into(),
-        Choice::Auto => return "Quadros gerados: automático".into(),
-        Choice::Game => return "Quadros gerados: os do jogo".into(),
+        Choice::Off => return "Reprojeção: desligada".into(),
+        Choice::Auto => return "Reprojeção: automática".into(),
+        Choice::Game => return "Reprojeção: os quadros do jogo".into(),
         Choice::Fixed(ratio) => ratio,
     };
     let (made, real) = ratio.counts();
