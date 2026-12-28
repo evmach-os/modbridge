@@ -60,7 +60,8 @@ Começa em 1:1: uma imagem gerada para cada uma do jogo. **F8 + G** troca; se o 
 
 | Para | Faça |
 | --- | --- |
-| Sacar ou guardar a arma | lateral no quadril ou atrás do ombro, com a mão da arma |
+| Sacar a arma | lateral no quadril ou atrás do ombro, com a mão da arma, e continue segurando |
+| Guardar a arma | solte o lateral, ou leve a arma de volta ao quadril ou ao ombro e pare ali |
 | Recarregar | a outra mão no quadril dela, lateral, e leve à arma |
 | Firmar a arma | lateral da outra mão à frente da arma |
 | Bater | um golpe rápido; com a katana, de verdade |
@@ -73,7 +74,8 @@ Começa em 1:1: uma imagem gerada para cada uma do jogo. **F8 + G** troca; se o 
 | Usar telas, máquinas e elevadores | toque com o indicador esticado: lateral fechado e dedo fora do gatilho |
 | Responder diálogos | aponte para a resposta e confirme com o **gatilho** |
 | Dirigir | lateral no volante ou guidão; gatilhos aceleram e freiam |
-| Implante de braço | mãos vazias: segure lateral, gatilho e botão de baixo por 0,5 s |
+| Implante de braço | mãos vazias: feche as **duas** mãos (lateral e gatilho) e segure o botão de baixo da mão da arma por 0,5 s |
+| Lança-projéteis | o mesmo, com o botão de baixo da outra mão |
 
 De mãos vazias, os dedos seguem o controle: gatilho fecha o indicador, lateral fecha os outros três, e o polegar em cima de um
 botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.

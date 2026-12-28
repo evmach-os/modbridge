@@ -385,7 +385,8 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
     };
     let (item, fit) = (free.kept.holds(act::item(), dt), act::fit());
     let armed = usize::from(!fit.left_handed);
-    let weapon = matches!(item, Item::Gun | Item::Blade | Item::Arms);
+    // O implante é o próprio braço: cada mão segue o seu controle, como de mãos vazias.
+    let weapon = matches!(item, Item::Gun | Item::Blade);
     // SAFETY: a pose tem um osso por item do esqueleto, e só esta thread mexe nela durante a chamada.
     let pose = unsafe { std::slice::from_raw_parts_mut(bones, count) };
 
@@ -397,17 +398,14 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
     let apart = left.zip(right).map(|(l, r)| l.distance(r));
     let limit = if free.near { LEAVE } else { JOIN };
     free.near = apart.is_some_and(|d| d < limit);
-    let helping = weapon
-        && item != Item::Arms
-        && (free.near || act::supported())
-        && both_hold(pose, parents, &skeleton);
+    let helping = weapon && (free.near || act::supported()) && both_hold(pose, parents, &skeleton);
     let steering = act::steering();
     let things = near();
     let level = f32::from(u8::from(item == Item::Gun && !act::busy()));
     free.level += (level - free.level).clamp(-dt / LEVEL, dt / LEVEL);
     let how = How {
         left_handed: fit.left_handed,
-        mirror: item != Item::Arms && skeleton.can_mirror(),
+        mirror: skeleton.can_mirror(),
         body: turn,
         level: free.level,
         axes: crate::axes(),
@@ -458,7 +456,9 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
             let ours = on_foot_now && STANCE.load(Relaxed);
             let empty = ours && item == Item::Empty && !act::busy();
             let now = torso.stance(pose, arms);
-            let kept = free.kept.step(&now, empty, ours && weapon, dt);
+            let kept = free
+                .kept
+                .step(&now, empty, ours && (weapon || item == Item::Arms), dt);
             if let Some((stance, weight)) = kept.filter(|_| on_foot_now) {
                 limbs = torso.stand(pose, parents, arms, &stance, weight)?;
             }

@@ -367,12 +367,12 @@ const VEHICLE_SCENE: i64 = 7;
 /// Um campo do quadro, e os valores dele em que as mãos não são do usuário.
 type Taken = (&'static str, fn(i64) -> bool);
 /// Os estados em que as mãos são da animação do jogo. Os números são os das listas dele (`gamePSM…`).
-const HANDS_TAKEN: [Taken; 8] = [
-    ("RightWeapon", |n| n == 2),           // recarga
-    ("UpperBody", |n| matches!(n, 2 | 3)), // troca de implante, recarga
+const HANDS_TAKEN: [Taken; 7] = [
+    ("RightWeapon", |n| n == 2), // recarga
+    // 2 é a troca de implante: os braços continuam com os controles.
+    ("UpperBody", |n| n == 3), // recarga
     ("Consumable", |n| n > 0),
     ("CombatGadget", |n| n > 0),
-    ("LeftHandCyberware", |n| n > 1),
     ("LocomotionDetailed", |n| matches!(n, 8..=13 | 29 | 31)), // subir, pular muro, escada, caído
     ("Swimming", |n| n > 0),
     ("Takedown", |n| n > 0),
