@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,10 @@ use mb_vr::hands::{HANDS, RUMBLE, RumbleOut};
 use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
 use mb_vr::math::{Fov, Pose, Vec3};
 use mb_vr::openxr::{LEAKED, OpenXrRuntime};
-use mb_vr::{EndReason, Layer, Phase, QuadId, SessionConfig, View, VrError, VrSession};
+use mb_vr::{
+    Alpha, EndReason, Eye, Hand, InputState, Layer, Phase, QuadId, QuadSpace, SessionConfig, View,
+    VrError, VrSession,
+};
 use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Device, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface;
@@ -24,9 +28,13 @@ use crate::capture::{Capture, Counters, Picture};
 use crate::color::{InputColor, input_color};
 use crate::comfort::Motion;
 use crate::config::{ScreenConfig, StereoMode, VrConfig};
+use crate::hotkeys::Command;
 use crate::pace::{self, PACE};
 use crate::painter::{self, Over, Painter};
+use crate::panel::{self, Offer, Panel as Menu};
 use crate::scope::{ImageScope, Scope};
+use crate::settle::Settle;
+use crate::sheet;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
 
@@ -35,6 +43,10 @@ const MAX_FAILURES: u32 = 5;
 /// Quadros seguidos com erro até reabrir a sessão.
 const MAX_BAD_FRAMES: u32 = 90;
 const POLL: Duration = Duration::from_millis(10);
+/// Cada pulso da vibração do painel: um pouco mais que um quadro, para emendar com o próximo.
+const SHAKE: Duration = Duration::from_millis(60);
+/// Sem efeito numa imagem comum; o desenho pede.
+const WHITE_NITS: f32 = 200.0;
 const REPORT: Duration = Duration::from_secs(60);
 
 /// O que o controle e a thread de VR dividem.
@@ -42,6 +54,14 @@ pub struct Shared {
     pub stop: AtomicBool,
     /// Pedido do atalho; a thread de VR atende e zera.
     pub recenter: AtomicBool,
+    /// Idem, mas quando a cabeça parar.
+    pub settle: AtomicBool,
+    /// A pessoa escolheu a tela grande.
+    pub flat: AtomicBool,
+    /// Os pedidos do painel.
+    pub commands: Sender<Command>,
+    /// A pergunta à vista, de quem a fez.
+    pub offer: Arc<Mutex<Option<Offer>>>,
     pub config: Mutex<VrConfig>,
     /// O modo de 3D que vale: o do arquivo, se o jogo o tiver.
     pub stereo: Mutex<StereoMode>,
@@ -96,6 +116,27 @@ impl Shared {
 
     fn set_status(&self, status: Status) {
         *self.status.lock().unwrap_or_else(PoisonError::into_inner) = status;
+    }
+
+    fn offer(&self) -> Option<Offer> {
+        self.offer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Tira a pergunta respondida, se quem a fez ainda não pôs outra no lugar.
+    fn take_offer(&self, answered: &Offer) {
+        let mut offer = self.offer.lock().unwrap_or_else(PoisonError::into_inner);
+        offer.take_if(|o| Arc::ptr_eq(&o.answer, &answered.answer));
+    }
+
+    fn facts(&self, config: &VrConfig) -> panel::Facts {
+        panel::Facts {
+            flat: self.flat.load(Acquire),
+            stereo: self.stereo(),
+            comfort: config.comfort,
+        }
     }
 }
 
@@ -461,6 +502,102 @@ impl Canvas {
     }
 }
 
+/// O painel do ModBridge e a folha dele no headset.
+#[derive(Default)]
+struct Board {
+    menu: Menu,
+    surface: Option<Surface>,
+    /// O que a folha mostra agora.
+    drawn: Option<panel::View>,
+    /// Esta placa não o desenha: já foi para o log.
+    failed: bool,
+}
+
+impl Board {
+    /// Lê os controles e cumpre o que a pessoa pediu.
+    fn step(&mut self, shared: &Shared, input: &mut InputState, head: Option<Pose>, seen: bool) {
+        let offer = shared.offer();
+        let config = shared.config();
+        // A mão que não atira.
+        let other = usize::from(config.comfort.weapon_hand == Eye::Left);
+        let out = self.menu.step(
+            Instant::now(),
+            input,
+            head,
+            other,
+            &shared.facts(&config),
+            offer.as_ref(),
+            seen,
+        );
+        if out.rumble > 0.0 {
+            for hand in Hand::BOTH {
+                RUMBLE.pulse(hand, out.rumble, SHAKE);
+            }
+        }
+        if let (Some(yes), Some(offer)) = (out.answer, offer) {
+            shared.take_offer(&offer);
+            (offer.answer)(yes);
+        }
+        if let Some(command) = out.command {
+            let _ = shared.commands.send(command);
+        }
+    }
+
+    /// A camada, se há o que mostrar. Só desenha quando algo mudou.
+    fn layer(
+        &mut self,
+        shared: &Shared,
+        vr: &mut VrSession,
+        (device, queue): (&ID3D12Device, &ID3D12CommandQueue),
+        painter: &mut Painter,
+        old: &mut Vec<QuadId>,
+    ) -> Option<Layer> {
+        let facts = shared.facts(&shared.config());
+        let offer = shared.offer();
+        let seen = self.menu.view(Instant::now(), &facts, offer.as_ref());
+        let Some((view, pose)) = seen.filter(|_| !self.failed) else {
+            old.extend(self.surface.take().map(|s| s.quad));
+            self.drawn = None;
+            return None;
+        };
+        if self.drawn.as_ref() != Some(&view) {
+            let drawn = sheet::texture(device, queue, &view)
+                .map_err(graphics)
+                .and_then(|texture| {
+                    paint(vr, &mut self.surface, old, view.size(), |target, size| {
+                        painter.draw(
+                            (&texture, Part::Whole, None),
+                            &Over::default(),
+                            InputColor::Linear,
+                            WHITE_NITS,
+                            target,
+                            size,
+                        )
+                    })
+                });
+            if let Err(e) = drawn {
+                let text = match e {
+                    Problem::Vr(e) => e.to_string(),
+                    Problem::Fatal(e) => e,
+                };
+                shared
+                    .log
+                    .line(format!("sem o painel nesta sessão: {text}"));
+                self.failed = true;
+                return None;
+            }
+            self.drawn = Some(view.clone());
+        }
+        Some(Layer::Quad {
+            quad: self.surface.as_ref()?.quad,
+            pose,
+            size: view.meters(),
+            space: QuadSpace::World,
+            alpha: Alpha::Opaque,
+        })
+    }
+}
+
 /// A última imagem do jogo, emprestada enquanto outra não chega.
 struct Held {
     picture: Picture,
@@ -591,6 +728,8 @@ fn show(
     let mut rumble = RumbleOut::new(&RUMBLE);
     let mut poses = Poses::default();
     let mut motion = Motion::default();
+    let mut board = Board::default();
+    let mut settle: Option<Settle> = None;
     let mut clock = pace::Clock::default();
     let _pace = Paced;
     // O que o jogo sabia da última imagem mostrada, e quando.
@@ -639,7 +778,7 @@ fn show(
                 .line("este runtime não aceita tela curva; usando a plana");
         }
 
-        let Some(frame) = vr.begin_frame()? else {
+        let Some(mut frame) = vr.begin_frame()? else {
             head.lost();
             shared.capture.set_want(false);
             if let Some(old) = held.take() {
@@ -658,6 +797,19 @@ fn show(
         head.main_eye = config.stereo.main_eye;
         // Com uma imagem por olho ela cobre a visão toda: o horizonte tem de ficar onde está de verdade.
         head.real_axis = shared.stereo() != StereoMode::Mono;
+        if shared.settle.swap(false, AcqRel) {
+            settle = Some(Settle::new(Instant::now()));
+        }
+        if let (Some(s), Some(at)) = (&mut settle, frame.head)
+            && s.step(Instant::now(), at)
+        {
+            settle = None;
+            // Vale no próximo quadro.
+            shared.recenter.store(true, Release);
+        }
+        // Antes de o jogo ver os botões.
+        let seen = frame.should_render && *shown > 0;
+        board.step(shared, &mut frame.input, frame.head, seen);
         let gaze = head.update(&vr, &frame);
         rumble.update(&mut vr);
         poses.push(Instant::now(), gaze);
@@ -838,6 +990,11 @@ fn show(
                 around = !is_flat;
             }
             layers.extend(layer);
+            // Por cima do jogo, e nunca sozinho: sem a imagem dele a pessoa não sabe onde está.
+            if !layers.is_empty() {
+                let tools = (device, &queue);
+                layers.extend(board.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
+            }
         }
         vr.end_frame(&layers)?;
         for old in canvas.old.drain(..) {

@@ -36,7 +36,8 @@ pub const SESSION_CLOSED: &str = "session.closed";
 pub const SESSION_CAPABILITIES_CHANGED: &str = "session.capabilities_changed";
 
 /// Eventos gerados pelo bridge sobre a sessão (não exigem capacidade).
-pub const BRIDGE_EVENT_TYPES: &[&str] = &[SESSION_OPENED, SESSION_CLOSED, SESSION_CAPABILITIES_CHANGED];
+pub const BRIDGE_EVENT_TYPES: &[&str] =
+    &[SESSION_OPENED, SESSION_CLOSED, SESSION_CAPABILITIES_CHANGED];
 
 /// Protocolo 1.2 (CONTRACTS §14.1): parâmetros ajustáveis de uma entidade mudaram.
 /// source = entidade; data: `changed` (mapa nome → valor). Coberto por `entity.parameters`.
@@ -288,7 +289,10 @@ impl Subscription {
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                    warn!(skipped, "assinante de eventos atrasado; eventos descartados");
+                    warn!(
+                        skipped,
+                        "assinante de eventos atrasado; eventos descartados"
+                    );
                 }
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
@@ -438,17 +442,32 @@ mod tests {
         for ty in BRIDGE_EVENT_TYPES {
             assert!(type_matches("session.*", ty), "{ty} é um evento de sessão");
         }
-        assert!(type_matches(SESSION_CAPABILITIES_CHANGED, "session.capabilities_changed"));
+        assert!(type_matches(
+            SESSION_CAPABILITIES_CHANGED,
+            "session.capabilities_changed"
+        ));
     }
 
     #[test]
     fn catalog_maps_events_to_capabilities() {
-        assert_eq!(covering_capability(ENTITY_PARAMETERS_CHANGED), Some("entity.parameters"));
+        assert_eq!(
+            covering_capability(ENTITY_PARAMETERS_CHANGED),
+            Some("entity.parameters")
+        );
         assert_eq!(covering_capability("entity.died"), Some("events.entity"));
         assert_eq!(covering_capability("player.chat"), Some("events.entity"));
-        assert_eq!(covering_capability("sound.played"), Some("perception.hearing"));
-        assert_eq!(covering_capability("perception.changed"), Some("events.perception"));
-        assert_eq!(covering_capability("companion.interact"), Some("events.companion"));
+        assert_eq!(
+            covering_capability("sound.played"),
+            Some("perception.hearing")
+        );
+        assert_eq!(
+            covering_capability("perception.changed"),
+            Some("events.perception")
+        );
+        assert_eq!(
+            covering_capability("companion.interact"),
+            Some("events.companion")
+        );
         // Protocolo 1.6: os eventos novos do companheiro também são `events.companion`.
         for ty in [
             COMPANION_TASK_PROGRESS,
@@ -482,7 +501,10 @@ mod tests {
         }
         assert_eq!(covering_capability(DIALOGUE_LINE), Some("events.dialogue"));
         assert_eq!(covering_capability(QUEST_UPDATED), Some("events.quest"));
-        assert_eq!(covering_capability(LOCATION_CHANGED), Some("events.location"));
+        assert_eq!(
+            covering_capability(LOCATION_CHANGED),
+            Some("events.location")
+        );
         assert_eq!(covering_capability(SESSION_OPENED), None);
         assert_eq!(covering_capability(ENTITY_UPDATED), None);
         assert_eq!(covering_capability("x.y"), None);
@@ -505,10 +527,22 @@ mod tests {
             include_entity_updates: false,
         };
         assert!(f.matches_event(&ev("entity.died", "g-1", "npc-1", ""), false));
-        assert!(f.matches_event(&ev("entity.damaged", "g-1", "x", "npc-1"), false), "casa pelo target");
-        assert!(!f.matches_event(&ev("entity.died", "g-2", "npc-1", ""), false), "outra sessão");
-        assert!(!f.matches_event(&ev("player.chat", "g-1", "npc-1", ""), false), "outro tipo");
-        assert!(!f.matches_event(&ev("entity.died", "g-1", "npc-2", ""), false), "outra entidade");
+        assert!(
+            f.matches_event(&ev("entity.damaged", "g-1", "x", "npc-1"), false),
+            "casa pelo target"
+        );
+        assert!(
+            !f.matches_event(&ev("entity.died", "g-2", "npc-1", ""), false),
+            "outra sessão"
+        );
+        assert!(
+            !f.matches_event(&ev("player.chat", "g-1", "npc-1", ""), false),
+            "outro tipo"
+        );
+        assert!(
+            !f.matches_event(&ev("entity.died", "g-1", "npc-2", ""), false),
+            "outra entidade"
+        );
     }
 
     #[test]
@@ -566,7 +600,10 @@ mod tests {
             });
             assert!(bus.wants_entity_updates());
         }
-        assert!(!bus.wants_entity_updates(), "o guard decrementa ao soltar a assinatura");
+        assert!(
+            !bus.wants_entity_updates(),
+            "o guard decrementa ao soltar a assinatura"
+        );
 
         bus.publish(ev("entity.died", "g-1", "a", ""));
         bus.publish(ev("player.chat", "g-1", "p", ""));

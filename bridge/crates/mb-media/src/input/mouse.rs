@@ -83,7 +83,10 @@ pub(crate) fn plan(req: &SendMouseRequest) -> Result<Vec<MouseStep>, MediaError>
     let mut steps = Vec::with_capacity(req.actions.len() * 3);
     for (i, a) in req.actions.iter().enumerate() {
         let kind = MouseActionType::try_from(a.r#type).map_err(|_| {
-            MediaError::invalid(format!("tipo de ação de mouse inválido: {} (ação {i})", a.r#type))
+            MediaError::invalid(format!(
+                "tipo de ação de mouse inválido: {} (ação {i})",
+                a.r#type
+            ))
         })?;
         if i > 0 && !interval.is_zero() {
             steps.push(MouseStep::Sleep(interval));
@@ -163,10 +166,15 @@ pub(crate) async fn send_mouse(req: SendMouseRequest) -> Result<(), MediaError> 
     }
     // Cliques e roda vão para a janela sob o cursor: centraliza o cursor na janela focada, a
     // menos que o próprio pedido posicione o cursor em coordenadas absolutas.
-    let clicks = steps
+    let clicks = steps.iter().any(|s| {
+        matches!(
+            s,
+            MouseStep::Down(_) | MouseStep::Up(_) | MouseStep::Wheel(_)
+        )
+    });
+    let positions = steps
         .iter()
-        .any(|s| matches!(s, MouseStep::Down(_) | MouseStep::Up(_) | MouseStep::Wheel(_)));
-    let positions = steps.iter().any(|s| matches!(s, MouseStep::MoveAbsolute(..)));
+        .any(|s| matches!(s, MouseStep::MoveAbsolute(..)));
     super::focus_window(&req.focus_window, clicks && !positions).await?;
     if steps.is_empty() {
         return Ok(());

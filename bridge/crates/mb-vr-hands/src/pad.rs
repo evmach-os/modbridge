@@ -10,13 +10,14 @@
 //! | menu segurado | Back |
 //! | menu segurado + analógico esquerdo | direcional |
 //! | menu segurado + apertar o analógico direito | [`Keys::menu_and_stick`] |
+//! | menu segurado + apertar o analógico esquerdo | nada: é do painel do `mb-vr-d3d12` |
 
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_gesture::wheel::{Kind, Wheel};
+use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
-use mb_vr::{HandInput, InputState};
 
 /// `XINPUT_GAMEPAD`.
 #[repr(C)]
@@ -532,7 +533,8 @@ impl Mapper {
         if let Some((bit, t)) = self.choosing {
             set(now - t < CHOICE, bit);
         }
-        let clicks = self.sticks_pressed(now, [left, right]);
+        let menu_down = left.menu || right.menu;
+        let clicks = self.sticks_pressed(now, [left.stick_click && !menu_down, right.stick_click]);
         set(clicks & 1 != 0, button::L3);
         set(clicks & 2 != 0, button::R3);
         set(self.both, self.keys.both_sticks);
@@ -540,8 +542,8 @@ impl Mapper {
             true,
             self.menu(
                 now,
-                left.menu || right.menu,
-                right.stick_click,
+                menu_down,
+                [left.stick_click, right.stick_click],
                 &mut sticks[0],
             ),
         );
@@ -637,8 +639,7 @@ impl Mapper {
     }
 
     /// Bit 0 = L3, bit 1 = R3. Juntos não são nenhum dos dois.
-    fn sticks_pressed(&mut self, now: Instant, hands: [&HandInput; 2]) -> u8 {
-        let down = hands.map(|h| h.stick_click);
+    fn sticks_pressed(&mut self, now: Instant, down: [bool; 2]) -> u8 {
         if down == [true; 2]
             && self
                 .clicks
@@ -659,7 +660,13 @@ impl Mapper {
         out
     }
 
-    fn menu(&mut self, now: Instant, down: bool, click: bool, stick: &mut [f32; 2]) -> u16 {
+    fn menu(
+        &mut self,
+        now: Instant,
+        down: bool,
+        [panel, click]: [bool; 2],
+        stick: &mut [f32; 2],
+    ) -> u16 {
         let mut out = 0;
         if down {
             let menu = self.menu.get_or_insert(Menu {
@@ -667,7 +674,9 @@ impl Mapper {
                 used: false,
             });
             let [x, y] = std::mem::take(stick);
-            if click {
+            if panel {
+                menu.used = true;
+            } else if click {
                 menu.used = true;
                 out = self.keys.menu_and_stick;
             } else if x.abs().max(y.abs()) > DIRECTION {
@@ -1180,6 +1189,13 @@ mod tests {
         h.input.hands[1].stick_click = false;
         h.run(200);
         h.input.hands[0].menu = false;
+        assert_eq!(h.run(800).0, 0);
+
+        // A combinação do painel do ModBridge não chega ao jogo.
+        h.input.hands[0].menu = true;
+        h.input.hands[0].stick_click = true;
+        assert_eq!(h.run(300).0, 0);
+        (h.input.hands[0].menu, h.input.hands[0].stick_click) = (false, false);
         assert_eq!(h.run(800).0, 0);
     }
 

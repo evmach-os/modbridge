@@ -98,7 +98,13 @@ impl Reader {
     /// Um quadro. `fired` recebe cada regra que saiu, menos as que não fazem nada.
     ///
     /// Botão que já vinha apertado quando a tabela mudou, ou quando os quadros voltaram, só vale depois de solto.
-    pub fn step(&mut self, rules: &Rules, frame: &Frame, fit: &Fit, mut fired: impl FnMut(Fired)) -> Out {
+    pub fn step(
+        &mut self,
+        rules: &Rules,
+        frame: &Frame,
+        fit: &Fit,
+        mut fired: impl FnMut(Fired),
+    ) -> Out {
         let now = frame.time_s;
         let dt = self.last_s.map(|t| now - t);
         self.last_s = Some(now);
@@ -110,7 +116,10 @@ impl Reader {
         if gone || !frame.playing || self.table != rules.id {
             self.table = rules.id;
             for (state, hand) in self.hands.iter_mut().zip(&frame.hands) {
-                *state = HandState { down: down(0, hand), ..HandState::default() };
+                *state = HandState {
+                    down: down(0, hand),
+                    ..HandState::default()
+                };
             }
         }
         let Some(head) = head else {
@@ -136,7 +145,9 @@ impl Reader {
             let seen: Seen = [
                 poses[h].map(|p| self.body.local(&head, p.position)),
                 poses[h].map(|p| seen_from(&head, p.position)),
-                poses[h].zip(poses[1 - h]).map(|(p, other)| seen_from(&other, p.position)),
+                poses[h]
+                    .zip(poses[1 - h])
+                    .map(|(p, other)| seen_from(&other, p.position)),
             ];
             let state = &mut self.hands[h];
             let before = state.inside;
@@ -160,20 +171,29 @@ impl Reader {
                 let mut emit = |t: &Trigger, press: &mut Press| {
                     press.fired |= 1 << t.rule;
                     if rules.rules[t.rule].action != Action::Nothing {
-                        fired(Fired { rule: t.rule, hand: if h == 0 { Hand::Left } else { Hand::Right } });
+                        fired(Fired {
+                            rule: t.rule,
+                            hand: if h == 0 { Hand::Left } else { Hand::Right },
+                        });
                     }
                 };
                 if is && !was {
                     let start = rules.triggers.iter().find(|t| t.button == button && at(t));
                     *slot = start.and_then(|t| {
                         let from = seen[t.spot.anchor as usize]?;
-                        Some(Press { group: t.group, since_s: now, from, ..Press::default() })
+                        Some(Press {
+                            group: t.group,
+                            since_s: now,
+                            from,
+                            ..Press::default()
+                        })
                     });
                 }
                 let Some(press) = slot else { continue };
                 out.taken[h] |= bit;
                 for t in &rules.triggers {
-                    let mine = t.group == press.group && t.button == button && hand_fits(t.hand, h, fit);
+                    let mine =
+                        t.group == press.group && t.button == button && hand_fits(t.hand, h, fit);
                     if !mine || press.fired & (1 << t.rule) != 0 {
                         continue;
                     }

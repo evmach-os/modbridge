@@ -82,6 +82,8 @@ pub struct Mesa {
     pub mais: Arc<AtomicBool>,
     /// O jogo leva a pessoa para a frente, a 4 m/s.
     pub andando: Arc<AtomicBool>,
+    /// A pessoa está dentro da partida.
+    pub na_partida: Arc<AtomicBool>,
     pub arquivo: PathBuf,
     _vez: MutexGuard<'static, ()>,
 }
@@ -144,6 +146,7 @@ impl Mesa {
         // Idem a cabeça: um teste que falhou não derruba os outros.
         *runtime::CABECA.lock().unwrap_or_else(|e| e.into_inner()) = None;
         estado().periodo = Duration::from_millis(5);
+        estado().soltos = true;
         *ROTEIRO.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *FEITA.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let pasta = std::env::temp_dir().join(format!("mb-vr-d3d12-{}-{nome}", std::process::id()));
@@ -165,6 +168,7 @@ impl Mesa {
             camada: Arc::default(),
             mais: Arc::default(),
             andando: Arc::default(),
+            na_partida: Arc::default(),
             arquivo: pasta.join("vr.toml"),
             _vez: vez,
         }
@@ -228,6 +232,8 @@ impl Mesa {
                 Default::default(),
             ))
         });
+        let na_partida = self.na_partida.clone();
+        o.in_world = Arc::new(move || na_partida.load(SeqCst));
         o.default_stereo = self.padrao;
         let travado = self.travado.clone();
         o.stereo_locked = Arc::new(move |m| Some(m) == *travado.lock().unwrap());
@@ -266,6 +272,12 @@ impl Mesa {
     /// A imagem da camada, lida com o compositor parado.
     pub fn foto(&mut self) -> Foto {
         let [foto] = self.fotografar([runtime::ultima_imagem]);
+        foto
+    }
+
+    /// O que está por cima do jogo.
+    pub fn por_cima(&mut self) -> Foto {
+        let [foto] = self.fotografar([runtime::imagem_por_cima]);
         foto
     }
 

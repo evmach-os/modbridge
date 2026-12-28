@@ -153,6 +153,8 @@ struct Photo {
     n: u32,
     head: Pose,
     layer: Layer,
+    /// O que está por cima do jogo; a imagem dele é a última.
+    over: Option<Layer>,
     at: Duration,
     taps: Vec<Tap>,
 }
@@ -400,7 +402,7 @@ impl Sim {
             let e = estado();
             (e.olhos, e.quad, e.curva, e.pose_da_camada)
         };
-        let images: Vec<ID3D12Resource> = match views {
+        let mut images: Vec<ID3D12Resource> = match views {
             Some(_) => vec![runtime::imagem_do_olho(0)?.0, runtime::imagem_do_olho(1)?.0],
             None => vec![runtime::ultima_imagem()?.0],
         };
@@ -426,12 +428,19 @@ impl Sim {
             },
             _ => return None,
         };
+        let over = estado().por_cima;
+        let over = over.zip(runtime::imagem_por_cima());
+        let over = over.map(|((w, h, pose), (image, _))| {
+            images.push(image);
+            Layer::Quad(pose, w, h)
+        });
         let taps = images.iter().map(|i| Tap::take(queue, i));
         let taps: Vec<Tap> = taps.collect::<windows::core::Result<_>>().ok()?;
         self.photos.push_back(Photo {
             n: self.saved,
             head: self.head,
             layer,
+            over,
             at: self.start.elapsed(),
             taps,
         });
@@ -449,7 +458,14 @@ impl Sim {
             let dir = self.dir.clone();
             write_later(move || {
                 let images: Vec<Rgba> = p.taps.into_iter().filter_map(Tap::image).collect();
-                compose(&dir, p.n, p.head, &p.layer, &images, p.at);
+                compose(
+                    &dir,
+                    p.n,
+                    p.head,
+                    (&p.layer, p.over.as_ref()),
+                    &images,
+                    p.at,
+                );
             });
         }
     }
@@ -561,7 +577,17 @@ enum Layer {
     Quad(Pose, f32, f32),
 }
 
-fn compose(dir: &Path, n: u32, head: Pose, layer: &Layer, images: &[Rgba], at: Duration) {
+/// `over`: o que está por cima do jogo; a imagem dele é a última.
+fn compose(
+    dir: &Path,
+    n: u32,
+    head: Pose,
+    (layer, over): (&Layer, Option<&Layer>),
+    images: &[Rgba],
+    at: Duration,
+) {
+    let (images, top) = images.split_at(images.len() - usize::from(over.is_some()));
+    let over = over.zip(top.first());
     let mut out = vec![0u8; SEEN * 2 * SEEN * 4];
     for eye in 0..2 {
         let left = eye == 0;
@@ -581,12 +607,14 @@ fn compose(dir: &Path, n: u32, head: Pose, layer: &Layer, images: &[Rgba], at: D
             for x in 0..SEEN {
                 let h = l + (r - l) * (x as f32 + 0.5) / SEEN as f32;
                 let ray = me.rotation.rotate(Vec3::new(h, v, -1.0));
-                let Some((s, t)) = hit(layer, eye, me.position, ray) else {
+                let inside = |layer| {
+                    hit(layer, eye, me.position, ray)
+                        .filter(|(s, t)| (0.0..1.0).contains(s) && (0.0..1.0).contains(t))
+                };
+                let top = over.and_then(|(layer, image)| Some((inside(layer)?, image)));
+                let Some(((s, t), image)) = top.or_else(|| Some((inside(layer)?, image))) else {
                     continue;
                 };
-                if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
-                    continue;
-                }
                 let from = ((t * image.height as f32) as usize * image.width
                     + (s * image.width as f32) as usize)
                     * 4;

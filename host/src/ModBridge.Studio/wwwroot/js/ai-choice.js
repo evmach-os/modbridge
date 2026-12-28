@@ -7,6 +7,11 @@ export const AGENT_PANELS = { mod: 'Criar mod', coding: 'Programar', blender: 'B
 const DEFAULT_PROFILE = 'padrao';
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
+/** A IA pode responder agora: ligada, e com o motor aberto (a mesma regra que o .NET confere). status: state.ai. */
+export function aiActive(status) {
+  return !!(status && status.enabled && status.available);
+}
+
 /** {model, from}: from = 'agent' | 'project' | 'default' | 'motor' | 'none'. */
 export function chooseModel({ agent = '', project = '', standard = '', motor = '' } = {}) {
   for (const [from, value] of [['agent', agent], ['project', project], ['default', standard], ['motor', motor]]) {

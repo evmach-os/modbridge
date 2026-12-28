@@ -8,8 +8,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem,
-    GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::SizeInt32;
@@ -62,8 +61,7 @@ impl Grabber {
         let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?;
         let d3d_device: IDirect3DDevice = inspectable.cast()?;
 
-        let interop =
-            windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let (item, window) = match target {
             Target::Window { hwnd, .. } => {
                 // SAFETY: HWND de janela existente (resolvida agora há pouco).
@@ -180,7 +178,10 @@ impl Grabber {
         got
     }
 
-    fn ensure_staging(&mut self, desc: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11Texture2D, MediaError> {
+    fn ensure_staging(
+        &mut self,
+        desc: &D3D11_TEXTURE2D_DESC,
+    ) -> Result<ID3D11Texture2D, MediaError> {
         if let Some((tex, w, h)) = &self.staging {
             if *w == desc.Width && *h == desc.Height {
                 return Ok(tex.clone());
@@ -203,8 +204,12 @@ impl Grabber {
         };
         let mut tex: Option<ID3D11Texture2D> = None;
         // SAFETY: descrição válida; ponteiro de saída para Option local.
-        unsafe { self.device.CreateTexture2D(&sdesc, None, Some(&mut tex as *mut _)) }?;
-        let tex = tex.ok_or_else(|| MediaError::failed("CreateTexture2D não devolveu a textura"))?;
+        unsafe {
+            self.device
+                .CreateTexture2D(&sdesc, None, Some(&mut tex as *mut _))
+        }?;
+        let tex =
+            tex.ok_or_else(|| MediaError::failed("CreateTexture2D não devolveu a textura"))?;
         self.staging = Some((tex.clone(), desc.Width, desc.Height));
         Ok(tex)
     }
@@ -254,7 +259,9 @@ impl Grabber {
         unsafe { self.context.Unmap(&staging, 0) };
         match result {
             Some(r) => Ok(Some(r)),
-            None => Err(MediaError::failed("não foi possível ler o quadro capturado")),
+            None => Err(MediaError::failed(
+                "não foi possível ler o quadro capturado",
+            )),
         }
     }
 
@@ -340,6 +347,8 @@ pub(crate) fn grab_once(
             height: h,
             timestamp_us,
         }),
-        _ => Err(MediaError::failed("não foi possível copiar o quadro capturado")),
+        _ => Err(MediaError::failed(
+            "não foi possível copiar o quadro capturado",
+        )),
     }
 }

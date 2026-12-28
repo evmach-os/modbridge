@@ -77,7 +77,10 @@ impl Vec3 {
         if denom <= f64::EPSILON {
             return 0.0;
         }
-        (self.dot(other) / denom).clamp(-1.0, 1.0).acos().to_degrees()
+        (self.dot(other) / denom)
+            .clamp(-1.0, 1.0)
+            .acos()
+            .to_degrees()
     }
 }
 

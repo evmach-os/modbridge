@@ -51,6 +51,16 @@ pub enum Command {
     PickEye,
     /// Passa para a próxima proporção de quadros gerados.
     Frames,
+    /// Liga o VR, ou deixa como está.
+    Enter,
+    /// Sai do VR, ou deixa como está.
+    Leave,
+    /// Centraliza quando a cabeça parar por um instante.
+    Settle,
+    /// O próximo valor de cada escolha de conforto. Vai para o `vr.toml`.
+    TurnStep,
+    Vignette,
+    Posture,
 }
 
 /// Cada letra e o que ela pede.

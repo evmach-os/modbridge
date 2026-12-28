@@ -49,8 +49,14 @@ struct Area {
     slot_size: usize,
 }
 
-const STATE: Area = Area { base: 0, slot_size: SLOT_SIZE };
-const VR: Area = Area { base: STATE.size(), slot_size: VR_SLOT_SIZE };
+const STATE: Area = Area {
+    base: 0,
+    slot_size: SLOT_SIZE,
+};
+const VR: Area = Area {
+    base: STATE.size(),
+    slot_size: VR_SLOT_SIZE,
+};
 
 impl Area {
     const fn size(self) -> usize {
@@ -111,8 +117,21 @@ mod win {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        pub fn CreateFileMappingW(file: *mut c_void, attrs: *const c_void, protect: u32, high: u32, low: u32, name: *const u16) -> *mut c_void;
-        pub fn MapViewOfFile(mapping: *mut c_void, access: u32, high: u32, low: u32, bytes: usize) -> *mut c_void;
+        pub fn CreateFileMappingW(
+            file: *mut c_void,
+            attrs: *const c_void,
+            protect: u32,
+            high: u32,
+            low: u32,
+            name: *const u16,
+        ) -> *mut c_void;
+        pub fn MapViewOfFile(
+            mapping: *mut c_void,
+            access: u32,
+            high: u32,
+            low: u32,
+            bytes: usize,
+        ) -> *mut c_void;
         pub fn UnmapViewOfFile(view: *const c_void) -> i32;
         pub fn CloseHandle(handle: *mut c_void) -> i32;
         pub fn GetLastError() -> u32;
@@ -130,7 +149,14 @@ impl Region {
         let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
         // SAFETY: nome terminado em zero e vivo durante a chamada; o handle é fechado abaixo ou no Drop.
         unsafe {
-            let mapping = win::CreateFileMappingW(-1isize as *mut _, std::ptr::null(), win::PAGE_READWRITE, 0, TOTAL as u32, wide.as_ptr());
+            let mapping = win::CreateFileMappingW(
+                -1isize as *mut _,
+                std::ptr::null(),
+                win::PAGE_READWRITE,
+                0,
+                TOTAL as u32,
+                wide.as_ptr(),
+            );
             if mapping.is_null() {
                 return Err(format!("CreateFileMapping: erro {}", win::GetLastError()));
             }
@@ -144,7 +170,10 @@ impl Region {
                 win::CloseHandle(mapping);
                 return Err(format!("MapViewOfFile: erro {code}"));
             }
-            Ok(Region { ptr: view.cast(), mapping })
+            Ok(Region {
+                ptr: view.cast(),
+                mapping,
+            })
         }
     }
 }
@@ -186,7 +215,9 @@ impl Mapping {
                     Ok(Arc::new(r))
                 }
                 Err(e) => {
-                    warn!("memória compartilhada do estado indisponível ({e}); segue só pelo bridge");
+                    warn!(
+                        "memória compartilhada do estado indisponível ({e}); segue só pelo bridge"
+                    );
                     Err(())
                 }
             })
@@ -211,7 +242,10 @@ impl StatePublisher {
     /// O mapeamento só nasce no primeiro estado completo.
     pub fn new(instance_id: &str) -> Self {
         StatePublisher {
-            mapping: Arc::new(Mapping { name: format!("{MAPPING_PREFIX}{instance_id}"), opened: Mutex::new(None) }),
+            mapping: Arc::new(Mapping {
+                name: format!("{MAPPING_PREFIX}{instance_id}"),
+                opened: Mutex::new(None),
+            }),
             region: None,
             failed: instance_id.is_empty(),
             seq: 0,
@@ -224,7 +258,13 @@ impl StatePublisher {
 
     /// Protocolo 1.13: quem publica o quadro de VR no mesmo mapeamento.
     pub fn vr(&self) -> VrPublisher {
-        VrPublisher { mapping: self.mapping.clone(), region: None, failed: self.failed, seq: 0, buffer: Vec::new() }
+        VrPublisher {
+            mapping: self.mapping.clone(),
+            region: None,
+            failed: self.failed,
+            seq: 0,
+            buffer: Vec::new(),
+        }
     }
 
     /// Junta um snapshot e publica o resultado.
@@ -241,7 +281,12 @@ impl StatePublisher {
             return; // delta antes do completo: o jogo ainda vai mandar o completo
         }
         for e in &snap.entities {
-            let Some(id) = e.r#ref.as_ref().map(|r| r.id.clone()).filter(|id| !id.is_empty()) else {
+            let Some(id) = e
+                .r#ref
+                .as_ref()
+                .map(|r| r.id.clone())
+                .filter(|id| !id.is_empty())
+            else {
                 continue;
             };
             let mut e = e.clone();
@@ -304,7 +349,10 @@ impl StatePublisher {
         if frame.encoded_len() > SLOT_SIZE {
             self.close();
             self.failed = true;
-            warn!("estado grande demais para a memória compartilhada ({} entidades); segue só pelo bridge", self.entities.len());
+            warn!(
+                "estado grande demais para a memória compartilhada ({} entidades); segue só pelo bridge",
+                self.entities.len()
+            );
             return;
         }
         if frame.encode(&mut self.buffer).is_err() {
@@ -316,7 +364,14 @@ impl StatePublisher {
         }
         let Some(r) = &self.region else { return };
         self.seq += 1;
-        write_slot(r, STATE, self.seq, &self.buffer, snap.captured_us, snap.capture_cost_us);
+        write_slot(
+            r,
+            STATE,
+            self.seq,
+            &self.buffer,
+            snap.captured_us,
+            snap.capture_cost_us,
+        );
     }
 }
 
@@ -332,7 +387,10 @@ pub struct VrPublisher {
 impl VrPublisher {
     pub fn publish(&mut self, frame: &VrFrame) {
         self.buffer.clear();
-        if self.failed || frame.encoded_len() > VR_SLOT_SIZE || frame.encode(&mut self.buffer).is_err() {
+        if self.failed
+            || frame.encoded_len() > VR_SLOT_SIZE
+            || frame.encode(&mut self.buffer).is_err()
+        {
             return; // um quadro grande demais (texto de falha enorme) segue só pelo bridge
         }
         self.publish_buffer(frame.captured_us);
@@ -368,9 +426,12 @@ impl VrPublisher {
 }
 
 fn init(r: &Region, a: Area) {
-    r.u32(a.base + OFF_SLOTS).store(SLOTS as u32, Ordering::Relaxed);
-    r.u32(a.base + OFF_SLOT_SIZE).store(a.slot_size as u32, Ordering::Relaxed);
-    r.u32(a.base + OFF_PID).store(std::process::id(), Ordering::Relaxed);
+    r.u32(a.base + OFF_SLOTS)
+        .store(SLOTS as u32, Ordering::Relaxed);
+    r.u32(a.base + OFF_SLOT_SIZE)
+        .store(a.slot_size as u32, Ordering::Relaxed);
+    r.u32(a.base + OFF_PID)
+        .store(std::process::id(), Ordering::Relaxed);
     r.u32(a.base + OFF_LAYOUT).store(LAYOUT, Ordering::Relaxed);
     r.u32(a.base + OFF_MAGIC).store(MAGIC, Ordering::Release); // por último: antes disso ninguém confia no resto
 }
@@ -381,13 +442,18 @@ fn write_slot(r: &Region, a: Area, seq: u64, data: &[u8], captured_us: i64, cost
     r.u64(h + SLOT_SEQ).store(0, Ordering::Relaxed);
     fence(Ordering::SeqCst); // o 0 aparece antes de qualquer byte novo
     r.write(a.slot_data(i), data);
-    r.u32(h + SLOT_LEN).store(data.len() as u32, Ordering::Relaxed);
+    r.u32(h + SLOT_LEN)
+        .store(data.len() as u32, Ordering::Relaxed);
     r.u32(h + SLOT_COST_US).store(cost_us, Ordering::Relaxed);
-    r.i64(h + SLOT_CAPTURED_US).store(captured_us, Ordering::Relaxed);
-    r.i64(h + SLOT_PUBLISHED_US).store(crate::link::unix_us(), Ordering::Relaxed);
+    r.i64(h + SLOT_CAPTURED_US)
+        .store(captured_us, Ordering::Relaxed);
+    r.i64(h + SLOT_PUBLISHED_US)
+        .store(crate::link::unix_us(), Ordering::Relaxed);
     r.u64(h + SLOT_SEQ).store(seq, Ordering::Release);
-    r.u32(a.base + OFF_LATEST).store(i as u32, Ordering::Release);
-    r.i64(a.base + OFF_VALID_US).store(captured_us, Ordering::Release);
+    r.u32(a.base + OFF_LATEST)
+        .store(i as u32, Ordering::Release);
+    r.i64(a.base + OFF_VALID_US)
+        .store(captured_us, Ordering::Release);
     r.u64(a.base + OFF_WRITE_SEQ).store(seq, Ordering::Release);
 }
 
@@ -399,7 +465,10 @@ mod tests {
 
     fn entity(id: &str, x: f64) -> EntityState {
         EntityState {
-            r#ref: Some(EntityRef { id: id.into(), ..Default::default() }),
+            r#ref: Some(EntityRef {
+                id: id.into(),
+                ..Default::default()
+            }),
             position: Some(Vec3 { x, y: x, z: x }),
             ..Default::default()
         }
@@ -435,7 +504,9 @@ mod tests {
             }
             let mut copy = vec![0u8; len];
             // SAFETY: dentro do espaço i; a cópia só é usada se a sequência não mudou.
-            unsafe { std::ptr::copy_nonoverlapping(r.ptr.add(a.slot_data(i)), copy.as_mut_ptr(), len) };
+            unsafe {
+                std::ptr::copy_nonoverlapping(r.ptr.add(a.slot_data(i)), copy.as_mut_ptr(), len)
+            };
             fence(Ordering::SeqCst);
             if r.u64(h + SLOT_SEQ).load(Ordering::Relaxed) == before {
                 return Some(M::decode(&copy[..]).expect("quadro inteiro"));
@@ -445,7 +516,11 @@ mod tests {
     }
 
     fn unique(what: &str) -> String {
-        format!("teste-{what}-{}-{}", std::process::id(), crate::link::unix_us())
+        format!(
+            "teste-{what}-{}-{}",
+            std::process::id(),
+            crate::link::unix_us()
+        )
     }
 
     #[test]
@@ -454,7 +529,12 @@ mod tests {
         p.apply(&snap(false, vec![entity("a", 1.0)], &[], 5));
         assert!(p.region.is_none(), "delta antes do completo não vale");
 
-        p.apply(&snap(true, vec![entity("a", 1.0), entity("b", 2.0)], &[], 10));
+        p.apply(&snap(
+            true,
+            vec![entity("a", 1.0), entity("b", 2.0)],
+            &[],
+            10,
+        ));
         p.apply(&snap(false, vec![entity("a", 3.0)], &["b"], 20));
         let r = p.region.as_ref().unwrap();
         let got = read(r).unwrap();
@@ -464,10 +544,25 @@ mod tests {
         assert_eq!(r.i64(OFF_VALID_US).load(Ordering::Acquire), 20);
 
         p.confirm(30);
-        assert_eq!(p.region.as_ref().unwrap().i64(OFF_VALID_US).load(Ordering::Acquire), 30);
+        assert_eq!(
+            p.region
+                .as_ref()
+                .unwrap()
+                .i64(OFF_VALID_US)
+                .load(Ordering::Acquire),
+            30
+        );
         p.close();
         p.confirm(40);
-        assert_eq!(p.region.as_ref().unwrap().i64(OFF_VALID_US).load(Ordering::Acquire), 0, "caiu: não vale até o completo");
+        assert_eq!(
+            p.region
+                .as_ref()
+                .unwrap()
+                .i64(OFF_VALID_US)
+                .load(Ordering::Acquire),
+            0,
+            "caiu: não vale até o completo"
+        );
     }
 
     #[test]
@@ -477,7 +572,14 @@ mod tests {
         a.apply(&snap(true, vec![entity("a", 1.0)], &[], 1));
         b.apply(&snap(true, vec![entity("b", 2.0)], &[], 2));
         assert!(b.failed && b.region.is_none());
-        assert_eq!(read(a.region.as_ref().unwrap()).unwrap().entities[0].r#ref.as_ref().unwrap().id, "a");
+        assert_eq!(
+            read(a.region.as_ref().unwrap()).unwrap().entities[0]
+                .r#ref
+                .as_ref()
+                .unwrap()
+                .id,
+            "a"
+        );
     }
 
     #[test]
@@ -485,15 +587,33 @@ mod tests {
         let mut p = StatePublisher::new(&unique("vr"));
         let mut vr = p.vr();
         // O VR pode começar antes do primeiro estado completo.
-        vr.publish(&VrFrame { captured_us: 7, status: Some(VrStatus { active: true, ..Default::default() }), ..Default::default() });
+        vr.publish(&VrFrame {
+            captured_us: 7,
+            status: Some(VrStatus {
+                active: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
         let r = vr.region.clone().unwrap();
         assert_eq!(r.u32(OFF_VR).load(Ordering::Acquire) as usize, VR.base);
-        assert_eq!(r.u64(OFF_WRITE_SEQ).load(Ordering::Acquire), 0, "ainda não há estado");
-        assert_eq!(r.u32(OFF_LAYOUT).load(Ordering::Acquire), 1, "quem lê o layout 1 continua lendo");
+        assert_eq!(
+            r.u64(OFF_WRITE_SEQ).load(Ordering::Acquire),
+            0,
+            "ainda não há estado"
+        );
+        assert_eq!(
+            r.u32(OFF_LAYOUT).load(Ordering::Acquire),
+            1,
+            "quem lê o layout 1 continua lendo"
+        );
 
         p.apply(&snap(true, vec![entity("a", 1.0)], &[], 10));
         for i in 0..5 {
-            vr.publish(&VrFrame { captured_us: 20 + i, ..Default::default() });
+            vr.publish(&VrFrame {
+                captured_us: 20 + i,
+                ..Default::default()
+            });
         }
         assert_eq!(read(&r).unwrap().entities.len(), 1);
         assert_eq!(r.i64(OFF_VALID_US).load(Ordering::Acquire), 10);
@@ -502,17 +622,36 @@ mod tests {
 
         vr.close();
         assert_eq!(r.i64(VR.base + OFF_VALID_US).load(Ordering::Acquire), 0);
-        assert_eq!(r.i64(OFF_VALID_US).load(Ordering::Acquire), 10, "o estado continua valendo");
+        assert_eq!(
+            r.i64(OFF_VALID_US).load(Ordering::Acquire),
+            10,
+            "o estado continua valendo"
+        );
 
-        let huge = VrStatus { failure: "x".repeat(VR_SLOT_SIZE), ..Default::default() };
-        vr.publish(&VrFrame { captured_us: 30, status: Some(huge), ..Default::default() });
-        assert_eq!(read_area::<VrFrame>(&r, VR).unwrap().captured_us, 24, "grande demais: fica de fora");
+        let huge = VrStatus {
+            failure: "x".repeat(VR_SLOT_SIZE),
+            ..Default::default()
+        };
+        vr.publish(&VrFrame {
+            captured_us: 30,
+            status: Some(huge),
+            ..Default::default()
+        });
+        assert_eq!(
+            read_area::<VrFrame>(&r, VR).unwrap().captured_us,
+            24,
+            "grande demais: fica de fora"
+        );
     }
 
     #[test]
     fn readers_never_see_a_torn_state() {
         let mut p = StatePublisher::new(&unique("rasgo"));
-        let all = |x: f64| (0..60).map(|i| entity(&format!("e{i:02}"), x)).collect::<Vec<_>>();
+        let all = |x: f64| {
+            (0..60)
+                .map(|i| entity(&format!("e{i:02}"), x))
+                .collect::<Vec<_>>()
+        };
         p.apply(&snap(true, all(0.0), &[], 1));
         let ptr = p.region.as_ref().unwrap().ptr as usize;
         let stop = Arc::new(AtomicBool::new(false));
@@ -521,13 +660,21 @@ mod tests {
                 let stop = stop.clone();
                 std::thread::spawn(move || {
                     // Sem Drop: a região é do publicador, que vive até o fim do teste.
-                    let r = std::mem::ManuallyDrop::new(Region { ptr: ptr as *mut u8, mapping: std::ptr::null_mut() });
+                    let r = std::mem::ManuallyDrop::new(Region {
+                        ptr: ptr as *mut u8,
+                        mapping: std::ptr::null_mut(),
+                    });
                     let (mut reads, mut last) = (0u64, 0.0);
                     while !stop.load(Ordering::Relaxed) {
                         let got = read(&r).unwrap();
                         let x = got.entities[0].position.as_ref().unwrap().x;
                         assert_eq!(got.entities.len(), 60);
-                        assert!(got.entities.iter().all(|e| e.position.as_ref().unwrap().x == x), "estado pela metade");
+                        assert!(
+                            got.entities
+                                .iter()
+                                .all(|e| e.position.as_ref().unwrap().x == x),
+                            "estado pela metade"
+                        );
                         assert!(x >= last, "voltou no tempo");
                         last = x;
                         reads += 1;

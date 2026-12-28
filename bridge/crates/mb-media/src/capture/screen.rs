@@ -16,8 +16,7 @@ use parking_lot::Mutex;
 use tokio::sync::{oneshot, watch};
 use tracing::{debug, info, warn};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem,
-    GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -121,8 +120,17 @@ impl Settings {
 /// Alvo resolvido.
 #[derive(Debug, Clone)]
 pub(crate) enum Target {
-    Window { hwnd: isize, pid: u32, title: String },
-    Monitor { index: u32, handle: isize, width: i32, height: i32 },
+    Window {
+        hwnd: isize,
+        pid: u32,
+        title: String,
+    },
+    Monitor {
+        index: u32,
+        handle: isize,
+        width: i32,
+        height: i32,
+    },
 }
 
 impl Target {
@@ -170,12 +178,14 @@ pub(crate) fn resolve_target(
     target_pid: Option<u32>,
 ) -> Result<Target, MediaError> {
     if let Some(pid) = target_pid.filter(|p| *p > 0) {
-        return win::find_main_window(pid).map(window_target).ok_or_else(|| {
-            MediaError::unavailable(format!(
-                "o processo {pid} da sessão \"{}\" não tem janela visível",
-                req.session
-            ))
-        });
+        return win::find_main_window(pid)
+            .map(window_target)
+            .ok_or_else(|| {
+                MediaError::unavailable(format!(
+                    "o processo {pid} da sessão \"{}\" não tem janela visível",
+                    req.session
+                ))
+            });
     }
     if !req.session.trim().is_empty() {
         warn!(
@@ -431,7 +441,10 @@ async fn stop_session(mut s: Session) {
         let join = tokio::task::spawn_blocking(move || {
             let _ = t.join();
         });
-        if tokio::time::timeout(Duration::from_secs(5), join).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(5), join)
+            .await
+            .is_err()
+        {
             warn!("a thread de captura de tela não terminou em 5 s; seguindo sem esperar");
         }
     }
@@ -532,8 +545,7 @@ impl Capture {
         let inspectable = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }?;
         let d3d_device: IDirect3DDevice = inspectable.cast()?;
 
-        let interop =
-            windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         let (item, window) = match target {
             Target::Window { hwnd, .. } => {
                 // SAFETY: HWND de janela existente (resolvida agora há pouco).
@@ -753,7 +765,10 @@ impl Capture {
         }
     }
 
-    fn ensure_staging(&mut self, desc: &D3D11_TEXTURE2D_DESC) -> Result<ID3D11Texture2D, MediaError> {
+    fn ensure_staging(
+        &mut self,
+        desc: &D3D11_TEXTURE2D_DESC,
+    ) -> Result<ID3D11Texture2D, MediaError> {
         if let Some((tex, w, h)) = &self.staging {
             if *w == desc.Width && *h == desc.Height {
                 return Ok(tex.clone());
@@ -776,8 +791,12 @@ impl Capture {
         };
         let mut tex: Option<ID3D11Texture2D> = None;
         // SAFETY: descrição válida; ponteiro de saída para Option local.
-        unsafe { self.device.CreateTexture2D(&sdesc, None, Some(&mut tex as *mut _)) }?;
-        let tex = tex.ok_or_else(|| MediaError::failed("CreateTexture2D não devolveu a textura"))?;
+        unsafe {
+            self.device
+                .CreateTexture2D(&sdesc, None, Some(&mut tex as *mut _))
+        }?;
+        let tex =
+            tex.ok_or_else(|| MediaError::failed("CreateTexture2D não devolveu a textura"))?;
         self.staging = Some((tex.clone(), desc.Width, desc.Height));
         Ok(tex)
     }

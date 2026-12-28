@@ -33,7 +33,10 @@ impl ListeningService {
 
     fn authorize<T>(&self, request: &Request<T>) -> Result<(), Status> {
         let media = self.ctx.media()?;
-        let key = request.metadata().get(KEY_METADATA).and_then(|v| v.to_str().ok());
+        let key = request
+            .metadata()
+            .get(KEY_METADATA)
+            .and_then(|v| v.to_str().ok());
         if media.config().listening.allows(key) {
             Ok(())
         } else {
@@ -52,7 +55,12 @@ impl Listening for ListeningService {
         request: Request<ListAudioDevicesRequest>,
     ) -> Result<Response<ListAudioDevicesResponse>, Status> {
         self.authorize(&request)?;
-        let microphones = self.ctx.media()?.microphones().await.map_err(status_from_media)?;
+        let microphones = self
+            .ctx
+            .media()?
+            .microphones()
+            .await
+            .map_err(status_from_media)?;
         Ok(Response::new(ListAudioDevicesResponse { microphones }))
     }
 
@@ -69,13 +77,20 @@ impl Listening for ListeningService {
             .await?
             .ok_or_else(|| Status::invalid_argument("mande os ajustes da escuta primeiro"))?;
         let process_id = if first.source() == ListenSource::Game {
-            let info = self.ctx.core.session_info(&first.session).map_err(status_from_core)?;
+            let info = self
+                .ctx
+                .core
+                .session_info(&first.session)
+                .map_err(status_from_core)?;
             (info.process_id != 0).then_some(info.process_id)
         } else {
             None
         };
-        let mut listener =
-            self.ctx.media()?.listen(&first, process_id).map_err(status_from_media)?;
+        let mut listener = self
+            .ctx
+            .media()?
+            .listen(&first, process_id)
+            .map_err(status_from_media)?;
 
         let (tx, rx) = mpsc::channel(32);
         let shutdown = self.ctx.shutdown_token().clone();
@@ -126,7 +141,11 @@ impl Listening for ListeningService {
                 return Err(Status::invalid_argument("diga a fonte da fala"));
             }
         };
-        let session = self.ctx.core.session_info(&heard.session).map_err(status_from_core)?;
+        let session = self
+            .ctx
+            .core
+            .session_info(&heard.session)
+            .map_err(status_from_core)?;
         let data = [
             ("text", Value::from(text)),
             ("confidence", Value::from(heard.confidence as f64)),
@@ -141,8 +160,10 @@ impl Listening for ListeningService {
             r#type: kind.to_string(),
             session: session.id,
             timestamp_ms: mb_proto::time::now_unix_ms(),
-            source: (!heard.player_id.is_empty())
-                .then(|| EntityRef { id: heard.player_id, ..Default::default() }),
+            source: (!heard.player_id.is_empty()).then(|| EntityRef {
+                id: heard.player_id,
+                ..Default::default()
+            }),
             data: data.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
             ..Default::default()
         });

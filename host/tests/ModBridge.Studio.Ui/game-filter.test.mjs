@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL, GENERIC, filterItems, gameOptions, initialChoice, searchOptions } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
+import { ALL, GENERIC, filterItems, gameOptions, initialChoice } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
 
 const items = [
   { id: 'ola', group: 'geral', games: [] },
@@ -18,22 +18,14 @@ test('um jogo traz só o que funciona nele, com os feitos para ele antes', () =>
   assert.deepEqual(ids('vrchat'), ['ola']);
 });
 
-test('Genérico traz os que não são de um jogo; Todos traz tudo', () => {
+test('Qualquer jogo traz os que não são de um jogo; Todos traz tudo', () => {
   assert.deepEqual(ids(GENERIC), ['ola', 'vr', 'noite']);
   assert.equal(ids(ALL).length, items.length);
 });
 
-test('Todos e Genérico vêm antes dos jogos', () => {
+test('Todos e Qualquer jogo vêm antes dos jogos', () => {
   assert.deepEqual(gameOptions([{ games: ['bg3'] }]).map((o) => o.label),
-    ['Todos', 'Genérico', "Baldur's Gate 3", 'Cyberpunk 2077', 'Minecraft', 'Skyrim', 'VRChat']);
-});
-
-test('digitar acha sem acento, sem maiúscula e no meio do nome', () => {
-  const options = gameOptions([]);
-  assert.deepEqual(searchOptions(options, 'GENERI').map((o) => o.value), [GENERIC]);
-  assert.deepEqual(searchOptions(options, '2077').map((o) => o.value), ['cyberpunk']);
-  assert.equal(searchOptions(options, 'c')[0].value, 'cyberpunk');
-  assert.deepEqual(searchOptions(options, 'xyz'), []);
+    ['Todos', 'Qualquer jogo', "Baldur's Gate 3", 'Cyberpunk 2077', 'Minecraft', 'Skyrim', 'VRChat']);
 });
 
 test('abre no jogo conectado; sem ele, na última escolha', () => {

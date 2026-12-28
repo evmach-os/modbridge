@@ -90,6 +90,25 @@ public sealed class AiStatusMonitor : IAsyncDisposable
         _current = _enabled ? AiStatus.Closed(_options.Address) : AiStatus.Disabled(_options.Address);
     }
 
+    private volatile bool _quiet;
+
+    /// <summary>
+    /// Ninguém olhando (janela fechada, só a bandeja): consulta bem menos. Ao voltar, atualiza na hora.
+    /// </summary>
+    public bool Quiet
+    {
+        get => _quiet;
+        set
+        {
+            var woke = _quiet && !value;
+            _quiet = value;
+            if (woke)
+            {
+                Wake();
+            }
+        }
+    }
+
     /// <summary>Último status calculado.</summary>
     public AiStatus Current => Volatile.Read(ref _current);
 
@@ -240,7 +259,7 @@ public sealed class AiStatusMonitor : IAsyncDisposable
             interval = TimeSpan.FromSeconds(1);
         }
 
-        return interval;
+        return _quiet ? interval * 10 : interval;
     }
 
     private void Wake()

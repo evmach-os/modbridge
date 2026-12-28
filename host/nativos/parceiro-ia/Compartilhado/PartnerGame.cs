@@ -11,12 +11,13 @@
 // | --------- | ------------------------------------------ | ------------------- | ------------------------------------------- |
 // | Minecraft | Compartilhado/PartnerSkills.cs (obter...)  | Planos/minecraft/   | !obter, !fabricar, cor do corpo, antena...  |
 // | Skyrim    | Compartilhado/Jogos/Skyrim/ (interagir...) | Planos/skyrim/      | !esperar, !abrir, !saquear, !curar...       |
+// | Cyberpunk | Compartilhado/Jogos/Cyberpunk/ (cenas...) | (nenhuma)          | só as comuns: seguir, ficar, ir a um lugar  |
 // Receitas direto em Planos/ (ex.: as que você cria depois de "tornar seu") valem em TODO jogo; as de Planos/<jogo>/
 // só no jogo delas (PartnerPlans filtra).
 //
 // Como o jogo é escolhido (Detect), nesta ordem:
 // 1. a opção "jogo" do Studio, se não for "auto" (serve para testar o perfil do Skyrim contra o mock);
-// 2. o id do jogo da sessão: "minecraft" ou "skyrim";
+// 2. o id do jogo da sessão: "minecraft", "skyrim" ou "cyberpunk";
 // 3. as capacidades declaradas: um jogo de blocos (world.blocks ou companion.dig — inclusive o mock, que simula tudo)
 //    usa o perfil do Minecraft; um RPG (companion.abilities, events.quest ou events.dialogue, sem blocos) usa o do
 //    Skyrim; o resto, o perfil GENÉRICO: conversa, lembra e usa só o que o jogo declarar (seguir, ficar, ir até um lugar,
@@ -33,18 +34,22 @@ public enum PartnerGameKind
     Minecraft,
     Skyrim,
 
+    /// <summary>Uma pessoa da cidade, com o que o jogo deixa: seguir, esperar, lutar, olhar e conversar.</summary>
+    Cyberpunk,
+
     /// <summary>Jogo sem perfil próprio: só o núcleo e o que as capacidades deixarem.</summary>
     Generic,
 }
 
 public static class PartnerGame
 {
-    /// <summary>A opção do Studio que força o perfil ("auto", "minecraft", "skyrim" ou "generico").</summary>
+    /// <summary>A opção do Studio que força o perfil ("auto", "minecraft", "skyrim", "cyberpunk" ou "generico").</summary>
     public const string OptionKey = "jogo";
 
     public const string Auto = "auto";
     public const string MinecraftId = "minecraft";
     public const string SkyrimId = "skyrim";
+    public const string CyberpunkId = "cyberpunk";
     public const string GenericId = "generico";
 
     private static readonly object Sync = new();
@@ -70,8 +75,11 @@ public static class PartnerGame
     /// <summary>Perfil do Skyrim (RPG com companheira humana)?</summary>
     public static bool IsSkyrim => Current == PartnerGameKind.Skyrim;
 
-    /// <summary>Perfil genérico (jogo sem perfil próprio)?</summary>
-    public static bool IsGeneric => Current == PartnerGameKind.Generic;
+    /// <summary>Perfil do Cyberpunk 2077?</summary>
+    public static bool IsCyberpunk => Current == PartnerGameKind.Cyberpunk;
+
+    /// <summary>Só o núcleo (seguir, ficar, ir a um lugar, conversar), sem tarefas próprias do jogo?</summary>
+    public static bool CoreOnly => Current is PartnerGameKind.Generic or PartnerGameKind.Cyberpunk;
 
     /// <summary>O id do perfil ("minecraft", "skyrim", "generico"): o nome da subpasta de Planos/.</summary>
     public static string Id => IdOf(Current);
@@ -81,6 +89,7 @@ public static class PartnerGame
     {
         PartnerGameKind.Skyrim => "Skyrim",
         PartnerGameKind.Minecraft => "Minecraft",
+        PartnerGameKind.Cyberpunk => "Cyberpunk 2077",
         _ => SessionTitle,
     };
 
@@ -116,6 +125,7 @@ public static class PartnerGame
     {
         PartnerGameKind.Skyrim => SkyrimId,
         PartnerGameKind.Minecraft => MinecraftId,
+        PartnerGameKind.Cyberpunk => CyberpunkId,
         _ => GenericId,
     };
 
@@ -149,6 +159,8 @@ public static class PartnerGame
                 return (PartnerGameKind.Minecraft, "opção \"jogo\" = minecraft");
             case SkyrimId:
                 return (PartnerGameKind.Skyrim, "opção \"jogo\" = skyrim");
+            case CyberpunkId:
+                return (PartnerGameKind.Cyberpunk, "opção \"jogo\" = cyberpunk");
             case GenericId:
                 return (PartnerGameKind.Generic, "opção \"jogo\" = generico");
         }
@@ -159,6 +171,8 @@ public static class PartnerGame
                 return (PartnerGameKind.Minecraft, "jogo da sessão: minecraft");
             case SkyrimId:
                 return (PartnerGameKind.Skyrim, "jogo da sessão: skyrim");
+            case CyberpunkId:
+                return (PartnerGameKind.Cyberpunk, "jogo da sessão: cyberpunk");
         }
 
         if (caps.Has(CapabilityNames.WorldBlocks) || caps.Has(CapabilityNames.CompanionDig))
@@ -206,6 +220,11 @@ public static class PartnerGame
         if (string.Equals(folder, SkyrimId, StringComparison.OrdinalIgnoreCase))
         {
             return kind == PartnerGameKind.Skyrim;
+        }
+
+        if (string.Equals(folder, CyberpunkId, StringComparison.OrdinalIgnoreCase))
+        {
+            return kind == PartnerGameKind.Cyberpunk;
         }
 
         if (string.Equals(folder, GenericId, StringComparison.OrdinalIgnoreCase))

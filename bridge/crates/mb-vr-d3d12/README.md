@@ -7,13 +7,23 @@ do `vr.toml` e um lugar para o log.
 
 - **Desligado por padrão.** Desligado, não há gancho no jogo nem runtime OpenXR carregado: é o modo monitor.
 - **Falhou, o jogo segue na tela normal,** com o motivo no log.
-- **Liga e desliga com o jogo aberto,** pelo teclado. Desligar tira os ganchos e solta tudo.
+- **Liga e desliga com o jogo aberto,** pelo controle do headset ou pelo teclado. Desligar tira os ganchos e solta tudo.
 - **Fechar o jogo com o VR ligado:** a sessão encerra quando a janela some, antes de o processo acabar. Se o jogo só trocou de
   janela, o VR volta sozinho.
 
+## Pelo controle
+
+A mão que não segura a arma (a esquerda, para destros) segura **Menu** e aperta o **analógico**:
+
+- **Um toque** abre ou fecha o painel: Centralizar, Imagem (Qualidade ou Desempenho), Tela grande, Conforto e Sair do VR.
+  Escolha com o analógico e A, ou aponte e aperte o gatilho; B volta. O que mudar em Imagem e Conforto fica no `vr.toml`.
+- **Por 2 segundos** sai do VR. O controle vibra enquanto conta, e soltar antes cancela.
+
+Com o painel aberto, o jogo não recebe os botões. A DLL do jogo também pode mostrar uma pergunta com contagem (`Vr::offer`).
+
 ## Atalhos
 
-Com o jogo em foco:
+Ficam como reserva. Com o jogo em foco:
 
 | Teclas | O que faz |
 | --- | --- |
@@ -40,6 +50,14 @@ Este é o único lugar onde as chaves ficam documentadas. O Studio grava o mesmo
 enabled = false
 # O que `enabled` liga: "vr" ou "screen" (tela).
 mode = "vr"
+
+[start]
+# Abre o último save sozinho, com 5 segundos para escolher outro. Só se o jogo souber (hoje, o Cyberpunk).
+continue_last = true
+# O menu do jogo: "headset" (numa tela grande) ou "monitor" (o headset só liga dentro da partida).
+menu = "headset"
+# Mudar este número (para qualquer outro) liga o VR de novo, para quem saiu dele com o jogo aberto.
+enter = 0
 
 [keys]
 # Segurar esta e apertar uma das outras. "" = sem o atalho.
@@ -111,6 +129,9 @@ white_nits = 200.0
 | `screen.curvature` | 0 a 1 |
 | `screen.recenter` | número inteiro |
 | `mode` | `vr` ou `screen` |
+| `start.continue_last` | `true` ou `false` |
+| `start.menu` | `headset` ou `monitor` |
+| `start.enter` | número inteiro |
 | as de `[keys]` | `A` a `Z`, `F1` a `F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp`, `PageDown` ou `""` |
 | `stereo.mode` | `mono`, `full` ou `depth` |
 | `stereo.main_eye` | `left` ou `right` |

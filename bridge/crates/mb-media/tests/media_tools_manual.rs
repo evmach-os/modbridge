@@ -20,10 +20,7 @@ use mb_proto::v1::{
 use tokio::sync::broadcast;
 
 fn temp_home(tag: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "mb-media-manual-{tag}-{}",
-        std::process::id()
-    ))
+    std::env::temp_dir().join(format!("mb-media-manual-{tag}-{}", std::process::id()))
 }
 
 fn media(tag: &str) -> Media {
@@ -87,11 +84,19 @@ async fn screenshot_of_desktop_png_and_jpeg() {
         )
         .await
         .expect("print PNG");
-    println!("PNG {}x{} {} bytes em {}", png.width, png.height, png.size_bytes, png.path);
+    println!(
+        "PNG {}x{} {} bytes em {}",
+        png.width, png.height, png.size_bytes, png.path
+    );
     assert!(png.width > 0 && png.width <= 1280 && png.height > 0 && png.height <= 720);
     assert_eq!(&png.data[..8], b"\x89PNG\r\n\x1a\n");
     assert!(Path::new(&png.path).exists());
-    let evs = collect(&mut events, media_event_kind::SCREENSHOT, Duration::from_secs(1)).await;
+    let evs = collect(
+        &mut events,
+        media_event_kind::SCREENSHOT,
+        Duration::from_secs(1),
+    )
+    .await;
     assert_eq!(evs.len(), 1);
     assert_eq!(event_path(&evs[0]), PathBuf::from(&png.path));
 
@@ -145,7 +150,12 @@ async fn video_clips_for_5_seconds() {
     tokio::time::sleep(Duration::from_secs(5)).await;
     media.stop_video_clips().await.expect("StopVideoClips");
 
-    let clips = collect(&mut events, media_event_kind::VIDEO_CLIP, Duration::from_secs(2)).await;
+    let clips = collect(
+        &mut events,
+        media_event_kind::VIDEO_CLIP,
+        Duration::from_secs(2),
+    )
+    .await;
     println!("{} clipe(s)", clips.len());
     assert!(clips.len() >= 2, "esperava pelo menos 2 clipes de ~2 s");
     for c in &clips {
@@ -193,12 +203,20 @@ async fn replay_buffer_save() {
         file.path, file.duration_ms, file.width, file.height, file.size_bytes
     );
     assert_eq!(file.kind, "replay");
-    assert!(file.duration_ms >= 2_500, "pelo menos o pedido (começa num keyframe anterior)");
+    assert!(
+        file.duration_ms >= 2_500,
+        "pelo menos o pedido (começa num keyframe anterior)"
+    );
     assert!(file.duration_ms <= 5_000);
     assert!(is_mp4(Path::new(&file.path)));
     assert!(file.path.contains("teste_manual"));
 
-    let saved = collect(&mut events, media_event_kind::REPLAY_SAVED, Duration::from_secs(1)).await;
+    let saved = collect(
+        &mut events,
+        media_event_kind::REPLAY_SAVED,
+        Duration::from_secs(1),
+    )
+    .await;
     assert_eq!(saved.len(), 1);
     assert_eq!(
         saved[0].get("label").and_then(|v| v.as_str()),
@@ -207,5 +225,10 @@ async fn replay_buffer_save() {
 
     media.stop_video_clips().await.expect("StopVideoClips");
     assert_eq!(media.media_tools_status().replay_seconds_buffered, 0);
-    assert!(media.save_replay(SaveReplayRequest::default()).await.is_err());
+    assert!(
+        media
+            .save_replay(SaveReplayRequest::default())
+            .await
+            .is_err()
+    );
 }

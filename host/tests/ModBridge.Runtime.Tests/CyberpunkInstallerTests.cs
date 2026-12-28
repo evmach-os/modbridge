@@ -79,7 +79,30 @@ public sealed class CyberpunkInstallerTests : IDisposable
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
         FileMover = _mover,
+        PeopleBuilder = Build,
     });
+
+    private string? _buildError;
+    private int _built;
+
+    private string? Build(string tool, string game, string who, string model, string output)
+    {
+        _built++;
+        Assert.Equal(_game, game);
+        File.WriteAllText(output, who + " de " + File.ReadAllText(model));
+        return _buildError;
+    }
+
+    private string ModFolder => Path.Combine(_game, "archive", "pc", "mod");
+
+    private string Iris => Path.Combine(ModFolder, "modbridge_iris.archive");
+
+    private void PackPeople(string version)
+    {
+        Write(Path.Combine(_payload, "pessoas", "mb-archive.exe"), "ferramenta");
+        Write(Path.Combine(_payload, "pessoas", "iris.glb"), "modelo " + version);
+        Write(Path.Combine(_payload, "pessoas", "kael.glb"), "modelo " + version);
+    }
 
     private static void Write(string path, string content)
     {
@@ -211,6 +234,58 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.True(result.Success, result.Message);
         AssertClean();
         Assert.Equal(InstallState.GameFound, New().Detect().State);
+    }
+
+    [Fact]
+    public async Task People_AreBuiltOnce_UpdatedAndRemoved()
+    {
+        PackPeople("v1");
+        await Installed();
+
+        Same("iris de modelo v1", Iris);
+        Assert.Equal(["iris", "kael"], New().Inspect().People);
+        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+
+        PackPeople("v22");
+        Assert.Equal(CyberpunkFilesState.Outdated, New().Inspect().Files);
+        Assert.True((await Install()).Success);
+        Same("iris de modelo v22", Iris);
+        Assert.Equal(4, _built);
+
+        Assert.True((await Uninstall()).Success);
+        AssertClean();
+        Assert.False(Directory.Exists(ModFolder));
+    }
+
+    [Fact]
+    public async Task People_ThatFailToBuild_DoNotStopTheRest()
+    {
+        PackPeople("v1");
+        _buildError = "faltou espaço";
+        Game();
+
+        var result = await Install();
+
+        Assert.True(result.Success);
+        Assert.Contains("faltou espaço", result.Message);
+        Assert.Empty(New().Inspect().People);
+        Assert.Equal(CyberpunkFilesState.Complete, New().Inspect().Files);
+        Assert.Empty(Directory.EnumerateFiles(ModFolder));
+    }
+
+    [Fact]
+    public async Task People_NeverTouchSomeoneElsesArchive()
+    {
+        PackPeople("v1");
+        Write(Iris, "de outro mod");
+        Write(Path.Combine(ModFolder, "outro.archive"), "outro");
+        Game();
+
+        Assert.True((await Install()).Success);
+        Assert.True((await Uninstall()).Success);
+
+        Same("de outro mod", Iris);
+        Same("outro", Path.Combine(ModFolder, "outro.archive"));
     }
 
     [Fact]
@@ -557,6 +632,52 @@ public sealed class CyberpunkInstallerTests : IDisposable
 
         Assert.Equal(after, Encoding.UTF8.GetString(File.ReadAllBytes(VrToml)));
         Assert.True(CyberpunkVrConfig.Get(VrToml));
+    }
+
+    [Theory]
+    [InlineData("enabled = true", "enabled = true\n[start]\nenter = 3\nmenu = \"monitor\"\ncontinue_last = false\n")]
+    [InlineData("enabled = true\r\n[start]\r\nmenu = 'headset' # aqui\r\n[stereo]\r\nenter = 9\r\n",
+        "enabled = true\r\n[start]\r\nenter = 3\r\ncontinue_last = false\r\nmenu = \"monitor\" # aqui\r\n[stereo]\r\nenter = 9\r\n")]
+    public void VrStart_ChangesOnlyItsKeys(string before, string after)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
+        File.WriteAllText(VrToml, before);
+        Assert.Equal(new CyberpunkVrStart(true, false, 0), CyberpunkVrConfig.GetStart(VrToml));
+
+        var start = new CyberpunkVrStart(false, true, 3);
+        CyberpunkVrConfig.SetStart(VrToml, start);
+
+        Same(after, VrToml);
+        Assert.Equal(start, CyberpunkVrConfig.GetStart(VrToml));
+        Assert.True(CyberpunkVrConfig.Get(VrToml));
+    }
+
+    [Fact]
+    public async Task EnterVr_OnlyWithTheGameOpen()
+    {
+        Game();
+        Assert.False((await New().EnterVrAsync(TestUtil.Ct)).Success);
+        Assert.False(File.Exists(VrToml));
+
+        _running = DateTime.Now;
+        Assert.True((await New().EnterVrAsync(TestUtil.Ct)).Success);
+        Assert.True((await New().EnterVrAsync(TestUtil.Ct)).Success);
+        Assert.Equal((2, true), (New().VrStart.Enter, CyberpunkVrConfig.Get(VrToml)));
+    }
+
+    [Fact]
+    public async Task Launch_InVr_SkipsTheLauncher_UnlessTheGameHasItsOwnMods()
+    {
+        Game();
+        Write(Path.Combine(_steam, "steam.exe"), "x");
+        await New().SetVrAsync(true, TestUtil.Ct);
+        Assert.True(New().Launch().Success);
+        Assert.Equal(Path.Combine(_steam, "steam.exe"), _started[0].FileName);
+        Assert.Equal("-applaunch 1091500 --launcher-skip -skipStartScreen", _started[0].Arguments);
+
+        Write(Path.Combine(_game, "mods", "outro", "info.json"), "{}");
+        Assert.True(New().Launch().Success);
+        Assert.Equal(CyberpunkInstaller.SteamLaunchUrl, _started[1].FileName);
     }
 
     [Fact]

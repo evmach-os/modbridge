@@ -75,7 +75,7 @@ public static partial class PartnerSkills
     public sealed record StepOutcome(string StepId, string Skill, bool Success, string? Line, IReadOnlyList<ItemCount> Items);
 
     /// <summary>As habilidades do perfil do jogo da sessão (Minecraft: <see cref="All"/>; Skyrim: <see cref="Skyrim"/>).</summary>
-    public static IReadOnlyList<SkillSpec> Available => PartnerGame.IsSkyrim ? Skyrim : PartnerGame.IsGeneric ? Generic : All;
+    public static IReadOnlyList<SkillSpec> Available => PartnerGame.IsSkyrim ? Skyrim : PartnerGame.CoreOnly ? Generic : All;
 
     /// <summary>As de um jogo sem perfil próprio: as que não dependem de blocos.</summary>
     public static IReadOnlyList<SkillSpec> Generic =>

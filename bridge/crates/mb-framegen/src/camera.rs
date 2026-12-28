@@ -209,9 +209,7 @@ pub(crate) fn original_set_constants() -> Option<usize> {
     if let Some(f) = FAKE.get() {
         return Some(*f);
     }
-    let hooked = !HOOKS
-        .try_lock()
-        .map_or_else(|_| false, |h| h.is_empty());
+    let hooked = !HOOKS.try_lock().map_or_else(|_| false, |h| h.is_empty());
     // SAFETY: preenchida antes de o gancho existir.
     hooked.then(|| unsafe { SET_CONSTANTS.get::<usize>() })
 }

@@ -89,13 +89,19 @@ pub fn read_file_config(path: &Path, warnings: &mut Vec<String>) -> FileConfig {
         Ok(text) => match toml::from_str::<FileConfig>(&text) {
             Ok(cfg) => cfg,
             Err(e) => {
-                warnings.push(format!("{} inválido ({e}); usando os padrões", path.display()));
+                warnings.push(format!(
+                    "{} inválido ({e}); usando os padrões",
+                    path.display()
+                ));
                 FileConfig::default()
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
         Err(e) => {
-            warnings.push(format!("não foi possível ler {} ({e}); usando os padrões", path.display()));
+            warnings.push(format!(
+                "não foi possível ler {} ({e}); usando os padrões",
+                path.display()
+            ));
             FileConfig::default()
         }
     }
@@ -104,7 +110,11 @@ pub fn read_file_config(path: &Path, warnings: &mut Vec<String>) -> FileConfig {
 /// Junta JSON, arquivo e ambiente. `env_address` é o valor de `MODBRIDGE_GAMELINK` (separado para os testes).
 pub fn resolve(cfg: &CreateConfig, env_address: Option<String>) -> Resolved {
     let mut warnings = Vec::new();
-    let config_path = cfg.config_path.as_deref().filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let config_path = cfg
+        .config_path
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
     let file = config_path
         .as_deref()
         .map(|p| read_file_config(p, &mut warnings))
@@ -125,10 +135,13 @@ pub fn resolve(cfg: &CreateConfig, env_address: Option<String>) -> Resolved {
                 address = Some((a, source));
                 break;
             }
-            None => warnings.push(format!("endereço do Game Link inválido em {source}: '{raw}'; ignorado")),
+            None => warnings.push(format!(
+                "endereço do Game Link inválido em {source}: '{raw}'; ignorado"
+            )),
         }
     }
-    let (address, address_source) = address.unwrap_or_else(|| (DEFAULT_ADDRESS.to_string(), "padrão"));
+    let (address, address_source) =
+        address.unwrap_or_else(|| (DEFAULT_ADDRESS.to_string(), "padrão"));
 
     let log_path = cfg
         .log_path
@@ -138,10 +151,10 @@ pub fn resolve(cfg: &CreateConfig, env_address: Option<String>) -> Resolved {
         .or_else(|| {
             let p = PathBuf::from(file.log.path.as_deref().filter(|s| !s.trim().is_empty())?);
             // Caminho relativo no arquivo é relativo à pasta do próprio modbridge.toml.
-            if p.is_relative() {
-                if let Some(dir) = config_path.as_deref().and_then(Path::parent) {
-                    return Some(dir.join(p));
-                }
+            if p.is_relative()
+                && let Some(dir) = config_path.as_deref().and_then(Path::parent)
+            {
+                return Some(dir.join(p));
             }
             Some(p)
         });
@@ -215,8 +228,14 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert_eq!(parse_address("127.0.0.1:47800").as_deref(), Some("127.0.0.1:47800"));
-        assert_eq!(parse_address("tcp://localhost:9/").as_deref(), Some("localhost:9"));
+        assert_eq!(
+            parse_address("127.0.0.1:47800").as_deref(),
+            Some("127.0.0.1:47800")
+        );
+        assert_eq!(
+            parse_address("tcp://localhost:9/").as_deref(),
+            Some("localhost:9")
+        );
         assert_eq!(parse_address(":1234").as_deref(), Some("127.0.0.1:1234"));
         assert_eq!(parse_address("1234").as_deref(), Some("127.0.0.1:1234"));
         assert_eq!(parse_address("host").as_deref(), Some("host:47800"));
@@ -230,8 +249,10 @@ mod tests {
 
     #[test]
     fn create_config_parses_side_and_capabilities() {
-        let c = cfg(r#"{"game":"skyrim","side":"SIDE_BOTH","capabilities":[{"name":"companion.control","version":1}],
-            "helloExtra":{"world":{"stringValue":"Tamriel"}}}"#);
+        let c = cfg(
+            r#"{"game":"skyrim","side":"SIDE_BOTH","capabilities":[{"name":"companion.control","version":1}],
+            "helloExtra":{"world":{"stringValue":"Tamriel"}}}"#,
+        );
         assert_eq!(c.game, "skyrim");
         assert_eq!(c.side, Some(Side::Both));
         assert_eq!(c.capabilities.len(), 1);
@@ -252,28 +273,45 @@ mod tests {
         .unwrap();
         let path_json = serde_json::to_string(&toml_path.display().to_string()).unwrap();
 
-        let r = resolve(&cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)), None);
+        let r = resolve(
+            &cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)),
+            None,
+        );
         assert_eq!(r.address, "127.0.0.1:1111");
         assert!(!r.enabled);
         assert_eq!(r.log_level, log::LEVEL_DEBUG);
-        assert_eq!(r.log_path.as_deref(), Some(dir.join("logs/mb.log").as_path()));
+        assert_eq!(
+            r.log_path.as_deref(),
+            Some(dir.join("logs/mb.log").as_path())
+        );
 
-        let r = resolve(&cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)), Some("2222".into()));
+        let r = resolve(
+            &cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)),
+            Some("2222".into()),
+        );
         assert_eq!(r.address, "127.0.0.1:2222");
 
         let r = resolve(
-            &cfg(&format!(r#"{{"game":"g","configPath":{path_json},"address":"127.0.0.1:3333"}}"#)),
+            &cfg(&format!(
+                r#"{{"game":"g","configPath":{path_json},"address":"127.0.0.1:3333"}}"#
+            )),
             Some("2222".into()),
         );
         assert_eq!(r.address, "127.0.0.1:3333");
 
-        let r = resolve(&cfg(r#"{"game":"g","configPath":"Z:/nao/existe/modbridge.toml"}"#), Some("lixo:x".into()));
+        let r = resolve(
+            &cfg(r#"{"game":"g","configPath":"Z:/nao/existe/modbridge.toml"}"#),
+            Some("lixo:x".into()),
+        );
         assert_eq!(r.address, DEFAULT_ADDRESS);
         assert!(r.enabled);
         assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
 
         std::fs::write(&toml_path, "isto não é toml = = =").unwrap();
-        let r = resolve(&cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)), None);
+        let r = resolve(
+            &cfg(&format!(r#"{{"game":"g","configPath":{path_json}}}"#)),
+            None,
+        );
         assert_eq!(r.address, DEFAULT_ADDRESS);
         assert_eq!(r.warnings.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);

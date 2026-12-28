@@ -51,7 +51,8 @@ impl Clock {
             return true;
         }
         let limit = self.limit.load(Relaxed);
-        let spent = (self.now() - self.start.load(Relaxed)).saturating_sub(self.outside.load(Relaxed));
+        let spent =
+            (self.now() - self.start.load(Relaxed)).saturating_sub(self.outside.load(Relaxed));
         if spent < limit {
             return false;
         }

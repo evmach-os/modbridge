@@ -22,7 +22,11 @@ use crate::MediaError;
 use crate::util::to_wide;
 
 /// Codifica o quadro (BGRA contíguo) em PNG ou JPEG (`quality` 1..=100). O alfa é descartado.
-pub(crate) fn encode_image(frame: &RawFrame, jpeg: bool, quality: u32) -> Result<Vec<u8>, MediaError> {
+pub(crate) fn encode_image(
+    frame: &RawFrame,
+    jpeg: bool,
+    quality: u32,
+) -> Result<Vec<u8>, MediaError> {
     let (w, h) = (frame.width, frame.height);
     let mut bgr = Vec::new();
     if !bgra_to_bgr(&frame.data, w, h, w as usize * 4, &mut bgr) {
@@ -34,8 +38,11 @@ pub(crate) fn encode_image(frame: &RawFrame, jpeg: bool, quality: u32) -> Result
     // SAFETY: chamadas COM numa thread com COM inicializado; ponteiros de saída locais; os
     // buffers passados vivem durante as chamadas.
     unsafe {
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None::<&IUnknown>, CLSCTX_INPROC_SERVER)?;
+        let factory: IWICImagingFactory = CoCreateInstance(
+            &CLSID_WICImagingFactory,
+            None::<&IUnknown>,
+            CLSCTX_INPROC_SERVER,
+        )?;
         let stream: IStream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
         let container = if jpeg {
             GUID_ContainerFormatJpeg

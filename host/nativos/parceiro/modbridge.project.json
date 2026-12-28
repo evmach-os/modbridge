@@ -9,9 +9,9 @@
     "id": "parceiro",
     "title": "Parceiro sem IA",
     "description": "Um parceiro por comandos no chat (!seguir, !obter ferro 3, !procurar caverna, !fabricar tocha 8, !escada 20...): faz as tarefas do começo ao fim, aprende a lutar e lembra de tudo entre mundos. Não precisa de IA.",
-    "titles": { "minecraft": "Parceiro sem IA", "skyrim": "Companheira sem IA" },
+    "titles": { "minecraft": "Parceiro sem IA", "skyrim": "Companheira sem IA", "cyberpunk": "Parceiro sem IA" },
     "requiresAi": false,
-    "version": "0.3.7"
+    "version": "0.3.8"
   },
   "options": [
     {
@@ -69,12 +69,34 @@
       "help": "Lugares mudam: depois destes dias de jogo, a lembrança de onde ele achou um recurso perde peso. Quando ele volta lá e não acha mais, ela é rebaixada; na segunda vez, esquecida."
     },
     {
+      "key": "cyberpunkAparencia",
+      "label": "Aparência no Cyberpunk 2077",
+      "type": "choice",
+      "default": "moradora",
+      "choices": ["iris", "kael", "moradora", "mercenario"],
+      "help": "Quem anda com você: Íris ou Kael, com modelos do ModBridge, ou alguém da cidade, com a aparência do próprio jogo. Vale na próxima vez que chegar."
+    },
+    {
+      "key": "cyberpunkCenas",
+      "label": "Sair de cena nas partes da história",
+      "type": "bool",
+      "default": true,
+      "help": "Cyberpunk 2077: some nas conversas e cenas importantes e volta depois."
+    },
+    {
+      "key": "cyberpunkCombate",
+      "label": "Ajudar no combate",
+      "type": "bool",
+      "default": true,
+      "help": "Cyberpunk 2077: só ataca quem já está lutando com você."
+    },
+    {
       "key": "jogo",
       "label": "Jogo (perfil)",
       "type": "choice",
       "default": "auto",
-      "choices": ["auto", "minecraft", "skyrim", "generico"],
-      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
+      "choices": ["auto", "minecraft", "skyrim", "cyberpunk", "generico"],
+      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões; Cyberpunk 2077: uma pessoa da cidade que anda, luta e conversa com você). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
     }
   ],
   "memory": {

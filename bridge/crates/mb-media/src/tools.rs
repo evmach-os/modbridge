@@ -205,7 +205,10 @@ impl ToolsManager {
     }
 
     /// `Media.SaveReplay`.
-    pub(crate) async fn save_replay(&self, req: SaveReplayRequest) -> Result<MediaFile, MediaError> {
+    pub(crate) async fn save_replay(
+        &self,
+        req: SaveReplayRequest,
+    ) -> Result<MediaFile, MediaError> {
         self.video
             .save_replay(req.seconds, &req.label, &self.store, &self.events)
             .await

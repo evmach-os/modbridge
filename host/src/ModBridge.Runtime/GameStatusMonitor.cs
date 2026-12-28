@@ -136,6 +136,25 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         _installers = installers ?? throw new ArgumentNullException(nameof(installers));
     }
 
+    private volatile bool _quiet;
+
+    /// <summary>
+    /// Ninguém olhando (janela fechada, só a bandeja): consulta bem menos (jogo que abre ou fecha chega por evento do bridge). Ao voltar, atualiza na hora.
+    /// </summary>
+    public bool Quiet
+    {
+        get => _quiet;
+        set
+        {
+            var woke = _quiet && !value;
+            _quiet = value;
+            if (woke)
+            {
+                Wake();
+            }
+        }
+    }
+
     /// <summary>Último status calculado (um item por jogo).</summary>
     public IReadOnlyList<GameStatus> Current => Volatile.Read(ref _current);
 
@@ -254,7 +273,7 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         {
             try
             {
-                await _wake.WaitAsync(interval, token).ConfigureAwait(false);
+                await _wake.WaitAsync(_quiet ? interval * 10 : interval, token).ConfigureAwait(false);
                 await RefreshCoreAsync(forceInstallCheck: false, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -328,6 +347,11 @@ public sealed class GameStatusMonitor : IAsyncDisposable
             var installInterval = _options.InstallCheckInterval > TimeSpan.Zero
                 ? _options.InstallCheckInterval
                 : TimeSpan.FromSeconds(30);
+            if (_quiet)
+            {
+                installInterval *= 20;
+            }
+
             if (forceInstallCheck || now - _lastInstallCheck >= installInterval)
             {
                 _installs = await Task.Run(() => DetectAll(), ct).ConfigureAwait(false);

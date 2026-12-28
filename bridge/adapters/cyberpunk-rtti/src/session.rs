@@ -492,7 +492,7 @@ impl<'a> Work<'a> {
 
     fn push(&self, command: Command) {
         let queue = match &command.op {
-            Some(Op::SpawnEntity(_)) => &self.spawns,
+            Some(Op::SpawnEntity(_) | Op::SpawnCompanion(_)) => &self.spawns,
             Some(Op::Coop(c)) if matches!(c.action, Some(Action::PuppetSpawn(_))) => &self.spawns,
             _ => &self.orders,
         };

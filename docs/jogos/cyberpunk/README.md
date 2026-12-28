@@ -12,7 +12,7 @@ Guias gerais (valem aqui):
   problemas; em especial o **[§15 Jogos sem shim](../../COMO-RODAR.md#15-jogos-sem-shim-input-e-captura)**,
   com as três formas de mandar input e capturar.
 - [SCRIPTS.md](../../SCRIPTS.md) e [STUDIO.md](../../STUDIO.md): escrever e rodar scripts.
-- Instalar, abrir e remover pelo Studio: [guia do Studio](../../STUDIO.md#cyberpunk-2077-botão-jogos-e-mods).
+- Instalar, abrir e remover pelo Studio: [guia do Studio](../../STUDIO.md#cyberpunk-2077-tela-jogar).
 - Plano técnico do shim, notas de RTTI e TODOs: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md).
 
 ## Valores deste jogo
@@ -83,6 +83,16 @@ critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
    `cyberpunk-1` aparece em `ListSessions` (até 60 s), `GetCapabilities` contém `player.query` e
    `GetPlayers` devolve o jogador com posição diferente de (0, 0, 0) e vida > 0.
 3. Personagens: o mesmo teste com `MODBRIDGE_AO_VIVO=cyberpunk-npc`. Não salve o jogo depois dele.
+
+## Parceiro
+
+O **Parceiro com IA** e o **Parceiro sem IA** (Projetos prontos) também funcionam aqui: alguém que acompanha você, luta ao
+seu lado e conversa. Pode ser Íris ou Kael, modelos do ModBridge montados na instalação do mod, ou uma pessoa da cidade. A aparência e o jeito ficam em **Mods › Personagem**.
+
+- **Conversa:** por voz, com o microfone ligado na tela Áudio. A resposta sai na legenda do jogo e, com a voz ligada, em voz alta.
+- **História:** some nas cenas e volta depois. A versão com IA não fala de gente nem de segredos da história antes de você.
+- **Luta:** só ataca quem já luta com você, e não morre.
+- **Ainda não faz:** coletar itens, dirigir, hackear, mudar a hora ou o clima.
 
 ## Exemplos
 

@@ -10,9 +10,9 @@
     "id": "parceiro-ia",
     "title": "Parceiro com IA",
     "description": "Um parceiro que conversa e entende pedidos em linguagem natural (\"procura ferro\", \"acha uma caverna\", \"faz uma picareta\"), planeja e faz as tarefas sozinho, escolhe o que fazer quando você não pede nada, aprende a lutar e lembra de tudo entre mundos.",
-    "titles": { "minecraft": "Parceiro com IA", "skyrim": "Companheira com IA" },
+    "titles": { "minecraft": "Parceiro com IA", "skyrim": "Companheira com IA", "cyberpunk": "Parceiro com IA" },
     "requiresAi": true,
-    "version": "0.4.0"
+    "version": "0.4.1"
   },
   "options": [
     {
@@ -148,12 +148,49 @@
       "help": "ATENÇÃO: com um modelo online, o print da sua tela sai do computador e vai para o provedor. Desligado, ele só olha com um modelo local."
     },
     {
+      "key": "cyberpunkAparencia",
+      "label": "Aparência no Cyberpunk 2077",
+      "type": "choice",
+      "default": "moradora",
+      "choices": ["iris", "kael", "moradora", "mercenario"],
+      "help": "Quem anda com você: Íris ou Kael, com modelos do ModBridge, ou alguém da cidade, com a aparência do próprio jogo. Vale na próxima vez que chegar."
+    },
+    {
+      "key": "cyberpunkFala",
+      "label": "Jeito de falar no Cyberpunk 2077",
+      "type": "choice",
+      "default": "da rua, direto e irônico",
+      "choices": ["da rua, direto e irônico", "calmo e protetor", "curioso e falante"],
+      "help": "O tom das conversas neste jogo."
+    },
+    {
+      "key": "cyberpunkCenas",
+      "label": "Sair de cena nas partes da história",
+      "type": "bool",
+      "default": true,
+      "help": "Cyberpunk 2077: some nas conversas e cenas importantes e volta depois."
+    },
+    {
+      "key": "cyberpunkSurpresas",
+      "label": "Não comentar o que você ainda não viu",
+      "type": "bool",
+      "default": true,
+      "help": "Cyberpunk 2077: não cita gente nem segredos da história antes de você falar deles."
+    },
+    {
+      "key": "cyberpunkCombate",
+      "label": "Ajudar no combate",
+      "type": "bool",
+      "default": true,
+      "help": "Cyberpunk 2077: só ataca quem já está lutando com você."
+    },
+    {
       "key": "jogo",
       "label": "Jogo (perfil)",
       "type": "choice",
       "default": "auto",
-      "choices": ["auto", "minecraft", "skyrim", "generico"],
-      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
+      "choices": ["auto", "minecraft", "skyrim", "cyberpunk", "generico"],
+      "help": "Quais habilidades, receitas (Planos/<jogo>/) e comandos usar. auto = pelo jogo conectado e pelo que ele declara (Minecraft: o parceiro robô que cava e fabrica; Skyrim: a companheira que espera, abre portas, revista corpos, cura e lembra das missões; Cyberpunk 2077: uma pessoa da cidade que anda, luta e conversa com você). Um jogo sem perfil próprio usa o generico: conversa e só o que o jogo declarar. Escolha um só para testar no jogo simulado."
     }
   ],
   "memory": {

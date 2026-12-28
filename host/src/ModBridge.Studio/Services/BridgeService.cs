@@ -343,6 +343,22 @@ internal sealed class BridgeService : IAsyncDisposable
         }
     }
 
+    private volatile bool _quiet;
+
+    /// <summary>Janela fechada: consulta as sessões bem menos; ao voltar, atualiza na hora.</summary>
+    public void SetQuiet(bool quiet)
+    {
+        var woke = _quiet && !quiet;
+        _quiet = quiet;
+        if (woke)
+        {
+            lock (_lock)
+            {
+                CancelQuietly(_wakeup);
+            }
+        }
+    }
+
     private async Task LoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -377,7 +393,7 @@ internal sealed class BridgeService : IAsyncDisposable
                 continue;
             }
 
-            await DelayOrWakeAsync(PollInterval, ct);
+            await DelayOrWakeAsync(_quiet ? PollInterval * 10 : PollInterval, ct);
         }
     }
 

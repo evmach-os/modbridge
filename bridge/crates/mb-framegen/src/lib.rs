@@ -20,12 +20,12 @@ mod camera;
 mod dlss;
 mod follower;
 mod fsr;
-mod library;
-pub mod per_eye;
 #[cfg(all(test, windows, target_arch = "x86_64"))]
 #[path = "../../mb-vr/examples/vr-teste/gpu.rs"]
 #[allow(dead_code)]
 mod gpu_de_teste;
+mod library;
+pub mod per_eye;
 pub mod reflex;
 mod seen;
 mod sl;

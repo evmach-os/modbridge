@@ -54,7 +54,9 @@ pub(crate) fn button_bit(name: &str) -> Option<u16> {
 
 fn axis(v: f32, field: &str) -> Result<i16, MediaError> {
     if !v.is_finite() {
-        return Err(MediaError::invalid(format!("{field} precisa ser um número finito")));
+        return Err(MediaError::invalid(format!(
+            "{field} precisa ser um número finito"
+        )));
     }
     let v = v.clamp(-1.0, 1.0);
     if v <= -1.0 {
@@ -65,7 +67,9 @@ fn axis(v: f32, field: &str) -> Result<i16, MediaError> {
 
 fn trigger(v: f32, field: &str) -> Result<u8, MediaError> {
     if !v.is_finite() {
-        return Err(MediaError::invalid(format!("{field} precisa ser um número finito")));
+        return Err(MediaError::invalid(format!(
+            "{field} precisa ser um número finito"
+        )));
     }
     Ok((v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
@@ -190,7 +194,10 @@ mod imp {
     fn is_transient(e: &vigem_client::Error) -> bool {
         /// STATUS_PENDING devolvido pelo ViGEmBus enquanto o dispositivo é exposto ao XInput.
         const PENDING: u32 = 259;
-        matches!(e, vigem_client::Error::TargetNotReady | vigem_client::Error::WinError(PENDING))
+        matches!(
+            e,
+            vigem_client::Error::TargetNotReady | vigem_client::Error::WinError(PENDING)
+        )
     }
 
     fn to_xgamepad(r: &PadReport) -> XGamepad {
@@ -377,7 +384,10 @@ mod tests {
         assert_eq!(r.thumb_ry, 32_767);
         assert_eq!(r.left_trigger, 255);
         assert_eq!(r.right_trigger, 128);
-        assert_eq!(map_state(&GamepadState::default()).unwrap(), PadReport::default());
+        assert_eq!(
+            map_state(&GamepadState::default()).unwrap(),
+            PadReport::default()
+        );
     }
 
     #[test]
@@ -386,11 +396,17 @@ mod tests {
             left_x: f32::NAN,
             ..Default::default()
         };
-        assert!(matches!(map_state(&st), Err(MediaError::InvalidArgument(_))));
+        assert!(matches!(
+            map_state(&st),
+            Err(MediaError::InvalidArgument(_))
+        ));
         let st = GamepadState {
             buttons: vec!["TURBO".into()],
             ..Default::default()
         };
-        assert!(matches!(map_state(&st), Err(MediaError::InvalidArgument(_))));
+        assert!(matches!(
+            map_state(&st),
+            Err(MediaError::InvalidArgument(_))
+        ));
     }
 }

@@ -12,14 +12,20 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MODBRIDGE_PROXY_DLL");
     println!("cargo:rerun-if-env-changed=MODBRIDGE_PROXY_PAYLOAD");
     let dll = std::env::var("MODBRIDGE_PROXY_DLL").unwrap_or_else(|_| "hid.dll".to_string());
-    let payload = std::env::var("MODBRIDGE_PROXY_PAYLOAD").unwrap_or_else(|_| "modbridge_cyberpunk.dll".to_string());
+    let payload = std::env::var("MODBRIDGE_PROXY_PAYLOAD")
+        .unwrap_or_else(|_| "modbridge_cyberpunk.dll".to_string());
     println!("cargo:rustc-env=MODBRIDGE_PROXY_DLL={dll}");
     println!("cargo:rustc-env=MODBRIDGE_PROXY_PAYLOAD={payload}");
 
-    let list = Path::new("exports").join(dll.to_lowercase()).with_extension("txt");
+    let list = Path::new("exports")
+        .join(dll.to_lowercase())
+        .with_extension("txt");
     println!("cargo:rerun-if-changed={}", list.display());
     let text = std::fs::read_to_string(&list).unwrap_or_else(|e| {
-        panic!("{}: {e}. Gere com: cargo run -p mb-loader --example inspecionar -- --exports {dll}", list.display())
+        panic!(
+            "{}: {e}. Gere com: cargo run -p mb-loader --example inspecionar -- --exports {dll}",
+            list.display()
+        )
     });
     let spec = ProxySpec::parse(&dll, &text).unwrap_or_else(|e| panic!("{e}"));
 

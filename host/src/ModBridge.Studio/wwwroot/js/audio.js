@@ -1,12 +1,14 @@
-// Tela "Áudio": a IA ouve o microfone e o som do jogo, e a companheira fala. Aqui — e só aqui — cada uma é ligada.
-// Mostra, por fonte, o volume de captação, o disparo com o medidor ao vivo, a sensibilidade da fala, o teste e o histórico
+// Tela "Áudio": a IA ouve o microfone e o som do jogo, e o personagem fala. Aqui — e só aqui — cada uma é ligada.
+// Uma aba por parte (microfone, som do jogo, voz): mostra o volume de captação, o disparo com o medidor ao vivo, a sensibilidade da fala, o teste e o histórico
 // (só em memória) do que foi ouvido ou descartado e por quê. O indicador da barra de status fica à vista enquanto o microfone estiver aberto.
 // Protocolo (audio/*) no README.
 
 import * as rpc from './rpc.js';
 import { icons } from './icons.js';
-import { modal, toast } from './dialogs.js';
-import { h, clear, debounce, errorMessage } from './util.js';
+import { toast } from './dialogs.js';
+import { h, clear, debounce, errorMessage, storageGet, storageSet } from './util.js';
+import { more, select, setRow, tabs, toggle } from './ui.js';
+import { go } from './pages.js';
 import { formatBytes } from './ai.js';
 
 let current = null; // AudioStateDto
@@ -49,7 +51,7 @@ function renderIndicator() {
       type: 'button',
       class: `sb-item sb-button sb-mic mic-${open ? 'open' : mic.state}`,
       title: `${mic.reason || mic.device || text}\nClique para abrir a tela Áudio.`,
-      onclick: () => openAudioDialog(),
+      onclick: () => go('audio'),
     }, h('span', { class: 'btn-icon', html: icons.microphone }), document.createTextNode(text)));
   }
 
@@ -63,15 +65,15 @@ function renderIndicator() {
   }
 
   if (current.game.state === 'listening') {
-    indicator.append(h('button', { type: 'button', class: 'sb-item sb-button', text: 'Som do jogo ouvindo', onclick: () => openAudioDialog() }));
+    indicator.append(h('button', { type: 'button', class: 'sb-item sb-button', text: 'Som do jogo ouvindo', onclick: () => go('audio') }));
   }
 
   if (companion.enabled) {
     indicator.append(h('button', {
       type: 'button',
       class: 'sb-item sb-button sb-mute',
-      title: current.voice.reason || 'A companheira fala em voz alta. O texto no jogo aparece sempre.',
-      text: companion.muted ? 'Voltar a ouvir a companheira' : 'Silenciar a companheira',
+      title: current.voice.reason || 'O personagem fala em voz alta. O texto no jogo aparece sempre.',
+      text: companion.muted ? 'Voltar a ouvir a voz' : 'Silenciar a voz',
       onclick: () => call('audio/voiceMute', { muted: !current.settings.companion.muted }),
     }));
   }
@@ -107,16 +109,14 @@ const REASON = {
   inventada: 'texto inventado pela transcrição',
   confianca_baixa: 'não deu para entender com certeza',
   echo: 'era o som do jogo saindo na caixa de som',
-  own_voice: 'era a própria companheira falando',
+  own_voice: 'era a própria voz do personagem',
   aside: 'só mostrou que estava ouvindo ("aham") enquanto ela falava',
   late: 'chegou tarde demais para transcrever',
   error: 'falha',
 };
 
-const SOURCES = {
-  microphone: { title: 'Microfone', enable: 'A IA ouve o que eu falo' },
-  game: { title: 'Som do jogo', enable: 'A IA ouve as falas do jogo' },
-};
+const SOURCES = { microphone: 'Microfone', game: 'Som do jogo' };
+const TAB_KEY = 'mb.audioTab';
 
 /** Tecla do navegador → código virtual do Windows (o mesmo `keyCode`), com nome para mostrar. */
 function keyName(code) {
@@ -128,7 +128,7 @@ function keyName(code) {
 
 // ---------------------------------------------------------------- tela
 
-export async function openAudioDialog() {
+export async function openAudioPage(page) {
   if (view) return;
   try {
     current = await rpc.request('audio/state');
@@ -137,21 +137,22 @@ export async function openAudioDialog() {
     return;
   }
 
-  const body = h('div', { class: 'form audio-form' });
-  view = buildView(body);
+  const body = h('div', { class: 'audio-form' });
+  const content = { title: 'Áudio', actions: null, body };
+  view = buildView(body, content);
   view.update();
   rpc.request('audio/devices').then((list) => view && view.devices(list)).catch((error) => view && view.devicesFailed(errorMessage(error)));
   rpc.request('audio/outputs').then((list) => view && view.outputs(list)).catch((error) => view && view.outputsFailed(errorMessage(error)));
   call('audio/voiceRefresh');
   rpc.request('audio/history').then((list) => view && view.history(list)).catch(() => {});
-  await modal({ title: 'Áudio', body, width: 860, buttons: [{ label: 'Fechar', value: true, primary: true }] });
+  await page.show(content);
   view = null;
   // Fechar a tela termina o teste: fora dela o dispositivo só abre com jogo e projeto.
   if (current.microphone.testing || current.game.testing) call('audio/test', { source: null });
   if (current.voice.state === 'speaking' && !current.settings.companion.enabled) call('audio/voiceTest', { text: '' });
 }
 
-function buildView(body) {
+function buildView(body, content) {
   const write = () => {
     editing = false;
     call('audio/save', current.settings);
@@ -172,12 +173,17 @@ function buildView(body) {
   const voice = voiceSection(change);
   const models = modelSection();
   const log = historySection();
-  body.append(
-    h('p', { class: 'muted audio-intro', text: 'O que é ouvido fica neste computador: o áudio só existe na memória até virar texto, não é gravado e não sai pela internet. Tudo começa desligado, e só esta tela liga.' }),
-    models.el,
-    h('div', { class: 'audio-sources' }, cards.microphone.el, cards.game.el),
-    voice.el,
-    log.el);
+  const parts = { microphone: cards.microphone, game: cards.game, voice };
+  const listening = [log.el, h('div', { class: 'sec' }, more('Reconhecimento de fala', models.el))];
+  const show = (id) => {
+    storageSet(TAB_KEY, id);
+    for (const [key, part] of Object.entries(parts)) part.el.hidden = key !== id;
+    listening.forEach((el) => { el.hidden = id === 'voice'; });
+  };
+  const choice = tabs({ options: [['microphone', 'Microfone'], ['game', 'Som do jogo'], ['voice', 'Voz']], value: storageGet(TAB_KEY, 'microphone'), label: 'Parte do áudio', onChange: show });
+  content.actions = choice;
+  body.append(...Object.values(parts).map((part) => part.el), ...listening);
+  show(choice.value());
 
   return {
     update() {
@@ -196,8 +202,8 @@ function buildView(body) {
   };
 }
 
-/** Controle deslizante com o valor ao lado. */
-function slider({ label, hint, min, max, step, unit, get, set }) {
+/** Linha com controle deslizante e o valor ao lado. */
+function slider({ label, hint = '', min, max, step, unit, get, set }) {
   const value = h('output', { class: 'audio-value' });
   const input = h('input', { type: 'range', min, max, step, attrs: { 'aria-label': label } });
   const show = () => { value.textContent = `${Number(input.value) > 0 && unit === 'dB' && max > 0 ? '+' : ''}${input.value} ${unit}`; };
@@ -206,10 +212,7 @@ function slider({ label, hint, min, max, step, unit, get, set }) {
     set(Number(input.value));
   });
   return {
-    el: h('label', { class: 'field' },
-      h('span', { class: 'audio-label' }, h('span', { class: 'field-label', text: label }), value),
-      input,
-      hint ? h('span', { class: 'field-hint', text: hint }) : null),
+    el: setRow(label, hint, [input, value]),
     update() {
       if (document.activeElement !== input) input.value = get();
       show();
@@ -245,7 +248,8 @@ function sourceCard(source, change) {
   const settings = () => current.settings[source];
   const status = () => current[source];
   const isMic = source === 'microphone';
-  const enabled = h('input', { type: 'checkbox', onchange: () => change(source, { enabled: enabled.checked, muted: false }, true) });
+  const title = isMic ? 'A IA ouve o que eu falo' : 'A IA ouve as falas do jogo';
+  const enabled = toggle({ label: title, onChange: (on) => change(source, { enabled: on, muted: false }, true) });
   const statusText = h('p', { class: 'audio-status', attrs: { role: 'status' } });
   const bar = meter(settings);
 
@@ -255,7 +259,7 @@ function sourceCard(source, change) {
   });
   const trigger = slider({
     label: 'Disparo', unit: 'dB', min: -80, max: 0, step: 1,
-    hint: 'A linha no medidor. Abaixo dela o som é ignorado; acima, o detector decide se é fala.',
+    hint: 'A linha no medidor. Abaixo dela o som é ignorado',
     get: () => settings().triggerDb,
     set: (v) => {
       change(source, { triggerDb: v });
@@ -263,21 +267,18 @@ function sourceCard(source, change) {
     },
   });
   const silence = slider({
-    label: 'Silêncio que encerra a fala', unit: 'ms', min: 300, max: 2000, step: 100,
+    label: 'Silêncio que encerra a fala', unit: 'ms', min: 300, max: 2000, step: 100, hint: 'Quanto esperar antes de responder',
     get: () => settings().endSilenceMs, set: (v) => change(source, { endSilenceMs: v }),
   });
-  const sensitivity = h('select', { class: 'input', onchange: () => change(source, { sensitivity: sensitivity.value }) },
-    h('option', { value: 'low', text: 'Baixa: só fala clara' }),
-    h('option', { value: 'medium', text: 'Média' }),
-    h('option', { value: 'high', text: 'Alta: pega fala fraca e curta' }));
+  const sensitivity = select({ options: [['low', 'Baixa: só fala clara'], ['medium', 'Média'], ['high', 'Alta: fala fraca e curta']], value: 'medium', label: 'Sensibilidade da fala', onChange: (v) => change(source, { sensitivity: v }) });
 
-  const device = h('select', { class: 'input', onchange: () => change(source, { deviceId: device.value }, true) }, h('option', { value: '', text: 'Padrão do Windows' }));
-  const deviceHint = h('span', { class: 'field-hint' });
-  const echo = h('input', { type: 'checkbox', onchange: () => change(source, { cancelEcho: echo.checked }, true) });
-  const talk = h('input', { type: 'checkbox', onchange: () => change(source, { pushToTalk: talk.checked }, true) });
+  const device = select({ options: [['', 'O padrão do Windows']], value: '', label: 'Microfone', onChange: (v) => change(source, { deviceId: v }, true) });
+  const deviceHint = h('span');
+  const echo = toggle({ label: 'Descontar o som das caixas', onChange: (on) => change(source, { cancelEcho: on }, true) });
+  const talk = toggle({ label: 'Apertar para falar', onChange: (on) => change(source, { pushToTalk: on }, true) });
   const key = h('button', {
     type: 'button',
-    class: 'btn small',
+    class: 'btn',
     onclick: () => {
       key.textContent = 'Aperte uma tecla…';
       const done = (code) => {
@@ -302,33 +303,26 @@ function sourceCard(source, change) {
   });
   const test = h('button', { type: 'button', class: 'btn', onclick: () => call('audio/test', { source: status().testing ? null : source }) });
 
-  const el = h('section', { class: 'audio-card' },
-    h('h3', { text: SOURCES[source].title }),
-    h('label', { class: 'check' }, enabled, h('span', { text: SOURCES[source].enable })),
-    h('p', {
-      class: 'field-hint',
-      text: isMic
-        ? 'Captura sozinho quando você fala, com um jogo conectado e um projeto que use a voz rodando. Prefira fones: com caixa de som, o jogo entra no microfone.'
-        : 'Ouve só o jogo, nunca o resto do computador. Em jogo online isso pode incluir a voz de outras pessoas: avise-as ou deixe desligado. O que for ouvido aqui é só contexto, nunca uma ordem.',
-    }),
-    statusText,
-    bar.el,
-    isMic ? h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Dispositivo' }), device, deviceHint) : null,
-    isMic ? h('div', { class: 'audio-talk' }, h('label', { class: 'check' }, talk, h('span', { text: 'Apertar para falar, com a tecla' })), key) : null,
-    h('details', { class: 'more' }, h('summary', { text: 'Ajuste fino' }),
-      gain.el,
-      trigger.el,
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Sensibilidade da fala' }), sensitivity),
-      silence.el,
-      isMic ? h('label', { class: 'check' }, echo, h('span', { text: 'Descontar do microfone o que sai pela caixa de som (Windows 11)' })) : null),
-    h('div', { class: 'audio-test' }, test));
+  const el = h('section', { class: 'audio-part' },
+    setRow(title, isMic
+      ? 'Com um jogo conectado e um mod que use a voz. Prefira fones: com caixa de som, o jogo entra no microfone'
+      : 'Só o jogo, nunca o resto do computador. Em jogo online pode incluir a voz de outras pessoas: avise-as ou deixe desligado', enabled),
+    h('div', { class: 'audio-live' }, bar.el, statusText, test),
+    isMic ? setRow('Microfone', deviceHint, device) : null,
+    isMic ? setRow('Apertar para falar', 'Só ouve enquanto a tecla estiver apertada', [key, talk]) : null,
+    gain.el,
+    trigger.el,
+    setRow('Sensibilidade da fala', '', sensitivity),
+    silence.el,
+    isMic ? setRow('Descontar o som das caixas', 'Evita que a IA ouça a própria voz. Precisa do Windows 11', echo) : null,
+    h('p', { class: 'muted small', text: 'O som só existe na memória até virar texto: não é gravado e não sai do computador.' }));
 
   return {
     el,
     level(l) { bar.level(l); },
     devices(list) {
       clear(device);
-      device.append(h('option', { value: '', text: 'Padrão do Windows' }), ...list.map((d) => h('option', { value: d.id, text: d.name })));
+      device.append(h('option', { value: '', text: 'O padrão do Windows' }), ...list.map((d) => h('option', { value: d.id, text: d.name })));
       const wanted = settings().deviceId;
       if (wanted && !list.some((d) => d.id === wanted)) device.append(h('option', { value: wanted, text: 'O escolhido (desconectado)' }));
       device.value = wanted;
@@ -364,17 +358,17 @@ function sourceCard(source, change) {
   };
 }
 
-/** "A companheira fala": a voz dela na saída de som. A voz e o modelo são escolhidos no motor-llm. */
+/** A voz do personagem na saída de som. A voz e o modelo são escolhidos no motor-llm. */
 function voiceSection(change) {
   const settings = () => current.settings.companion;
-  const enabled = h('input', { type: 'checkbox', onchange: () => change('companion', { enabled: enabled.checked, muted: false }, true) });
-  const stops = h('input', { type: 'checkbox', onchange: () => change('companion', { stopWhenISpeak: stops.checked }, true) });
-  const soft = h('input', { type: 'checkbox', onchange: () => change('companion', { softInterrupt: soft.checked }, true) });
-  const others = h('input', { type: 'checkbox', onchange: () => change('companion', { othersHear: others.checked }, true) });
-  const directional = h('input', { type: 'checkbox', onchange: () => change('companion', { directional: directional.checked }, true) });
+  const flag = (label, key, extra = {}) => toggle({ label, onChange: (on) => change('companion', { [key]: on, ...extra }, true) });
+  const enabled = flag('Ouvir o personagem em voz alta', 'enabled', { muted: false });
+  const stops = flag('Ela se cala quando eu começo a falar', 'stopWhenISpeak');
+  const soft = flag('"Aham", tosse e risada não a interrompem', 'softInterrupt');
+  const others = flag('Quem joga comigo também ouve', 'othersHear');
+  const directional = flag('A voz vem de onde ela está', 'directional');
   const minimum = slider({
-    label: 'Volume mínimo de longe', unit: '%', min: 0, max: 100, step: 5,
-    hint: 'Quando a voz sai por este computador, ela não fica mais baixa que isto, por mais longe que a companheira esteja.',
+    label: 'Volume mínimo de longe', unit: '%', min: 0, max: 100, step: 5, hint: 'Ela não fica mais baixa que isto, por mais longe que esteja',
     get: () => settings().minimumVolume, set: (v) => change('companion', { minimumVolume: v }),
   });
   const status = h('p', { class: 'audio-status', attrs: { role: 'status' } });
@@ -383,9 +377,9 @@ function voiceSection(change) {
     label: 'Volume da voz', unit: '%', min: 0, max: 100, step: 5,
     get: () => settings().volume, set: (v) => change('companion', { volume: v }),
   });
-  const device = h('select', { class: 'input', onchange: () => change('companion', { deviceId: device.value }, true) }, h('option', { value: '', text: 'Padrão do Windows' }));
-  const deviceHint = h('span', { class: 'field-hint' });
-  const phrase = h('input', { type: 'text', class: 'input', maxLength: 200, value: 'Oi! Vamos por ali, tem uma caverna depois da ponte.', attrs: { 'aria-label': 'Frase do teste' } });
+  const device = select({ options: [['', 'A padrão do Windows']], value: '', label: 'Saída de som', onChange: (v) => change('companion', { deviceId: v }, true) });
+  const deviceHint = h('span', { text: 'Quando a voz não sai pelo jogo' });
+  const phrase = h('input', { type: 'text', class: 'input grow', maxLength: 200, value: 'Oi! Vamos por ali, tem uma caverna depois da ponte.', attrs: { 'aria-label': 'Frase do teste' } });
   let testing = false; // pediu o teste e a voz ainda não saiu
   const test = h('button', {
     type: 'button',
@@ -398,28 +392,23 @@ function voiceSection(change) {
   });
 
   return {
-    el: h('section', { class: 'audio-card audio-voice' },
-      h('h3', { text: 'A companheira fala' }),
-      h('label', { class: 'check' }, enabled, h('span', { text: 'Ouvir a companheira em voz alta' })),
-      h('p', { class: 'field-hint', text: 'O texto continua aparecendo no jogo. Prefira fones: com caixa de som, sem o desconto de eco do Windows 11, a voz dela entra no microfone e ela demora mais a se calar.' }),
-      status,
-      online,
+    el: h('section', { class: 'audio-part audio-voice' },
+      setRow('Ouvir o personagem em voz alta', 'O texto no jogo aparece sempre. Prefira fones', enabled),
+      h('div', { class: 'audio-live' }, h('div', { class: 'row audio-phrase' }, phrase, test), status, online),
       volume.el,
-      h('label', { class: 'check' }, directional, h('span', { text: 'A voz vem de onde ela está' })),
+      setRow('A voz vem de onde ela está', '', directional),
       minimum.el,
-      h('label', { class: 'check' }, others, h('span', { text: 'Quem joga comigo também ouve' })),
-      h('p', { class: 'field-hint', text: 'No Minecraft, quem está perto dela e tem o mod do ModBridge ouve a voz dela pelo jogo; só a voz gerada é enviada, nunca o seu microfone.' }),
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Saída de som (quando não sai pelo jogo)' }), device, deviceHint),
-      h('label', { class: 'check' }, stops, h('span', { text: 'Ela se cala quando eu começo a falar (precisa do microfone ligado)' })),
-      h('label', { class: 'check' }, soft, h('span', { text: '"Aham", tosse e risada não a interrompem (ela só baixa a voz)' })),
-      h('div', { class: 'audio-test row' }, phrase, test)),
+      setRow('Ela se cala quando eu começo a falar', 'Precisa do microfone ligado', stops),
+      setRow('"Aham", tosse e risada não a interrompem', 'Ela só baixa a voz', soft),
+      setRow('Quem joga comigo também ouve', 'No Minecraft, quem está perto dela e tem o mod do ModBridge. Só a voz dela é enviada, nunca o seu microfone', others),
+      setRow('Saída de som', deviceHint, device)),
     outputs(list) {
       clear(device);
-      device.append(h('option', { value: '', text: 'Padrão do Windows' }), ...list.map((d) => h('option', { value: d.id, text: d.name })));
+      device.append(h('option', { value: '', text: 'O padrão do Windows' }), ...list.map((d) => h('option', { value: d.id, text: d.name })));
       const wanted = settings().deviceId;
       if (wanted && !list.some((d) => d.id === wanted)) device.append(h('option', { value: wanted, text: 'A escolhida (desconectada)' }));
       device.value = wanted;
-      deviceHint.textContent = list.length ? '' : 'Nenhuma saída de som conectada.';
+      deviceHint.textContent = list.length ? 'Quando a voz não sai pelo jogo' : 'Nenhuma saída de som conectada';
     },
     outputsFailed(message) { deviceHint.textContent = message; },
     update() {
@@ -451,54 +440,44 @@ function voiceSection(change) {
 }
 
 function modelSection() {
-  const select = h('select', {
-    class: 'input',
-    onchange: () => {
-      current.settings.model = select.value;
-      call('audio/save', current.settings);
-    },
+  const saveSetting = (key, value) => {
+    current.settings[key] = value;
+    call('audio/save', current.settings);
+  };
+  const model = select({ options: [], value: '', label: 'Modelo de fala', onChange: (v) => saveSetting('model', v) });
+  const language = select({
+    options: [['pt', 'Português'], ['en', 'Inglês'], ['es', 'Espanhol'], ['fr', 'Francês'], ['de', 'Alemão'], ['it', 'Italiano'], ['ja', 'Japonês'], ['auto', 'Detectar (mais lento)']],
+    value: 'pt', label: 'Idioma falado', onChange: (v) => saveSetting('language', v),
   });
-  const language = h('select', {
-    class: 'input',
-    onchange: () => {
-      current.settings.language = language.value;
-      call('audio/save', current.settings);
-    },
-  }, [['pt', 'Português'], ['en', 'Inglês'], ['es', 'Espanhol'], ['fr', 'Francês'], ['de', 'Alemão'], ['it', 'Italiano'], ['ja', 'Japonês'], ['auto', 'Detectar (mais lento)']].map(([value, text]) => h('option', { value, text })));
   const words = h('input', {
     type: 'text',
     class: 'input',
     maxLength: 400,
-    placeholder: 'ex.: Nova, Whiterun, poção, baú',
-    onchange: () => {
-      current.settings.vocabulary = words.value;
-      call('audio/save', current.settings);
-    },
+    placeholder: 'Nova, Whiterun, poção, baú',
+    attrs: { 'aria-label': 'Nomes e palavras do jogo' },
+    onchange: () => saveSetting('vocabulary', words.value),
   });
-  const note = h('p', { class: 'audio-model-note', attrs: { role: 'status' } });
-  const download = h('button', { type: 'button', class: 'btn primary small', onclick: () => call('audio/downloadModel', { model: chosen() ? chosen().name : '' }) });
+  const note = h('p', { class: 'muted', attrs: { role: 'status' } });
+  const download = h('button', { type: 'button', class: 'btn primary', onclick: () => call('audio/downloadModel', { model: chosen() ? chosen().name : '' }) });
   const chosen = () => current.models.find((m) => (current.settings.model ? m.name === current.settings.model : m.recommended));
 
-  const el = h('section', { class: 'audio-model' },
-    h('div', { class: 'row' },
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Modelo de fala' }), select),
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Idioma falado' }), language),
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Nomes e palavras do jogo' }), words)),
-    h('div', { class: 'audio-download' }, note, download));
-
   return {
-    el,
+    el: h('div', null,
+      setRow('Modelo de fala', '', model),
+      setRow('Idioma falado', '', language),
+      setRow('Nomes e palavras do jogo', 'Ajuda a acertar nomes próprios', words),
+      note, download),
     update() {
       const signature = JSON.stringify(current.models.map((m) => m.name));
-      if (select.dataset.list !== signature) {
-        select.dataset.list = signature;
-        clear(select);
-        select.append(...current.models.map((m) => h('option', { value: m.name, text: m.recommended ? `${m.name} (recomendado)` : m.name })));
+      if (model.dataset.list !== signature) {
+        model.dataset.list = signature;
+        clear(model);
+        model.append(...current.models.map((m) => h('option', { value: m.name, text: m.recommended ? `${m.name} (recomendado)` : m.name })));
       }
 
       const m = chosen();
-      select.disabled = !current.models.length;
-      select.value = m ? m.name : '';
+      model.disabled = !current.models.length;
+      model.value = m ? m.name : '';
       language.value = current.settings.language;
       if (document.activeElement !== words) words.value = current.settings.vocabulary;
       const needs = !!m && !m.downloaded && !m.downloading;
@@ -527,18 +506,18 @@ function historySection() {
     ].filter(Boolean).join(' · ');
     return h('li', { class: item.heard ? 'heard' : 'discarded' },
       h('span', { class: 'audio-when', text: new Date(item.atMs).toLocaleTimeString('pt-BR') }),
-      h('span', { class: 'audio-where', text: `${SOURCES[item.source].title}${item.testing ? ' (teste)' : ''}` }),
+      h('span', { class: 'audio-where', text: `${SOURCES[item.source]}${item.testing ? ' (teste)' : ''}` }),
       h('span', { class: 'audio-what', text: item.heard ? `"${item.text}"` : `Descartado: ${REASON[item.reason] || item.reason}${item.text ? ` ("${item.text}")` : ''}` }),
       h('span', { class: 'audio-detail', text: detail }));
   };
   const show = () => { empty.hidden = list.childElementCount > 0; };
   return {
-    el: h('section', null,
-      h('div', { class: 'audio-history-head' },
-        h('h3', { text: 'Ouvido e descartado' }),
+    el: h('section', { class: 'sec' },
+      h('div', { class: 'page-head' },
+        h('h2', { text: 'Ouvido e descartado' }),
         h('button', {
           type: 'button',
-          class: 'btn small',
+          class: 'btn',
           text: 'Limpar',
           onclick: async () => {
             await call('audio/clearHistory');

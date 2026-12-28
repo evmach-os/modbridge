@@ -5,7 +5,13 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-const PROTO_FILES: [&str; 5] = ["common.proto", "control.proto", "coop.proto", "vr.proto", "gamelink.proto"];
+const PROTO_FILES: [&str; 5] = [
+    "common.proto",
+    "control.proto",
+    "coop.proto",
+    "vr.proto",
+    "gamelink.proto",
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);

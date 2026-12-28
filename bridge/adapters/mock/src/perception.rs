@@ -70,7 +70,11 @@ impl MockWorld {
             if distance > params.vision_range_m {
                 continue;
             }
-            let angle = if distance < 1e-6 { 0.0 } else { look.angle_deg(&to) };
+            let angle = if distance < 1e-6 {
+                0.0
+            } else {
+                look.angle_deg(&to)
+            };
             if angle > half_fov {
                 continue;
             }

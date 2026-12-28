@@ -38,16 +38,16 @@ use std::time::Duration;
 
 use mb_proto::v1::{
     AudioDevice, Capability, CaptureFrameRequest, CaptureFrameResponse, CaptureScreenshotRequest,
-    InputStatus, ListenConfig, MediaFile, MediaStatus, MediaToolsStatus, SaveReplayRequest, Screenshot, SendGamepadRequest,
-    SendKeysRequest, SendMouseRequest, StartAudioCaptureRequest, StartAudioClipsRequest,
-    StartScreenCaptureRequest, StartVideoClipsRequest,
+    InputStatus, ListenConfig, MediaFile, MediaStatus, MediaToolsStatus, SaveReplayRequest,
+    Screenshot, SendGamepadRequest, SendKeysRequest, SendMouseRequest, StartAudioCaptureRequest,
+    StartAudioClipsRequest, StartScreenCaptureRequest, StartVideoClipsRequest,
 };
 use tokio::sync::broadcast;
 
 pub use error::MediaError;
+pub use events::MediaEvent;
 /// Tipos de evento das ferramentas (`media.screenshot`, `media.audio_clip`...).
 pub use events::kind as media_event_kind;
-pub use events::MediaEvent;
 pub use listen::{Listener, ListeningConfig};
 pub use shm::{AUDIO_MAPPING, FRAMES_MAPPING};
 
@@ -239,7 +239,8 @@ impl Media {
             let reason: String = match decision {
                 None if interactive => match gamepad_setup::ask_install().await {
                     Some(true) => {
-                        if let Err(e) = gamepad_setup::save_decision(home, GamepadDecision::Accepted)
+                        if let Err(e) =
+                            gamepad_setup::save_decision(home, GamepadDecision::Accepted)
                         {
                             tracing::warn!(error = %e, "não foi possível gravar bridge.json");
                         }
@@ -253,7 +254,8 @@ impl Media {
                         }
                     }
                     Some(false) => {
-                        if let Err(e) = gamepad_setup::save_decision(home, GamepadDecision::Declined)
+                        if let Err(e) =
+                            gamepad_setup::save_decision(home, GamepadDecision::Declined)
                         {
                             tracing::warn!(error = %e, "não foi possível gravar bridge.json");
                         }
@@ -649,7 +651,8 @@ impl Media {
         config: &ListenConfig,
         process_id: Option<u32>,
     ) -> Result<Listener, MediaError> {
-        self.listening.listen(&self.config.listening, config, process_id)
+        self.listening
+            .listen(&self.config.listening, config, process_id)
     }
 
     /// `Listening.ListAudioDevices`: os microfones conectados (não abre nenhum).

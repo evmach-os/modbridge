@@ -81,6 +81,13 @@ internal sealed class MemoryStudioService
         var (world, name) = Key(p.World, p.Name);
         return RunAsync<MemoryListDto>(async (access, token) =>
         {
+            // Dá para desfazer: a situação de agora fica guardada antes.
+            if (_projects.Current is { } project)
+            {
+                await (access.Store?.FlushAsync(token) ?? Task.CompletedTask);
+                ProjectStateArchive.Keep(project, "Antes de apagar");
+            }
+
             await MemoryBrowser.ClearAsync(access.Store, world, name, token);
             return await ListCoreAsync(access, token);
         }, ct);

@@ -12,6 +12,7 @@
 
 #![cfg(windows)]
 
+mod begin;
 mod both_eyes;
 mod buffers;
 #[cfg(debug_assertions)]
@@ -25,6 +26,7 @@ mod hud_layer;
 mod menu;
 mod notice;
 mod pairing;
+mod save;
 mod scope;
 mod vr_api;
 mod wish;
@@ -137,7 +139,8 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
             Ok(text) => vr_log.line(text),
             Err(e) => vr_log.line(format!("câmera: {e}")),
         }
-        let hands = if active == Active::Vr {
+        // Na tela grande eles são só um controle: sem a câmera na cabeça, nenhum movimento vale.
+        let hands = if active != Active::Off {
             mb_cyberpunk_hands::turn_on().map(|()| "os controles do headset jogam")
         } else {
             vr_log.line(mb_cyberpunk_hands::summary());
@@ -183,6 +186,9 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
         }
     });
     options.ground = Arc::new(ground);
+    let line = Log::clone(&options.log);
+    options.on_config = Arc::new(move |config| begin::configure(config, &line));
+    options.in_world = Arc::new(begin::in_world);
     options.on_comfort = Arc::new(|c| {
         mb_cyberpunk_hands::act::set_turn_step(c.turn_step);
         mb_cyberpunk_touch::set_finger_ahead(c.finger_ahead);
@@ -290,7 +296,12 @@ fn read_game(log: &FileLog, dir: &Path) -> bool {
         log_path: Some(dir.join("modbridge-cyberpunk.log")),
         address: None,
         vr: Some(Arc::new(vr_api::Source)),
-        actions: Some(actions(log, dir)),
+        actions: Some({
+            let all = actions(log, dir);
+            #[cfg(debug_assertions)]
+            let _ = console::ACTIONS.set(all.clone());
+            all
+        }),
         dump_dir: cfg!(debug_assertions).then(|| dir.to_path_buf()),
     };
     match session::start(options) {
@@ -308,9 +319,9 @@ fn read_game(log: &FileLog, dir: &Path) -> bool {
 
 /// As ações dos scripts; com o `coop.toml` ligado, também o co-op.
 fn actions(log: &FileLog, dir: &Path) -> Arc<dyn session::ActionSource> {
-    use mb_cyberpunk_act::Actions;
+    use mb_cyberpunk_act::{Actions, Scripts};
     use mb_cyberpunk_coop::{COPIES, Coop, Crews, Cyberpunk, FRIENDS, config::Config};
-    let actions = Arc::new(Actions::default());
+    let actions = Arc::new(Scripts::default());
     let (config, wrong) = Config::load(&dir.join("coop.toml"));
     if let Some(why) = wrong {
         log.line(format!("co-op desligado: {why}"));

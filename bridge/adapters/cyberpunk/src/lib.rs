@@ -26,6 +26,8 @@ pub const CAPABILITIES: &[&str] = &[
     "npc.look_at",
     "npc.attack",
     "npc.say",
+    "companion.spawn",
+    "companion.control",
     "player.teleport",
     "player.inventory",
     "player.equip",

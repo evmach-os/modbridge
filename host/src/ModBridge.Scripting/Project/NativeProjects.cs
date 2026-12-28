@@ -208,6 +208,7 @@ public static class NativeProjects
         var skipped = new List<string>();
         CopyTree(native.Directory, project.Directory, native.Directory, copied, skipped);
         project.DetachFromNative(new NativeOrigin(native.Info.Id, native.Info.Version));
+        NativeUpdate.SaveBase(project.Directory, native.Directory);
         return new NativeForkResult(native.Info.Id, native.Info.Version, native.Directory, copied, skipped, stateCopied);
     }
 

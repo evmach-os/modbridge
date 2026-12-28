@@ -48,7 +48,7 @@ export function initExplorer(container) {
   root = container;
   clear(root);
   titleEl = h('span', { class: 'side-title-text', text: 'Explorador' });
-  optionsBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Opções do projeto', html: icons.options, hidden: true, onclick: () => natives.openOptions() });
+  optionsBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Opções do projeto', html: icons.options, hidden: true, onclick: () => commands.openOptions() });
   root.appendChild(h('div', { class: 'side-header' },
     titleEl,
     h('div', { class: 'side-actions' },
@@ -202,8 +202,8 @@ function nativeBanner(p) {
     }),
     h('div', { class: 'native-banner-actions' },
       native.error ? null : h('button', { type: 'button', class: 'btn small', text: 'Tornar seu…', title: 'Copia o código e a memória para o projeto (deixa de atualizar sozinho)', onclick: () => natives.askToOwn() }),
-      h('button', { type: 'button', class: 'btn small', text: 'Opções…', onclick: () => natives.openOptions() }),
-      h('button', { type: 'button', class: 'link-btn small', text: 'Trocar…', title: 'Usar outro nativo', onclick: () => natives.openNatives() }),
+      h('button', { type: 'button', class: 'btn small', text: 'Opções…', onclick: () => commands.openOptions() }),
+      h('button', { type: 'button', class: 'link-btn small', text: 'Trocar…', title: 'Usar outro nativo', onclick: () => commands.openNatives() }),
       h('button', { type: 'button', class: 'link-btn small', text: 'Deixar de usar', onclick: () => natives.unlinkNative() })));
 }
 
@@ -241,8 +241,8 @@ function renderCharacterData(p, files, collapsed) {
   treeEl.appendChild(dataRow({
     icon: icons.memory,
     label: 'Memória',
-    hint: 'painel IA',
-    title: 'O que os personagens lembram (ctx.Memory): fatos, relações e episódios. Abre o painel IA → Memória (ver, apagar, abrir a pasta).',
+    hint: '',
+    title: 'O que os personagens lembram: ver, apagar, exportar e importar',
     onClick: () => commands.showMemory(),
   }));
   treeEl.appendChild(dataRow({
@@ -407,7 +407,7 @@ function fileMenu(event, f) {
       { label: 'Abrir (só leitura)', icon: icons.file, onClick: () => editor.openFile(f.path) },
       '-',
       { label: 'Tornar o projeto seu…', icon: icons.rename, onClick: () => natives.askToOwn() },
-      { label: 'Opções…', icon: icons.options, onClick: () => natives.openOptions() },
+      { label: 'Opções…', icon: icons.options, onClick: () => commands.openOptions() },
       '-',
       { label: 'Revelar no Explorer do Windows', icon: icons.reveal, onClick: () => rpc.request('app/revealInExplorer', { path: f.path }) },
     ]);

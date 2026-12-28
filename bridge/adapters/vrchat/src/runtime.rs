@@ -244,13 +244,16 @@ async fn start_oscquery(
             return Err(format!("porta UDP do OSCQuery: {e}"));
         }
     };
-    let http = match OscQueryHttp::start(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)), name, osc_addr).await {
-        Ok(h) => h,
-        Err(e) => {
-            mdns.shutdown();
-            return Err(format!("servidor HTTP do OSCQuery: {e}"));
-        }
-    };
+    let http =
+        match OscQueryHttp::start(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)), name, osc_addr)
+            .await
+        {
+            Ok(h) => h,
+            Err(e) => {
+                mdns.shutdown();
+                return Err(format!("servidor HTTP do OSCQuery: {e}"));
+            }
+        };
     if let Err(e) = mdns.advertise(name, osc_addr.port(), http.local_addr().port()) {
         mdns.shutdown();
         http.stop().await;
@@ -722,11 +725,16 @@ impl Runtime {
         let caps = crate::capabilities(&self.config, Some(writable.as_slice()));
         let count = writable.len();
         let sent = match self.link.as_mut() {
-            Some(link) => link.send_capabilities(caps, "parâmetros do avatar do VRChat atualizados"),
+            Some(link) => {
+                link.send_capabilities(caps, "parâmetros do avatar do VRChat atualizados")
+            }
             None => false,
         };
         if sent {
-            debug!(writable = count, "VRChat: capacidade entity.parameters atualizada");
+            debug!(
+                writable = count,
+                "VRChat: capacidade entity.parameters atualizada"
+            );
             self.declared_writable = writable;
             self.last_caps_update = Some(now);
         }
@@ -845,7 +853,9 @@ impl Runtime {
             self.avatar.apply_local(&name, value, kind);
         }
         if reply_with_player {
-            let state = self.avatar.player_state(&self.session_id, self.osc_active(now));
+            let state = self
+                .avatar
+                .player_state(&self.session_id, self.osc_active(now));
             if let Some(Payload::Reply(reply)) = result.payload.as_mut() {
                 reply.entity = Some(state);
             }

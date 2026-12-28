@@ -24,6 +24,9 @@ internal sealed class LanguageHost : IDisposable
     /// <summary>Legenda dos semantic tokens (estática).</summary>
     public static LegendDto Legend => new(LanguageService.TokenTypes, LanguageService.TokenModifiers);
 
+    /// <summary>Desligado no modo jogar: abrir um projeto (para mudar as opções dele) não carrega o Roslyn.</summary>
+    public bool Enabled { get; set; } = true;
+
     public bool HasProject => _root is not null;
 
     /// <summary>Autocomplete/ajuda de assinatura. Desligado: o serviço não cria nem aquece nada disso.</summary>
@@ -60,7 +63,7 @@ internal sealed class LanguageHost : IDisposable
     // ------------------------------------------------------------------ projeto
 
     /// <summary>Carrega todos os .cs do projeto (fora da thread da UI).</summary>
-    public Task OpenProjectAsync(string root, CancellationToken ct) => Task.Run(
+    public Task OpenProjectAsync(string root, CancellationToken ct) => !Enabled ? Task.CompletedTask : Task.Run(
         () =>
         {
             var service = Service;

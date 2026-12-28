@@ -59,6 +59,9 @@ internal sealed class AiService : IAsyncDisposable
     /// <summary>Linha de log (categoria <c>ia</c>): nível, categoria, mensagem.</summary>
     public event Action<ScriptLogLevel, string, string>? LogWritten;
 
+    /// <summary>Janela fechada: consulta o motor bem menos; ao voltar, atualiza na hora.</summary>
+    public void SetQuiet(bool quiet) => _monitor.Quiet = quiet;
+
     /// <summary>Último status do monitor.</summary>
     public AiStatus Status => _monitor.Current;
 

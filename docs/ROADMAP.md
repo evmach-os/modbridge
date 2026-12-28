@@ -179,6 +179,7 @@ Baldur's Gate 3 (`games/bg3`, `bridge/adapters/bg3`):
 - [x] Ler player e NPCs
 - [x] Chamar as funções do jogo
 - [x] Spawn de NPC
+- [x] Parceiro: segue, luta, sai de cena na história e volta
 - [ ] Animações
 - [x] Preencher a tabela de capacidades e o teste de fumaça
 

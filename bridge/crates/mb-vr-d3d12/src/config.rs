@@ -13,6 +13,7 @@ pub struct VrConfig {
     /// Como o jogo começa. Depois, os atalhos mandam até o arquivo mudar.
     pub enabled: bool,
     pub mode: Mode,
+    pub start: StartConfig,
     pub keys: KeysConfig,
     pub screen: ScreenConfig,
     pub image: ImageConfig,
@@ -20,6 +21,27 @@ pub struct VrConfig {
     pub comfort: ComfortConfig,
     /// Quantos quadros gerar para cada tantos do jogo, com a geração ligada no menu dele.
     pub frames: Choice,
+}
+
+/// O que acontece ao abrir o jogo com o VR ligado no arquivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartConfig {
+    /// Abrir o último save sozinho, se o jogo souber. A pessoa tem uns segundos para escolher outro.
+    pub continue_last: bool,
+    /// O headset só liga dentro da partida; até lá, o menu fica no monitor.
+    pub only_world: bool,
+    /// Mudar o número liga o VR de novo, com o jogo aberto.
+    pub enter: i64,
+}
+
+impl Default for StartConfig {
+    fn default() -> Self {
+        Self {
+            continue_last: true,
+            only_world: false,
+            enter: 0,
+        }
+    }
 }
 
 /// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
@@ -229,30 +251,34 @@ pub fn has_main_eye(text: &str) -> bool {
 
 /// O mesmo texto com `stereo.main_eye` trocado. O resto do arquivo, com os comentários, fica como está.
 pub fn with_main_eye(text: &str, eye: Eye) -> String {
-    let line = format!(
-        "main_eye = \"{}\"",
-        match eye {
-            Eye::Left => "left",
-            Eye::Right => "right",
-        }
-    );
+    let value = match eye {
+        Eye::Left => "\"left\"",
+        Eye::Right => "\"right\"",
+    };
+    with_value(text, "stereo", "main_eye", value)
+}
+
+/// O mesmo texto com uma chave trocada. `value` já no formato do TOML. O resto do arquivo fica como está.
+pub fn with_value(text: &str, section: &str, name: &str, value: &str) -> String {
+    let line = format!("{name} = {value}");
+    let title = format!("[{section}]");
     let mut lines: Vec<&str> = text.lines().collect();
     let header = |l: &str| l.trim_start().starts_with('[');
     let section = lines
         .iter()
-        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == "[stereo]"));
+        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == title));
     match section {
         Some(at) => {
             let end = (at + 1..lines.len())
                 .find(|i| header(lines[*i]))
                 .unwrap_or(lines.len());
-            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == "main_eye");
+            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == name);
             match (at + 1..end).find(|i| key(lines[*i])) {
                 Some(i) => lines[i] = &line,
                 None => lines.insert(at + 1, &line),
             }
         }
-        None => lines.extend(["[stereo]", &line]),
+        None => lines.extend([title.as_str(), &line]),
     }
     lines.join("\n") + "\n"
 }
@@ -336,6 +362,7 @@ impl VrConfig {
         let k = KeysConfig::default();
         let (s, i) = (ScreenConfig::default(), ImageConfig::default());
         let (stereo, comfort) = (StereoConfig::default(), ComfortConfig::default());
+        let start = StartConfig::default();
         let side = |v: &Value| match v.as_str()? {
             "left" => Some(Eye::Left),
             "right" => Some(Eye::Right),
@@ -350,6 +377,21 @@ impl VrConfig {
                     _ => None,
                 })
                 .unwrap_or_default(),
+            start: StartConfig {
+                continue_last: r
+                    .get(("start", "continue_last"), Value::as_bool)
+                    .unwrap_or(start.continue_last),
+                only_world: r
+                    .get(("start", "menu"), |v| match v.as_str()? {
+                        "headset" => Some(false),
+                        "monitor" => Some(true),
+                        _ => None,
+                    })
+                    .unwrap_or(start.only_world),
+                enter: r
+                    .get(("start", "enter"), Value::as_integer)
+                    .unwrap_or(start.enter),
+            },
             keys: KeysConfig {
                 hold: r.get(("keys", "hold"), key).unwrap_or(k.hold),
                 screen: r.get(("keys", "screen"), key).unwrap_or(k.screen),
@@ -522,6 +564,36 @@ mod tests {
             assert_eq!(novo, depois);
             assert_eq!(VrConfig::parse(&novo).unwrap().0.stereo.main_eye, Eye::Left);
         }
+    }
+
+    #[test]
+    fn o_comeco_e_lido_e_uma_chave_muda_sem_mexer_no_resto() {
+        let texto =
+            "enabled = true\n[start]\ncontinue_last = false\nmenu = \"monitor\"\nenter = 3\n";
+        let (c, avisos) = VrConfig::parse(texto).unwrap();
+        assert!(avisos.is_empty(), "{avisos:?}");
+        let certo = StartConfig {
+            continue_last: false,
+            only_world: true,
+            enter: 3,
+        };
+        assert_eq!(c.start, certo);
+        assert_eq!(VrConfig::parse("").unwrap().0.start, StartConfig::default());
+        assert_eq!(
+            VrConfig::parse("[start]\nmenu = \"tv\"\n").unwrap().1.len(),
+            1
+        );
+
+        let antes = "enabled = true # meu\n[comfort] # corpo\nvignette = 0.5\n[keys]\nvr = \"V\"\n";
+        let novo = with_value(antes, "comfort", "turn_step", "30");
+        assert_eq!(
+            novo,
+            "enabled = true # meu\n[comfort] # corpo\nturn_step = 30\nvignette = 0.5\n[keys]\nvr = \"V\"\n"
+        );
+        assert_eq!(
+            with_value(&novo, "comfort", "turn_step", "45"),
+            novo.replace("30", "45")
+        );
     }
 
     #[test]

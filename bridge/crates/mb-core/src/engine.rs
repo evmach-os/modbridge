@@ -12,9 +12,8 @@ use mb_proto::v1::command::Op;
 use mb_proto::v1::shim_message::Msg as ShimMsg;
 use mb_proto::v1::{
     BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandResult, CoopPoseFrame,
-    EntityState, Event,
-    Hello, HelloAck, LinkPing, LinkPong, ProtocolVersion, ResultCode, ResyncRequest, SessionInfo,
-    ShimMessage, Side, TickSnapshot, Value, WorldState, event,
+    EntityState, Event, Hello, HelloAck, LinkPing, LinkPong, ProtocolVersion, ResultCode,
+    ResyncRequest, SessionInfo, ShimMessage, Side, TickSnapshot, Value, WorldState, event,
 };
 use mb_proto::{
     BRIDGE_VERSION, PROTOCOL_MAJOR, PROTOCOL_MINOR, bridge_message, data, protocol_version,
@@ -1463,11 +1462,16 @@ mod tests {
         assert_eq!(command_timeout_for(&blocks, base), base + GET_BLOCKS_EXTRA);
         // Protocolo 1.9 (complemento): get_objects ganha a folga da busca.
         let objects = Op::GetObjects(mb_proto::v1::GetObjectsRequest::default());
-        assert_eq!(command_timeout_for(&objects, base), base + GET_OBJECTS_EXTRA);
+        assert_eq!(
+            command_timeout_for(&objects, base),
+            base + GET_OBJECTS_EXTRA
+        );
         let spawn = Op::SpawnEntity(mb_proto::v1::SpawnEntityRequest::default());
         assert_eq!(command_timeout_for(&spawn, base), base + SPAWN_EXTRA);
         let puppet = Op::Coop(mb_proto::v1::CoopRequest {
-            action: Some(mb_proto::v1::coop_request::Action::PuppetSpawn(Default::default())),
+            action: Some(mb_proto::v1::coop_request::Action::PuppetSpawn(
+                Default::default(),
+            )),
             ..Default::default()
         });
         assert_eq!(command_timeout_for(&puppet, base), base + SPAWN_EXTRA);
@@ -2005,32 +2009,62 @@ mod tests {
         use mb_proto::v1::{VrFrame, VrStatus};
         let core = core_with(100, AdapterRegistry::new());
         let (t, _r) = ChannelTransport::new("sem-vr");
-        let flat = core.open_link(&hello("g", "a", Side::Both, &["player.query"]), t).expect("link");
+        let flat = core
+            .open_link(&hello("g", "a", Side::Both, &["player.query"]), t)
+            .expect("link");
         for err in [
             core.vr_status("g-1").err(),
             core.vr_frame("g-1").err(),
             core.watch_vr("g-1").err(),
             core.check_vr_haptics("g-1").err(),
         ] {
-            assert!(matches!(&err, Some(CoreError::Unsupported(m)) if m.contains("vr.")), "{err:?}");
+            assert!(
+                matches!(&err, Some(CoreError::Unsupported(m)) if m.contains("vr.")),
+                "{err:?}"
+            );
         }
         core.close_link(flat.link_id, "fim");
 
         let (t, _r) = ChannelTransport::new("vr");
         let caps = ["vr.status", "vr.pose", "vr.haptics"];
-        let link = core.open_link(&hello("g", "b", Side::Both, &caps), t).expect("link");
-        assert!(!core.vr_status("").expect("status").failure.is_empty(), "ainda sem quadro");
+        let link = core
+            .open_link(&hello("g", "b", Side::Both, &caps), t)
+            .expect("link");
+        assert!(
+            !core.vr_status("").expect("status").failure.is_empty(),
+            "ainda sem quadro"
+        );
         let mut watch = core.watch_vr("").expect("acompanha");
         let send = |active: bool, failure: &str| {
-            let status = VrStatus { active, failure: failure.into(), ..Default::default() };
-            let frame = VrFrame { captured_us: 5, status: Some(status), ..Default::default() };
-            core.dispatch(link.link_id, mb_proto::shim_message(ShimMsg::VrFrame(frame)));
+            let status = VrStatus {
+                active,
+                failure: failure.into(),
+                ..Default::default()
+            };
+            let frame = VrFrame {
+                captured_us: 5,
+                status: Some(status),
+                ..Default::default()
+            };
+            core.dispatch(
+                link.link_id,
+                mb_proto::shim_message(ShimMsg::VrFrame(frame)),
+            );
         };
         send(false, "headset desligado");
-        assert_eq!(core.vr_status("").expect("status").failure, "headset desligado");
+        assert_eq!(
+            core.vr_status("").expect("status").failure,
+            "headset desligado"
+        );
         let err = core.vr_frame("").expect_err("desligado");
-        assert!(matches!(&err, CoreError::Unavailable(m) if m.contains("headset desligado")), "{err:?}");
-        assert!(matches!(core.check_vr_haptics(""), Err(CoreError::Unavailable(_))));
+        assert!(
+            matches!(&err, CoreError::Unavailable(m) if m.contains("headset desligado")),
+            "{err:?}"
+        );
+        assert!(matches!(
+            core.check_vr_haptics(""),
+            Err(CoreError::Unavailable(_))
+        ));
 
         send(true, "");
         assert_eq!(core.vr_frame("").expect("quadro").captured_us, 5);
@@ -2043,9 +2077,11 @@ mod tests {
         assert!(core.vr_frame("").is_err());
 
         core.close_link(link.link_id, "fim");
-        tokio::time::timeout(Duration::from_secs(1), async { while watch.changed().await.is_ok() {} })
-            .await
-            .expect("a sessão fechou: quem acompanha fica sabendo");
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while watch.changed().await.is_ok() {}
+        })
+        .await
+        .expect("a sessão fechou: quem acompanha fica sabendo");
     }
 
     #[test]
@@ -2061,7 +2097,10 @@ mod tests {
         assert!(opened.ack.accepted);
         assert_eq!(
             opened.ack.protocol_version,
-            Some(ProtocolVersion { major: 1, minor: 14 })
+            Some(ProtocolVersion {
+                major: 1,
+                minor: 14
+            })
         );
         // A sessão guarda a versão que o shim falou.
         assert_eq!(

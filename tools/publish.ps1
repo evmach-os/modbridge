@@ -270,7 +270,7 @@ Invoke-Step 'Bridge (cargo build --release)' {
         try {
             Invoke-Native 'cargo build --release -p modbridge-bridge-app -p mb-script' { & cargo build --release -p modbridge-bridge-app -p mb-script }
             # À parte: sem as DLLs do Cyberpunk, o resto do pacote sai igual.
-            try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll } }
+            try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive } }
             catch {
                 Write-Warning "DLLs do Cyberpunk: $_"
                 $script:CyberpunkFailed = $true
@@ -367,6 +367,18 @@ Invoke-Step 'Montagem (bridge + mods)' {
         $bundleCyberpunk = Join-Path $BundleDir 'mods\cyberpunk\bin\x64'
         New-Item -ItemType Directory -Force -Path $bundleCyberpunk | Out-Null
         foreach ($name in $cyberpunk.Keys) { Copy-Item -LiteralPath $cyberpunk[$name] -Destination (Join-Path $bundleCyberpunk $name) -Force }
+
+        # Íris e Kael: a ferramenta e os modelos. O pacote do jogo é montado no computador de quem joga.
+        $people = Join-Path $RepoRoot 'games\cyberpunk\dist\pessoas'
+        $archiveTool = Join-Path $BridgeRelease 'mb-archive.exe'
+        if ((Test-Path -LiteralPath $archiveTool) -and (Test-Path -Path (Join-Path $people '*.glb'))) {
+            $bundlePeople = Join-Path $BundleDir 'mods\cyberpunk\pessoas'
+            New-Item -ItemType Directory -Force -Path $bundlePeople | Out-Null
+            Copy-Item -Path (Join-Path $people '*.glb'), $archiveTool -Destination $bundlePeople -Force
+        }
+        else {
+            Write-Warning 'O pacote sai sem Íris e Kael (modelos em games\cyberpunk\dist\pessoas; ver tools\mb-avatar\cyberpunk).'
+        }
     }
     else {
         Write-Warning 'O pacote sai sem as DLLs do Cyberpunk (cargo build --release -p mb-proxy -p mb-cyberpunk-dll).'

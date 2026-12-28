@@ -36,7 +36,9 @@ pub mod normalize;
 pub mod pending;
 pub mod state;
 
-pub use crate::adapter::{AdapterFactory, AdapterRegistry, GameAdapter, GenericAdapter, RouteTarget};
+pub use crate::adapter::{
+    AdapterFactory, AdapterRegistry, GameAdapter, GenericAdapter, RouteTarget,
+};
 pub use crate::engine::{
     Core, CoreConfig, Dispatch, HEARTBEAT_NONCE_BIT, LinkOpened, VrReceiver, VrRulesHold, VrSeen,
 };

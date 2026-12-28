@@ -58,6 +58,9 @@ public sealed record CyberpunkDetection(
 {
     /// <summary>Steam na versão que as DLLs conhecem?</summary>
     public bool GameSupported => GameDirectory is not null && Store is null && GameVersion is not null;
+
+    /// <summary>Personagens do ModBridge que estão no jogo (<c>iris</c>, <c>kael</c>).</summary>
+    public IReadOnlyList<string> People { get; init; } = [];
 }
 
 /// <summary>Dependências trocáveis do <see cref="CyberpunkInstaller"/> (testes com pastas falsas).</summary>
@@ -89,6 +92,9 @@ public sealed class CyberpunkInstallerOptions
 
     /// <summary>Põe a cópia temporária no lugar (testes: queda no meio).</summary>
     public Action<string, string>? FileMover { get; init; }
+
+    /// <summary>Monta o pacote de um personagem (nulo = o <c>mb-archive</c> do pacote).</summary>
+    internal CyberpunkPeople.Builder? PeopleBuilder { get; init; }
 }
 
 /// <summary>
@@ -107,6 +113,9 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
     /// <summary>Endereço que abre o jogo pela Steam.</summary>
     public const string SteamLaunchUrl = "steam://rungameid/" + SteamAppId;
+
+    /// <summary>Argumentos do próprio jogo: sem a janela da CD Projekt RED e sem a tela "aperte um botão".</summary>
+    public const string SkipLauncher = "--launcher-skip -skipStartScreen";
 
     /// <summary>Executável, em <c>bin\x64</c>.</summary>
     public const string GameExecutable = "Cyberpunk2077.exe";
@@ -201,6 +210,11 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         var manifest = CyberpunkManifest.Load(bin);
         var bundled = payload is null ? [] : Plan(payload).ToDictionary(p => p.Name, p => SkyrimFileOps.Sha256(p.Source), StringComparer.OrdinalIgnoreCase);
         var (state, foreign) = Examine(bin, manifest, bundled);
+        if (state == CyberpunkFilesState.Complete && payload is not null && CyberpunkPeople.Stale(payload, game, fileVersion))
+        {
+            state = CyberpunkFilesState.Outdated;
+        }
+
         var started = GameStartedAt(game);
         var last = state == CyberpunkFilesState.None ? null : CyberpunkLogs.LastStart(ProxyLogFiles(game), GameLogFile);
         if (last is not null && manifest is not null && last.At.ToUniversalTime() < manifest.InstalledAt)
@@ -228,7 +242,10 @@ public sealed class CyberpunkInstaller : IGameModInstaller
             started is not null,
             last,
             notLoaded,
-            payload);
+            payload)
+        {
+            People = CyberpunkPeople.Ready(game),
+        };
     }
 
     private static (CyberpunkFilesState State, List<string> Foreign) Examine(
@@ -503,13 +520,15 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         next.InstalledAt = DateTime.UtcNow;
         next.Save(bin);
         File.Delete(Path.Combine(bin, CyberpunkManifest.DevFileName));
+        var people = CyberpunkPeople.Install(payload, game, d.GameFileVersion, _options.PeopleBuilder);
         var verb = d.Files switch
         {
             CyberpunkFilesState.None => "instalado",
             CyberpunkFilesState.Incomplete => "consertado",
             _ => "atualizado",
         };
-        return new InstallResult(true, $"ModBridge {verb} no Cyberpunk, em modo {(d.VrEnabled == true ? "VR" : "monitor")}.", Path.Combine(bin, PayloadDll));
+        return new InstallResult(true, $"ModBridge {verb} no Cyberpunk, em modo {(d.VrEnabled == true ? "VR" : "monitor")}."
+            + (people is null ? string.Empty : " " + people), Path.Combine(bin, PayloadDll));
     }
 
     private InstallResult Uninstall(string game)
@@ -535,6 +554,8 @@ public sealed class CyberpunkInstaller : IGameModInstaller
                 kept.Add(file.Name);
             }
         }
+
+        CyberpunkPeople.Remove(game);
 
         // Por último: se algo acima falhar, o manifesto continua dizendo o que falta tirar.
         File.Delete(Path.Combine(bin, CyberpunkManifest.FileName + CyberpunkManifest.TempSuffix));
@@ -585,6 +606,40 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
     // ------------------------------------------------------------------ modo, pasta e abrir
 
+    /// <summary>Como o VR começa.</summary>
+    public CyberpunkVrStart VrStart => CyberpunkVrConfig.GetStart(VrConfigFile);
+
+    /// <summary>Muda como o VR começa. Vale na próxima abertura; mudar <see cref="CyberpunkVrStart.Enter"/> vale na hora.</summary>
+    public Task<InstallResult> SetVrStartAsync(Func<CyberpunkVrStart, CyberpunkVrStart> change, CancellationToken ct = default) => Task.Run(() =>
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (_writing)
+        {
+            try
+            {
+                CyberpunkVrConfig.SetStart(VrConfigFile, change(VrStart));
+                return new InstallResult(true, "Escolha guardada.", VrConfigFile);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+            {
+                return Fail($"Não foi possível gravar {VrConfigFile}: {ex.Message}");
+            }
+        }
+    }, ct);
+
+    /// <summary>Com o jogo aberto, liga o VR de novo depois de alguém sair dele.</summary>
+    public async Task<InstallResult> EnterVrAsync(CancellationToken ct = default)
+    {
+        if (FindGame(null).Game is not { } game || GameStartedAt(game) is null)
+        {
+            return Fail("O Cyberpunk não está aberto.");
+        }
+
+        var on = CyberpunkVrConfig.Get(VrConfigFile) == true ? new InstallResult(true, string.Empty, null) : await SetVrAsync(true, ct).ConfigureAwait(false);
+        var result = on.Success ? await SetVrStartAsync(s => s with { Enter = s.Enter + 1 }, ct).ConfigureAwait(false) : on;
+        return result.Success ? new InstallResult(true, "Ligando o VR no jogo aberto. Ponha o headset.", VrConfigFile) : result;
+    }
+
     /// <summary>Escolhe VR ou monitor. Vale na próxima abertura do jogo, sem reinstalar.</summary>
     public Task<InstallResult> SetVrAsync(bool enabled, CancellationToken ct = default) => Task.Run(() =>
     {
@@ -627,9 +682,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
         var exe = Path.Combine(game, Bin, GameExecutable);
         var steam = game.Contains(@"\steamapps\common\", StringComparison.OrdinalIgnoreCase);
-        var start = steam
-            ? new ProcessStartInfo(SteamLaunchUrl) { UseShellExecute = true }
-            : new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! };
+        var start = Start(game, exe, steam);
         try
         {
             (_options.ProcessStarter ?? (psi => Process.Start(psi)?.Dispose()))(start);
@@ -638,6 +691,36 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             return Fail($"Não foi possível abrir o jogo: {ex.Message}" + (steam ? " A Steam está instalada?" : string.Empty));
+        }
+    }
+
+    /// <summary>
+    /// Em VR, sem a janela da CD Projekt RED: com o headset na cabeça ninguém a vê. Continua pela Steam, que sincroniza os saves. No
+    /// monitor, ou com mods do próprio jogo (é essa janela que os liga), abre como sempre.
+    /// </summary>
+    private ProcessStartInfo Start(string game, string exe, bool steam)
+    {
+        var direct = CyberpunkVrConfig.Get(VrConfigFile) == true && !HasOwnMods(game);
+        if (!steam)
+        {
+            return new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)!, Arguments = direct ? SkipLauncher : string.Empty };
+        }
+
+        var program = (_options.SteamDirectoryLocator is { } locate ? locate() : VRChatInstaller.FindSteamDirectory()) is { } dir ? Path.Combine(dir, "steam.exe") : null;
+        return direct && File.Exists(program)
+            ? new ProcessStartInfo(program!) { UseShellExecute = true, Arguments = $"-applaunch {SteamAppId} {SkipLauncher}" }
+            : new ProcessStartInfo(SteamLaunchUrl) { UseShellExecute = true };
+    }
+
+    private static bool HasOwnMods(string game)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(Path.Combine(game, "mods"), "info.json", SearchOption.AllDirectories).Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

@@ -690,6 +690,11 @@ public static class PartnerAutonomy
             }) { Rest = PartnerEyes.AloneEvery });
         }
 
+        if (PartnerGame.IsCyberpunk)
+        {
+            AddCyberpunk(goals);
+        }
+
         if (PartnerGame.IsSkyrim && PartnerChronicle.Here.Name is { Length: > 0 } place)
         {
             goals.Add(new("comentar", $"Comentar sobre {place}", "o lugar rende conversa", 2.2, async (c, id, ct) =>
@@ -711,6 +716,27 @@ public static class PartnerAutonomy
             }) { Rest = TimeSpan.FromMinutes(9) });
         }
     }
+
+    // Cyberpunk: puxa assunto de vez em quando.
+    private static void AddCyberpunk(List<PartnerGoal> goals) =>
+        goals.Add(new("conversar", "Puxar assunto", "faz um tempo que a gente não conversa", 2.2, async (c, id, ct) =>
+        {
+            try
+            {
+                var said = await c.Ai(PartnerVoice.Profile(c))
+                    .Prompt($"{PartnerVoice.Now(c)}\nPuxe assunto com uma frase curta sobre a rua, a cidade ou algo que vocês já viveram juntos. Se não houver nada que valha a pena, responda \"-\".")
+                    .AppendSystem(CyberpunkMind.SystemPrompt(c))
+                    .WithMemory(PartnerMemory.World(c), about: Partner.OwnerName)
+                    .Tag("conversar")
+                    .AskAsync(ct);
+                return await SpeakAsync(c, id, said, ct);
+            }
+            catch (ModBridge.Ai.AiException ex)
+            {
+                c.Log.Debug($"conversar: {ex.Message}");
+                return true;
+            }
+        }) { Rest = TimeSpan.FromMinutes(9) });
 
     private static async Task<bool> SpeakAsync(ScriptContext ctx, string id, string? text, CancellationToken ct)
     {

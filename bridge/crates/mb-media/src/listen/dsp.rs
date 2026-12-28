@@ -156,13 +156,23 @@ mod tests {
 
     #[test]
     fn resamples_common_rates_and_rejects_aliasing() {
-        for (rate, channels) in [(48_000, 2), (44_100, 2), (16_000, 1), (8_000, 1), (96_000, 8)] {
+        for (rate, channels) in [
+            (48_000, 2),
+            (44_100, 2),
+            (16_000, 1),
+            (8_000, 1),
+            (96_000, 8),
+        ] {
             let mut r = ToMono16k::new(rate, channels);
             let mut out = Vec::new();
             for block in tone(rate, 440.0, channels as usize).chunks(480 * channels as usize) {
                 r.push(block, &mut out);
             }
-            assert!((out.len() as i64 - 16_000).abs() < 80, "{rate}: {}", out.len());
+            assert!(
+                (out.len() as i64 - 16_000).abs() < 80,
+                "{rate}: {}",
+                out.len()
+            );
             // tom de meia escala: RMS −9 dBFS
             assert!((rms_db(&out[500..15_000]) + 9.03).abs() < 0.3, "{rate}");
         }
@@ -179,7 +189,9 @@ mod tests {
         let mut x: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
         assert!(g.apply(&mut x));
         assert!(x.iter().all(|v| v.abs() <= CEILING + 1e-4));
-        let mut quiet: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.01).collect();
+        let mut quiet: Vec<f32> = (0..16_000)
+            .map(|i| (i as f32 * 0.05).sin() * 0.01)
+            .collect();
         let mut g = Gain::new(6.0);
         assert!(!g.apply(&mut quiet));
         assert!((rms_db(&quiet) + 37.0).abs() < 0.3);

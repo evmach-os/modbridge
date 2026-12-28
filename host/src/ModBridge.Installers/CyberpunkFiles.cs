@@ -151,6 +151,8 @@ internal sealed class CyberpunkManifest
 /// </summary>
 internal static partial class CyberpunkVrConfig
 {
+    private const string StartSection = "start";
+
     private const string NewFile = "# VR do ModBridge no Cyberpunk 2077: true = VR, false = monitor. O Studio muda esta linha.\r\n";
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -175,6 +177,82 @@ internal static partial class CyberpunkVrConfig
         }
     }
 
+    /// <summary>O que acontece ao abrir o jogo em VR (<c>[start]</c>). Sem arquivo ou sem a chave, o padrão da DLL.</summary>
+    public static CyberpunkVrStart GetStart(string file)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            string? Value(string key) => Find(lines, key) is var (_, at) && at >= 0 ? StartLine().Match(lines[at]).Groups["value"].Value : null;
+            return new CyberpunkVrStart(Value("continue_last") != "false", Value("menu") is "\"monitor\"" or "'monitor'",
+                long.TryParse(Value("enter"), System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return new CyberpunkVrStart(true, false, 0);
+        }
+    }
+
+    /// <summary>Grava <c>[start]</c>, sem mexer no resto do arquivo.</summary>
+    public static void SetStart(string file, CyberpunkVrStart start)
+    {
+        var text = File.Exists(file) ? s_utf8.GetString(File.ReadAllBytes(file)) : NewFile + "enabled = false\r\n";
+        var end = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = Split(text);
+        Put("continue_last", start.ContinueLast ? "true" : "false");
+        Put("menu", start.MenuOnMonitor ? "\"monitor\"" : "\"headset\"");
+        Put("enter", start.Enter.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Write(file, string.Concat(lines));
+
+        void Put(string key, string value)
+        {
+            var (section, at) = Find(lines, key);
+            if (at >= 0)
+            {
+                var m = StartLine().Match(lines[at]);
+                lines[at] = m.Groups["key"].Value + value + m.Groups["rest"].Value;
+                return;
+            }
+
+            if (section < 0)
+            {
+                if (lines.Count > 0 && !lines[^1].EndsWith('\n'))
+                {
+                    lines[^1] += end;
+                }
+
+                lines.Add($"[{StartSection}]{end}");
+                section = lines.Count - 1;
+            }
+            else if (!lines[section].EndsWith('\n'))
+            {
+                lines[section] += end;
+            }
+
+            lines.Insert(section + 1, $"{key} = {value}{end}");
+        }
+    }
+
+    /// <summary>A linha de <c>[start]</c> e a da chave nela, ou -1.</summary>
+    private static (int Section, int At) Find(List<string> lines, string key)
+    {
+        var section = lines.FindIndex(l => SectionLine().IsMatch(l) && l.Split('#')[0].Trim() == $"[{StartSection}]");
+        if (section < 0)
+        {
+            return (-1, -1);
+        }
+
+        for (var i = section + 1; i < lines.Count && !SectionLine().IsMatch(lines[i]); i++)
+        {
+            if (StartLine().Match(lines[i]) is { Success: true } m && m.Groups["name"].Value == key)
+            {
+                return (section, i);
+            }
+        }
+
+        return (section, -1);
+    }
+
     /// <summary>Grava a escolha (arquivo temporário e troca).</summary>
     public static void Set(string file, bool enabled)
     {
@@ -194,9 +272,14 @@ internal static partial class CyberpunkVrConfig
             lines.Insert(0, $"enabled = {value}" + (text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"));
         }
 
+        Write(file, mark + string.Concat(lines));
+    }
+
+    private static void Write(string file, string text)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var temp = file + CyberpunkManifest.TempSuffix;
-        File.WriteAllBytes(temp, s_utf8.GetBytes(mark + string.Concat(lines)));
+        File.WriteAllBytes(temp, s_utf8.GetBytes(text));
         File.Move(temp, file, overwrite: true);
     }
 
@@ -242,12 +325,21 @@ internal static partial class CyberpunkVrConfig
     [GeneratedRegex(@"^(?<key>[ \t]*(?:enabled|""enabled""|'enabled')[ \t]*=[ \t]*)(?<value>[^\s#]*)(?<rest>[\s\S]*)$")]
     private static partial Regex EnabledLine();
 
+    [GeneratedRegex(@"^(?<key>[ \t]*(?<name>[a-z_]+)[ \t]*=[ \t]*)(?<value>""[^""\r\n]*""|'[^'\r\n]*'|[^\s#]*)(?<rest>[\s\S]*)$")]
+    private static partial Regex StartLine();
+
     [GeneratedRegex(@"^\s*\[\[?[^\[\]]+\]\]?\s*(#.*)?$")]
     private static partial Regex SectionLine();
 
     [GeneratedRegex("\"\"\"|'''")]
     private static partial Regex MultilineQuote();
 }
+
+/// <summary>Como o VR começa: <c>[start]</c> do <c>vr.toml</c>.</summary>
+/// <param name="ContinueLast">O último save abre sozinho, com 5 segundos para escolher outro.</param>
+/// <param name="MenuOnMonitor">O headset só liga dentro da partida.</param>
+/// <param name="Enter">Mudar o número liga o VR de novo com o jogo aberto.</param>
+public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, long Enter);
 
 /// <summary>A última vez que o jogo abriu com o ModBridge, pelos logs das DLLs.</summary>
 /// <param name="At">Quando a proxy foi carregada.</param>
@@ -525,11 +617,20 @@ internal static class CyberpunkConflicts
 /// <param name="Name">Nome para mostrar.</param>
 /// <param name="Manifest">Arquivo <c>.json</c> dele.</param>
 /// <param name="Exists">O arquivo existe (falso = o programa foi desinstalado).</param>
-public sealed record OpenXrRuntimeInfo(string Name, string Manifest, bool Exists);
+public sealed record OpenXrRuntimeInfo(string Name, string Manifest, bool Exists)
+{
+    /// <summary>Dá para perguntar pelo headset sem que nada apareça na tela.</summary>
+    public bool Asks => Name == OpenXrRuntimes.VirtualDesktop;
+}
 
 /// <summary>Lê o runtime OpenXR ativo, na ordem do loader da Khronos. Não muda nada.</summary>
-internal static class OpenXrRuntimes
+public static class OpenXrRuntimes
 {
+    internal const string VirtualDesktop = "Virtual Desktop";
+
+    /// <summary>O runtime ativo agora, ou nulo.</summary>
+    public static OpenXrRuntimeInfo? Active() => Describe(ActiveManifest());
+
     /// <summary>Caminho do <c>.json</c>: <c>XR_RUNTIME_JSON</c>, senão <c>HKLM\SOFTWARE\Khronos\OpenXR\1\ActiveRuntime</c>.</summary>
     public static string? ActiveManifest()
     {
@@ -566,7 +667,7 @@ internal static class OpenXrRuntimes
         var file = Path.GetFileName(manifest);
         var known = file.ToLowerInvariant() switch
         {
-            var f when f.Contains("virtualdesktop", StringComparison.Ordinal) => "Virtual Desktop",
+            var f when f.Contains("virtualdesktop", StringComparison.Ordinal) => VirtualDesktop,
             var f when f.Contains("steamxr", StringComparison.Ordinal) => "SteamVR",
             var f when f.Contains("oculus", StringComparison.Ordinal) => "Meta Quest Link",
             var f when f.Contains("mixedreality", StringComparison.Ordinal) => "Windows Mixed Reality",

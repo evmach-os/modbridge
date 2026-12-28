@@ -230,7 +230,11 @@ pub(crate) fn video_settings(req: &StartVideoClipsRequest) -> Result<VideoSettin
             "o vídeo precisa de pelo menos {VIDEO_MIN_DIM}x{VIDEO_MIN_DIM} (pedido {max_w}x{max_h})"
         )));
     }
-    let fps = if req.fps == 0 { VIDEO_DEFAULT_FPS } else { req.fps };
+    let fps = if req.fps == 0 {
+        VIDEO_DEFAULT_FPS
+    } else {
+        req.fps
+    };
     if fps > VIDEO_MAX_FPS {
         return Err(MediaError::invalid(format!(
             "fps deve estar entre 1 e {VIDEO_MAX_FPS} (recebido {fps})"
@@ -241,8 +245,7 @@ pub(crate) fn video_settings(req: &StartVideoClipsRequest) -> Result<VideoSettin
             "informe clip_seconds (clipes contínuos) e/ou replay_seconds (replay buffer)",
         ));
     }
-    if req.clip_seconds != 0 && !(MIN_CLIP_SECONDS..=MAX_CLIP_SECONDS).contains(&req.clip_seconds)
-    {
+    if req.clip_seconds != 0 && !(MIN_CLIP_SECONDS..=MAX_CLIP_SECONDS).contains(&req.clip_seconds) {
         return Err(MediaError::invalid(format!(
             "clip_seconds deve estar entre {MIN_CLIP_SECONDS} e {MAX_CLIP_SECONDS} (recebido {})",
             req.clip_seconds

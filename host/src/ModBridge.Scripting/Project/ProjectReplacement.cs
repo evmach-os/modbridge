@@ -24,11 +24,12 @@ public static class ProjectReplacement
     /// <summary>
     /// O projeto passa a USAR o nativo <paramref name="id"/>. Ficam o nome e a sessão; se o projeto veio desse mesmo nativo
     /// ("tornar seu"), também os valores das opções e a memória (esta, só se o nativo ainda não tiver uma nos dados).
+    /// Com <paramref name="take"/>, quem decide o que vai é a pessoa: as partes escolhidas somam ao que o nativo já tiver.
     /// </summary>
     /// <exception cref="ArgumentException">Id inválido.</exception>
     /// <exception cref="InvalidOperationException">Nativo não encontrado.</exception>
     /// <exception cref="IOException">Falha ao copiar (nada mudou) ou ao esvaziar (a mensagem diz onde está a cópia).</exception>
-    public static ProjectReplacementResult WithNative(ScriptProject project, string id)
+    public static ProjectReplacementResult WithNative(ScriptProject project, string id, ProjectStateParts? take = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!NativeProjects.IsValidId(id))
@@ -39,12 +40,13 @@ public static class ProjectReplacement
         var native = NativeProjects.Find(id, project.NativesDirectory)
             ?? throw new InvalidOperationException($"Nativo não encontrado: \"{id}\".");
         var sameOrigin = string.Equals(project.NativeOrigin?.Id, native.Info.Id, StringComparison.OrdinalIgnoreCase);
+        using var luggage = Luggage.Pack(project, take);
         var backup = Backup(project.Directory);
         var old = JsonNode.Parse(File.ReadAllText(project.ManifestPath), null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject();
         Clear(project.Directory, backup);
 
         var fresh = new JsonObject();
-        foreach (var name in new[] { "formatVersion", "name", "sdkVersion", "session" }.Concat(sameOrigin ? [ScriptProject.OptionValuesProperty] : []))
+        foreach (var name in new[] { "formatVersion", "name", "sdkVersion", "session" }.Concat(sameOrigin && take is null ? [ScriptProject.OptionValuesProperty] : []))
         {
             if (old.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value is { } value)
             {
@@ -63,7 +65,11 @@ public static class ProjectReplacement
         var state = Path.Combine(backup, NativeProjects.StateFolderName);
         var hadState = HasFiles(state);
         var brought = false;
-        if (hadState && sameOrigin && !HasFiles(project.StateDirectory))
+        if (take is not null)
+        {
+            brought = luggage.Unpack(project, backup);
+        }
+        else if (hadState && sameOrigin && !HasFiles(project.StateDirectory))
         {
             CopyAll(state, project.StateDirectory, keep: false);
             brought = true;
@@ -76,7 +82,10 @@ public static class ProjectReplacement
     /// O projeto vira uma cópia da pasta <paramref name="source"/> (um exemplo), com o nome que já tinha. Devolve a pasta da
     /// cópia do projeto anterior.
     /// </summary>
-    public static string WithCopyOf(ScriptProject project, string source)
+    /// <param name="project">O projeto (parado).</param>
+    /// <param name="source">A pasta a copiar.</param>
+    /// <param name="take">O que levar da memória, do aprendizado e das opções (nulo = nada).</param>
+    public static string WithCopyOf(ScriptProject project, string source, ProjectStateParts? take = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!ScriptProject.IsProject(source))
@@ -85,6 +94,7 @@ public static class ProjectReplacement
         }
 
         var name = project.Manifest.Name;
+        using var luggage = Luggage.Pack(project, take);
         var backup = Backup(project.Directory);
         Clear(project.Directory, backup);
         foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
@@ -103,10 +113,72 @@ public static class ProjectReplacement
         var manifest = JsonNode.Parse(File.ReadAllText(project.ManifestPath), null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!.AsObject();
         manifest["name"] = name;
         File.WriteAllText(project.ManifestPath, manifest.ToJsonString(s_json));
+        if (!project.ReloadManifest())
+        {
+            throw new IOException($"O manifesto novo não pôde ser lido. O projeto anterior está em {backup}.");
+        }
+
+        luggage.Unpack(project, backup);
         return backup;
     }
 
-    private static string Backup(string directory)
+    /// <summary>O que vai de um projeto para o que entra no lugar dele: guardado antes de esvaziar, trazido depois.</summary>
+    private sealed class Luggage : IDisposable
+    {
+        private readonly string? _folder;
+
+        private Luggage(string? folder) => _folder = folder;
+
+        private string File => Path.Combine(_folder!, "bagagem" + ProjectStateArchive.Extension);
+
+        public static Luggage Pack(ScriptProject project, ProjectStateParts? take)
+        {
+            if (take is not { Any: true })
+            {
+                return new Luggage(null);
+            }
+
+            var luggage = new Luggage(ProjectStateArchive.NewTemporaryFolder());
+            try
+            {
+                ProjectStateArchive.Export(project, luggage.File, take);
+                return luggage;
+            }
+            catch (IOException ex)
+            {
+                luggage.Dispose();
+                throw new IOException($"Não deu para ler a memória do projeto, então nada foi trocado: {ex.Message}", ex);
+            }
+        }
+
+        public bool Unpack(ScriptProject project, string backup)
+        {
+            if (_folder is null || ProjectStateArchive.Inspect(File).IsEmpty)
+            {
+                return false;
+            }
+
+            try
+            {
+                ProjectStateArchive.Import(project, File, merge: true, reason: "Antes de substituir");
+                return true;
+            }
+            catch (IOException ex)
+            {
+                throw new IOException($"O projeto foi trocado, mas a memória não veio ({ex.Message}). Ela está em {backup}.", ex);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_folder is not null)
+            {
+                ProjectStateArchive.TryDeleteFolder(_folder);
+            }
+        }
+    }
+
+    internal static string Backup(string directory)
     {
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         var parent = Path.GetDirectoryName(root)

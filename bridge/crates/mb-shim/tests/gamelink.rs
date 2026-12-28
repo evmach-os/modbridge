@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use mb_shim::link::{FrameReader, write_frame};
 use mb_shim::v1::{
-    BridgeMessage, Command, CommandResult, Goodbye, HelloAck, LinkPing, ProtocolVersion, ResyncRequest,
-    ShimMessage, TickSnapshot, bridge_message, shim_message,
+    BridgeMessage, Command, CommandResult, Goodbye, HelloAck, LinkPing, ProtocolVersion,
+    ResyncRequest, ShimMessage, TickSnapshot, bridge_message, shim_message,
 };
 use mb_shim::*;
 
@@ -35,7 +35,9 @@ impl Server {
     fn accept(&self) -> (Conn, mb_shim::v1::Hello) {
         self.listener.set_nonblocking(false).unwrap();
         let (stream, _) = self.listener.accept().unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut conn = Conn {
             reader: FrameReader::new(stream.try_clone().unwrap()),
             stream,
@@ -62,8 +64,15 @@ impl Conn {
         self.send(bridge_message::Msg::HelloAck(HelloAck {
             accepted,
             session_id: session.into(),
-            reason: if accepted { String::new() } else { "major diferente".into() },
-            protocol_version: Some(ProtocolVersion { major: 1, minor: 14 }),
+            reason: if accepted {
+                String::new()
+            } else {
+                "major diferente".into()
+            },
+            protocol_version: Some(ProtocolVersion {
+                major: 1,
+                minor: 14,
+            }),
             bridge_version: "teste".into(),
             heartbeat_interval_ms: 1000,
             link_timeout_ms: 5000,
@@ -80,7 +89,10 @@ impl Conn {
             let m = self.recv_raw()?.msg?;
             match m {
                 shim_message::Msg::Ping(LinkPing { nonce, sent_us }) => {
-                    self.send(bridge_message::Msg::Pong(mb_shim::v1::LinkPong { nonce, sent_us }));
+                    self.send(bridge_message::Msg::Pong(mb_shim::v1::LinkPong {
+                        nonce,
+                        sent_us,
+                    }));
                 }
                 shim_message::Msg::Pong(_) => {}
                 other => return Some(other),
@@ -188,7 +200,13 @@ fn hello_command_result_snapshot_events_and_goodbye() {
     assert_eq!(hello.game_version, "1.7.104");
     assert_eq!(hello.instance_id, "inst-1");
     assert_eq!(hello.side, mb_shim::v1::Side::Both as i32);
-    assert_eq!(hello.protocol_version, Some(ProtocolVersion { major: 1, minor: 14 }));
+    assert_eq!(
+        hello.protocol_version,
+        Some(ProtocolVersion {
+            major: 1,
+            minor: 14
+        })
+    );
     assert_eq!(hello.capabilities[0].name, "companion.control");
     assert!(hello.extra.contains_key("world"));
     assert!(hello.extra.contains_key("mb_shim"));
@@ -213,17 +231,34 @@ fn hello_command_result_snapshot_events_and_goodbye() {
     assert!(shim.poll().is_none());
 
     // Resultado volta.
-    shim.call(mb_shim_send_result, r#"{"requestId":"7","code":"RESULT_CODE_OK","reply":{"data":{"x":{"intValue":"3"}}}}"#);
+    shim.call(
+        mb_shim_send_result,
+        r#"{"requestId":"7","code":"RESULT_CODE_OK","reply":{"data":{"x":{"intValue":"3"}}}}"#,
+    );
     match conn.recv() {
-        Some(shim_message::Msg::Result(CommandResult { request_id: 7, code: 0, payload: Some(_), .. })) => {}
+        Some(shim_message::Msg::Result(CommandResult {
+            request_id: 7,
+            code: 0,
+            payload: Some(_),
+            ..
+        })) => {}
         other => panic!("esperava o resultado 7: {other:?}"),
     }
     // Resultado de um comando que não existe é descartado (não chega ao bridge).
-    shim.call(mb_shim_send_result, r#"{"requestId":"99","code":"RESULT_CODE_OK"}"#);
+    shim.call(
+        mb_shim_send_result,
+        r#"{"requestId":"99","code":"RESULT_CODE_OK"}"#,
+    );
 
     // Snapshot completo: seq e side preenchidos pelo mb-shim, evento pendente junto.
-    shim.call(mb_shim_emit_event, r#"{"type":"location.changed","data":{"to":{"stringValue":"Whiterun"}}}"#);
-    shim.call(mb_shim_send_snapshot, r#"{"seq":"500","gameTimeMs":"1000","full":true,"entities":[{"ref":{"id":"0x14"}}]}"#);
+    shim.call(
+        mb_shim_emit_event,
+        r#"{"type":"location.changed","data":{"to":{"stringValue":"Whiterun"}}}"#,
+    );
+    shim.call(
+        mb_shim_send_snapshot,
+        r#"{"seq":"500","gameTimeMs":"1000","full":true,"entities":[{"ref":{"id":"0x14"}}]}"#,
+    );
     let snap = match conn.recv() {
         Some(shim_message::Msg::Snapshot(s)) => s,
         other => panic!("esperava snapshot: {other:?}"),
@@ -244,7 +279,10 @@ fn hello_command_result_snapshot_events_and_goodbye() {
         other => panic!("esperava snapshot de eventos: {other:?}"),
     };
     let waited = t0.elapsed();
-    assert!(waited >= Duration::from_millis(45), "saiu cedo demais: {waited:?}");
+    assert!(
+        waited >= Duration::from_millis(45),
+        "saiu cedo demais: {waited:?}"
+    );
     assert!(waited < Duration::from_millis(1000), "demorou: {waited:?}");
     assert_eq!(snap.seq, 2);
     assert!(!snap.full);
@@ -255,7 +293,10 @@ fn hello_command_result_snapshot_events_and_goodbye() {
 
     // Troca de capacidades com conexão viva → CapabilitiesUpdate.
     let reason = CString::new("entrou no mundo").unwrap();
-    let caps = CString::new(r#"[{"name":"companion.control","version":1},{"name":"events.companion","version":1}]"#).unwrap();
+    let caps = CString::new(
+        r#"[{"name":"companion.control","version":1},{"name":"events.companion","version":1}]"#,
+    )
+    .unwrap();
     unsafe { mb_shim_set_capabilities(shim.0, caps.as_ptr(), reason.as_ptr()) };
     match conn.recv() {
         Some(shim_message::Msg::Capabilities(u)) => {
@@ -282,7 +323,9 @@ fn hello_command_result_snapshot_events_and_goodbye() {
     shim.destroy();
     assert!(t0.elapsed() < Duration::from_millis(1600));
     match closer.join().unwrap() {
-        Some(shim_message::Msg::Goodbye(Goodbye { reason })) => assert!(reason.contains("mb_shim_destroy"), "{reason}"),
+        Some(shim_message::Msg::Goodbye(Goodbye { reason })) => {
+            assert!(reason.contains("mb_shim_destroy"), "{reason}")
+        }
         other => panic!("esperava Goodbye: {other:?}"),
     }
 }
@@ -299,12 +342,19 @@ fn reconnects_after_drop_and_asks_for_full_snapshot() {
     assert!(matches!(conn.recv(), Some(shim_message::Msg::Snapshot(s)) if s.seq == 1));
 
     // Um comando fica na fila e a conexão cai: o comando velho é descartado.
-    conn.send(bridge_message::Msg::Command(Command { request_id: 1, timeout_ms: 5000, op: None }));
+    conn.send(bridge_message::Msg::Command(Command {
+        request_id: 1,
+        timeout_ms: 5000,
+        op: None,
+    }));
     std::thread::sleep(Duration::from_millis(100));
     drop(conn);
     wait_until(|| shim.state() != MB_STATE_CONNECTED, "desconectar");
     assert_eq!(shim.session_id(), "");
-    assert!(shim.poll().is_none(), "comandos da conexão anterior são descartados");
+    assert!(
+        shim.poll().is_none(),
+        "comandos da conexão anterior são descartados"
+    );
     // Desconectado: snapshot é descartado e marca resync; evento fica guardado.
     shim.call(mb_shim_send_snapshot, r#"{"full":false}"#);
     shim.call(mb_shim_emit_event, r#"{"type":"quest.updated"}"#);
@@ -313,10 +363,16 @@ fn reconnects_after_drop_and_asks_for_full_snapshot() {
     let t0 = Instant::now();
     let (mut conn, hello) = server.accept();
     assert!(t0.elapsed() < Duration::from_secs(3));
-    assert_eq!(hello.instance_id, "inst-1", "mesma instância → mesma sessão no bridge");
+    assert_eq!(
+        hello.instance_id, "inst-1",
+        "mesma instância → mesma sessão no bridge"
+    );
     conn.ack(true, "skyrim-1");
     shim.wait_state(MB_STATE_CONNECTED);
-    assert!(shim.take_resync(), "depois de reconectar, o jogo manda snapshot completo");
+    assert!(
+        shim.take_resync(),
+        "depois de reconectar, o jogo manda snapshot completo"
+    );
     shim.call(mb_shim_send_snapshot, r#"{"full":true,"gameTimeMs":"5"}"#);
     let snap = match conn.recv() {
         Some(shim_message::Msg::Snapshot(s)) => s,
@@ -324,12 +380,21 @@ fn reconnects_after_drop_and_asks_for_full_snapshot() {
     };
     assert_eq!(snap.seq, 1, "seq recomeça por conexão");
     assert!(snap.full);
-    assert_eq!(snap.events.len(), 1, "o evento guardado sai no primeiro snapshot");
+    assert_eq!(
+        snap.events.len(),
+        1,
+        "o evento guardado sai no primeiro snapshot"
+    );
 
     // Resultado do comando antigo (de antes da reconexão) não chega ao bridge; o próximo ping sim.
-    shim.call(mb_shim_send_result, r#"{"requestId":"1","code":"RESULT_CODE_OK"}"#);
+    shim.call(
+        mb_shim_send_result,
+        r#"{"requestId":"1","code":"RESULT_CODE_OK"}"#,
+    );
     // Goodbye do bridge também derruba e reconecta.
-    conn.send(bridge_message::Msg::Goodbye(Goodbye { reason: "bridge encerrando".into() }));
+    conn.send(bridge_message::Msg::Goodbye(Goodbye {
+        reason: "bridge encerrando".into(),
+    }));
     let (mut conn, _) = server.accept();
     conn.ack(true, "skyrim-2");
     shim.wait_state(MB_STATE_CONNECTED);
@@ -357,7 +422,11 @@ fn expired_commands_are_answered_with_timeout() {
     let (mut conn, _) = server.accept();
     conn.ack(true, "skyrim-1");
     shim.wait_state(MB_STATE_CONNECTED);
-    conn.send(bridge_message::Msg::Command(Command { request_id: 5, timeout_ms: 20, op: None }));
+    conn.send(bridge_message::Msg::Command(Command {
+        request_id: 5,
+        timeout_ms: 20,
+        op: None,
+    }));
     std::thread::sleep(Duration::from_millis(150));
     assert!(shim.poll().is_none(), "comando vencido não vai ao jogo");
     match conn.recv() {
@@ -376,7 +445,10 @@ fn ping_is_answered_and_destroy_without_bridge_is_quick() {
     let (mut conn, _) = server.accept();
     conn.ack(true, "skyrim-1");
     shim.wait_state(MB_STATE_CONNECTED);
-    conn.send(bridge_message::Msg::Ping(LinkPing { nonce: 77, sent_us: 1 }));
+    conn.send(bridge_message::Msg::Ping(LinkPing {
+        nonce: 77,
+        sent_us: 1,
+    }));
     loop {
         match conn.recv_raw().and_then(|m| m.msg) {
             Some(shim_message::Msg::Pong(p)) => {
@@ -392,7 +464,11 @@ fn ping_is_answered_and_destroy_without_bridge_is_quick() {
     std::thread::sleep(Duration::from_millis(100));
     let t0 = Instant::now();
     shim.destroy();
-    assert!(t0.elapsed() < Duration::from_millis(500), "destroy sem bridge: {:?}", t0.elapsed());
+    assert!(
+        t0.elapsed() < Duration::from_millis(500),
+        "destroy sem bridge: {:?}",
+        t0.elapsed()
+    );
 }
 
 #[test]
@@ -401,8 +477,15 @@ fn disabled_in_toml_never_connects() {
     let dir = std::env::temp_dir().join(format!("mb-shim-it-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let toml_path = dir.join("modbridge.toml");
-    std::fs::write(&toml_path, "[link]\nenabled = false\n[log]\nlevel = \"debug\"\npath = \"mb.log\"\n").unwrap();
-    let extra = format!(r#","configPath":{}"#, serde_json::to_string(&toml_path.display().to_string()).unwrap());
+    std::fs::write(
+        &toml_path,
+        "[link]\nenabled = false\n[log]\nlevel = \"debug\"\npath = \"mb.log\"\n",
+    )
+    .unwrap();
+    let extra = format!(
+        r#","configPath":{}"#,
+        serde_json::to_string(&toml_path.display().to_string()).unwrap()
+    );
     let shim = Shim::new(&server.address(), &extra);
     server.listener.set_nonblocking(true).unwrap();
     std::thread::sleep(Duration::from_millis(300));
@@ -419,11 +502,16 @@ fn vr_frames_are_paced_resent_on_reconnect_and_become_gestures() {
     let server = Server::new();
     let shim = Shim::new(&server.address(), "");
     // Antes de conectar: o motivo do VR não ter ligado não se perde.
-    shim.call(mb_shim_send_vr_frame, r#"{"status":{"active":false,"failure":"sem headset"}}"#);
+    shim.call(
+        mb_shim_send_vr_frame,
+        r#"{"status":{"active":false,"failure":"sem headset"}}"#,
+    );
     let (mut conn, _) = server.accept();
     conn.ack(true, "skyrim-1");
     shim.wait_state(MB_STATE_CONNECTED);
-    let Some(shim_message::Msg::VrFrame(first)) = conn.recv() else { panic!("esperava o quadro guardado") };
+    let Some(shim_message::Msg::VrFrame(first)) = conn.recv() else {
+        panic!("esperava o quadro guardado")
+    };
     assert_eq!(first.status.unwrap().failure, "sem headset");
     assert!(first.captured_us > 0, "o mb-shim carimba");
 
@@ -431,7 +519,8 @@ fn vr_frames_are_paced_resent_on_reconnect_and_become_gestures() {
     // SAFETY: ponteiros vivos.
     unsafe { mb_shim_set_vr_gestures(shim.0, c.as_ptr()) };
     // 1 s a 100 quadros por segundo com a mão em "pare" e um aperto curto no meio.
-    let stop = mb_gesture::motion::gesture(mb_gesture::Gesture::Stop, mb_gesture::Hand::Right, 0.0, 0.0);
+    let stop =
+        mb_gesture::motion::gesture(mb_gesture::Gesture::Stop, mb_gesture::Hand::Right, 0.0, 0.0);
     let pose = |p: mb_gesture::Pose| {
         let ([x, y, z], [qx, qy, qz, qw]) = (p.position, p.rotation);
         format!(
@@ -467,12 +556,18 @@ fn vr_frames_are_paced_resent_on_reconnect_and_become_gestures() {
     assert_eq!(pressed, 1, "o aperto de um quadro só chega");
     assert_eq!(gestures.len(), 1, "{gestures:?}");
     let e = &gestures[0];
-    assert_eq!((e.r#type.as_str(), e.source.as_ref().unwrap().id.as_str()), ("vr.gesture", "0x14"));
+    assert_eq!(
+        (e.r#type.as_str(), e.source.as_ref().unwrap().id.as_str()),
+        ("vr.gesture", "0x14")
+    );
     let text = |k: &str| match &e.data[k].kind {
         Some(mb_shim::v1::value::Kind::StringValue(s)) => s.clone(),
         other => panic!("{other:?}"),
     };
-    assert_eq!((text("gesture"), text("hand")), ("stop".into(), "right".into()));
+    assert_eq!(
+        (text("gesture"), text("hand")),
+        ("stop".into(), "right".into())
+    );
     assert!(e.data.contains_key("position"));
 }
 
@@ -485,16 +580,24 @@ fn vr_haptics_reach_the_game_as_json() {
     conn.send(bridge_message::Msg::Command(Command {
         request_id: 3,
         timeout_ms: 5000,
-        op: Some(mb_shim::v1::command::Op::VrHaptics(mb_shim::v1::VrHapticsRequest {
-            hand: mb_shim::v1::VrHand::Left as i32,
-            strength: 0.5,
-            duration_ms: 80,
-            ..Default::default()
-        })),
+        op: Some(mb_shim::v1::command::Op::VrHaptics(
+            mb_shim::v1::VrHapticsRequest {
+                hand: mb_shim::v1::VrHand::Left as i32,
+                strength: 0.5,
+                duration_ms: 80,
+                ..Default::default()
+            },
+        )),
     }));
     let v: serde_json::Value = serde_json::from_str(&poll_until(&shim)).unwrap();
     assert_eq!(v["vrHaptics"]["hand"], "VR_HAND_LEFT");
-    assert_eq!((v["vrHaptics"]["strength"].as_f64(), v["vrHaptics"]["durationMs"].as_u64()), (Some(0.5), Some(80)));
+    assert_eq!(
+        (
+            v["vrHaptics"]["strength"].as_f64(),
+            v["vrHaptics"]["durationMs"].as_u64()
+        ),
+        (Some(0.5), Some(80))
+    );
 }
 
 /// O link confere, guarda e responde sozinho; ao cair, voltam os gestos padrão.
@@ -511,15 +614,28 @@ fn vr_rules_wait_in_the_slot_until_the_link_falls() {
         side: Side::Both,
         process_id: 0,
     };
-    let declared = vec![vr_rules::capability(&["weapon.draw", "jump"], &[("draw", "weapon.draw")])];
+    let declared = vec![vr_rules::capability(
+        &["weapon.draw", "jump"],
+        &[("draw", "weapon.draw")],
+    )];
     let link = link::Link::start(id, server.address(), true, declared, Default::default());
     let (mut conn, hello) = server.accept();
     assert!(hello.capabilities[0].params.contains_key("gestures"));
     conn.ack(true, "jogo-1");
     let mut send = |request_id, rules: Vec<VrRule>| {
-        let rules = rules.into_iter().map(|r| VrOwnedRule { rule: Some(r), owner_id: 7 }).collect();
+        let rules = rules
+            .into_iter()
+            .map(|r| VrOwnedRule {
+                rule: Some(r),
+                owner_id: 7,
+            })
+            .collect();
         let op = Some(Op::VrRules(VrRulesTable { rules }));
-        conn.send(bridge_message::Msg::Command(Command { request_id, timeout_ms: 1000, op }));
+        conn.send(bridge_message::Msg::Command(Command {
+            request_id,
+            timeout_ms: 1000,
+            op,
+        }));
         loop {
             match conn.recv().expect("resposta") {
                 shim_message::Msg::Result(r) => break r,
@@ -528,21 +644,66 @@ fn vr_rules_wait_in_the_slot_until_the_link_falls() {
         }
     };
     let (slot, mut follow) = (link.vr_rules(), Follow::default());
-    let call = VrRule { name: "chamar".into(), place: "back".into(), ..Default::default() };
-    let jump = VrRule { gesture: "draw".into(), action: "jump".into(), ..Default::default() };
+    let call = VrRule {
+        name: "chamar".into(),
+        place: "back".into(),
+        ..Default::default()
+    };
+    let jump = VrRule {
+        gesture: "draw".into(),
+        action: "jump".into(),
+        ..Default::default()
+    };
     assert_eq!(send(1, vec![call, jump]).code, 0);
     let rules = follow.get(&slot);
-    assert_eq!(rules.gesture(0).map(|r| rules.rule(r).action), Some(Action::Game(1)));
-    let e = vr_rules::event(rules, Fired { rule: 0, hand: Hand::Left }, &Default::default(), "p1");
+    assert_eq!(
+        rules.gesture(0).map(|r| rules.rule(r).action),
+        Some(Action::Game(1))
+    );
+    let e = vr_rules::event(
+        rules,
+        Fired {
+            rule: 0,
+            hand: Hand::Left,
+        },
+        &Default::default(),
+        "p1",
+    );
     let kind = |k: &str| e.data[k].kind.clone().unwrap();
-    assert_eq!((e.r#type.as_str(), kind("owner")), ("vr.rule", Kind::IntValue(7)));
-    assert_eq!((kind("rule"), kind("hand")), (Kind::StringValue("chamar".into()), Kind::StringValue("left".into())));
+    assert_eq!(
+        (e.r#type.as_str(), kind("owner")),
+        ("vr.rule", Kind::IntValue(7))
+    );
+    assert_eq!(
+        (kind("rule"), kind("hand")),
+        (
+            Kind::StringValue("chamar".into()),
+            Kind::StringValue("left".into())
+        )
+    );
 
     // Recusada: a anterior continua.
-    let bad = send(2, vec![VrRule { gesture: "voar".into(), ..Default::default() }]);
-    assert!(bad.code == 4 && bad.message.contains("tem: draw"), "{bad:?}");
+    let bad = send(
+        2,
+        vec![VrRule {
+            gesture: "voar".into(),
+            ..Default::default()
+        }],
+    );
+    assert!(
+        bad.code == 4 && bad.message.contains("tem: draw"),
+        "{bad:?}"
+    );
     assert!(!follow.get(&slot).is_empty());
-    let newer = send(3, vec![VrRule { name: "x".into(), place: "hip".into(), when: 99, ..Default::default() }]);
+    let newer = send(
+        3,
+        vec![VrRule {
+            name: "x".into(),
+            place: "hip".into(),
+            when: 99,
+            ..Default::default()
+        }],
+    );
     assert!(newer.message.contains("mais nova"), "{newer:?}");
 
     conn.stream.shutdown(std::net::Shutdown::Both).unwrap();

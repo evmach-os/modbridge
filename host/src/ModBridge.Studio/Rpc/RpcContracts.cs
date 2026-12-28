@@ -73,7 +73,30 @@ internal sealed record SettingsPatch(
     bool? StartMotorWithStudio = null,
     string? AutoOpenAiTool = null,
     string? AiDefaultModel = null,
-    bool? ModCreationEnabled = null);
+    bool? ModCreationEnabled = null,
+    int? TextScale = null,
+    bool? CloseOnPlay = null);
+
+/// <summary><c>app/window</c>: <c>minimize</c> | <c>maximize</c> (alterna) | <c>close</c>.</summary>
+internal sealed record WindowActionParams(string Action);
+
+/// <summary><c>app/windowState</c>: para os botões da barra de título.</summary>
+internal sealed record WindowStateDto(bool Maximized, bool Active);
+
+/// <summary><c>app/setMode</c>: <c>jogar</c> | <c>studio</c>.</summary>
+internal sealed record ModeParams(string Mode);
+
+/// <summary><c>games/launch</c> / <c>games/shortcut</c>.</summary>
+internal sealed record GameIdParams(string GameId);
+
+/// <summary><c>games/setMod</c>: pasta do projeto (vazia = nenhum mod neste jogo).</summary>
+internal sealed record GameModParams(string GameId, string? Directory);
+
+/// <summary><c>mods/list</c>: um projeto que pode rodar num jogo.</summary>
+/// <param name="Games">Ids dos jogos (vazio = qualquer um).</param>
+/// <param name="Ready">Id do projeto pronto que ele usa, se usa.</param>
+/// <param name="Character">Tem o personagem do Cyberpunk para escolher (tela Personagem)?</param>
+internal sealed record ModDto(string Directory, string Name, string Description, IReadOnlyList<string> Games, string? Ready, string? Version, bool RequiresAi, int OptionCount, bool Character);
 
 /// <summary><c>app/setActiveProject</c>: pasta do projeto (nula/vazia = nenhum projeto ativo).</summary>
 internal sealed record ActiveProjectParams(string? Directory);
@@ -103,7 +126,10 @@ internal sealed record InitResult(
     IReadOnlyList<GameStatusDto> Games,
     string? StartupProject,
     AiStatusDto Ai,
-    bool OpenAiDialog);
+    bool OpenAiDialog,
+    string Mode,
+    bool AskMode,
+    string? StartPage);
 
 internal sealed record FolderDto(string RelativePath, string Kind, string DisplayName, string Description, bool Exists);
 
@@ -153,7 +179,8 @@ internal sealed record ProjectInfoDto(
     int OptionCount = 0,
     bool IsEmpty = false,
     string? StateDirectory = null,
-    string Language = "csharp");
+    string Language = "csharp",
+    string? NewerOrigin = null);
 
 /// <summary>A API descrita para o editor: <c>modbridge.d.ts</c> e <c>modbridge.lua</c>.</summary>
 internal sealed record EditorTypesDto(string TypeScript, string Lua);
@@ -205,6 +232,7 @@ internal sealed record ExampleDto(
 
 /// <summary>Uma versão de um cartão da galeria (<c>id</c> é o que vai em <c>examples/copy</c>).</summary>
 /// <param name="Label"><c>sem IA</c> | <c>com IA</c> (ou o nome da pasta sem o número, se duas versões tiverem o mesmo).</param>
+/// <param name="Language"><c>csharp</c> | <c>lua</c> | <c>typescript</c>: a aba da galeria em que ela aparece.</param>
 internal sealed record ExampleVersionDto(
     string Id,
     string Label,
@@ -212,7 +240,8 @@ internal sealed record ExampleVersionDto(
     string Description,
     string Summary,
     int FileCount,
-    bool RequiresAi);
+    bool RequiresAi,
+    string Language);
 
 internal sealed record SessionDto(string Id, string Game, string GameVersion, long ConnectedAtMs);
 
@@ -291,6 +320,8 @@ internal sealed record CloseRequestedDto(int DirtyCount);
 /// <param name="BridgeMessage">Último erro do supervisor (ex.: executável não encontrado), se houver.</param>
 /// <param name="AgentState"><c>off</c> (sem agente) | <c>paused</c> (execução manual em andamento) | <c>idle</c> |
 /// <c>waitingForBridge</c> | <c>waitingForGame</c> | <c>running</c> | <c>error</c>.</param>
+/// <param name="AgentProject">Projeto que o agente roda agora: o do jogo aberto, ou o ativo.</param>
+/// <param name="GameMods">Mod escolhido por jogo (id → pasta; vazio = nenhum; ausente = o projeto ativo).</param>
 /// <param name="ManualRunProject">Projeto da execução manual (F5) em andamento, se houver.</param>
 internal sealed record RuntimeStatusDto(
     string BridgeState,
@@ -309,7 +340,10 @@ internal sealed record RuntimeStatusDto(
     bool StartWithWindows,
     bool CloseToTray,
     bool GameNotifications,
-    bool GamepadInstalling);
+    bool GamepadInstalling,
+    string? AgentProject,
+    string? AgentProjectName,
+    IReadOnlyDictionary<string, string> GameMods);
 
 /// <summary>Status de um jogo (<c>GameStatus</c> do Runtime).</summary>
 /// <param name="State"><c>modNotInstalled</c> | <c>modInstalled</c> | <c>connected</c> | <c>scriptsRunning</c>.</param>
@@ -366,6 +400,7 @@ internal sealed record GameCardDto(string GameId, string DisplayName, GameStatus
 /// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
 /// <param name="NotLoaded">O jogo está aberto, mas o ModBridge não entrou nele.</param>
 /// <param name="LastStart">Última abertura desde a instalação, ou nulo.</param>
+/// <param name="People">Personagens do ModBridge que estão no jogo (<c>iris</c>, <c>kael</c>).</param>
 internal sealed record CyberpunkCardDto(
     string? GameDirectory,
     bool Chosen,
@@ -379,7 +414,18 @@ internal sealed record CyberpunkCardDto(
     IReadOnlyList<CyberpunkConflictDto> Conflicts,
     bool Running,
     bool NotLoaded,
-    CyberpunkStartDto? LastStart);
+    CyberpunkStartDto? LastStart,
+    bool ContinueLast = true,
+    bool MenuOnMonitor = false,
+    IReadOnlyList<string>? People = null);
+
+/// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
+internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
+
+/// <summary><c>cyberpunk/headset</c>.</summary>
+/// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>
+/// <param name="Name">Nome do headset, se conectado.</param>
+internal sealed record VrHeadsetDto(string State, string? Name);
 
 internal sealed record CyberpunkConflictDto(string Name, string Text, IReadOnlyList<string> Files);
 

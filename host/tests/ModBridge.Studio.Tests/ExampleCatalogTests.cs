@@ -106,6 +106,43 @@ public sealed class ExampleCatalogTests : IDisposable
     }
 
     [Fact]
+    public void LanguageVersions_JoinTheCSharpCard()
+    {
+        Example("geral/01-OlaMundo", "Olá");
+        Example("ia/04-Cerebro", "Cérebro");
+        Example("linguagens/01-OlaMundo-Lua", "Olá (Lua)", language: "lua");
+        Example("linguagens/01-OlaMundo-TypeScript", "Olá (TypeScript)", language: "typescript");
+        Example("linguagens/09-Cerebro-Lua", "Cérebro (Lua)", requiresAi: true, language: "lua");
+        Example("linguagens/10-Recados-Lua", "Recados (Lua)", language: "lua");
+
+        var cards = ExampleCatalog.Load(_root).ToDictionary(c => c.Default.Project.Id);
+
+        Assert.Equal(3, cards.Count);
+        Assert.Equal(["csharp", "lua", "typescript"], cards["geral/01-OlaMundo"].Versions.Select(v => v.Project.Language));
+        Assert.All(cards["geral/01-OlaMundo"].Versions, v => Assert.Equal(ExampleCatalog.WithoutAiLabel, v.Label));
+        Assert.Equal("ia", cards["ia/04-Cerebro"].Group);
+        Assert.Equal(2, cards["ia/04-Cerebro"].Versions.Count);
+        Assert.Equal("geral", cards["linguagens/10-Recados-Lua"].Group);
+    }
+
+    /// <summary>Os exemplos do ModBridge: cada um aparece uma vez só, com as linguagens dele dentro do cartão.</summary>
+    [Fact]
+    public void ShippedExamples_AppearOnceEach()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "examples", "linguagens")))
+        {
+            root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("host/examples");
+        }
+
+        var cards = ExampleCatalog.Load(Path.Combine(root, "examples"));
+        int With(string language) => cards.Count(c => c.Versions.Any(v => v.Project.Language == language));
+
+        Assert.Equal((42, 40, 13, 13), (cards.Count, With("csharp"), With("lua"), With("typescript")));
+        Assert.DoesNotContain(cards, c => c.Group == ExampleCatalog.LanguagesGroup);
+    }
+
+    [Fact]
     public void FoldersWithoutNumber_AreNeverGrouped()
     {
         Example("geral/Avulso", "Avulso");
@@ -202,14 +239,14 @@ public sealed class ExampleCatalogTests : IDisposable
     }
 
     /// <summary>Cria <c>&lt;raiz&gt;/&lt;id&gt;</c> com manifesto, LEIAME e <paramref name="files"/> arquivos .cs.</summary>
-    private string Example(string id, string name, bool requiresAi = false, string? summary = null, int files = 1)
+    private string Example(string id, string name, bool requiresAi = false, string? summary = null, int files = 1, string language = "csharp")
     {
         var dir = Path.Combine(_root, id.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.Combine(dir, "Principal"));
         var flag = requiresAi ? """, "requiresAi": true""" : string.Empty;
         File.WriteAllText(
             Path.Combine(dir, "modbridge.project.json"),
-            $$"""{ "formatVersion": 1, "name": "{{name}}", "description": "", "sdkVersion": "0.1", "tickMs": 50, "session": ""{{flag}} }""");
+            $$"""{ "formatVersion": 1, "name": "{{name}}", "description": "", "sdkVersion": "0.1", "tickMs": 50, "session": "", "language": "{{language}}"{{flag}} }""");
         File.WriteAllText(Path.Combine(dir, "LEIAME.md"), $"# {name}\n\n{summary ?? "Resumo."}\n\nMais texto.\n");
         for (var i = 0; i < files; i++)
         {

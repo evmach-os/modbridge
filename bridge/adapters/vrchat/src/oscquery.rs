@@ -123,7 +123,11 @@ impl HttpReply {
 
     /// Bytes da resposta (HTTP/1.1, `Connection: close`).
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut head = format!("HTTP/1.1 {} {}\r\n", self.status, reason_phrase(self.status));
+        let mut head = format!(
+            "HTTP/1.1 {} {}\r\n",
+            self.status,
+            reason_phrase(self.status)
+        );
         if self.status != 204 {
             head.push_str(&format!(
                 "Content-Type: {}\r\nContent-Length: {}\r\n",
@@ -189,7 +193,10 @@ pub fn route(target: &str, tree: &Json, host_info: &Json) -> HttpReply {
         .map(|q| q.split('=').next().unwrap_or("").trim())
         .filter(|q| !q.is_empty())
         .collect();
-    if attributes.iter().any(|a| a.eq_ignore_ascii_case("HOST_INFO")) {
+    if attributes
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case("HOST_INFO"))
+    {
         return HttpReply::json(host_info);
     }
     let Some(node) = find_node(tree, path) else {
@@ -348,12 +355,19 @@ async fn read_head(stream: &mut TcpStream) -> io::Result<String> {
 
 /// `GET` HTTP/1.1 mínimo (sem TLS, `Connection: close`). Devolve `(status, corpo)`. Entende
 /// `Content-Length`, `Transfer-Encoding: chunked` e corpo até o fim da conexão.
-pub async fn http_get(addr: SocketAddr, path: &str, timeout: Duration) -> io::Result<(u16, String)> {
+pub async fn http_get(
+    addr: SocketAddr,
+    path: &str,
+    timeout: Duration,
+) -> io::Result<(u16, String)> {
     match tokio::time::timeout(timeout, http_get_inner(addr, path)).await {
         Ok(r) => r,
         Err(_) => Err(io::Error::new(
             io::ErrorKind::TimedOut,
-            format!("GET {path} em {addr}: sem resposta em {} ms", timeout.as_millis()),
+            format!(
+                "GET {path} em {addr}: sem resposta em {} ms",
+                timeout.as_millis()
+            ),
         )),
     }
 }
@@ -377,11 +391,17 @@ async fn http_get_inner(addr: SocketAddr, path: &str) -> io::Result<(u16, String
             return done;
         }
         if buf.len() > MAX_RESPONSE {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "resposta HTTP grande demais"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "resposta HTTP grande demais",
+            ));
         }
     }
     parse_response(&buf, true).unwrap_or_else(|| {
-        Err(io::Error::new(io::ErrorKind::UnexpectedEof, "resposta HTTP incompleta"))
+        Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "resposta HTTP incompleta",
+        ))
     })
 }
 
@@ -436,7 +456,10 @@ fn parse_response(buf: &[u8], eof: bool) -> Option<io::Result<(u16, String)>> {
     }
     if let Some(len) = content_length {
         if body.len() >= len {
-            return Some(Ok((status, String::from_utf8_lossy(&body[..len]).into_owned())));
+            return Some(Ok((
+                status,
+                String::from_utf8_lossy(&body[..len]).into_owned(),
+            )));
         }
         return eof.then(|| {
             Err(io::Error::new(
@@ -586,16 +609,37 @@ impl Mdns {
 
     /// Anuncia `_osc._udp` (porta OSC) e `_oscjson._tcp` (porta HTTP) com a instância dada. Os
     /// endereços IP são os das interfaces da máquina (atualizados sozinhos).
-    pub(crate) fn advertise(&mut self, instance: &str, osc_port: u16, http_port: u16) -> Result<(), String> {
+    pub(crate) fn advertise(
+        &mut self,
+        instance: &str,
+        osc_port: u16,
+        http_port: u16,
+    ) -> Result<(), String> {
         let host_label: String = instance
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
             .collect();
         let host = format!("{host_label}.local.");
-        for (ty, port) in [(OSC_SERVICE_TYPE, osc_port), (OSCJSON_SERVICE_TYPE, http_port)] {
-            let info = ServiceInfo::new(ty, instance, &host, "", port, HashMap::<String, String>::new())
-                .map_err(|e| format!("serviço mDNS {ty} inválido: {e}"))?
-                .enable_addr_auto();
+        for (ty, port) in [
+            (OSC_SERVICE_TYPE, osc_port),
+            (OSCJSON_SERVICE_TYPE, http_port),
+        ] {
+            let info = ServiceInfo::new(
+                ty,
+                instance,
+                &host,
+                "",
+                port,
+                HashMap::<String, String>::new(),
+            )
+            .map_err(|e| format!("serviço mDNS {ty} inválido: {e}"))?
+            .enable_addr_auto();
             let fullname = info.get_fullname().to_string();
             self.daemon
                 .register(info)

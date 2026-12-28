@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.IO;
 using ModBridge.Installers;
 using ModBridge.Runtime;
@@ -28,6 +29,14 @@ internal sealed partial class RuntimeService : IAsyncDisposable
     private const int MaxRecentLog = 400;
     private const string SupervisorPrefix = "[supervisor] ";
 
+    /// <summary>
+    /// <c>MODBRIDGE_TEST_INSTANCE=&lt;nome&gt;</c>: este processo convive com o ModBridge da pessoa sem encostar nele — instância
+    /// própria e um bridge só dele, em endereços próprios (os jogos abertos não o enxergam). Use com <c>MODBRIDGE_HOME</c>.
+    /// <c>MODBRIDGE_TEST_MOCK=1</c> abre junto um jogo simulado; <c>MODBRIDGE_TEST_GAMELINK</c> fixa o endereço para um jogo de teste.
+    /// </summary>
+    internal static string? TestInstance { get; } =
+        Environment.GetEnvironmentVariable("MODBRIDGE_TEST_INSTANCE") is { } name && !string.IsNullOrWhiteSpace(name) ? "teste-" + name.Trim() : null;
+
     private readonly SettingsStore _settings;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _agentGate = new(1, 1);
@@ -38,6 +47,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
 
     private BridgeSupervisor? _supervisor;
     private GameStatusMonitor? _monitor;
+    private volatile bool _quiet;
     private volatile ProjectAgent? _agent;
     private ProjectAgentOptions? _agentOptions;
     private string? _agentProject;
@@ -126,6 +136,56 @@ internal sealed partial class RuntimeService : IAsyncDisposable
     /// <summary>Endereço do Control API do bridge supervisionado (nulo = nenhum ainda: descoberta automática).</summary>
     public string? ControlAddress => _supervisor?.ControlAddress;
 
+    /// <summary>Janela fechada: os monitores consultam bem menos; ao voltar, atualizam na hora.</summary>
+    public void SetQuiet(bool quiet)
+    {
+        _quiet = quiet;
+        if (_monitor is { } monitor)
+        {
+            monitor.Quiet = quiet;
+        }
+    }
+
+    /// <summary>
+    /// Modo jogar: mod ainda não compilado é compilado num processo à parte, que fecha em seguida (o compilador ocupa uns 200 MB e não
+    /// os devolve). No Studio compila aqui, que é mais rápido a cada vez que se salva.
+    /// </summary>
+    private async Task CompileElsewhereAsync(string project, CancellationToken ct)
+    {
+        if (StudioMode.Normalize(_settings.Current.Mode) != StudioMode.Play || Environment.ProcessPath is not { } exe)
+        {
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(1));
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, ArgumentList = { App.CompileCommand, project } });
+            if (process is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                process.Kill();
+                ct.ThrowIfCancellationRequested();
+            }
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            StudioDiagnostics.Write("compilar o mod à parte", ex); // compila aqui mesmo
+        }
+    }
+
+    /// <summary>Onde ficam os mods já compilados.</summary>
+    internal static string CompiledDirectory => Path.Combine(ModBridgeHome.Directory, "compilados");
+
     /// <summary>Último status por jogo.</summary>
     public IReadOnlyList<GameStatus> Games => _monitor?.Current ?? Array.Empty<GameStatus>();
 
@@ -154,6 +214,14 @@ internal sealed partial class RuntimeService : IAsyncDisposable
 
         var bridgeOptions = new BridgeSupervisorOptions();
         bridgeOptions.EnvironmentVariables[AudioListening.KeyVariable] = AudioKey;
+        if (TestInstance is { } test)
+        {
+            bridgeOptions.AttachToExisting = false;
+            bridgeOptions.Arguments = ["--no-prompt", "--control-pipe", "modbridge-" + test, "--control-tcp", "127.0.0.1:0",
+                "--gamelink", Environment.GetEnvironmentVariable("MODBRIDGE_TEST_GAMELINK") ?? "127.0.0.1:0", "--no-vrchat",
+                .. Environment.GetEnvironmentVariable("MODBRIDGE_TEST_MOCK") == "1" ? new[] { "--mock" } : []];
+        }
+
         var supervisor = new BridgeSupervisor(bridgeOptions);
         supervisor.StateChanged += OnBridgeStateChanged;
         supervisor.Log += OnBridgeLog;
@@ -182,6 +250,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         monitor.Changed += OnGamesChanged;
         monitor.GameConnected += OnGameConnected;
         monitor.GameDisconnected += OnGameDisconnected;
+        monitor.Quiet = _quiet;
         _monitor = monitor;
 
         // A primeira checagem acontece dentro do StartAsync: o que já estava conectado não vira notificação.
@@ -302,7 +371,8 @@ internal sealed partial class RuntimeService : IAsyncDisposable
             gamepadBusy = _gamepadBusy;
         }
 
-        var wantsAgent = active is not null && (userOverride ?? settings.AutoRunActiveProject);
+        var agentProject = _agentProject;
+        var wantsAgent = WantedProject(settings) is not null && (userOverride ?? settings.AutoRunActiveProject);
         var agentState = agent is not null
             ? Camel(agent.State.ToString())
             : wantsAgent && manual ? "paused" : "off";
@@ -324,7 +394,10 @@ internal sealed partial class RuntimeService : IAsyncDisposable
             settings.StartWithWindows,
             settings.CloseToTray,
             settings.GameNotifications,
-            gamepadBusy);
+            gamepadBusy,
+            agentProject,
+            agentProject is null ? null : ProjectName(agentProject),
+            settings.GameMods);
     }
 
     /// <summary>Últimas linhas de log do segundo plano (para o Console ao abrir o Studio pela bandeja).</summary>
@@ -407,7 +480,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
     /// <summary>Executar o projeto ativo agora (bandeja/Studio), mesmo com "rodar automaticamente" desligado.</summary>
     public async Task<RuntimeStatusDto> StartAgentByUserAsync()
     {
-        if (NormalizeDirectory(_settings.Current.ActiveProject) is null)
+        if (WantedProject(_settings.Current) is null)
         {
             throw new StudioException("Nenhum projeto ativo. Abra um projeto no Studio e defina-o como o projeto ativo.");
         }
@@ -546,7 +619,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         try
         {
             var settings = _settings.Current;
-            var project = NormalizeDirectory(settings.ActiveProject);
+            var project = WantedProject(settings);
             bool wanted;
             lock (_lock)
             {
@@ -563,7 +636,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
                 wanted = false;
             }
 
-            if (_agent is not null && (!wanted || !PathUtil.SamePath(_agentProject, project)))
+            if (_agent is not null && (!wanted || !PathUtil.SamePath(_agentProject, project) || !RunsWhereItShould(settings)))
             {
                 await StopAgentCoreAsync();
             }
@@ -592,8 +665,12 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         var options = new ProjectAgentOptions
         {
             ProjectDirectory = project,
+            PollInterval = TimeSpan.FromSeconds(1),
+            CompileCacheDirectory = CompiledDirectory,
+            CompileElsewhere = CompileElsewhereAsync,
             ControlAddress = _supervisor?.ControlAddress ?? _lastControlAddress,
             Log = new RuntimeLog(this, "agente"),
+            AcceptsGame = game => PathUtil.SamePath(GameMods.For(_settings.Current, game), project),
             Voice = Voice,
         };
         var agent = new ProjectAgent(options);
@@ -860,6 +937,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
     {
         RaiseGames(games);
         RaiseStatus();
+        FollowGames();
     }
 
     private void OnGameConnected(object? sender, GameStatus status)

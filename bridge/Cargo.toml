@@ -19,6 +19,7 @@ members = [
     "crates/mb-coop-pose",
     "crates/mb-shim",
     "crates/mb-script",
+    "crates/mb-cyberpunk-archive",
     "adapters/mock",
     "adapters/minecraft",
     "adapters/skyrim",

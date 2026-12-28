@@ -44,8 +44,26 @@ internal interface IStudioShell
     /// <summary>Mostra o arquivo/pasta no Explorer do Windows.</summary>
     void RevealInExplorer(string path);
 
-    /// <summary>Tema mudou (cor de fundo da janela).</summary>
+    /// <summary>Tema mudou (cor da barra e do fundo da janela).</summary>
     void ApplyTheme(string theme);
+
+    /// <summary>Tamanho do texto da página, em %.</summary>
+    void ApplyTextScale(int percent);
+
+    /// <summary>Botões da barra de título: <c>minimize</c> | <c>maximize</c> (alterna) | <c>close</c>.</summary>
+    void WindowAction(string action);
+
+    /// <summary>Modo da janela: <c>jogar</c> ou <c>studio</c>.</summary>
+    string Mode { get; }
+
+    /// <summary>Ainda não se sabe o que o atalho comum abre: a página pergunta.</summary>
+    bool AskMode { get; }
+
+    /// <summary>Recarrega a página no outro modo.</summary>
+    void SetMode(string mode);
+
+    /// <summary>Página carregou: devolve (e esquece) a tela pedida de fora (bandeja, atalho de um jogo).</summary>
+    string? TakeStartPage();
 
     /// <summary>
     /// Página carregou (<c>app/init</c>): devolve (e esquece) o projeto pedido por <c>--project</c>, por outra instância
@@ -85,7 +103,9 @@ internal sealed class NotificationBatcher<T> : IDisposable
     private readonly Timer _timer;
     private int _count;
     private int _dropped;
+    private readonly int _intervalMs;
     private int _flushing;
+    private int _armed;
 
     public NotificationBatcher(
         JsonRpcHost rpc,
@@ -100,7 +120,35 @@ internal sealed class NotificationBatcher<T> : IDisposable
         _maxQueued = maxQueued;
         _maxPerBatch = maxPerBatch;
         _payload = payload;
-        _timer = new Timer(_ => Flush(), null, intervalMs, intervalMs);
+        _intervalMs = intervalMs;
+
+        // Só corre quando há o que mandar: parado, não acorda o processador.
+        _timer = new Timer(_ =>
+        {
+            Volatile.Write(ref _armed, 0);
+            Flush();
+            if (Volatile.Read(ref _count) > 0)
+            {
+                Arm();
+            }
+        });
+    }
+
+    private void Arm()
+    {
+        if (Interlocked.Exchange(ref _armed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _timer.Change(_intervalMs, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException)
+        {
+            // fechando
+        }
     }
 
     public void Add(T item)
@@ -111,6 +159,8 @@ internal sealed class NotificationBatcher<T> : IDisposable
             Interlocked.Decrement(ref _count);
             Interlocked.Increment(ref _dropped);
         }
+
+        Arm();
     }
 
     public void Flush()

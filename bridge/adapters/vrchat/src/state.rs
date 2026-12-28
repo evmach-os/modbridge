@@ -201,7 +201,8 @@ impl AvatarState {
         if avatar.is_none() && self.pending.is_empty() {
             return None;
         }
-        let changed: HashMap<String, Value> = std::mem::take(&mut self.pending).into_iter().collect();
+        let changed: HashMap<String, Value> =
+            std::mem::take(&mut self.pending).into_iter().collect();
         let mut data: HashMap<String, Value> = HashMap::new();
         data.insert("changed".to_string(), Value::map(changed));
         if let Some(id) = avatar {
@@ -220,10 +221,8 @@ impl AvatarState {
     }
 
     fn bool_param(&self, name: &str) -> Option<bool> {
-        self.value(name).and_then(|v| {
-            v.as_bool()
-                .or_else(|| v.as_f64().map(|f| f != 0.0))
-        })
+        self.value(name)
+            .and_then(|v| v.as_bool().or_else(|| v.as_f64().map(|f| f != 0.0)))
     }
 
     fn float_param(&self, name: &str) -> Option<f64> {
@@ -268,7 +267,10 @@ impl AvatarState {
                 parameters.insert(name.clone(), value.clone());
             }
         }
-        extra.insert("avatar_id".to_string(), Value::string(self.avatar_id.clone()));
+        extra.insert(
+            "avatar_id".to_string(),
+            Value::string(self.avatar_id.clone()),
+        );
         extra.insert("osc_active".to_string(), Value::bool(osc_active));
         EntityState {
             r#ref: Some(EntityRef::new(GAME_ID, session_id, LOCAL_PLAYER_ID)),

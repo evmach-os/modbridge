@@ -50,7 +50,10 @@ async fn setup(traffic_timeout: Duration) -> (Arc<Core>, VrchatGame, VrchatSimul
         .await
         .expect("o adaptador inicia");
     let listen = game.osc_listen_addr().expect("porta de recebimento aberta");
-    assert!(game.oscquery_addr().is_none(), "OSCQuery desligado no teste");
+    assert!(
+        game.oscquery_addr().is_none(),
+        "OSCQuery desligado no teste"
+    );
     sim.set_target(listen);
     (core, game, sim)
 }
@@ -101,7 +104,11 @@ async fn session_opens_on_traffic_and_closes_after_timeout() {
         ..Default::default()
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(core.session_count(), 0, "sem tráfego e sem processo, sem sessão");
+    assert_eq!(
+        core.session_count(),
+        0,
+        "sem tráfego e sem processo, sem sessão"
+    );
 
     sim.send_avatar_change("avtr_sim").await.expect("envio");
     let session = wait_session(&game).await;
@@ -117,7 +124,10 @@ async fn session_opens_on_traffic_and_closes_after_timeout() {
         .iter()
         .find(|c| c.name == "player.look")
         .expect("player.look");
-    assert_eq!(look.params.get("convention").and_then(Value::as_str), Some("relative-only"));
+    assert_eq!(
+        look.params.get("convention").and_then(Value::as_str),
+        Some("relative-only")
+    );
 
     // `extra` da sessão acompanha o estado (avatar, tráfego, OSCQuery).
     eventually("extra com avatar_id", || {
@@ -138,10 +148,15 @@ async fn session_opens_on_traffic_and_closes_after_timeout() {
         .expect("evento");
     assert_eq!(ev.session, "vrchat-1");
     assert_eq!(core.session_count(), 0);
-    eventually("o adaptador esquece a sessão", || game.session_id().is_none()).await;
+    eventually("o adaptador esquece a sessão", || {
+        game.session_id().is_none()
+    })
+    .await;
 
     // Tráfego de novo: nova sessão.
-    sim.send_parameter("Wave", OscType::Bool(true)).await.expect("envio");
+    sim.send_parameter("Wave", OscType::Bool(true))
+        .await
+        .expect("envio");
     let again = wait_session(&game).await;
     assert_eq!(again, "vrchat-2");
     game.stop().await;
@@ -176,7 +191,10 @@ async fn incoming_parameters_show_in_get_players_and_events() {
         while !(saw_avatar && saw_wave) {
             let ev = events.recv().await.expect("evento");
             assert_eq!(ev.session, session);
-            assert_eq!(ev.source.as_ref().map(|s| s.id.as_str()), Some("vrchat-local"));
+            assert_eq!(
+                ev.source.as_ref().map(|s| s.id.as_str()),
+                Some("vrchat-local")
+            );
             if ev.data.get("avatar_id").and_then(Value::as_str) == Some("avtr_1") {
                 saw_avatar = true;
             }
@@ -193,11 +211,17 @@ async fn incoming_parameters_show_in_get_players_and_events() {
     let list = players(&core, &session).await;
     assert_eq!(list.len(), 1);
     let p = &list[0];
-    assert_eq!(p.r#ref.as_ref().map(|r| r.id.as_str()), Some("vrchat-local"));
+    assert_eq!(
+        p.r#ref.as_ref().map(|r| r.id.as_str()),
+        Some("vrchat-local")
+    );
     assert_eq!(p.parameters.get("Wave"), Some(&Value::bool(true)));
     assert_eq!(p.parameters.get("VRCEmote"), Some(&Value::int(0)));
     assert_eq!(p.parameters.get("Color"), Some(&Value::double(0.5)));
-    assert!(!p.parameters.contains_key("VelocityX"), "só leitura fica em extra");
+    assert!(
+        !p.parameters.contains_key("VelocityX"),
+        "só leitura fica em extra"
+    );
     assert_eq!(p.extra.get("VelocityX"), Some(&Value::double(1.5)));
     assert_eq!(p.velocity.as_ref().map(|v| v.x), Some(1.5));
     assert_eq!(p.pose, "standing");
@@ -212,7 +236,9 @@ async fn incoming_parameters_show_in_get_players_and_events() {
             .and_then(|v| {
                 v.as_list().map(|l| {
                     let names: Vec<&str> = l.iter().filter_map(Value::as_str).collect();
-                    names.contains(&"Wave") && names.contains(&"Color") && !names.contains(&"VelocityX")
+                    names.contains(&"Wave")
+                        && names.contains(&"Color")
+                        && !names.contains(&"VelocityX")
                 })
             })
             .unwrap_or(false)
@@ -252,17 +278,41 @@ async fn commands_produce_the_right_osc_messages() {
     )
     .await
     .expect("set_movement");
-    assert!(sim.expect_value("/input/Vertical", &OscType::Float(1.0), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Run", &OscType::Int(1), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Run", &OscType::Int(0), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Vertical", &OscType::Float(0.0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/Vertical", &OscType::Float(1.0), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Run", &OscType::Int(1), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Run", &OscType::Int(0), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Vertical", &OscType::Float(0.0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Pulo: botão 1 → 0.
     core.execute(s, Op::Jump(JumpRequest::default()))
         .await
         .expect("jump");
-    assert!(sim.expect_value("/input/Jump", &OscType::Int(1), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/Jump", &OscType::Int(0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/Jump", &OscType::Int(1), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/Jump", &OscType::Int(0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Chat → chatbox (texto, enviar já, sem som).
     core.execute(
@@ -274,7 +324,10 @@ async fn commands_produce_the_right_osc_messages() {
     )
     .await
     .expect("chat");
-    let m = sim.expect("/chatbox/input", WAIT).await.expect("/chatbox/input");
+    let m = sim
+        .expect("/chatbox/input", WAIT)
+        .await
+        .expect("/chatbox/input");
     assert_eq!(
         m.args,
         vec![
@@ -294,8 +347,16 @@ async fn commands_produce_the_right_osc_messages() {
     )
     .await
     .expect("use_item");
-    assert!(sim.expect_value("/input/UseLeft", &OscType::Int(1), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/UseLeft", &OscType::Int(0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/UseLeft", &OscType::Int(1), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/UseLeft", &OscType::Int(0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Olhar relativo: eixo por um tempo calibrado (9° a 90 °/s = 100 ms).
     core.execute(
@@ -307,8 +368,16 @@ async fn commands_produce_the_right_osc_messages() {
     )
     .await
     .expect("look");
-    assert!(sim.expect_value("/input/LookHorizontal", &OscType::Float(1.0), WAIT).await.is_some());
-    assert!(sim.expect_value("/input/LookHorizontal", &OscType::Float(0.0), WAIT).await.is_some());
+    assert!(
+        sim.expect_value("/input/LookHorizontal", &OscType::Float(1.0), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/input/LookHorizontal", &OscType::Float(0.0), WAIT)
+            .await
+            .is_some()
+    );
 
     // Parâmetros: Wave tem tipo conhecido (bool, recebido do "jogo"); Emote vem do valor (int).
     let r = core
@@ -353,14 +422,16 @@ async fn commands_produce_the_right_osc_messages() {
     )
     .await
     .expect("play_animation");
-    assert!(sim
-        .expect_value("/avatar/parameters/VRCEmote", &OscType::Int(4), WAIT)
-        .await
-        .is_some());
-    assert!(sim
-        .expect_value("/avatar/parameters/VRCEmote", &OscType::Int(0), WAIT)
-        .await
-        .is_some());
+    assert!(
+        sim.expect_value("/avatar/parameters/VRCEmote", &OscType::Int(4), WAIT)
+            .await
+            .is_some()
+    );
+    assert!(
+        sim.expect_value("/avatar/parameters/VRCEmote", &OscType::Int(0), WAIT)
+            .await
+            .is_some()
+    );
     game.stop().await;
 }
 
@@ -433,7 +504,9 @@ async fn raw_get(addr: SocketAddr, path: &str) -> (u16, String) {
         .and_then(|s| s.parse().ok())
         .expect("status");
     assert!(
-        head.to_ascii_lowercase().contains("content-type: application/json") || status != 200,
+        head.to_ascii_lowercase()
+            .contains("content-type: application/json")
+            || status != 200,
         "{head}"
     );
     (status, body.to_string())
@@ -465,7 +538,10 @@ async fn oscquery_http_endpoint_returns_valid_json_and_host_info() {
     let tree: serde_json::Value = serde_json::from_str(&body).expect("árvore é JSON");
     assert_eq!(tree["FULL_PATH"], "/");
     assert_eq!(tree["CONTENTS"]["avatar"]["FULL_PATH"], "/avatar");
-    assert_eq!(tree["CONTENTS"]["avatar"]["CONTENTS"]["change"]["FULL_PATH"], "/avatar/change");
+    assert_eq!(
+        tree["CONTENTS"]["avatar"]["CONTENTS"]["change"]["FULL_PATH"],
+        "/avatar/change"
+    );
 
     let (status, body) = raw_get(addr, "/avatar").await;
     assert_eq!(status, 200);
@@ -494,7 +570,11 @@ async fn full_adapter_with_oscquery_advertises_host_info() {
     let game = start(core.clone(), config).await.expect("adaptador");
     let http = game.oscquery_addr().expect("OSCQuery ativo");
     let listen = game.osc_listen_addr().expect("porta OSC");
-    let (status, body) = raw_get(SocketAddr::from((Ipv4Addr::LOCALHOST, http.port())), "/?HOST_INFO").await;
+    let (status, body) = raw_get(
+        SocketAddr::from((Ipv4Addr::LOCALHOST, http.port())),
+        "/?HOST_INFO",
+    )
+    .await;
     assert_eq!(status, 200);
     let info: serde_json::Value = serde_json::from_str(&body).expect("JSON");
     assert_eq!(info["OSC_PORT"], listen.port());

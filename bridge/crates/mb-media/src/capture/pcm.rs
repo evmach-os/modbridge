@@ -61,7 +61,9 @@ fn open_stream(kind: PcmKind) -> Result<Stream, MediaError> {
         })?,
         PcmKind::System => open_endpoint_loopback()?,
         PcmKind::Microphone => {
-            return Err(MediaError::invalid("o microfone só abre pela escuta (Listening)"));
+            return Err(MediaError::invalid(
+                "o microfone só abre pela escuta (Listening)",
+            ));
         }
     };
     stream.start()?;
@@ -76,7 +78,10 @@ impl PcmSource {
     /// Microfone já escolhido pela escuta (sem loopback: o que o dispositivo capta).
     /// `cancel_echo`: desconta o que está tocando, onde o Windows souber; senão, abre do jeito comum.
     /// O segundo valor diz se o eco está sendo cancelado.
-    pub(crate) fn open_microphone(device: &IMMDevice, cancel_echo: bool) -> Result<(Self, bool), MediaError> {
+    pub(crate) fn open_microphone(
+        device: &IMMDevice,
+        cancel_echo: bool,
+    ) -> Result<(Self, bool), MediaError> {
         if cancel_echo {
             match open_echo_cancelled(device).and_then(|s| s.start().map(|()| s)) {
                 Ok(stream) => return Ok((Self::from_stream(PcmKind::Microphone, stream), true)),

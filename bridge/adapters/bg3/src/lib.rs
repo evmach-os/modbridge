@@ -68,7 +68,10 @@ mod tests {
         let a = Bg3Adapter;
         assert_eq!(a.game(), "bg3");
         assert!(a.capabilities().is_empty());
-        assert_eq!(a.route(&Op::GetPlayers(Default::default())), RouteTarget::Any);
+        assert_eq!(
+            a.route(&Op::GetPlayers(Default::default())),
+            RouteTarget::Any
+        );
     }
 
     // TODO(fase-9, bg3): teste de fumaça — conectar ao jogo pela DLL, fazer `Hello`

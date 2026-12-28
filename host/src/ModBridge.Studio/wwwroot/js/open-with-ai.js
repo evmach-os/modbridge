@@ -188,6 +188,7 @@ async function showDialog(initialList) {
   const missingHost = h('div', { class: 'owa-missing' });
   const notesHost = h('div', { class: 'owa-notes' });
   let openButton = null;
+  let close = () => {};
 
   // "Abrir automaticamente com este projeto" (grava "aiTools.autoOpen" no manifesto) + link para a preferência global.
   let autoBusy = false;
@@ -221,14 +222,8 @@ async function showDialog(initialList) {
     }
   });
   const openGlobalPreference = async () => {
-    const saved = await commands.openSettings({ focus: 'autoOpenAi' });
-    if (!saved) return;
-    try {
-      list = await rpc.request('ai-tools/list');
-      render();
-    } catch (error) {
-      dialogs.toast(errorMessage(error), 'error');
-    }
+    close();
+    commands.openSettings({ focus: 'autoOpenAi' });
   };
   const autoRow = h('div', { class: 'owa-auto' },
     h('label', { class: 'check' }, autoCheck,
@@ -299,7 +294,11 @@ async function showDialog(initialList) {
 
   const p = state.project;
   const terminal = list.terminal === 'wt' ? 'Windows Terminal' : 'Prompt de Comando';
-  const body = h('div', { class: 'owa' },
+  const body = (dialog) => {
+    close = dialog.close;
+    return content;
+  };
+  const content = h('div', { class: 'owa' },
     h('p', { class: 'modal-detail', text: `Abre uma ferramenta de IA na pasta do projeto "${p.name}". Ela lê o AGENTS.md e a documentação gerada em .modbridge/ai/ (guia, referência da API desta versão, jogo e receitas) e verifica/roda o projeto pelo servidor MCP do ModBridge. Antes de abrir, o Studio confere se esses arquivos estão em dia.` }),
     notesHost,
     h('label', { class: 'field' },

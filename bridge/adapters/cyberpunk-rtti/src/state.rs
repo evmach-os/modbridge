@@ -96,6 +96,9 @@ pub fn npc(e: &Entity) -> EntityState {
 
 pub fn player(p: &Player) -> EntityState {
     let mut s = base(&p.entity, &["player", "local"]);
+    if s.name.is_empty() {
+        s.name = "V".into(); // o jogo não dá nome ao próprio jogador
+    }
     if let Some(c) = p.camera {
         let angles = c.rotation.angles();
         // Para onde o jogador olha é a câmera dele; o corpo só guarda o giro.

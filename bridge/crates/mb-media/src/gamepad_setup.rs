@@ -22,8 +22,7 @@ pub const SERVICE_NAME: &str = "ViGEmBus";
 /// Versão mínima aceita do driver.
 pub const MIN_VERSION: (u32, u32) = (1, 17);
 /// Instalador oficial fixado.
-pub const INSTALLER_URL: &str =
-    "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe";
+pub const INSTALLER_URL: &str = "https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe";
 /// Nome do arquivo baixado.
 pub const INSTALLER_FILE: &str = "ViGEmBus_1.22.0_x64_x86_arm64.exe";
 /// SHA-256 esperado do instalador.
@@ -186,9 +185,17 @@ pub(crate) fn resolve_image_path(raw: &str, system_root: &str) -> PathBuf {
     if lower.starts_with("\\??\\") {
         p = p[4..].to_string();
     } else if lower.starts_with("\\systemroot\\") {
-        p = format!("{}\\{}", system_root.trim_end_matches('\\'), &p["\\SystemRoot\\".len()..]);
+        p = format!(
+            "{}\\{}",
+            system_root.trim_end_matches('\\'),
+            &p["\\SystemRoot\\".len()..]
+        );
     } else if lower.starts_with("%systemroot%") {
-        p = format!("{}{}", system_root.trim_end_matches('\\'), &p["%SystemRoot%".len()..]);
+        p = format!(
+            "{}{}",
+            system_root.trim_end_matches('\\'),
+            &p["%SystemRoot%".len()..]
+        );
     } else if lower.starts_with("system32\\") || lower.starts_with("syswow64\\") {
         p = format!("{}\\{}", system_root.trim_end_matches('\\'), p);
     }
@@ -277,7 +284,9 @@ pub async fn run_setup(home_dir: &Path, assume_yes: bool) -> Result<String, Medi
                     if let Err(e) = save_decision(home_dir, GamepadDecision::Declined) {
                         tracing::warn!(error = %e, "não foi possível gravar bridge.json");
                     }
-                    return Err(MediaError::failed("instalação do ViGEmBus recusada pelo usuário"));
+                    return Err(MediaError::failed(
+                        "instalação do ViGEmBus recusada pelo usuário",
+                    ));
                 }
                 None => return Err(MediaError::failed("sem resposta à pergunta de instalação")),
             }
@@ -302,8 +311,7 @@ pub(crate) async fn install(home_dir: &Path) -> Result<String, MediaError> {
     .await??;
 
     let path3 = path.clone();
-    let signer =
-        tokio::task::spawn_blocking(move || win::verify_signature(&path3)).await??;
+    let signer = tokio::task::spawn_blocking(move || win::verify_signature(&path3)).await??;
     tracing::info!(%signer, "assinatura do instalador do ViGEmBus conferida");
 
     tracing::info!("executando o instalador do ViGEmBus com elevação (UAC)");
@@ -321,7 +329,10 @@ pub(crate) async fn install(home_dir: &Path) -> Result<String, MediaError> {
                 "instalação do ViGEmBus cancelada pelo usuário",
             ));
         }
-        other => tracing::warn!(exit_code = other, "instalador do ViGEmBus terminou com código"),
+        other => tracing::warn!(
+            exit_code = other,
+            "instalador do ViGEmBus terminou com código"
+        ),
     }
 
     // O serviço pode levar alguns segundos para subir.
@@ -329,7 +340,10 @@ pub(crate) async fn install(home_dir: &Path) -> Result<String, MediaError> {
     for _ in 0..15 {
         last = tokio::task::spawn_blocking(detect).await?;
         if last.is_ready() {
-            let v = last.version.clone().unwrap_or_else(|| "desconhecida".to_string());
+            let v = last
+                .version
+                .clone()
+                .unwrap_or_else(|| "desconhecida".to_string());
             tracing::info!(version = %v, "driver ViGEmBus instalado");
             return Ok(v);
         }
@@ -371,7 +385,9 @@ mod win {
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_CANCELLED, ERROR_SERVICE_DOES_NOT_EXIST, HANDLE, HWND,
     };
-    use windows::Win32::Security::Cryptography::{CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW};
+    use windows::Win32::Security::Cryptography::{
+        CERT_NAME_SIMPLE_DISPLAY_TYPE, CertGetNameStringW,
+    };
     use windows::Win32::Security::WinTrust::{
         WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
         WTD_CHOICE_FILE, WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY,
@@ -438,7 +454,13 @@ mod win {
         let mut hkey = HKEY::default();
         // SAFETY: string válida; HKEY de saída local, fechado se aberto.
         unsafe {
-            let r = RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(key.as_ptr()), None, KEY_READ, &mut hkey);
+            let r = RegOpenKeyExW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(key.as_ptr()),
+                None,
+                KEY_READ,
+                &mut hkey,
+            );
             if r.0 == 0 {
                 let _ = RegCloseKey(hkey);
                 true
@@ -539,7 +561,13 @@ mod win {
             let info = std::ptr::read_unaligned(ptr.cast::<VS_FIXEDFILEINFO>());
             let ms = info.dwFileVersionMS;
             let ls = info.dwFileVersionLS;
-            Some(format!("{}.{}.{}.{}", ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF))
+            Some(format!(
+                "{}.{}.{}.{}",
+                ms >> 16,
+                ms & 0xFFFF,
+                ls >> 16,
+                ls & 0xFFFF
+            ))
         }
     }
 
@@ -595,9 +623,10 @@ mod win {
 
         // Cópia que veio com o ModBridge (instala sem internet): mesma conferência de SHA-256 do download.
         let exe = std::env::current_exe().ok();
-        for candidate in
-            super::bundled_installer_candidates(exe.as_deref(), std::env::var_os(super::INSTALLER_ENV))
-        {
+        for candidate in super::bundled_installer_candidates(
+            exe.as_deref(),
+            std::env::var_os(super::INSTALLER_ENV),
+        ) {
             if !candidate.is_file() {
                 continue;
             }
@@ -617,7 +646,9 @@ mod win {
                     got = %h,
                     "instalador do ViGEmBus do pacote com SHA-256 diferente; ignorado"
                 ),
-                Err(e) => tracing::warn!(path = %candidate.display(), error = %e, "não deu para ler o instalador do pacote"),
+                Err(e) => {
+                    tracing::warn!(path = %candidate.display(), error = %e, "não deu para ler o instalador do pacote")
+                }
             }
         }
 
@@ -661,7 +692,9 @@ mod win {
             }
         };
         tracing::warn!(error = %urlmon_err, "URLDownloadToFileW falhou; tentando curl.exe");
-        let curl = PathBuf::from(system_root()).join("System32").join("curl.exe");
+        let curl = PathBuf::from(system_root())
+            .join("System32")
+            .join("curl.exe");
         let out = std::process::Command::new(curl)
             .args(["-L", "--fail", "-sS", "--retry", "2", "-o"])
             .arg(dest)
@@ -743,7 +776,11 @@ mod win {
                 &mut action,
                 (&mut data as *mut WINTRUST_DATA).cast::<core::ffi::c_void>(),
             );
-            let signer = if status == 0 { signer_name(data.hWVTStateData) } else { None };
+            let signer = if status == 0 {
+                signer_name(data.hWVTStateData)
+            } else {
+                None
+            };
             data.dwStateAction = WTD_STATEACTION_CLOSE;
             let _ = WinVerifyTrust(
                 HWND::default(),
@@ -819,8 +856,18 @@ mod tests {
         let exe = std::path::Path::new("C:/pacote/bridge/modbridge-bridge.exe");
         let c = super::bundled_installer_candidates(Some(exe), Some("D:/x/vigem.exe".into()));
         assert_eq!(c[0], std::path::PathBuf::from("D:/x/vigem.exe"));
-        assert_eq!(c[1], std::path::Path::new("C:/pacote/bridge").join("drivers").join(super::INSTALLER_FILE));
-        assert_eq!(c[2], std::path::Path::new("C:/pacote").join("drivers").join(super::INSTALLER_FILE));
+        assert_eq!(
+            c[1],
+            std::path::Path::new("C:/pacote/bridge")
+                .join("drivers")
+                .join(super::INSTALLER_FILE)
+        );
+        assert_eq!(
+            c[2],
+            std::path::Path::new("C:/pacote")
+                .join("drivers")
+                .join(super::INSTALLER_FILE)
+        );
         let none = super::bundled_installer_candidates(None, Some("".into()));
         assert!(none.is_empty());
     }
@@ -893,7 +940,10 @@ mod tests {
         assert!(compute_reason(true, true, Some("1.16.116.0"), None).contains("antigo"));
         assert!(compute_reason(false, false, None, None).contains("não instalado"));
         assert!(compute_reason(true, false, None, None).contains("não está em execução"));
-        assert!(compute_reason(true, true, Some("1.22.0.0"), Some("bus not found")).contains("conectar"));
+        assert!(
+            compute_reason(true, true, Some("1.22.0.0"), Some("bus not found"))
+                .contains("conectar")
+        );
     }
 
     #[test]

@@ -79,7 +79,9 @@ impl CoreError {
     pub fn kind(&self) -> ErrorKind {
         match self {
             CoreError::SessionNotFound(_) => ErrorKind::NotFound,
-            CoreError::NoSession | CoreError::AmbiguousSession { .. } => ErrorKind::FailedPrecondition,
+            CoreError::NoSession | CoreError::AmbiguousSession { .. } => {
+                ErrorKind::FailedPrecondition
+            }
             CoreError::Unsupported(_) => ErrorKind::Unimplemented,
             CoreError::Unavailable(_) => ErrorKind::Unavailable,
             CoreError::Timeout(_) => ErrorKind::DeadlineExceeded,
@@ -126,20 +128,39 @@ mod tests {
     fn result_codes_map_to_kinds() {
         assert_eq!(kind_for_result(ResultCode::Error), ErrorKind::Internal);
         assert_eq!(kind_for_result(ResultCode::NotFound), ErrorKind::NotFound);
-        assert_eq!(kind_for_result(ResultCode::Unsupported), ErrorKind::Unimplemented);
-        assert_eq!(kind_for_result(ResultCode::InvalidArgument), ErrorKind::InvalidArgument);
-        assert_eq!(kind_for_result(ResultCode::Timeout), ErrorKind::DeadlineExceeded);
-        assert_eq!(kind_for_result(ResultCode::Unavailable), ErrorKind::Unavailable);
+        assert_eq!(
+            kind_for_result(ResultCode::Unsupported),
+            ErrorKind::Unimplemented
+        );
+        assert_eq!(
+            kind_for_result(ResultCode::InvalidArgument),
+            ErrorKind::InvalidArgument
+        );
+        assert_eq!(
+            kind_for_result(ResultCode::Timeout),
+            ErrorKind::DeadlineExceeded
+        );
+        assert_eq!(
+            kind_for_result(ResultCode::Unavailable),
+            ErrorKind::Unavailable
+        );
     }
 
     #[test]
     fn session_errors() {
         assert_eq!(CoreError::NoSession.kind(), ErrorKind::FailedPrecondition);
         assert_eq!(
-            CoreError::AmbiguousSession { count: 2, ids: "a-1, b-1".into() }.kind(),
+            CoreError::AmbiguousSession {
+                count: 2,
+                ids: "a-1, b-1".into()
+            }
+            .kind(),
             ErrorKind::FailedPrecondition
         );
-        assert_eq!(CoreError::SessionNotFound("x".into()).kind(), ErrorKind::NotFound);
+        assert_eq!(
+            CoreError::SessionNotFound("x".into()).kind(),
+            ErrorKind::NotFound
+        );
     }
 
     #[test]

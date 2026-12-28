@@ -23,6 +23,11 @@ tudo** entre sessões e mundos. Não precisa de IA (a versão que conversa em po
   sozinho em ~3 min ou na hora com minérios, e **volta ao que fazia**.
 - A viseira mostra o humor dele sozinha (feliz seguindo, concentrado minerando, bravo lutando, zZ parado...).
 
+## No Cyberpunk 2077
+
+Uma pessoa da cidade que segue você, espera, vai a lugares marcados e luta com quem já está lutando com você. Some nas cenas da
+história e volta depois. As opções `cyberpunk*` ficam na tela **Personagem**. O resto deste guia é do Minecraft.
+
 ## Comandos
 
 | Comando | O que faz |

@@ -26,13 +26,14 @@ use prost::Message;
 use tracing::{debug, info, warn};
 
 use crate::state_shm::StatePublisher;
+use crate::v1::{
+    BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandReply, CommandResult,
+    CoopPoseFrame, Event, Goodbye, Hello, LinkPing, LinkPong, ProtocolVersion, ResultCode,
+    ShimMessage, Side, TickSnapshot, Value, VrFrame, VrRulesTable, bridge_message, command,
+    command_result, shim_message,
+};
 use crate::vr::VrOut;
 use crate::vr_rules;
-use crate::v1::{
-    BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandReply, CommandResult, CoopPoseFrame, Event, Goodbye, Hello,
-    LinkPing, LinkPong, ProtocolVersion, ResultCode, ShimMessage, Side, TickSnapshot, Value, VrFrame, VrRulesTable,
-    bridge_message, command, command_result, shim_message,
-};
 
 /// Versão do protocolo falada pelo mb-shim (igual a `MB_PROTOCOL_MAJOR/MINOR` do header).
 pub const PROTOCOL_MAJOR: u32 = 1;
@@ -157,13 +158,16 @@ impl Shared {
 
     /// Enfileira na saída com teto: cheia → descarta a mais antiga (se for snapshot, pede resync ao jogo).
     fn push_outbound(&self, g: &mut Inner, msg: ShimMessage, front: bool) {
-        if g.outbound.len() >= MAX_OUTBOUND {
-            if let Some(old) = g.outbound.pop_front() {
-                if matches!(old.msg, Some(shim_message::Msg::Snapshot(_))) {
-                    self.resync.store(true, Ordering::SeqCst);
-                }
-                note_drop(&mut g.drop_warn, "fila de saída cheia; mensagem mais antiga descartada");
+        if g.outbound.len() >= MAX_OUTBOUND
+            && let Some(old) = g.outbound.pop_front()
+        {
+            if matches!(old.msg, Some(shim_message::Msg::Snapshot(_))) {
+                self.resync.store(true, Ordering::SeqCst);
             }
+            note_drop(
+                &mut g.drop_warn,
+                "fila de saída cheia; mensagem mais antiga descartada",
+            );
         }
         if front {
             g.outbound.push_front(msg);
@@ -177,18 +181,26 @@ impl Shared {
 fn note_drop(w: &mut DropWarn, what: &str) {
     w.count += 1;
     let now = Instant::now();
-    if w.last.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10)) {
+    if w.last
+        .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10))
+    {
         warn!("{what} ({} descartes até agora)", w.count);
         w.last = Some(now);
     }
 }
 
 fn unix_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 pub(crate) fn unix_us() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros() as i64)
+        .unwrap_or(0)
 }
 
 fn msg(m: shim_message::Msg) -> ShimMessage {
@@ -295,7 +307,11 @@ impl Link {
     /// Id de sessão do `HelloAck` ("" se não conectado).
     pub fn session_id(&self) -> String {
         let g = self.shared.lock();
-        if g.connected { g.session_id.clone() } else { String::new() }
+        if g.connected {
+            g.session_id.clone()
+        } else {
+            String::new()
+        }
     }
 
     /// Troca as capacidades (próximo `Hello`; se conectado, manda `CapabilitiesUpdate`).
@@ -329,9 +345,14 @@ impl Link {
             if r.at.elapsed() > Duration::from_millis(timeout_ms) {
                 let id = r.command.request_id;
                 g.pending.remove(&id);
-                let result = plain_result(id, ResultCode::Timeout, "comando expirou na fila antes do frame do jogo");
+                let result = plain_result(
+                    id,
+                    ResultCode::Timeout,
+                    "comando expirou na fila antes do frame do jogo",
+                );
                 debug!(request_id = id, "comando expirou na fila");
-                self.shared.push_outbound(&mut g, msg(shim_message::Msg::Result(result)), false);
+                self.shared
+                    .push_outbound(&mut g, msg(shim_message::Msg::Result(result)), false);
                 continue;
             }
             return Some(r.command);
@@ -348,7 +369,8 @@ impl Link {
     pub fn send_coop_poses(&self, frame: CoopPoseFrame) {
         let mut g = self.shared.lock();
         if g.connected {
-            self.shared.push_outbound(&mut g, msg(shim_message::Msg::CoopPoses(frame)), true);
+            self.shared
+                .push_outbound(&mut g, msg(shim_message::Msg::CoopPoses(frame)), true);
         }
     }
 
@@ -370,7 +392,11 @@ impl Link {
         if vr.due(&frame) {
             let mut g = self.shared.lock();
             if g.connected && g.outbound.len() < MAX_QUEUE_FOR_VR {
-                self.shared.push_outbound(&mut g, msg(shim_message::Msg::VrFrame(frame.clone())), false);
+                self.shared.push_outbound(
+                    &mut g,
+                    msg(shim_message::Msg::VrFrame(frame.clone())),
+                    false,
+                );
             }
         }
         vr.last = Some(frame);
@@ -397,10 +423,14 @@ impl Link {
             return;
         }
         if g.pending.remove(&result.request_id).is_none() {
-            debug!(request_id = result.request_id, "resultado sem comando pendente nesta conexão; descartado");
+            debug!(
+                request_id = result.request_id,
+                "resultado sem comando pendente nesta conexão; descartado"
+            );
             return;
         }
-        self.shared.push_outbound(&mut g, msg(shim_message::Msg::Result(result)), false);
+        self.shared
+            .push_outbound(&mut g, msg(shim_message::Msg::Result(result)), false);
     }
 
     /// Envia um snapshot. O mb-shim preenche `seq` (crescente por conexão), `side` (se vazio) e junta os eventos
@@ -424,7 +454,8 @@ impl Link {
         snapshot.events.extend(g.events.drain(..));
         g.events_since = None;
         g.last_game_time_ms = snapshot.game_time_ms;
-        self.shared.push_outbound(&mut g, msg(shim_message::Msg::Snapshot(snapshot)), false);
+        self.shared
+            .push_outbound(&mut g, msg(shim_message::Msg::Snapshot(snapshot)), false);
     }
 
     /// Protocolo 1.12: o jogo conferiu o estado em `captured_us` e nada mudou (não há snapshot a mandar). Quem lê a
@@ -432,7 +463,11 @@ impl Link {
     pub fn state_unchanged(&self, captured_us: i64) {
         let g = self.shared.lock();
         if g.connected {
-            g.local_state.confirm(if captured_us == 0 { unix_us() } else { captured_us });
+            g.local_state.confirm(if captured_us == 0 {
+                unix_us()
+            } else {
+                captured_us
+            });
         }
     }
 
@@ -445,7 +480,10 @@ impl Link {
         let mut g = self.shared.lock();
         if g.events.len() >= MAX_EVENTS {
             g.events.pop_front();
-            note_drop(&mut g.drop_warn, "fila de eventos cheia; evento mais antigo descartado");
+            note_drop(
+                &mut g.drop_warn,
+                "fila de eventos cheia; evento mais antigo descartado",
+            );
         }
         g.events.push_back(event);
         if g.events_since.is_none() {
@@ -469,21 +507,22 @@ impl Link {
         {
             let mut g = shared.lock();
             if g.connected {
-                let bye = msg(shim_message::Msg::Goodbye(Goodbye { reason: reason.to_string() }));
+                let bye = msg(shim_message::Msg::Goodbye(Goodbye {
+                    reason: reason.to_string(),
+                }));
                 shared.push_outbound(&mut g, bye, false);
             } else if let Some(s) = g.stream.as_ref() {
                 let _ = s.shutdown(Shutdown::Both);
             }
             shared.cv.notify_all();
         }
-        let finished = wait_finished(&shared, SHUTDOWN_GOODBYE_WAIT)
-            || {
-                if let Some(s) = shared.lock().stream.as_ref() {
-                    let _ = s.shutdown(Shutdown::Both);
-                }
-                shared.cv.notify_all();
-                wait_finished(&shared, SHUTDOWN_FORCE_WAIT)
-            };
+        let finished = wait_finished(&shared, SHUTDOWN_GOODBYE_WAIT) || {
+            if let Some(s) = shared.lock().stream.as_ref() {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+            shared.cv.notify_all();
+            wait_finished(&shared, SHUTDOWN_FORCE_WAIT)
+        };
         if let Some(h) = self.thread.take() {
             if finished {
                 let _ = h.join();
@@ -510,7 +549,11 @@ fn wait_finished(shared: &Shared, timeout: Duration) -> bool {
         if now >= deadline {
             return false;
         }
-        g = shared.cv.wait_timeout(g, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
+        g = shared
+            .cv
+            .wait_timeout(g, deadline - now)
+            .unwrap_or_else(|e| e.into_inner())
+            .0;
     }
     true
 }
@@ -596,7 +639,11 @@ fn run_loop(shared: &Arc<Shared>) {
             if now >= deadline {
                 break;
             }
-            g = shared.cv.wait_timeout(g, deadline - now).unwrap_or_else(|e| e.into_inner()).0;
+            g = shared
+                .cv
+                .wait_timeout(g, deadline - now)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
     }
     debug!("thread de rede do mb-shim terminou");
@@ -632,9 +679,14 @@ fn describe(e: &io::Error) -> String {
 
 fn build_hello(shared: &Shared, g: &Inner) -> Hello {
     let mut extra = g.hello_extra.clone();
-    extra.entry("mb_shim".to_string()).or_insert_with(|| string_value(crate::VERSION));
+    extra
+        .entry("mb_shim".to_string())
+        .or_insert_with(|| string_value(crate::VERSION));
     Hello {
-        protocol_version: Some(ProtocolVersion { major: PROTOCOL_MAJOR, minor: PROTOCOL_MINOR }),
+        protocol_version: Some(ProtocolVersion {
+            major: PROTOCOL_MAJOR,
+            minor: PROTOCOL_MINOR,
+        }),
         game: shared.id.game.clone(),
         game_version: shared.id.game_version.clone(),
         side: shared.id.side as i32,
@@ -714,14 +766,24 @@ fn handshake_and_run(
     let first = match reader.read::<BridgeMessage>() {
         Ok(Some(m)) => m,
         Ok(None) => return Err(Outcome::Failed("conexão fechada antes do HelloAck".into())),
-        Err(e) if is_timeout(&e) => return Err(Outcome::Failed("tempo esgotado esperando o HelloAck".into())),
+        Err(e) if is_timeout(&e) => {
+            return Err(Outcome::Failed(
+                "tempo esgotado esperando o HelloAck".into(),
+            ));
+        }
         Err(e) => return Err(fail(e)),
     };
     let Some(bridge_message::Msg::HelloAck(ack)) = first.msg else {
-        return Err(Outcome::Failed(format!("esperava HelloAck, veio {:?}", first.msg.map(|m| msg_name(&m)))));
+        return Err(Outcome::Failed(format!(
+            "esperava HelloAck, veio {:?}",
+            first.msg.map(|m| msg_name(&m))
+        )));
     };
     if !ack.accepted {
-        warn!("Hello rejeitado pelo bridge em {}: {} (nova tentativa mais tarde)", shared.address, ack.reason);
+        warn!(
+            "Hello rejeitado pelo bridge em {}: {} (nova tentativa mais tarde)",
+            shared.address, ack.reason
+        );
         return Err(Outcome::Rejected);
     }
 
@@ -788,7 +850,9 @@ fn handshake_and_run(
         std::thread::Builder::new()
             .name("mb-shim-writer".into())
             .spawn(move || writer_loop(&s, out, generation))
-            .map_err(|e| Outcome::Failed(format!("não foi possível criar a thread de escrita: {e}")))?
+            .map_err(|e| {
+                Outcome::Failed(format!("não foi possível criar a thread de escrita: {e}"))
+            })?
     };
 
     let _ = stream.set_read_timeout(Some(link_timeout));
@@ -805,7 +869,10 @@ fn handshake_and_run(
 }
 
 fn is_timeout(e: &io::Error) -> bool {
-    matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
+    matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+    )
 }
 
 fn msg_name(m: &bridge_message::Msg) -> &'static str {
@@ -821,9 +888,22 @@ fn msg_name(m: &bridge_message::Msg) -> &'static str {
 }
 
 /// Responde aqui mesmo: não depende da thread do jogo.
-fn set_vr_rules(shared: &Shared, g: &Inner, request_id: u64, table: &VrRulesTable) -> CommandResult {
-    let Some(capability) = g.capabilities.iter().find(|c| c.name == vr_rules::CAPABILITY) else {
-        return plain_result(request_id, ResultCode::Unsupported, "este jogo não aceita regras de gestos");
+fn set_vr_rules(
+    shared: &Shared,
+    g: &Inner,
+    request_id: u64,
+    table: &VrRulesTable,
+) -> CommandResult {
+    let Some(capability) = g
+        .capabilities
+        .iter()
+        .find(|c| c.name == vr_rules::CAPABILITY)
+    else {
+        return plain_result(
+            request_id,
+            ResultCode::Unsupported,
+            "este jogo não aceita regras de gestos",
+        );
     };
     match vr_rules::build(capability, table) {
         Ok(rules) => {
@@ -851,7 +931,10 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
             }
             Err(_) if shared.stopping() => return "parado".into(),
             Err(e) if is_timeout(&e) => {
-                return format!("nenhuma mensagem do bridge em {} ms (link timeout)", link_timeout.as_millis());
+                return format!(
+                    "nenhuma mensagem do bridge em {} ms (link timeout)",
+                    link_timeout.as_millis()
+                );
             }
             Err(e) => return describe(&e),
         };
@@ -861,7 +944,11 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
                 let pong = msg(shim_message::Msg::Pong(LinkPong { nonce, sent_us }));
                 shared.push_outbound(&mut g, pong, true);
             }
-            Some(bridge_message::Msg::Command(Command { request_id, op: Some(command::Op::VrRules(table)), .. })) => {
+            Some(bridge_message::Msg::Command(Command {
+                request_id,
+                op: Some(command::Op::VrRules(table)),
+                ..
+            })) => {
                 let mut g = shared.lock();
                 let r = set_vr_rules(shared, &g, request_id, &table);
                 shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
@@ -870,13 +957,18 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
                 let mut g = shared.lock();
                 let id = command.request_id;
                 if g.inbound.len() >= MAX_INBOUND {
-                    let r = plain_result(id, ResultCode::Unavailable, "fila de comandos do shim cheia");
+                    let r = plain_result(
+                        id,
+                        ResultCode::Unavailable,
+                        "fila de comandos do shim cheia",
+                    );
                     shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
                 } else {
                     let now = Instant::now();
                     if g.pending.len() >= MAX_PENDING {
                         // O jogo não respondeu muitos comandos: esquece os mais velhos que 2 min.
-                        g.pending.retain(|_, at| now.duration_since(*at) < Duration::from_secs(120));
+                        g.pending
+                            .retain(|_, at| now.duration_since(*at) < Duration::from_secs(120));
                     }
                     g.pending.insert(id, now);
                     g.inbound.push_back(Received { command, at: now });
@@ -949,7 +1041,8 @@ fn writer_loop(shared: &Arc<Shared>, stream: TcpStream, generation: u64) {
                             ..Default::default()
                         };
                         g.events_since = None;
-                        g.outbound.push_back(msg(shim_message::Msg::Snapshot(snapshot)));
+                        g.outbound
+                            .push_back(msg(shim_message::Msg::Snapshot(snapshot)));
                         continue;
                     }
                     wake = wake.min(at);
@@ -957,7 +1050,11 @@ fn writer_loop(shared: &Arc<Shared>, stream: TcpStream, generation: u64) {
                 if now >= g.last_write + g.heartbeat {
                     break Work::Ping;
                 }
-                g = shared.cv.wait_timeout(g, wake - now).unwrap_or_else(|e| e.into_inner()).0;
+                g = shared
+                    .cv
+                    .wait_timeout(g, wake - now)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
             }
         };
         let mut goodbye = false;
@@ -978,7 +1075,10 @@ fn writer_loop(shared: &Arc<Shared>, stream: TcpStream, generation: u64) {
             }
             Work::Ping => {
                 nonce += 1;
-                let ping = msg(shim_message::Msg::Ping(LinkPing { nonce, sent_us: unix_us() }));
+                let ping = msg(shim_message::Msg::Ping(LinkPing {
+                    nonce,
+                    sent_us: unix_us(),
+                }));
                 write_frame(&mut out, &ping).and_then(|_| out.flush())
             }
         };
@@ -1048,12 +1148,18 @@ impl<R: Read> FrameReader<R> {
                 }
                 self.buf.resize(len, 0);
                 self.inner.read_exact(&mut self.buf)?;
-                return M::decode(&self.buf[..])
-                    .map(Some)
-                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("protobuf inválido: {e}")));
+                return M::decode(&self.buf[..]).map(Some).map_err(|e| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("protobuf inválido: {e}"),
+                    )
+                });
             }
         }
-        Err(io::Error::new(io::ErrorKind::InvalidData, "varint com mais de 10 bytes"))
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "varint com mais de 10 bytes",
+        ))
     }
 }
 
@@ -1063,8 +1169,13 @@ mod tests {
 
     #[test]
     fn frames_roundtrip_and_eof() {
-        let a = msg(shim_message::Msg::Ping(LinkPing { nonce: 7, sent_us: 9 }));
-        let b = msg(shim_message::Msg::Goodbye(Goodbye { reason: "x".repeat(300) }));
+        let a = msg(shim_message::Msg::Ping(LinkPing {
+            nonce: 7,
+            sent_us: 9,
+        }));
+        let b = msg(shim_message::Msg::Goodbye(Goodbye {
+            reason: "x".repeat(300),
+        }));
         let mut bytes = Vec::new();
         write_frame(&mut bytes, &a).unwrap();
         write_frame(&mut bytes, &b).unwrap();
@@ -1072,13 +1183,26 @@ mod tests {
         let mut r = FrameReader::new(&bytes[..]);
         assert_eq!(r.read::<ShimMessage>().unwrap(), Some(a));
         assert_eq!(r.read::<ShimMessage>().unwrap(), Some(b));
-        assert_eq!(r.read::<ShimMessage>().unwrap(), Some(ShimMessage::default()));
+        assert_eq!(
+            r.read::<ShimMessage>().unwrap(),
+            Some(ShimMessage::default())
+        );
         assert_eq!(r.read::<ShimMessage>().unwrap(), None);
 
         let mut cut = Vec::new();
-        write_frame(&mut cut, &msg(shim_message::Msg::Goodbye(Goodbye { reason: "abc".into() }))).unwrap();
+        write_frame(
+            &mut cut,
+            &msg(shim_message::Msg::Goodbye(Goodbye {
+                reason: "abc".into(),
+            })),
+        )
+        .unwrap();
         cut.pop();
         assert!(FrameReader::new(&cut[..]).read::<ShimMessage>().is_err());
-        assert!(FrameReader::new(&[0xFFu8; 11][..]).read::<ShimMessage>().is_err());
+        assert!(
+            FrameReader::new(&[0xFFu8; 11][..])
+                .read::<ShimMessage>()
+                .is_err()
+        );
     }
 }

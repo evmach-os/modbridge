@@ -79,7 +79,9 @@ pub(crate) fn validate_get_objects(req: &GetObjectsRequest) -> Result<usize, Sta
         )));
     }
     if req.kinds.iter().any(|k| k.trim().is_empty()) {
-        return Err(Status::invalid_argument("GetObjects: `kinds` com nome vazio"));
+        return Err(Status::invalid_argument(
+            "GetObjects: `kinds` com nome vazio",
+        ));
     }
     let limit = if req.limit == 0 {
         OBJECTS_DEFAULT_LIMIT
@@ -185,7 +187,10 @@ impl World for WorldService {
         let limit = validate_get_objects(&req)?;
         let session = req.session.clone();
         let result = self.ctx.run(&session, Op::GetObjects(req)).await?;
-        Ok(Response::new(finish_objects(payload::objects(result)?, limit)))
+        Ok(Response::new(finish_objects(
+            payload::objects(result)?,
+            limit,
+        )))
     }
 
     async fn spawn_entity(

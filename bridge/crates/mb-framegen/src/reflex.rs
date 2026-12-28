@@ -74,7 +74,11 @@ pub fn watch() -> Result<(), String> {
     let get = unsafe { std::mem::transmute::<usize, GetFeatureFunction>(get) };
     let all = [
         (c"slReflexSleep", on_sleep as *const () as usize, &SLEEP),
-        (c"slReflexSetOptions", on_options as *const () as usize, &SET_OPTIONS),
+        (
+            c"slReflexSetOptions",
+            on_options as *const () as usize,
+            &SET_OPTIONS,
+        ),
     ];
     for (hook, (name, detour, original)) in hooks.iter_mut().zip(all) {
         if hook.is_some() {
@@ -84,10 +88,14 @@ pub fn watch() -> Result<(), String> {
         // SAFETY: nome terminado em zero e saída válida.
         let code = unsafe { get(REFLEX, name.as_ptr(), &mut function) };
         if code != 0 || function.is_null() {
-            return Err(format!("o Streamline não tem {} (código {code})", name.to_string_lossy()));
+            return Err(format!(
+                "o Streamline não tem {} (código {code})",
+                name.to_string_lossy()
+            ));
         }
         // SAFETY: função do Streamline, com a assinatura do desvio. O plugin fica até o jogo fechar.
-        *hook = Some(unsafe { library::install(function as usize, detour, original) }.map_err(reason)?);
+        *hook =
+            Some(unsafe { library::install(function as usize, detour, original) }.map_err(reason)?);
     }
     Ok(())
 }

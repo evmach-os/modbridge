@@ -14,6 +14,11 @@ if (args is ["--state", ..])
     return await ModBridge.Bench.StateBench.RunAsync(args[1..]);
 }
 
+if (args is ["--reaction", ..])
+{
+    return await ModBridge.Bench.ReactionBench.RunAsync(args[1..]);
+}
+
 if (args is ["--scripts", ..])
 {
     return await ModBridge.Bench.ScriptBench.RunAsync(args[1..]);

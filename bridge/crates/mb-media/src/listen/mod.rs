@@ -79,7 +79,11 @@ impl ListeningConfig {
             return false;
         };
         expected.len() == key.len()
-            && expected.bytes().zip(key.bytes()).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0
+            && expected
+                .bytes()
+                .zip(key.bytes())
+                .fold(0, |acc, (a, b)| acc | (a ^ b))
+                == 0
     }
 }
 
@@ -142,7 +146,11 @@ impl Listening {
             ListenSource::Game => env.fake_game.clone(),
             _ => env.fake_microphone.clone(),
         };
-        self.listen_to(config, input::opener(source, process_id, fake), input::key_down)
+        self.listen_to(
+            config,
+            input::opener(source, process_id, fake),
+            input::key_down,
+        )
     }
 
     fn listen_to(
@@ -186,7 +194,12 @@ impl Listening {
             .map_err(|e| {
                 MediaError::failed(format!("não foi possível criar a thread da escuta: {e}"))
             })?;
-        Ok(Listener { source, settings: settings_tx, updates, stop })
+        Ok(Listener {
+            source,
+            settings: settings_tx,
+            updates,
+            stop,
+        })
     }
 }
 
@@ -218,7 +231,13 @@ struct Meter {
 
 impl Meter {
     fn new() -> Self {
-        Meter { peak: 0.0, power: 0.0, samples: 0, limited: false, sent: Instant::now() }
+        Meter {
+            peak: 0.0,
+            power: 0.0,
+            samples: 0,
+            limited: false,
+            sent: Instant::now(),
+        }
     }
 }
 
@@ -235,7 +254,10 @@ impl Worker {
                     self.problem.clear();
                     let (device_id, device_name) = input.device();
                     info!(source = ?self.settings.source, device = %device_name, "ouvindo");
-                    self.send(Kind::Opened(ListenOpened { device_id, device_name }));
+                    self.send(Kind::Opened(ListenOpened {
+                        device_id,
+                        device_name,
+                    }));
                     let ended = self.capture(input);
                     self.gate.clear();
                     if ended {

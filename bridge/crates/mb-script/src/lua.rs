@@ -2,14 +2,15 @@
 
 use crate::clock::Clock;
 use crate::{
-    CANCELLED, Component, Engine, ErrorKind, Event, Json, Limits, ScriptError, Sources, SyncHost, TIMEOUT,
+    CANCELLED, Component, Engine, ErrorKind, Event, Json, Limits, ScriptError, Sources, SyncHost,
+    TIMEOUT,
 };
 use mlua::serde::SerializeOptions;
-use mlua::{
-    Function, HookTriggers, IntoLua, IntoLuaMulti, Lua, LuaOptions, LuaSerdeExt, MultiValue, StdLib, Table, Thread,
-    Value, VmState,
-};
 use mlua::thread::ThreadStatus;
+use mlua::{
+    Function, HookTriggers, IntoLua, IntoLuaMulti, Lua, LuaOptions, LuaSerdeExt, MultiValue,
+    StdLib, Table, Thread, Value, VmState,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -44,9 +45,14 @@ fn options() -> SerializeOptions {
 fn place(text: &str) -> Option<(String, u32, String)> {
     let rest = text.strip_prefix(PREFIX)?;
     let (file, rest) = rest.split_once(".lua:")?;
-    let digits = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    let digits = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
     let line = rest[..digits].parse().ok()?;
-    let message = rest[digits..].trim_start_matches(':').trim_start().to_string();
+    let message = rest[digits..]
+        .trim_start_matches(':')
+        .trim_start()
+        .to_string();
     Some((format!("{file}.lua"), line, message))
 }
 
@@ -66,7 +72,11 @@ fn describe(e: &mlua::Error, clock: &Clock) -> ScriptError {
     });
     let timeout = clock.expired();
     ScriptError {
-        kind: if timeout { ErrorKind::Timeout } else { ErrorKind::Script },
+        kind: if timeout {
+            ErrorKind::Timeout
+        } else {
+            ErrorKind::Script
+        },
         file,
         line,
         column: 0,
@@ -74,7 +84,13 @@ fn describe(e: &mlua::Error, clock: &Clock) -> ScriptError {
     }
 }
 
-fn prepare(sources: &Sources, types: &Json, host: SyncHost, clock: &Arc<Clock>, limits: Limits) -> mlua::Result<(Lua, Function, Function, Table)> {
+fn prepare(
+    sources: &Sources,
+    types: &Json,
+    host: SyncHost,
+    clock: &Arc<Clock>,
+    limits: Limits,
+) -> mlua::Result<(Lua, Function, Function, Table)> {
     let lua = Lua::new_with(
         StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH,
         LuaOptions::default(),
@@ -113,29 +129,45 @@ fn prepare(sources: &Sources, types: &Json, host: SyncHost, clock: &Arc<Clock>, 
     let (open, start, wait) = lua
         .load(include_str!("preamble.lua"))
         .set_name("=modbridge")
-        .call((texts, compile, sync, expired, lua.to_value_with(types, options())?, lua.null()))?;
+        .call((
+            texts,
+            compile,
+            sync,
+            expired,
+            lua.to_value_with(types, options())?,
+            lua.null(),
+        ))?;
     let c = clock.clone();
-    lua.set_global_hook(HookTriggers::new().every_nth_instruction(INSTRUCTIONS), move |_, d| {
-        if !c.check() {
-            return Ok(VmState::Continue);
-        }
-        // o Lua não põe o lugar em erro vindo daqui
-        let place = match (d.source().short_src, d.current_line()) {
-            (Some(s), Some(l)) => format!("{s}:{l}: "),
-            _ => String::new(),
-        };
-        Err(mlua::Error::runtime(format!("{place}{TIMEOUT}")))
-    })?;
+    lua.set_global_hook(
+        HookTriggers::new().every_nth_instruction(INSTRUCTIONS),
+        move |_, d| {
+            if !c.check() {
+                return Ok(VmState::Continue);
+            }
+            // o Lua não põe o lugar em erro vindo daqui
+            let place = match (d.source().short_src, d.current_line()) {
+                (Some(s), Some(l)) => format!("{s}:{l}: "),
+                _ => String::new(),
+            };
+            Err(mlua::Error::runtime(format!("{place}{TIMEOUT}")))
+        },
+    )?;
     Ok((lua, open, start, wait))
 }
 
 impl LuaEngine {
-    pub fn load(sources: &Sources, types: &Json, host: SyncHost, limits: Limits) -> Result<Self, Vec<ScriptError>> {
+    pub fn load(
+        sources: &Sources,
+        types: &Json,
+        host: SyncHost,
+        limits: Limits,
+    ) -> Result<Self, Vec<ScriptError>> {
         let clock = Arc::new(Clock::new());
         clock.begin(limits.load);
         let one = |e: mlua::Error| vec![describe(&e, &clock)];
         let close: Function;
-        let (lua, open, start, wait) = prepare(sources, types, host, &clock, limits).map_err(one)?;
+        let (lua, open, start, wait) =
+            prepare(sources, types, host, &clock, limits).map_err(one)?;
         close = lua
             .globals()
             .get::<Table>("coroutine")
@@ -147,9 +179,15 @@ impl LuaEngine {
             let r = open
                 .call::<(Option<Vec<String>>, Value)>(file.as_str())
                 .and_then(|(functions, fields)| {
-                    let Some(functions) = functions else { return Ok(None) };
+                    let Some(functions) = functions else {
+                        return Ok(None);
+                    };
                     let fields = lua.from_value(fields)?;
-                    Ok(Some(Component { file: file.clone(), functions, fields }))
+                    Ok(Some(Component {
+                        file: file.clone(),
+                        functions,
+                        fields,
+                    }))
                 });
             match r {
                 Ok(c) => components.extend(c),
@@ -174,7 +212,10 @@ impl LuaEngine {
     }
 
     fn failed(&self, task: u64, e: &mlua::Error) -> Vec<Event> {
-        vec![Event::Failed { task, error: describe(e, &self.clock) }]
+        vec![Event::Failed {
+            task,
+            error: describe(e, &self.clock),
+        }]
     }
 
     fn run(&mut self, task: u64, thread: Thread, args: impl IntoLuaMulti) -> Vec<Event> {
@@ -195,7 +236,10 @@ impl LuaEngine {
             let e = mlua::Error::runtime("coroutine.yield fora de uma corrotina do script");
             return self.failed(task, &e);
         }
-        let name = r.next().and_then(|v| v.to_string().ok()).unwrap_or_default();
+        let name = r
+            .next()
+            .and_then(|v| v.to_string().ok())
+            .unwrap_or_default();
         let args = match self.lua.from_value(r.next().unwrap_or(Value::Nil)) {
             Ok(a) => a,
             Err(e) => return self.failed(task, &e),
@@ -204,7 +248,12 @@ impl LuaEngine {
         self.next_call += 1;
         self.calls.insert(call, task);
         self.tasks.insert(task, thread);
-        vec![Event::Call { task, call, name, args }]
+        vec![Event::Call {
+            task,
+            call,
+            name,
+            args,
+        }]
     }
 }
 
@@ -215,15 +264,20 @@ impl Engine for LuaEngine {
 
     fn start(&mut self, task: u64, component: usize, function: &str, args: &[Json]) -> Vec<Event> {
         self.clock.begin(self.limits.slice);
-        let ready = self.lua.to_value_with(args.first().unwrap_or(&Json::Null), options()).and_then(|ctx| {
-            let t = self.start.call::<Thread>((task, component + 1, function, ctx))?;
-            let args = args
-                .iter()
-                .skip(1)
-                .map(|a| self.lua.to_value_with(a, options()))
-                .collect::<mlua::Result<Vec<_>>>()?;
-            Ok((t, MultiValue::from_vec(args)))
-        });
+        let ready = self
+            .lua
+            .to_value_with(args.first().unwrap_or(&Json::Null), options())
+            .and_then(|ctx| {
+                let t = self
+                    .start
+                    .call::<Thread>((task, component + 1, function, ctx))?;
+                let args = args
+                    .iter()
+                    .skip(1)
+                    .map(|a| self.lua.to_value_with(a, options()))
+                    .collect::<mlua::Result<Vec<_>>>()?;
+                Ok((t, MultiValue::from_vec(args)))
+            });
         match ready {
             Ok((t, args)) => self.run(task, t, args),
             Err(e) => self.failed(task, &e),
@@ -231,8 +285,12 @@ impl Engine for LuaEngine {
     }
 
     fn resume(&mut self, call: u64, result: Result<Json, String>) -> Vec<Event> {
-        let Some(task) = self.calls.remove(&call) else { return Vec::new() };
-        let Some(thread) = self.tasks.remove(&task) else { return Vec::new() };
+        let Some(task) = self.calls.remove(&call) else {
+            return Vec::new();
+        };
+        let Some(thread) = self.tasks.remove(&task) else {
+            return Vec::new();
+        };
         match result {
             Ok(v) => match self.lua.to_value_with(&v, options()) {
                 Ok(v) => self.run(task, thread, (true, v)),
@@ -243,7 +301,9 @@ impl Engine for LuaEngine {
     }
 
     fn cancel(&mut self, task: u64) -> Vec<Event> {
-        let Some(thread) = self.tasks.remove(&task) else { return Vec::new() };
+        let Some(thread) = self.tasks.remove(&task) else {
+            return Vec::new();
+        };
         self.calls.retain(|_, t| *t != task);
         self.clock.begin(self.limits.slice);
         // fecha as variáveis `<close>`; erro nelas não muda o resultado

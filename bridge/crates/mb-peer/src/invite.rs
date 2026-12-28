@@ -33,7 +33,11 @@ impl Invite {
 
     /// Lê o texto colado (aceita espaços, quebras de linha e minúsculas).
     pub fn decode(text: &str) -> Result<Self, PeerError> {
-        let clean: String = text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
+        let clean: String = text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_uppercase();
         let body = clean.strip_prefix(PREFIX).ok_or(PeerError::BadInvite)?;
         if body.len() > 600 {
             return Err(PeerError::BadInvite);
@@ -47,8 +51,15 @@ impl Invite {
         let mut fingerprint = [0u8; 32];
         secret.copy_from_slice(&raw[2..18]);
         fingerprint.copy_from_slice(&raw[18..50]);
-        let address = std::str::from_utf8(&raw[50..]).map_err(|_| PeerError::BadInvite)?.to_string();
-        Ok(Self { address, port: u16::from_be_bytes([raw[0], raw[1]]), secret, fingerprint })
+        let address = std::str::from_utf8(&raw[50..])
+            .map_err(|_| PeerError::BadInvite)?
+            .to_string();
+        Ok(Self {
+            address,
+            port: u16::from_be_bytes([raw[0], raw[1]]),
+            secret,
+            fingerprint,
+        })
     }
 }
 
@@ -101,10 +112,18 @@ mod tests {
 
     #[test]
     fn round_trip_and_typos() {
-        let i = Invite { address: "26.10.20.30".into(), port: 47810, secret: [7; 16], fingerprint: [200; 32] };
+        let i = Invite {
+            address: "26.10.20.30".into(),
+            port: 47810,
+            secret: [7; 16],
+            fingerprint: [200; 32],
+        };
         let text = i.encode();
         assert_eq!(Invite::decode(&text).unwrap(), i);
-        assert_eq!(Invite::decode(&format!("  {}\n", text.to_lowercase())).unwrap(), i);
+        assert_eq!(
+            Invite::decode(&format!("  {}\n", text.to_lowercase())).unwrap(),
+            i
+        );
         assert!(Invite::decode("").is_err());
         assert!(Invite::decode(&text[..text.len() - 3]).is_err());
         assert!(Invite::decode("MB1-@@@@").is_err());

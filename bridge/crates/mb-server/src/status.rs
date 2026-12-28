@@ -57,22 +57,44 @@ mod tests {
         assert_eq!(code_for_result(ResultCode::Ok), Code::Ok);
         assert_eq!(code_for_result(ResultCode::Error), Code::Internal);
         assert_eq!(code_for_result(ResultCode::NotFound), Code::NotFound);
-        assert_eq!(code_for_result(ResultCode::Unsupported), Code::Unimplemented);
-        assert_eq!(code_for_result(ResultCode::InvalidArgument), Code::InvalidArgument);
+        assert_eq!(
+            code_for_result(ResultCode::Unsupported),
+            Code::Unimplemented
+        );
+        assert_eq!(
+            code_for_result(ResultCode::InvalidArgument),
+            Code::InvalidArgument
+        );
         assert_eq!(code_for_result(ResultCode::Timeout), Code::DeadlineExceeded);
         assert_eq!(code_for_result(ResultCode::Unavailable), Code::Unavailable);
     }
 
     #[test]
     fn core_errors_follow_contract() {
-        assert_eq!(status_from_core(CoreError::SessionNotFound("x".into())).code(), Code::NotFound);
-        assert_eq!(status_from_core(CoreError::NoSession).code(), Code::FailedPrecondition);
         assert_eq!(
-            status_from_core(CoreError::AmbiguousSession { count: 2, ids: "a, b".into() }).code(),
+            status_from_core(CoreError::SessionNotFound("x".into())).code(),
+            Code::NotFound
+        );
+        assert_eq!(
+            status_from_core(CoreError::NoSession).code(),
             Code::FailedPrecondition
         );
-        assert_eq!(status_from_core(CoreError::Unsupported("c".into())).code(), Code::Unimplemented);
-        assert_eq!(status_from_core(CoreError::Timeout("t".into())).code(), Code::DeadlineExceeded);
+        assert_eq!(
+            status_from_core(CoreError::AmbiguousSession {
+                count: 2,
+                ids: "a, b".into()
+            })
+            .code(),
+            Code::FailedPrecondition
+        );
+        assert_eq!(
+            status_from_core(CoreError::Unsupported("c".into())).code(),
+            Code::Unimplemented
+        );
+        assert_eq!(
+            status_from_core(CoreError::Timeout("t".into())).code(),
+            Code::DeadlineExceeded
+        );
         assert_eq!(
             status_from_core(CoreError::from_result(ResultCode::InvalidArgument, "x")).code(),
             Code::InvalidArgument
@@ -81,9 +103,21 @@ mod tests {
 
     #[test]
     fn media_errors_follow_contract() {
-        assert_eq!(status_from_media(MediaError::Unavailable("u".into())).code(), Code::Unavailable);
-        assert_eq!(status_from_media(MediaError::InvalidArgument("i".into())).code(), Code::InvalidArgument);
-        assert_eq!(status_from_media(MediaError::Unsupported("s".into())).code(), Code::Unimplemented);
-        assert_eq!(status_from_media(MediaError::Failed("f".into())).code(), Code::Internal);
+        assert_eq!(
+            status_from_media(MediaError::Unavailable("u".into())).code(),
+            Code::Unavailable
+        );
+        assert_eq!(
+            status_from_media(MediaError::InvalidArgument("i".into())).code(),
+            Code::InvalidArgument
+        );
+        assert_eq!(
+            status_from_media(MediaError::Unsupported("s".into())).code(),
+            Code::Unimplemented
+        );
+        assert_eq!(
+            status_from_media(MediaError::Failed("f".into())).code(),
+            Code::Internal
+        );
     }
 }

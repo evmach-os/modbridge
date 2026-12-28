@@ -49,11 +49,17 @@ pub mod pace;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod painter;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod panel;
+#[cfg(all(windows, target_arch = "x86_64"))]
 mod rebuild;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod scope;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod session;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod settle;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod sheet;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod stereo;
 #[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
@@ -67,6 +73,8 @@ mod window;
 pub use control::{Options, Vr, start};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use hotkeys::Command;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use panel::Offer;
 /// A lente da imagem de que saem os dois olhos.
 pub use rebuild::lens_for;
 

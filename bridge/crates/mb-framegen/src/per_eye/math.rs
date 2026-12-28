@@ -178,7 +178,10 @@ pub mod tests {
     fn cada_olho_ve_o_ponto_no_lugar_dele() {
         let (c, o) = game();
         assert!(matches(&o, &c));
-        for (x, tangents) in [(-0.032, [-1.3, 0.9, 1.1, -1.2]), (0.032, [-0.9, 1.3, 1.1, -1.2])] {
+        for (x, tangents) in [
+            (-0.032, [-1.3, 0.9, 1.1, -1.2]),
+            (0.032, [-0.9, 1.3, 1.1, -1.2]),
+        ] {
             let eye = Lens { aside: x, tangents };
             let e = constants(&c, eye, 0.5).unwrap();
             let r = ray(&o, eye);
@@ -191,7 +194,10 @@ pub mod tests {
                 let v = apply(&narrow(&views(at, yaw).0), point);
                 let [l, r, u, d] = tangents.map(f64::from);
                 let t = [v[0] / v[2], v[1] / v[2]];
-                [(2.0 * t[0] - l - r) / (r - l), (2.0 * t[1] - u - d) / (u - d)]
+                [
+                    (2.0 * t[0] - l - r) / (r - l),
+                    (2.0 * t[1] - u - d) / (u - d),
+                ]
             };
             let clip = apply(&e.view_to_clip, apply(&r.world_to_view, point));
             let now = seen([10.0, 20.0, 3.0], 0.2);

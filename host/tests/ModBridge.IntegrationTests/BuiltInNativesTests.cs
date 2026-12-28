@@ -63,7 +63,7 @@ public sealed class BuiltInNativesTests
         Assert.Equal(NativeIds.ToArray(), list.Select(n => n.Info.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray());
         foreach (var native in list)
         {
-            Assert.Equal(native.Info.Id == "parceiro-ia" ? "0.4.0" : "0.3.7", native.Info.Version);
+            Assert.Equal(native.Info.Id == "parceiro-ia" ? "0.4.1" : "0.3.8", native.Info.Version);
             Assert.False(string.IsNullOrWhiteSpace(native.Info.Title), $"{native.Info.Id}: sem título");
             Assert.False(string.IsNullOrWhiteSpace(native.Info.Description), $"{native.Info.Id}: sem descrição");
             Assert.Equal(native.Info.Id, Path.GetFileName(native.Directory));
@@ -99,8 +99,8 @@ public sealed class BuiltInNativesTests
         var native = NativeProjects.List(NativesDirectory).Single(n => n.Info.Id == id);
         var options = native.Options.ToDictionary(o => o.Key, StringComparer.Ordinal);
         string[] expected = id == "parceiro-ia"
-            ? ["nome", "cor", "modelo", "vozPersonagem", "distanciaSeguir", "iniciativa", "objetivo", "alcance", "ficarDepois", "autonomoComOutros", "reflexao", "reflexos", "treinoReflexos", "diasLugares", "voz", "verTela", "verTelaOnline", "jogo"]
-            : ["nome", "cor", "vozPersonagem", "distanciaSeguir", "reflexos", "treinoReflexos", "diasLugares", "jogo"];
+            ? ["nome", "cor", "modelo", "vozPersonagem", "distanciaSeguir", "iniciativa", "objetivo", "alcance", "ficarDepois", "autonomoComOutros", "reflexao", "reflexos", "treinoReflexos", "diasLugares", "voz", "verTela", "verTelaOnline", "cyberpunkAparencia", "cyberpunkFala", "cyberpunkCenas", "cyberpunkSurpresas", "cyberpunkCombate", "jogo"]
+            : ["nome", "cor", "vozPersonagem", "distanciaSeguir", "reflexos", "treinoReflexos", "diasLugares", "cyberpunkAparencia", "cyberpunkCenas", "cyberpunkCombate", "jogo"];
         Assert.Equal(expected, native.Options.Select(o => o.Key).ToArray());
         Assert.Equal(ProjectOptionTypes.AiVoice, options["vozPersonagem"].Type);
 
@@ -124,7 +124,7 @@ public sealed class BuiltInNativesTests
         // MULTI-JOGO (Compartilhado/PartnerGame.cs): o perfil do jogo — auto (pelo jogo e pelas capacidades) ou fixo.
         Assert.Equal(ProjectOptionTypes.Choice, options["jogo"].Type);
         Assert.Equal("auto", options["jogo"].Default?.GetString());
-        Assert.Equal(new[] { "auto", "minecraft", "skyrim", "generico" }, options["jogo"].Choices.Select(c => c.Value).ToArray());
+        Assert.Equal(new[] { "auto", "minecraft", "skyrim", "cyberpunk", "generico" }, options["jogo"].Choices.Select(c => c.Value).ToArray());
         if (id == "parceiro-ia")
         {
             // A iniciativa (0.4.0) substituiu a "autonomia"; com outros jogadores, só age sozinho se o dono ligar.
@@ -231,7 +231,7 @@ public sealed class BuiltInNativesTests
             "Eventos/entity.died/OnFoeDefeated.cs", "Eventos/player.voice/OnPlayerVoice.cs", "Eventos/hearing.speech/OnHearingSpeech.cs",
             "Compartilhado/PartnerSkills.cs", "Compartilhado/PartnerPlans.cs", "Compartilhado/PartnerPower.cs", "Compartilhado/PartnerMood.cs", "Compartilhado/PartnerSpeech.cs",
             "Compartilhado/Jogos/Skyrim/SkyrimActs.cs", "Compartilhado/Jogos/Skyrim/SkyrimCommands.cs",
-            "Compartilhado/Jogos/Skyrim/PartnerSkills.Skyrim.cs",
+            "Compartilhado/Jogos/Skyrim/PartnerSkills.Skyrim.cs", "Compartilhado/Jogos/Cyberpunk/CyberpunkScenes.cs",
             "Eventos/companion.control_released/OnPartnerControlReleased.cs",
             "Eventos/companion.control_restored/OnPartnerControlRestored.cs",
             "Eventos/companion.downed/OnPartnerDowned.cs", "Eventos/companion.recovered/OnPartnerRecovered.cs",

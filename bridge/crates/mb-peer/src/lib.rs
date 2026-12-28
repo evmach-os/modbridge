@@ -45,7 +45,9 @@ pub enum PeerError {
     #[error("não foi possível abrir a porta UDP {0}: {1}")]
     Port(u16, String),
     /// Endereço do convite inalcançável.
-    #[error("não consegui falar com o host em {0}: confira se os dois estão na mesma VPN e se o firewall dele libera o ModBridge")]
+    #[error(
+        "não consegui falar com o host em {0}: confira se os dois estão na mesma VPN e se o firewall dele libera o ModBridge"
+    )]
     Unreachable(String),
     /// O host recusou.
     #[error("{0}")]

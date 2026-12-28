@@ -15,10 +15,11 @@ mod queda;
 mod runtime;
 
 use std::ffi::c_void;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 use std::time::{Duration, Instant};
 
-use apoio::{Mesa, Seguindo, ate};
+use apoio::{Mesa, Seguindo, ate, prazo};
 use jogo::{CORES, Cena, Jogo, PQ, Pedido, ROTEIRO, Video};
 use mb_loader::hooks::{InlineHook, VtableHook};
 use mb_vr::hands::HANDS;
@@ -500,6 +501,104 @@ fn tela_muda_com_o_arquivo_e_recentraliza() {
     foto.gravar("7-reduzida.png");
     foto.conferir((640, 360), CORES_8, 1);
     assert_eq!(mesa.conexoes.load(SeqCst), 1);
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
+}
+
+#[test]
+fn a_pergunta_aparece_por_cima_e_se_responde_sozinha() {
+    let mut mesa = Mesa::nova("pergunta");
+    let jogo = Jogo::abrir(Video::default());
+    mesa.configurar("enabled = true\nmode = \"screen\"\n");
+    let vr = mesa.iniciar();
+    let (disse, ouvi) = std::sync::mpsc::channel();
+    vr.offer(Some(mb_vr_d3d12::Offer {
+        title: "Continuando do último save".into(),
+        text: "A entra agora. B escolhe outro.".into(),
+        wait: Duration::from_secs(3),
+        answer: Arc::new(move |sim| disse.send(sim).unwrap()),
+    }));
+    mesa.mostrando(&vr, &jogo);
+    ate("a pergunta", || estado().por_cima.is_some());
+    // Diante da cabeça, que no runtime falso fica em (1; 1,5; 2), virada 0,8 rad.
+    let cabeca = Pose::new(Vec3::new(1.0, 1.5, 2.0), Quat::from_yaw(0.8));
+    let (largura, altura, pose) = estado().por_cima.unwrap();
+    let certo = (cabeca * Pose::new(Vec3::new(0.0, -0.06, -1.25), Quat::IDENTITY)).position;
+    assert!(pose.position.distance(certo) < 1e-3, "{pose:?}");
+    let foto = mesa.por_cima();
+    foto.gravar("painel-pergunta.png");
+    let (w, h) = foto.tamanho;
+    assert!((largura / altura - w as f32 / h as f32).abs() < 1e-3);
+    // A cor sai do desenho até o headset sem mudar.
+    assert_eq!(foto.ponto(w - 10, 20), [0x1c, 0x1f, 0x24]);
+    let sim = ouvi.recv_timeout(prazo(10)).unwrap();
+    assert!(sim, "o silêncio aceita");
+    ate("a pergunta sair", || estado().por_cima.is_none());
+    assert!(ouvi.try_recv().is_err(), "uma resposta só");
+    // Retirada antes da hora, não responde nada.
+    let (disse, ouvi) = std::sync::mpsc::channel();
+    vr.offer(Some(mb_vr_d3d12::Offer {
+        title: "Outra".into(),
+        text: String::new(),
+        wait: Duration::from_secs(60),
+        answer: Arc::new(move |sim| disse.send(sim).unwrap()),
+    }));
+    ate("a outra", || estado().por_cima.is_some());
+    vr.offer(None);
+    ate("a outra sair", || estado().por_cima.is_none());
+    assert!(ouvi.try_recv().is_err());
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
+}
+
+#[test]
+fn o_painel_pede_e_o_arquivo_guarda() {
+    let mesa = Mesa::nova("conforto");
+    let jogo = Jogo::abrir(Video::default());
+    mesa.configurar("enabled = true # meu\n");
+    let vr = mesa.iniciar();
+    mesa.mostrando(&vr, &jogo);
+    let texto = || std::fs::read_to_string(&mesa.arquivo).unwrap_or_default();
+    vr.command(Command::TurnStep);
+    vr.command(Command::Posture);
+    ate("o arquivo novo", || {
+        texto().contains("posture = \"seated\"")
+    });
+    assert!(texto().starts_with("enabled = true # meu\n[comfort]\n"));
+    assert!(texto().contains("turn_step = 30\n"));
+    // Gravar não liga nem desliga nada. Sair vale até alguém pedir de novo.
+    vr.command(Command::Enter);
+    mesa.mostrando(&vr, &jogo);
+    vr.command(Command::Leave);
+    ate("sair", || vr.status() == Status::Off);
+    vr.command(Command::Leave);
+    jogo.andar(10);
+    assert_eq!(vr.status(), Status::Off);
+    mesa.configurar(&(texto() + "[start]\nenter = 1\n"));
+    mesa.mostrando(&vr, &jogo);
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
+}
+
+#[test]
+fn so_no_monitor_espera_a_partida() {
+    let mesa = Mesa::nova("partida");
+    let jogo = Jogo::abrir(Video::default());
+    mesa.configurar("enabled = true\n[start]\nmenu = \"monitor\"\n");
+    let vr = mesa.iniciar();
+    jogo.andar(30);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(vr.status(), Status::Off);
+    assert_eq!(mesa.conexoes.load(SeqCst), 0, "nem procura o headset");
+    mesa.na_partida.store(true, SeqCst);
+    mesa.mostrando(&vr, &jogo);
+    // Voltar ao menu não tira o headset.
+    mesa.na_partida.store(false, SeqCst);
+    jogo.andar(10);
+    assert_eq!(vr.status(), Status::Showing);
     drop(vr);
     jogo.conferir();
     mesa.conferir_limpo();

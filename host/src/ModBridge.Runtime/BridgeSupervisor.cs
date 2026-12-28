@@ -635,6 +635,7 @@ public sealed partial class BridgeSupervisor : IAsyncDisposable
         {
             _job ??= JobObject.Create();
             _job.Assign(process);
+            ProcessResponsiveness.Keep(process);
         }
         catch (Exception ex) when (ex is Win32Exception or PlatformNotSupportedException or InvalidOperationException
                                        or DllNotFoundException or EntryPointNotFoundException)

@@ -1,5 +1,7 @@
 //! As ordens dentro do jogo. Tudo aqui roda na thread dele, e cada objeto é procurado de novo a cada ordem.
 
+use std::collections::HashSet;
+
 use mb_cyberpunk_call::{Arg, Held, Inside};
 use mb_cyberpunk_rtti::game::Entity;
 use mb_cyberpunk_rtti::names::cname;
@@ -120,16 +122,32 @@ impl<'a> Scene<'a> {
 
     /// Recusa quando o jogo não está sendo jogado: com o menu aberto o mundo para, e numa cena ele é da cena.
     pub fn free(&self) -> Result<(), Refusal> {
+        self.running()?;
+        if self.in_scene()? {
+            return Err(unavailable("o jogo está numa cena"));
+        }
+        Ok(())
+    }
+
+    /// Recusa com o menu aberto.
+    pub fn running(&self) -> Result<(), Refusal> {
         let ui = self.board("UI_System", None)?;
         if self.board_value(&ui, "GetBool", "IsInMenu")?.is_true() {
             return Err(unavailable("o menu do jogo está aberto"));
         }
-        let state = self.board("PlayerStateMachine", Some(self.id_of(self.player)?))?;
-        // 1 = jogo livre, 2 = andando numa cena; de 3 em diante a cena controla o jogador.
-        if self.board_value(&state, "GetInt", "SceneTier")?.int() >= 3 {
-            return Err(unavailable("o jogo está numa cena"));
+        // Enquanto o mundo carrega, o jogador já existe, mas parado na origem: quem nascesse ali sumiria com a carga.
+        if distance(self.at(self.player)?, [0.0; 3]) < 0.5 {
+            return Err(unavailable("o mundo ainda está carregando"));
         }
         Ok(())
+    }
+
+    /// Uma cena da história controla o jogador?
+    pub fn in_scene(&self) -> Result<bool, Refusal> {
+        let state = self.board("PlayerStateMachine", Some(self.id_of(self.player)?))?;
+        // 1 = jogo livre, 2 = andando numa cena; de 3 em diante a cena controla o jogador.
+        let tier = self.board_value(&state, "GetInt", "SceneTier")?.int();
+        Ok(tier >= 3)
     }
 
     /// Recusa onde o jogo não deixa sacar arma: em casa, nas lojas e nos bares.
@@ -504,6 +522,78 @@ impl<'a> Scene<'a> {
             "atacando".into(),
             vec![("target", text(&mb_cyberpunk_rtti::state::entity_id(id)))],
         ))
+    }
+
+    /// Troca a aparência dele por outra do mesmo corpo.
+    pub fn dress(&self, npc: u64, look: &str) -> Result<(), Refusal> {
+        let (body, _mind) = self.npc(npc)?;
+        let object = body.object().ok_or_else(|| missing("esse NPC"))?;
+        let args = [Arg::Id(cname(look))];
+        let done = self.g.call(object, "ScheduleAppearanceChange", &args);
+        done.map(|_| ()).map_err(broken)
+    }
+
+    /// Faz dele um aliado: amigo do jogador, sem susto com tiro e sem morrer. Um morador comum correria do primeiro barulho.
+    pub fn befriend(&self, npc: u64) -> Result<(), Refusal> {
+        let (body, _mind) = self.npc(npc)?;
+        let object = body.object().ok_or_else(|| missing("esse NPC"))?;
+        let agents = [object, self.player].map(|o| self.object(o, "GetAttitudeAgent", &[]));
+        let [Some(own), Some(player)] = agents.map(|a| a.ok().flatten()) else {
+            return Err(unavailable("esse personagem não pode ser um aliado"));
+        };
+        let own = own.object().ok_or_else(|| missing("esse NPC"))?;
+        let args = [Arg::Held(&player), Arg::Text("AIA_Friendly")];
+        self.g
+            .call(own, "SetAttitudeTowards", &args)
+            .map_err(broken)?;
+        if let Some(fear) = self.object(object, "GetStimReactionComponent", &[])?
+            && let Some(fear) = fear.object()
+        {
+            // Só desligar: com outro tipo de reação (`MapReactionPreset`) ele nunca mais entra em combate.
+            self.g
+                .call(fear, "Toggle", &[Arg::Bool(false)])
+                .map_err(broken)?;
+        }
+        let system = self.g.system("gameGodModeSystem").map_err(broken)?;
+        let args = [Arg::Id(npc), Arg::Text("Immortal"), Arg::Text("modbridge")];
+        let set = self.g.call(system, "AddGodMode", &args);
+        set.map(|_| ()).map_err(broken)
+    }
+
+    /// Quem está lutando contra o jogador, sem contar os `ours`.
+    pub fn fighters(
+        &self,
+        at: [f64; 3],
+        radius: f64,
+        ours: &[u64],
+    ) -> Result<HashSet<u64>, Refusal> {
+        let mut all = HashSet::new();
+        for e in self.around(at, radius) {
+            if ours.contains(&e.id) {
+                continue;
+            }
+            // Quem sumiu entre a lista e a pergunta não conta.
+            let Some(held) = self.find(e.id)? else {
+                continue;
+            };
+            let Some(body) = held.object() else { continue };
+            if self.yes(body, "IsHostile")?
+                && !self.yes(body, "IsDead")?
+                && self.is_fighting(e.id)?
+            {
+                all.insert(e.id);
+            }
+        }
+        Ok(all)
+    }
+
+    /// Um ponto atrás do jogador.
+    pub fn behind(&self, metres: f64) -> Result<[f64; 3], Refusal> {
+        let at = self.at(self.player)?;
+        let reply = self.g.call(self.player, "GetWorldForward", &[]);
+        let f = reply.and_then(|r| r.value()).map_err(broken)?.floats();
+        let [x, y] = [f[0], f[1]].map(f64::from);
+        Ok([at[0] - metres * x, at[1] - metres * y, at[2]])
     }
 
     /// Está em combate? Quem não sabe lutar nunca fica.

@@ -7,12 +7,7 @@ import * as editor from './editor.js';
 import * as dialogs from './dialogs.js';
 import * as panels from './panels.js';
 import * as project from './project.js';
-import * as audio from './audio.js';
-import * as diagnostics from './diagnostics.js';
-import * as coop from './coop.js';
-import * as games from './games.js';
-import * as ai from './ai.js';
-import * as natives from './natives.js';
+import { go, showEditor } from './pages.js';
 import { withConsent } from './mod-safety.js';
 
 let runBusy = false;
@@ -40,6 +35,7 @@ export async function run() {
   runBusy = true;
   try {
     if (!(await editor.saveAll())) return;
+    showEditor();
     panels.showPanel('console');
     // Um executor por vez: o .NET pausa o projeto ativo em segundo plano antes de executar aqui.
     const rt = state.runtime;
@@ -110,17 +106,22 @@ export function openProject() {
 }
 
 export function openExamples() {
-  return project.openExamples();
+  return go('exemplos');
 }
 
-/** Galeria "Nativos" (projetos prontos que vêm com o app). */
+/** Tela "Projetos prontos" (os nativos, que vêm com o app). */
 export function openNatives() {
-  return natives.openNatives();
+  return go('prontos');
 }
 
 /** Painel "Opções" do projeto (opções sem código do nativo ou do manifesto). */
 export function openOptions() {
-  return natives.openOptions();
+  if (!state.project) {
+    dialogs.toast('Abra um projeto primeiro.', 'warning');
+    return null;
+  }
+
+  return go('opcoes');
 }
 
 export function closeTab() {
@@ -151,8 +152,14 @@ export async function updateSettings(patch) {
   }
 }
 
+/** O tema de fato: "system" segue o Windows. */
+export function resolveTheme(theme) {
+  if (theme === 'system') return matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  return theme === 'light' ? 'light' : 'dark';
+}
+
 export function applyThemeAttribute(theme) {
-  document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = resolveTheme(theme);
 }
 
 export async function toggleAutocomplete() {
@@ -164,13 +171,32 @@ export async function toggleAutocomplete() {
 }
 
 export function toggleTheme() {
-  return updateSettings({ theme: state.settings.theme === 'light' ? 'dark' : 'light' });
+  return updateSettings({ theme: resolveTheme(state.settings.theme) === 'light' ? 'dark' : 'light' });
 }
 
-/** Configurações (`options.focus`: campo a destacar, ex.: 'autoOpenAi'). Devolve as configurações salvas ou null. */
-export async function openSettings(options = {}) {
-  const patch = await dialogs.settingsDialog(options);
-  return patch ? updateSettings(patch) : null;
+/** Tela Ajustes (`options.focus`: campo a destacar, ex.: 'autoOpenAi'). */
+export function openSettings(options = {}) {
+  return go('ajustes', options);
+}
+
+/** Os atalhos do ModBridge e do ModBridge Studio na área de trabalho. */
+export async function createShortcuts() {
+  try {
+    const result = await rpc.request('app/shortcuts');
+    dialogs.toast(result.message, result.success ? 'success' : 'error');
+  } catch (error) {
+    dialogs.toast(errorMessage(error), 'error');
+  }
+}
+
+/** Troca entre jogar (leve) e criar (Studio): o .NET reabre a janela no outro modo. */
+export async function switchMode(mode) {
+  if (editor.dirtyTabs().length && !(await editor.confirmDiscardAll('A janela vai trocar de modo.'))) return;
+  try {
+    await rpc.request('app/setMode', { mode });
+  } catch (error) {
+    dialogs.toast(errorMessage(error), 'error');
+  }
 }
 
 // ---------------------------------------------------------------- segundo plano (bridge, projeto ativo, jogos)
@@ -182,41 +208,42 @@ function setRuntime(status) {
   }
 }
 
-/** Diálogo "Jogos e mods". */
+/** Tela Jogar: jogos, mods e como abrir cada um. */
 export function openGames() {
-  return games.openGamesDialog();
+  return go('jogar');
 }
 
-/** Diálogo "IA e modelos": ligar, escolher a padrão, testar, online e modelos. */
+/** Tela IA: ligar, escolher a padrão, testar, online e modelos. */
 export function openAi() {
-  return ai.openAiDialog();
+  return go('ia');
 }
 
 /** Tela Áudio (microfone e som do jogo para a IA). */
 export function openAudio() {
-  return audio.openAudioDialog();
+  return go('audio');
 }
 
 /** Tela "Jogar com amigos" (sala de co-op). */
 export function openCoop() {
-  return coop.openCoopDialog();
+  return go('amigos');
 }
 
 /** Diagnóstico com 1 clique. */
 export function openDiagnostics() {
-  return diagnostics.openDiagnosticsDialog();
+  return go('diagnostico');
 }
 
 /** Painel IA (chamadas e cérebros). */
 export function showAiPanel() {
+  showEditor();
   panels.showPanel('ai');
 }
 
 // ---------------------------------------------------------------- dados do personagem (memória e aprendizado)
 
-/** Botão Memória (barra, explorador): painel IA → Memória, com o painel de baixo à vista. */
+/** Memória do projeto aberto (barra, explorador). */
 export function showMemory() {
-  panels.showMemory();
+  go('memoria');
 }
 
 /** Botão Aprendizado (barra, explorador): painel Aprendizado (reflexos), com o painel de baixo à vista. */

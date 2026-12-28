@@ -5,9 +5,12 @@
 
 #[cfg(windows)]
 mod actions;
+pub mod companion;
 pub mod crew;
 pub mod items;
 pub mod order;
+#[cfg(windows)]
+mod partners;
 #[cfg(windows)]
 mod player;
 #[cfg(windows)]
@@ -15,6 +18,8 @@ mod world;
 
 #[cfg(windows)]
 pub use actions::Actions;
+#[cfg(windows)]
+pub use partners::Scripts;
 
 /// O que este crate responde. Igual a `mb-adapter-cyberpunk`, que o bridge usa com o jogo fechado.
 pub const CAPABILITIES: &[&str] = &[
@@ -25,6 +30,8 @@ pub const CAPABILITIES: &[&str] = &[
     "npc.look_at",
     "npc.attack",
     "npc.say",
+    "companion.spawn",
+    "companion.control",
     "player.teleport",
     "player.inventory",
     "player.equip",

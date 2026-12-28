@@ -79,7 +79,10 @@ mod windows {
         let mut guid = [0u8; 16];
         // SAFETY: a função escreve os 16 bytes do GUID.
         unsafe { HidD_GetHidGuid(&mut guid) };
-        println!("guid={}", guid.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        println!(
+            "guid={}",
+            guid.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
 
         // Todos os exports têm de levar ao mesmo endereço da DLL verdadeira.
         let root = std::env::var("SystemRoot").unwrap_or_default();
@@ -87,7 +90,9 @@ mod windows {
         // SAFETY: caminho terminado em zero.
         let real = unsafe { LoadLibraryW(wide(&system).as_ptr()) };
         let bytes = std::fs::read(&system).unwrap_or_default();
-        let exports = mb_loader::pe::Pe::parse(&bytes).map(|p| p.exports()).unwrap_or_default();
+        let exports = mb_loader::pe::Pe::parse(&bytes)
+            .map(|p| p.exports())
+            .unwrap_or_default();
         let address = |m: HMODULE, name: *const u8| -> usize {
             // SAFETY: módulo carregado; nome terminado em zero ou número (MAKEINTRESOURCE).
             unsafe { GetProcAddress(m, name) }.map_or(0, |f| f as *const c_void as usize)
@@ -114,7 +119,11 @@ mod windows {
             if size != last.0 {
                 last = (size, Instant::now());
             }
-            let quiet = if size == 0 { Duration::from_secs(2) } else { Duration::from_millis(500) };
+            let quiet = if size == 0 {
+                Duration::from_secs(2)
+            } else {
+                Duration::from_millis(500)
+            };
             if last.1.elapsed() > quiet {
                 break;
             }

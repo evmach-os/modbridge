@@ -22,6 +22,8 @@
 // (Pedro)" com mais jogadores; reencontrado com outro rótulo (o nome mudou, alguém entrou ou saiu), troca na hora
 // (RenameAsync).
 //
+// No Cyberpunk, a aparência é a da opção e já vale ao nascer; depois de uma cena da história ele volta sem se apresentar
+// (Compartilhado/Jogos/Cyberpunk/CyberpunkScenes.cs).
 // No Skyrim, no lugar da cor, a aparência lembrada (!aparencia — Compartilhado/Jogos/Skyrim/SkyrimActs.cs).
 // A cor (Compartilhado/PartnerColors.cs): a da opção "cor", senão a pedida pelo dono (fato global "cor" da memória),
 // senão a automática — uma por parceiro, diferente da dos outros companheiros da lista. Vai logo depois de chegar (antes
@@ -109,19 +111,30 @@ public sealed class SummonPartner : IAsyncAction
                 ctx.Log.Info($"há {mine.Count} companheiros seus no mundo; fico com {partner?.Id} e não chamo outro.");
             }
 
+            if (partner is null && !await CyberpunkScenes.MayReturnAsync(ctx, ct))
+            {
+                Partner.RetryLater(TimeSpan.FromSeconds(1));
+                return; // ainda é a cena da história
+            }
+
             var others = all.Where(c => c.Alive && c.Id != partner?.Id).Select(c => c.Name).ToList();
             var name = PartnerNames.Settle(ctx, owner.Id, others);
             var players = await ctx.Session.Player.GetPlayersAsync(ct);
             if (partner is null)
             {
                 var label = PartnerNames.Label(name, Partner.OwnerName, players.Count > 1);
-                partner = await ctx.Session.Companions.SpawnAsync(name: label, ct: ct);
+                partner = await ctx.Session.Companions.SpawnAsync(name: label, variant: PartnerGame.IsCyberpunk ? CyberpunkScenes.Look(ctx) : null, ct: ct);
                 var calls = ctx.State.Increment("chamados");
                 ctx.Log.Info($"{name} chegou ({calls}º chamado): {partner.Describe()}");
                 ctx.State.Set("parceiro", partner.Id);
                 Partner.Assign(partner.Id, owner.Id, label);
                 await KeepLookAsync(ctx, partner, owner.Id, all, ct); // a cor dele (opção, memória ou automática) / a aparência
-                await PartnerTalk.SayAsync(ctx, Partner.CompanionId ?? partner.Id, $"Cheguei, eu sou {name}. Escreve !ajuda no chat pra ver o que eu sei fazer.", ct);
+                CyberpunkScenes.Returned();
+                // No Cyberpunk não há chat para o !ajuda: ele se apresenta no cumprimento.
+                if (!PartnerGame.IsCyberpunk)
+                {
+                    await PartnerTalk.SayAsync(ctx, Partner.CompanionId ?? partner.Id, $"Cheguei, eu sou {name}. Escreve !ajuda no chat pra ver o que eu sei fazer.", ct);
+                }
             }
             else
             {
@@ -137,6 +150,14 @@ public sealed class SummonPartner : IAsyncAction
                 }
 
                 await PartnerNames.KeepLabelAsync(ctx, Partner.CompanionId ?? partner.Id, players.Count, ct); // outro rótulo? troca agora
+            }
+        }
+        catch (ModBridgeUnavailableException ex) when (PartnerGame.IsCyberpunk)
+        {
+            Partner.RetryLater(TimeSpan.FromSeconds(3)); // menu aberto, cena ou carregamento: passa logo
+            if (ctx.Time.Every("cyberpunkOcupado", TimeSpan.FromSeconds(60)))
+            {
+                ctx.Log.Info($"o jogo não deixou o parceiro chegar agora ({ex.Message}); tento de novo em instantes.");
             }
         }
         catch (ModBridgeException ex) when (Partner.IsDegraded(ex))

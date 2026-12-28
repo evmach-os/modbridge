@@ -5,10 +5,24 @@ A maior parte foi testada com um headset simulado; distâncias e forças ainda v
 
 ## Começar
 
-1. Instale o ModBridge no jogo pelo [Studio](../../STUDIO.md#cyberpunk-2077-botão-jogos-e-mods).
+1. Instale o ModBridge no jogo pelo [Studio](../../STUDIO.md#cyberpunk-2077-tela-jogar).
 2. Ligue o headset ao PC. No Virtual Desktop Streamer, escolha **VDXR** como runtime OpenXR.
-3. Abra o jogo, carregue um save e aperte **F8 + V**.
-4. Olhe para a frente e dê um toque em **F8** para centralizar. Centralizar pelo headset também vale.
+3. No ModBridge, em **Jogar**, escolha **VR** e aperte **Jogar em VR**. Ponha o headset.
+
+O teclado não entra mais nisso: os vídeos de abertura passam sozinhos, o último save abre depois de 5 segundos (**A** entra na
+hora, **B** escolhe outro) e a vista se centraliza quando você chega ao mundo. Os menus aparecem numa tela grande; o mundo, em 3D.
+
+| No controle | O que faz |
+| --- | --- |
+| Segurar **Menu** e apertar o **analógico esquerdo** | abre o painel: Centralizar, Imagem, Tela grande, Conforto e Sair do VR |
+| Os mesmos dois, por **2 segundos** | sai do VR. O controle vibra; soltar antes cancela |
+
+Saiu e quer voltar? Em **Jogar**, aperte **Ligar o VR de novo**. Lá também dá para desligar o "Continuar do último save" e para
+deixar o menu do jogo só no monitor. O último save só abre sozinho se for o mesmo que o CONTINUAR do jogo abriria.
+
+O jogo abre sem a janela da CD Projekt RED. Se você usa mods do próprio jogo (pasta `mods`), ela aparece, porque é ela que os liga.
+
+### Pelo teclado, como reserva
 
 | Teclas | O que faz |
 | --- | --- |
@@ -60,7 +74,7 @@ botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
 
 ## Conforto
 
-As opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
+O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
 [README do mb-vr-d3d12](../../../bridge/crates/mb-vr-d3d12/README.md#o-vrtoml).
 
 ```toml
@@ -72,7 +86,7 @@ posture = "seated"     # jogar sentado
 body_height = 0.95     # se a mão não achar os coldres
 ```
 
-Se enjoar, pare: **F8 + V** desliga na hora. Comece por sessões curtas, parado e num lugar aberto.
+Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por sessões curtas, parado e num lugar aberto.
 
 ## Problemas comuns
 
@@ -80,7 +94,7 @@ Se enjoar, pare: **F8 + V** desliga na hora. Comece por sessões curtas, parado 
 | --- | --- |
 | Som de erro ao ligar | O motivo está em `<jogo>\bin\x64\modbridge.log`, nas linhas com `VR:` (se a pasta do jogo não aceitar escrita, em `%LOCALAPPDATA%\ModBridge\modbridge.log`) |
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
-| Imagem torta ou fora do centro | Olhe para a frente e dê um toque em **F8** |
+| Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar** no painel (ou um toque em **F8**) |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
 | Pouco fps | Ligue a geração de quadros do jogo, use o modo desempenho e abaixe `scale` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |

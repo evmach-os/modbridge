@@ -5,8 +5,8 @@
 //!
 //! Atraso e perda são de um caminho só, postos entre cada convidado e o host: imitam a internet.
 
-use std::collections::{BinaryHeap, HashMap};
 use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::net::{SocketAddr, UdpSocket};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
@@ -24,15 +24,36 @@ const WARM_UP: Duration = Duration::from_secs(3);
 
 /// Relógio comum aos processos, em µs. Vai no `time_ms`, que a sala não lê.
 fn micros() -> u32 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_micros() as u32
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros() as u32
 }
 
 fn pose(key: u32, seq: u32, hands: bool) -> CoopPose {
     let t = seq as f32 * 0.03;
-    let limb = |x: f32, y: f32| Limb { at: [x, y, -0.3 + 0.1 * t.sin()], turn: [0.1 * t.sin(), 0.2, 0.1, 0.9] };
-    let hand = |x: f32| Some(Hand { limb: limb(x, 1.2 + 0.2 * t.cos()), fingers: [0.2, 0.9, 0.8, 0.7, 0.6] });
-    let body = Body { head: limb(0.02, 1.7), left: hand(-0.3), right: hand(0.3) };
-    let wire = |l: WireLimb| CoopLimb { x: l.x, y: l.y, z: l.z, turn: l.turn, fingers: l.fingers };
+    let limb = |x: f32, y: f32| Limb {
+        at: [x, y, -0.3 + 0.1 * t.sin()],
+        turn: [0.1 * t.sin(), 0.2, 0.1, 0.9],
+    };
+    let hand = |x: f32| {
+        Some(Hand {
+            limb: limb(x, 1.2 + 0.2 * t.cos()),
+            fingers: [0.2, 0.9, 0.8, 0.7, 0.6],
+        })
+    };
+    let body = Body {
+        head: limb(0.02, 1.7),
+        left: hand(-0.3),
+        right: hand(0.3),
+    };
+    let wire = |l: WireLimb| CoopLimb {
+        x: l.x,
+        y: l.y,
+        z: l.z,
+        turn: l.turn,
+        fingers: l.fingers,
+    };
     CoopPose {
         key,
         x: 1_500.0 + 3.0 * t.sin(),
@@ -64,7 +85,10 @@ struct Seen {
 
 type Table = Arc<Mutex<HashMap<u32, Seen>>>;
 
-fn watcher(table: &Table, me_after: Instant) -> impl Fn(&str, CoopPoseFrame) + Send + Sync + 'static {
+fn watcher(
+    table: &Table,
+    me_after: Instant,
+) -> impl Fn(&str, CoopPoseFrame) + Send + Sync + 'static {
     let table = table.clone();
     move |_, f| {
         // Um quadro grande vem em pedaços: conta o que traz o jogador.
@@ -73,7 +97,11 @@ fn watcher(table: &Table, me_after: Instant) -> impl Fn(&str, CoopPoseFrame) + S
         }
         let late = micros().wrapping_sub(f.time_ms);
         let mut table = table.lock().unwrap();
-        let s = table.entry(f.peer).or_insert_with(|| Seen { first: f.seq, last: f.seq.wrapping_sub(1), ..Default::default() });
+        let s = table.entry(f.peer).or_insert_with(|| Seen {
+            first: f.seq,
+            last: f.seq.wrapping_sub(1),
+            ..Default::default()
+        });
         s.longest_gap = s.longest_gap.max(f.seq.saturating_sub(s.last + 1));
         s.last = s.last.max(f.seq);
         s.got += 1;
@@ -90,9 +118,22 @@ fn send_poses(hub: Arc<PeerHub>, me: u32, until: Instant) -> std::thread::JoinHa
             seq += 1;
             let mut poses = vec![pose(me << 24 | 1, seq, true)];
             if me == 1 {
-                poses.extend((0..ENEMIES).filter(|n| n % 2 == 0 || seq % 3 == 0).map(|n| pose(1 << 24 | (0x100 + n), seq, false)));
+                poses.extend(
+                    (0..ENEMIES)
+                        .filter(|n| n % 2 == 0 || seq % 3 == 0)
+                        .map(|n| pose(1 << 24 | (0x100 + n), seq, false)),
+                );
             }
-            hub.poses("jogo", CoopPoseFrame { peer: 0, seq, time_ms: micros(), world: "mapa-principal".into(), poses });
+            hub.poses(
+                "jogo",
+                CoopPoseFrame {
+                    peer: 0,
+                    seq,
+                    time_ms: micros(),
+                    world: "mapa-principal".into(),
+                    poses,
+                },
+            );
             next += FRAME;
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
         }
@@ -100,15 +141,28 @@ fn send_poses(hub: Arc<PeerHub>, me: u32, until: Instant) -> std::thread::JoinHa
 }
 
 /// Fica entre o convidado e o host e atrasa (sem trocar a ordem) e perde pacotes. Devolve a porta a usar.
-fn bad_network(host: SocketAddr, delay_ms: f64, jitter_ms: f64, loss: f64, seed: u64) -> std::io::Result<u16> {
+fn bad_network(
+    host: SocketAddr,
+    delay_ms: f64,
+    jitter_ms: f64,
+    loss: f64,
+    seed: u64,
+) -> std::io::Result<u16> {
     type Late = Arc<Mutex<BinaryHeap<Reverse<(Instant, u64, bool, Vec<u8>)>>>>;
-    let (inside, outside) = (UdpSocket::bind("127.0.0.1:0")?, UdpSocket::bind("127.0.0.1:0")?);
+    let (inside, outside) = (
+        UdpSocket::bind("127.0.0.1:0")?,
+        UdpSocket::bind("127.0.0.1:0")?,
+    );
     outside.connect(host)?;
     let port = inside.local_addr()?.port();
     let late = Late::default();
     let guest = Arc::new(Mutex::new(None));
     for to_host in [true, false] {
-        let from = if to_host { inside.try_clone()? } else { outside.try_clone()? };
+        let from = if to_host {
+            inside.try_clone()?
+        } else {
+            outside.try_clone()?
+        };
         let (late, guest) = (late.clone(), guest.clone());
         std::thread::spawn(move || {
             let mut dice = seed * 2 + u64::from(to_host) + 0x9E37_79B9;
@@ -121,7 +175,9 @@ fn bad_network(host: SocketAddr, delay_ms: f64, jitter_ms: f64, loss: f64, seed:
             let mut buffer = [0u8; 2_048];
             let mut last = Instant::now();
             for n in 0u64.. {
-                let Ok((len, who)) = from.recv_from(&mut buffer) else { continue };
+                let Ok((len, who)) = from.recv_from(&mut buffer) else {
+                    continue;
+                };
                 if to_host {
                     *guest.lock().unwrap() = Some(who);
                 }
@@ -131,7 +187,9 @@ fn bad_network(host: SocketAddr, delay_ms: f64, jitter_ms: f64, loss: f64, seed:
                 let wait = (delay_ms + (roll() * 2.0 - 1.0) * jitter_ms).max(0.0);
                 let due = last.max(Instant::now() + Duration::from_secs_f64(wait / 1_000.0));
                 last = due;
-                late.lock().unwrap().push(Reverse((due, n, to_host, buffer[..len].to_vec())));
+                late.lock()
+                    .unwrap()
+                    .push(Reverse((due, n, to_host, buffer[..len].to_vec())));
             }
         });
     }
@@ -139,7 +197,11 @@ fn bad_network(host: SocketAddr, delay_ms: f64, jitter_ms: f64, loss: f64, seed:
         loop {
             let ready = {
                 let mut late = late.lock().unwrap();
-                if late.peek().is_some_and(|l| l.0.0 <= Instant::now()) { late.pop() } else { None }
+                if late.peek().is_some_and(|l| l.0.0 <= Instant::now()) {
+                    late.pop()
+                } else {
+                    None
+                }
             };
             match (ready, *guest.lock().unwrap()) {
                 (Some(Reverse((_, _, true, raw))), _) => drop(outside.send(&raw)),
@@ -156,11 +218,17 @@ fn bad_network(host: SocketAddr, delay_ms: f64, jitter_ms: f64, loss: f64, seed:
 fn cpu_seconds() -> f64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
-    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let mut t = [FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    }; 4];
     let [a, b, kernel, user] = &mut t;
     // SAFETY: os quatro ponteiros são de variáveis vivas desta função.
     unsafe { GetProcessTimes(GetCurrentProcess(), a, b, kernel, user) };
-    [t[2], t[3]].iter().map(|f| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1.0e7).sum()
+    [t[2], t[3]]
+        .iter()
+        .map(|f| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1.0e7)
+        .sum()
 }
 
 #[cfg(not(windows))]
@@ -169,15 +237,25 @@ fn cpu_seconds() -> f64 {
 }
 
 fn report(name: &str, seen: &[Seen]) {
-    let mut late: Vec<u32> = seen.iter().flat_map(|s| s.late_us.iter().copied()).collect();
+    let mut late: Vec<u32> = seen
+        .iter()
+        .flat_map(|s| s.late_us.iter().copied())
+        .collect();
     late.sort_unstable();
-    let at = |p: f64| late.get(((late.len().max(1) - 1) as f64 * p) as usize).map_or(f64::NAN, |v| f64::from(*v) / 1_000.0);
+    let at = |p: f64| {
+        late.get(((late.len().max(1) - 1) as f64 * p) as usize)
+            .map_or(f64::NAN, |v| f64::from(*v) / 1_000.0)
+    };
     let sent: u32 = seen.iter().map(|s| s.last + 1 - s.first).sum();
     let got: u32 = seen.iter().map(|s| s.got).sum();
     let gap = seen.iter().map(|s| s.longest_gap).max().unwrap_or(0);
     println!(
         "| {name} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} % | {gap} | {got} |",
-        at(0.5), at(0.95), at(0.99), at(1.0), 100.0 * f64::from(sent - got) / f64::from(sent.max(1))
+        at(0.5),
+        at(0.95),
+        at(0.99),
+        at(1.0),
+        100.0 * f64::from(sent - got) / f64::from(sent.max(1))
     );
 }
 
@@ -187,7 +265,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().is_some_and(|a| a == "convidado") {
         return guest(&args[1..]).await;
     }
-    let number = |i: usize, or: f64| args.get(i).and_then(|a| a.parse::<f64>().ok()).unwrap_or(or);
+    let number = |i: usize, or: f64| {
+        args.get(i)
+            .and_then(|a| a.parse::<f64>().ok())
+            .unwrap_or(or)
+    };
     let (people, seconds) = (number(0, 8.0) as u32, number(1, 60.0));
     let network: Vec<String> = (2..5).map(|i| number(i, 0.0).to_string()).collect();
 
@@ -210,7 +292,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut children: Vec<Child> = Vec::new();
     for n in 2..=people {
         let mut child = Command::new(std::env::current_exe()?);
-        child.args(["convidado", &room.invite, &n.to_string(), &total.as_millis().to_string()]).args(&network);
+        child
+            .args([
+                "convidado",
+                &room.invite,
+                &n.to_string(),
+                &total.as_millis().to_string(),
+            ])
+            .args(&network);
         children.push(child.spawn()?);
     }
     let sending = send_poses(hub.clone(), 1, started + total);
@@ -222,7 +311,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut before, mut after) = (None, None);
     let (mut fell, mut most) = (0u32, 0usize);
     // Folga para os resultados chegarem.
-    while started.elapsed() < total + Duration::from_secs(5) && results.len() < ((people - 1) * (people - 1)) as usize {
+    while started.elapsed() < total + Duration::from_secs(5)
+        && results.len() < ((people - 1) * (people - 1)) as usize
+    {
         tokio::select! {
             _ = tick.tick() => {
                 let now = started.elapsed();
@@ -261,22 +352,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         c.wait()?;
     }
 
-    let (Some((t0, cpu0, net0)), Some((t1, cpu1, net1))) = (before, after) else { return Err("tempo curto demais".into()) };
+    let (Some((t0, cpu0, net0)), Some((t1, cpu1, net1))) = (before, after) else {
+        return Err("tempo curto demais".into());
+    };
     let took = (t1 - t0).as_secs_f64();
     let on_wire = |bytes: u64, datagrams: u64| (bytes + 28 * datagrams) as f64 / 1_000.0 / took;
-    println!("\n{people} pessoas, {took:.0} s, atraso/variação/perda por caminho: {}", network.join(" / "));
+    println!(
+        "\n{people} pessoas, {took:.0} s, atraso/variação/perda por caminho: {}",
+        network.join(" / ")
+    );
     println!("entraram: {most}; quedas vistas: {fell}");
-    println!("host envia {:.0} KB/s ({:.1} Mbit/s), {:.0} pacotes/s; recebe {:.0} KB/s (sem os 28 bytes de IP/UDP)",
-        on_wire(net1.sent - net0.sent, net1.datagrams_sent - net0.datagrams_sent),
-        on_wire(net1.sent - net0.sent, net1.datagrams_sent - net0.datagrams_sent) * 8.0 / 1_000.0,
+    println!(
+        "host envia {:.0} KB/s ({:.1} Mbit/s), {:.0} pacotes/s; recebe {:.0} KB/s (sem os 28 bytes de IP/UDP)",
+        on_wire(
+            net1.sent - net0.sent,
+            net1.datagrams_sent - net0.datagrams_sent
+        ),
+        on_wire(
+            net1.sent - net0.sent,
+            net1.datagrams_sent - net0.datagrams_sent
+        ) * 8.0
+            / 1_000.0,
         (net1.datagrams_sent - net0.datagrams_sent) as f64 / took,
-        (net1.received - net0.received) as f64 / 1_000.0 / took);
-    println!("CPU do processo do host: {:.1} % de um núcleo\n", 100.0 * (cpu1 - cpu0) / took);
-    println!("| Caminho (ms) | p50 | p95 | p99 | máx. | perda | maior falha seguida (quadros) | amostras |");
+        (net1.received - net0.received) as f64 / 1_000.0 / took
+    );
+    println!(
+        "CPU do processo do host: {:.1} % de um núcleo\n",
+        100.0 * (cpu1 - cpu0) / took
+    );
+    println!(
+        "| Caminho (ms) | p50 | p95 | p99 | máx. | perda | maior falha seguida (quadros) | amostras |"
+    );
     println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     let mine: Vec<Seen> = table.lock().unwrap().values().cloned().collect();
     report("convidado → host", &mine);
-    let of = |from_host: bool| results.iter().filter(|r| (r.1 == 1) == from_host).map(|r| r.2.clone()).collect::<Vec<_>>();
+    let of = |from_host: bool| {
+        results
+            .iter()
+            .filter(|r| (r.1 == 1) == from_host)
+            .map(|r| r.2.clone())
+            .collect::<Vec<_>>()
+    };
     report("host → convidado", &of(true));
     if people > 2 {
         report("convidado → host → convidado", &of(false));
@@ -315,7 +431,9 @@ async fn guest(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     for (peer, s) in seen {
         // Até 15 mil amostras por mensagem de 64 KiB; o resto fica de fora por igual.
         let step = s.late_us.len() / 15_000 + 1;
-        let numbers = [peer, s.first, s.last, s.got, s.longest_gap].into_iter().chain(s.late_us.into_iter().step_by(step));
+        let numbers = [peer, s.first, s.last, s.got, s.longest_gap]
+            .into_iter()
+            .chain(s.late_us.into_iter().step_by(step));
         hub.send(1, "resultado", numbers.flat_map(u32::to_le_bytes).collect())?;
     }
     tokio::time::sleep(Duration::from_secs(2)).await;

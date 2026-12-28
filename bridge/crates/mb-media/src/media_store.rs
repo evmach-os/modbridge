@@ -76,7 +76,8 @@ impl RetentionConfig {
     }
 
     pub(crate) fn max_age(&self) -> Option<Duration> {
-        (self.max_age_hours > 0).then(|| Duration::from_secs(self.max_age_hours.saturating_mul(3600)))
+        (self.max_age_hours > 0)
+            .then(|| Duration::from_secs(self.max_age_hours.saturating_mul(3600)))
     }
 
     /// Lê a chave `media` de um `bridge.json` já interpretado. `None` se a chave não existe.
@@ -172,7 +173,11 @@ pub(crate) fn sanitize_component(s: &str) -> String {
 /// Pasta da sessão (`sistema` quando não há sessão).
 pub(crate) fn session_folder(session: Option<&str>) -> String {
     let s = session.map(sanitize_component).unwrap_or_default();
-    if s.is_empty() { SYSTEM_FOLDER.to_string() } else { s }
+    if s.is_empty() {
+        SYSTEM_FOLDER.to_string()
+    } else {
+        s
+    }
 }
 
 /// Data/hora local com milissegundos.
@@ -451,7 +456,11 @@ impl MediaStore {
         let limit = self.limit_bytes();
         if limit > 0 && used > limit {
             let r = self.cleanup();
-            debug!(deleted = r.deleted, freed = r.freed_bytes, "limpeza por limite de disco");
+            debug!(
+                deleted = r.deleted,
+                freed = r.freed_bytes,
+                "limpeza por limite de disco"
+            );
         }
     }
 

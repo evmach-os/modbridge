@@ -3,10 +3,19 @@
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
 import { icons, iconForKind } from './icons.js';
-import { gameFilter, filterItems, gameName, ALL, GENERIC } from './game-filter.js';
+import { tabs } from './ui.js';
+import { LANGUAGES, preferredLanguage, setPreferredLanguage } from './language.js';
 import { h, clear, errorMessage, isIdentifier, toClassName, storageGet, storageSet, dirname, basename } from './util.js';
 
 let openCount = 0;
+
+/** Com uma caixa aberta, só ela responde (a barra de título continua: dá para mover e fechar a janela). */
+function lockShell() {
+  for (const id of ['toolbar', 'shell', 'statusbar']) {
+    const el = document.getElementById(id);
+    if (el) el.inert = openCount > 0;
+  }
+}
 
 export function isModalOpen() {
   return openCount > 0;
@@ -36,6 +45,7 @@ export function modal({ title, body, buttons, width, cancelValue = null, onOpen,
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
       openCount = Math.max(0, openCount - 1);
+      lockShell();
       if (previousFocus && typeof previousFocus.focus === 'function') {
         try { previousFocus.focus(); } catch { /* ignora */ }
       }
@@ -127,7 +137,7 @@ export function modal({ title, body, buttons, width, cancelValue = null, onOpen,
       h('span', { class: 'modal-title', text: title || '' }),
       h('button', { class: 'icon-btn', type: 'button', title: 'Fechar (Esc)', html: icons.close, onclick: () => close(cancelValue) })),
     h('div', { class: 'modal-body' }, content),
-    h('div', { class: 'modal-footer' }, errorEl, h('div', { class: 'modal-buttons' }, buttonEls)));
+    h('div', { class: 'modal-footer' }, errorEl, h('div', { class: 'modal-buttons' }, list[0].primary ? [...buttonEls].reverse() : buttonEls)));
 
     const backdrop = h('div', { class: 'modal-backdrop' }, dialog);
     backdrop.addEventListener('mousedown', (event) => {
@@ -138,6 +148,7 @@ export function modal({ title, body, buttons, width, cancelValue = null, onOpen,
 
     root.appendChild(backdrop);
     openCount++;
+    lockShell();
     document.addEventListener('keydown', onKey, true);
 
     requestAnimationFrame(() => {
@@ -221,14 +232,16 @@ export function promptDialog({ title, label, value = '', placeholder = '', okLab
 
 // ---------------------------------------------------------------- novo projeto
 
-/** Escolha da linguagem de um projeto novo (depois de criado, não muda). */
-export function languageSelect(value) {
-  const select = h('select', { class: 'input' },
-    h('option', { value: 'csharp', text: 'C#: acesso completo ao .NET' }),
-    h('option', { value: 'typescript', text: 'TypeScript ou JavaScript: só a API do jogo' }),
-    h('option', { value: 'lua', text: 'Lua: só a API do jogo' }));
-  select.value = value;
-  return select;
+const LANGUAGE_HINT = { csharp: 'Acesso completo ao .NET.', lua: 'Só a API do jogo.', typescript: 'TypeScript ou JavaScript, só a API do jogo.' };
+
+/** Escolha da linguagem de um projeto novo (depois de criado, não muda). Fica lembrada. Devolve {el, value()}. */
+export function languageField({ disabled = false, onChange } = {}) {
+  const hint = h('span', { class: 'field-hint' });
+  const show = (id) => { hint.textContent = `${LANGUAGE_HINT[id]} Depois de criado, não dá para trocar.`; };
+  const choice = tabs({ options: LANGUAGES, value: preferredLanguage(), label: 'Linguagem', onChange: (id) => { setPreferredLanguage(id); show(id); if (onChange) onChange(id); } });
+  choice.querySelectorAll('button').forEach((b) => { b.disabled = disabled; });
+  show(choice.value());
+  return { el: h('div', { class: 'field' }, h('span', { class: 'field-label', text: 'Linguagem' }), choice, hint), value: choice.value };
 }
 
 export async function newProjectDialog() {
@@ -238,7 +251,7 @@ export async function newProjectDialog() {
   const nameInput = h('input', { type: 'text', class: 'input', placeholder: 'Ex.: Meu companheiro', spellcheck: false });
   const descInput = h('textarea', { class: 'input', rows: 2, placeholder: 'Opcional: o que o projeto faz', spellcheck: false });
   const parentInput = h('input', { type: 'text', class: 'input', readOnly: true, value: parent, placeholder: 'Escolha uma pasta…' });
-  const languageInput = languageSelect(storageGet('mb.language', 'csharp'));
+  const language = languageField();
   const preview = h('div', { class: 'field-hint' });
 
   const updatePreview = () => {
@@ -261,7 +274,7 @@ export async function newProjectDialog() {
   const body = h('div', { class: 'form' },
     h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Nome do projeto' }), nameInput),
     h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Descrição' }), descInput),
-    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Linguagem' }), languageInput),
+    language.el,
     h('div', { class: 'field' },
       h('span', { class: 'field-label', text: 'Pasta' }),
       h('div', { class: 'row' }, parentInput, h('button', { class: 'btn', type: 'button', text: 'Escolher…', onclick: pick }))),
@@ -280,16 +293,13 @@ export async function newProjectDialog() {
           if (!parent) return 'Escolha a pasta onde o projeto será criado.';
           return true;
         },
-        value: () => ({ parentDirectory: parent, name: nameInput.value.trim(), description: descInput.value.trim(), language: languageInput.value }),
+        value: () => ({ parentDirectory: parent, name: nameInput.value.trim(), description: descInput.value.trim(), language: language.value() }),
       },
       { label: 'Cancelar', value: null },
     ],
   });
 
-  if (result) {
-    storageSet('mb.newProjectParent', result.parentDirectory);
-    storageSet('mb.language', result.language);
-  }
+  if (result) storageSet('mb.newProjectParent', result.parentDirectory);
 
   return result;
 }
@@ -515,284 +525,6 @@ export async function newFileDialog(preset = {}) {
           return true;
         },
         value: () => ({ kind, className: classInput.value.trim(), eventType: kind === 'event' ? eventType : null }),
-      },
-      { label: 'Cancelar', value: null },
-    ],
-  });
-}
-
-// ---------------------------------------------------------------- exemplos
-
-/** IA local ativa: ligada e o motor-llm respondendo (a mesma regra que o .NET confere em examples/copy). */
-function isAiActive() {
-  const s = state.ai;
-  return !!(s && s.enabled && s.available);
-}
-
-const AI_REQUIRED_HINT = 'Precisa da IA local ativa (IA e modelos…)';
-
-/**
- * Galeria. Devolve o id do exemplo (da versão) escolhido ou null. Versões do mesmo exemplo (mesmo número na mesma
- * categoria) ficam num cartão só, com a escolha "sem IA" / "com IA". Exemplo que usa a IA local (categoria "ia" ou
- * "requiresAi" no manifesto) só abre com a IA ativa; o cartão muda na hora quando o status da IA muda.
- * openAi: abre o diálogo "IA e modelos" (atalho dos cartões bloqueados).
- */
-export async function examplesDialog({ openAi } = {}) {
-  let examples = [];
-  try {
-    examples = await rpc.request('examples/list');
-  } catch (error) {
-    await errorDialog('Exemplos', errorMessage(error));
-    return null;
-  }
-
-  const grid = h('div', { class: 'examples-grid' });
-  let updaters = [];
-  let resolveChoice = null;
-  if (!examples.length) {
-    grid.appendChild(h('div', { class: 'empty', text: 'Nenhum exemplo encontrado na pasta "examples" do Studio. Recompile o ModBridge.Studio para copiá-los de host/examples.' }));
-  }
-
-  const body = ({ close }) => {
-    resolveChoice = close;
-    if (!examples.length) return grid;
-    const show = (choice) => {
-      clear(grid);
-      updaters = [];
-      let currentGroup = null;
-      const found = filterItems(examples, choice);
-      for (const ex of found) {
-        if (ex.group !== currentGroup) {
-          currentGroup = ex.group;
-          grid.appendChild(h('div', { class: 'examples-group', text: ex.groupName || ex.group }));
-        }
-
-        const card = exampleCard(ex, (id, mode) => resolveChoice({ id, mode }), openAi);
-        updaters.push(card.update);
-        grid.appendChild(card.el);
-      }
-
-      if (!found.length) grid.appendChild(h('div', { class: 'empty', text: emptyGallery('exemplo', choice) }));
-    };
-    const filter = gameFilter({ items: examples, connected: state.session && state.session.game, onChange: show });
-    show(filter.value());
-
-    return h('div', { class: 'gallery' },
-      filter.el,
-      h('p', { class: 'modal-detail', text: 'O exemplo abre como uma cópia, numa pasta que você escolhe ou no lugar do projeto aberto (o seu fica guardado ao lado). O original nunca muda.' }),
-      grid);
-  };
-
-  // Status da IA mudou (motor abriu/fechou, IA ligada/desligada): libera ou bloqueia os cartões na hora.
-  const off = on('ai', () => updaters.forEach((update) => update()));
-  try {
-    return await modal({
-      title: 'Exemplos',
-      body,
-      width: 900,
-      className: 'modal-large',
-      buttons: [{ label: 'Fechar', value: null }],
-    });
-  } finally {
-    off();
-  }
-}
-
-/** Texto da galeria vazia. `what`: "exemplo" ou "nativo". */
-export function emptyGallery(what, choice) {
-  if (choice === ALL) return `Nenhum ${what} encontrado.`;
-  return choice === GENERIC ? `Nenhum ${what} genérico: escolha um jogo ou Todos.` : `Nenhum ${what} para ${gameName(choice)} ainda.`;
-}
-
-/** Um cartão da galeria (com a escolha de versão, se houver mais de uma). Devolve {el, update}. */
-function exampleCard(ex, choose, openAi) {
-  const versions = ex.versions && ex.versions.length
-    ? ex.versions
-    : [{ id: ex.id, label: '', name: ex.name, description: ex.description, summary: ex.summary, fileCount: ex.fileCount, requiresAi: !!ex.requiresAi }];
-  let selected = versions[0];
-
-  const blocked = () => !!selected.requiresAi && !isAiActive();
-  const complex = ex.level === 'complexo';
-  const nameEl = h('span', { class: 'example-name' });
-  const aiBadge = h('span', { class: 'badge ai', text: 'IA', title: 'Usa a IA local (motor-llm)' });
-  const idEl = h('div', { class: 'example-id mono' });
-  const summaryEl = h('p', { class: 'example-summary' });
-  const filesEl = h('span', { class: 'muted' });
-  const openBtn = h('button', {
-    class: 'btn primary',
-    type: 'button',
-    text: 'Abrir cópia…',
-    onclick: () => {
-      if (!blocked()) choose(selected.id, 'copy');
-    },
-  });
-  const replaceBtn = state.project ? h('button', {
-    class: 'btn',
-    type: 'button',
-    text: 'Substituir o atual…',
-    title: `Troca o conteúdo de "${state.project.name}" por este exemplo; o projeto como está fica guardado numa pasta ao lado`,
-    onclick: () => {
-      if (!blocked()) choose(selected.id, 'replace');
-    },
-  }) : null;
-  const openWrap = h('span', { class: 'example-open' }, replaceBtn, openBtn);
-  const hint = h('div', { class: 'example-ai-hint', attrs: { role: 'note' } },
-    h('span', { text: 'Precisa da IA local ativa' }),
-    openAi ? h('button', { type: 'button', class: 'link-btn', text: 'IA e modelos…', onclick: () => openAi() }) : null);
-
-  const segButtons = versions.length > 1
-    ? versions.map((v) => h('button', {
-      type: 'button',
-      class: 'btn small seg',
-      text: v.label || v.name,
-      title: v.id,
-      onclick: () => {
-        selected = v;
-        update();
-      },
-    }))
-    : [];
-
-  const el = h('div', { class: 'example-card' },
-    h('div', { class: 'example-head' },
-      nameEl,
-      h('span', { class: 'example-badges' },
-        aiBadge,
-        h('span', { class: `badge ${complex ? 'complex' : 'simple'}`, text: complex ? 'complexo' : 'simples' }))),
-    segButtons.length ? h('div', { class: 'seg-group example-versions', attrs: { role: 'group', 'aria-label': 'Versão do exemplo' } }, segButtons) : null,
-    idEl,
-    summaryEl,
-    hint,
-    h('div', { class: 'example-foot' }, filesEl, openWrap));
-
-  function update() {
-    nameEl.textContent = selected.name || ex.name;
-    idEl.textContent = selected.id;
-    summaryEl.textContent = selected.summary || selected.description || '';
-    filesEl.textContent = `${selected.fileCount ?? 0} arquivo(s) de código`;
-    aiBadge.hidden = !selected.requiresAi;
-    segButtons.forEach((button, i) => {
-      const active = versions[i] === selected;
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
-
-    const needsAi = blocked();
-    openBtn.disabled = needsAi;
-    if (replaceBtn) replaceBtn.disabled = needsAi;
-    // O botão desligado não mostra dica em todo navegador: a dica fica também no invólucro.
-    openWrap.title = needsAi ? AI_REQUIRED_HINT : '';
-    hint.hidden = !needsAi;
-    el.classList.toggle('needs-ai', needsAi);
-  }
-
-  update();
-  return { el, update };
-}
-
-// ---------------------------------------------------------------- configurações
-
-/** Devolve um patch de configurações ou null. `focus: 'autoOpenAi'` abre já no campo "Abrir uma ferramenta de IA...". */
-export async function settingsDialog({ focus = null } = {}) {
-  const s = state.settings;
-  const theme = h('select', { class: 'input' },
-    h('option', { value: 'dark', text: 'Escuro', selected: s.theme !== 'light' }),
-    h('option', { value: 'light', text: 'Claro', selected: s.theme === 'light' }));
-  const fontSize = h('input', { type: 'number', class: 'input', min: 10, max: 32, value: s.fontSize });
-  const completion = h('input', { type: 'checkbox', checked: !!s.completionEnabled });
-  const formatOnSave = h('input', { type: 'checkbox', checked: !!s.formatOnSave });
-  const autoConnect = h('input', { type: 'checkbox', checked: !!s.autoConnect });
-  const reopen = h('input', { type: 'checkbox', checked: !!s.reopenLastProject });
-  const address = h('input', { type: 'text', class: 'input', value: s.controlAddress || '', placeholder: 'automático', spellcheck: false });
-  const autoRun = h('input', { type: 'checkbox', checked: s.autoRunActiveProject !== false });
-  const closeToTray = h('input', { type: 'checkbox', checked: s.closeToTray !== false });
-  const gameNotifications = h('input', { type: 'checkbox', checked: s.gameNotifications !== false });
-  const startWithWindows = h('input', { type: 'checkbox', checked: !!s.startWithWindows });
-  // "Abrir com IA" sozinho ao abrir um projeto: as ferramentas vêm do .NET (ai-tools/list); sem a lista, só a atual.
-  let aiTools = [];
-  try {
-    aiTools = (await rpc.request('ai-tools/list')).tools || [];
-  } catch {
-    aiTools = s.autoOpenAiTool ? [{ id: s.autoOpenAiTool, name: s.autoOpenAiTool, found: true }] : [];
-  }
-  const autoOpenAi = h('select', { class: 'input' },
-    h('option', { value: '', text: 'Nenhuma', selected: !s.autoOpenAiTool }),
-    aiTools.map((t) => h('option', {
-      value: t.id,
-      text: t.found ? t.name : `${t.name} (não encontrada no PATH)`,
-      selected: s.autoOpenAiTool === t.id,
-    })));
-  const modCreation = h('input', { type: 'checkbox', checked: s.modCreationEnabled !== false });
-  const rt = state.runtime;
-  const activeName = rt && rt.activeProject ? (rt.activeProjectName || basename(rt.activeProject)) : null;
-
-  const check = (input, label, hint) => h('label', { class: 'check' }, input, h('span', null, h('span', { text: label }), hint ? h('span', { class: 'field-hint', text: hint }) : null));
-
-  const body = h('div', { class: 'form' },
-    h('div', { class: 'row' },
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Tema' }), theme),
-      h('label', { class: 'field grow' }, h('span', { class: 'field-label', text: 'Tamanho da fonte' }), fontSize)),
-    check(completion, 'Autocomplete e ajuda de assinatura'),
-    check(formatOnSave, 'Formatar ao salvar (C#)'),
-    check(reopen, 'Reabrir o último projeto ao iniciar'),
-    h('div', { class: 'field-label settings-group', text: 'Segundo plano e bandeja' }),
-    check(autoRun, 'Rodar o projeto ativo automaticamente',
-      `Quando um jogo conecta, o projeto ativo${activeName ? ` (${activeName})` : ''} roda sozinho, mesmo com a janela fechada.`),
-    check(closeToTray, 'Fechar para a bandeja', 'Fechar a janela só esconde o Studio; o bridge e o projeto ativo continuam. Para encerrar: Sair, no ícone da bandeja.'),
-    check(gameNotifications, 'Notificações de jogo', 'Aviso da bandeja quando um jogo conecta ou desconecta.'),
-    check(startWithWindows, 'Iniciar com o Windows', 'Abre o ModBridge na bandeja ao entrar no Windows (só para o seu usuário).'),
-    h('div', { class: 'field-label settings-group', text: 'Criar com IA' }),
-    h('div', { class: 'field-hint' }, 'O motor e a IA padrão ficam em ',
-      h('button', { type: 'button', class: 'link-btn inline', text: 'IA e modelos', onclick: () => emit('openAiDialog') }), '.'),
-    check(modCreation, 'Criar mod conversando', 'O painel "Criar mod": a IA pergunta, monta, ensaia no jogo simulado e corrige. Desligado, o painel some.'),
-    h('label', { class: 'field' },
-      h('span', { class: 'field-label', text: 'Abrir uma ferramenta de IA ao abrir um projeto' }),
-      autoOpenAi,
-      h('span', { class: 'field-hint', text: 'Como o "Abrir com IA", uma vez por projeto. Cada projeto pode ter a sua, no próprio "Abrir com IA".' })),
-    h('details', { class: 'more', open: !!s.controlAddress }, h('summary', { text: 'Avançado' }),
-      check(autoConnect, 'Conectar ao bridge ao abrir'),
-      h('label', { class: 'field' },
-        h('span', { class: 'field-label', text: 'Endereço do Control API' }),
-        address,
-        h('span', { class: 'field-hint', text: 'pipe://nome ou tcp://host:porta. Vazio = automático.' })),
-    h('div', { class: 'field-hint mono', text: `Arquivo: ${state.settingsPath || 'studio.json'}` })));
-
-  return modal({
-    title: 'Configurações',
-    body,
-    width: 600,
-    onOpen: focus === 'autoOpenAi'
-      ? () => {
-        autoOpenAi.scrollIntoView({ block: 'center' });
-        autoOpenAi.focus();
-      }
-      : undefined,
-    buttons: [
-      {
-        label: 'Salvar',
-        primary: true,
-        validate: () => {
-          const size = Number(fontSize.value);
-          if (!Number.isFinite(size) || size < 10 || size > 32) return 'Tamanho da fonte: de 10 a 32.';
-          const addr = address.value.trim();
-          if (addr && !/^(pipe:\/\/[^\s]+|tcp:\/\/[^\s:]+:\d+)$/i.test(addr)) return 'Endereço inválido: use pipe://nome ou tcp://host:porta.';
-          return true;
-        },
-        value: () => ({
-          theme: theme.value,
-          fontSize: Number(fontSize.value),
-          completionEnabled: completion.checked,
-          formatOnSave: formatOnSave.checked,
-          controlAddress: address.value.trim(),
-          autoConnect: autoConnect.checked,
-          reopenLastProject: reopen.checked,
-          autoRunActiveProject: autoRun.checked,
-          closeToTray: closeToTray.checked,
-          gameNotifications: gameNotifications.checked,
-          startWithWindows: startWithWindows.checked,
-          modCreationEnabled: modCreation.checked,
-          autoOpenAiTool: autoOpenAi.value,
-        }),
       },
       { label: 'Cancelar', value: null },
     ],

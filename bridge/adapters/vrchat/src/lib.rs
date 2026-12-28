@@ -89,8 +89,7 @@ direita) vira /input/LookHorizontal por um tempo calibrado; delta.pitch, rotaç�
 posição e entidade não são suportados (o OSC do VRChat não expõe a orientação)";
 
 /// Convenção de movimento (vai em `params["convention"]` de `player.movement`).
-pub const MOVEMENT_CONVENTION: &str =
-    "forward > 0 = para frente (/input/Vertical); strafe > 0 = para a direita (/input/Horizontal); sprint = /input/Run; sneak não existe no OSC";
+pub const MOVEMENT_CONVENTION: &str = "forward > 0 = para frente (/input/Vertical); strafe > 0 = para a direita (/input/Horizontal); sprint = /input/Run; sneak não existe no OSC";
 
 /// Capacidades do adaptador (CONTRACTS §14.2). Sem NPCs, mundo, percepção ou companheiro —
 /// para "ver", usar `media.screen`.

@@ -57,6 +57,16 @@ public sealed class ProjectHostOptions
     /// <summary>DLLs extras referenciadas pelo projeto.</summary>
     public IReadOnlyList<string>? AdditionalReferences { get; set; }
 
+    /// <summary>Pasta dos projetos já compilados: sem mudança no código, liga sem compilar (nulo = compila sempre).</summary>
+    public string? CompileCacheDirectory { get; set; }
+
+    /// <summary>
+    /// Compila o projeto noutro processo (<see cref="ProjectHost.CompileAheadAsync"/>) e deixa o resultado em
+    /// <see cref="CompileCacheDirectory"/>: quem roda não fica com o compilador na memória. Só é chamado quando falta; se não deixar
+    /// nada pronto (código com erro, processo que não abriu), compila aqui mesmo.
+    /// </summary>
+    public Func<string, CancellationToken, Task>? CompileElsewhere { get; set; }
+
     /// <summary>
     /// Quem roda o projeto (<see cref="ProjectRunOwners"/>; nulo = <c>host</c>). Enquanto roda, o marcador
     /// <c>&lt;projeto&gt;/.state/execucao.json</c> avisa outros processos (o servidor MCP não roda o mesmo projeto de novo)
@@ -185,7 +195,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         _spawned = new SpawnedEntities { Owner = Project.Manifest.Name };
         _session = _spawned.Watch(session);
         Coop = new ScriptCoop(client.Coop, Project.NativeRef ?? Project.Manifest.Name, options.Log?.ForCategory("co-op"), DispatchEvent, () => Session.Id);
-        _compiler = new ScriptCompiler(options.AdditionalReferences);
+        _compiler = new ScriptCompiler(options.AdditionalReferences, options.CompileCacheDirectory);
         _ai = new ScriptAi(client, Project.Manifest.Ai, _log.ForCategory("ia"));
         _hostWork = ModBridge.Voxels.VoxelJobs.Subscribe(() => Session, DispatchEvent);
         _stateDirectory = string.IsNullOrWhiteSpace(options.StateDirectory)
@@ -739,6 +749,30 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         }
     }
 
+    /// <summary>Compila um projeto C# e só guarda o resultado, sem rodar nada. Devolve se compilou.</summary>
+    public static async Task<bool> CompileAheadAsync(string projectDirectory, string cacheDirectory, CancellationToken ct = default)
+    {
+        var project = ScriptProject.Load(projectDirectory);
+        return project.NativeError is null && project.Language == ProjectLanguages.CSharp
+            && new ScriptCompiler(cacheDirectory: cacheDirectory).CompileFiles(await ReadSourcesAsync(project, ct).ConfigureAwait(false)).Success;
+    }
+
+    private static async Task<List<ScriptSourceFile>> ReadSourcesAsync(ScriptProject project, CancellationToken ct)
+    {
+        var files = project.GetSourceFiles();
+        var sources = new List<ScriptSourceFile>(files.Count);
+        foreach (var file in files)
+        {
+            var text = await ReadTextAsync(file, ct).ConfigureAwait(false);
+            if (text is not null)
+            {
+                sources.Add(new ScriptSourceFile(file, text));
+            }
+        }
+
+        return sources;
+    }
+
     /// <summary>Lê, compila e troca a versão. Precisa de <see cref="_gate"/>.</summary>
     private async Task<ProjectBuildResult> BuildAndSwapAsync(bool force, long changeTimestamp, CancellationToken ct)
     {
@@ -775,16 +809,7 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         }
 
         var language = Project.Language;
-        var files = Project.GetSourceFiles();
-        var sources = new List<ScriptSourceFile>(files.Count);
-        foreach (var file in files)
-        {
-            var text = await ReadTextAsync(file, ct).ConfigureAwait(false);
-            if (text is not null)
-            {
-                sources.Add(new ScriptSourceFile(file, text));
-            }
-        }
+        var sources = await ReadSourcesAsync(Project, ct).ConfigureAwait(false);
 
         // Opções sem código (ctx.Options) entram no hash: mudou no painel "Opções" = recarrega mesmo sem mudar o código.
         var hash = Hash(sources) + "|" + Project.OptionsFingerprint;
@@ -804,6 +829,11 @@ public sealed partial class ProjectHost : IAsyncDisposable, IScriptEnvironment
         if (language == ProjectLanguages.CSharp)
         {
             var assemblyName = $"ModBridge.Project.{SanitizeName(Project.Manifest.Name)}.v{number}.{Guid.NewGuid():N}";
+            if (_options is { CompileElsewhere: { } elsewhere, CompileCacheDirectory: not null } && !_compiler.IsReady(sources))
+            {
+                await elsewhere(Project.Directory, ct).ConfigureAwait(false);
+            }
+
             var compile = await Task.Run(() => _compiler.CompileFiles(sources, assemblyName), ct).ConfigureAwait(false);
             if (!compile.Success)
             {

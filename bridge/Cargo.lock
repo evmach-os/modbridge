@@ -1175,6 +1175,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-cyberpunk-archive"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "png",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "mb-cyberpunk-call"
 version = "0.0.0"
 dependencies = [
@@ -1603,6 +1614,7 @@ dependencies = [
  "mb-proto",
  "mb-server",
  "mb-shim",
+ "mb-vr",
  "tokio",
  "tokio-util",
  "tonic",

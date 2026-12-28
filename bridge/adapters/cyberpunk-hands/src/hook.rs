@@ -475,7 +475,10 @@ fn joined(real: State) -> State {
             pad.pulls = Pulls::new();
             rules::player(rules::Player::lost);
             REQUESTS.forget_presses();
-            Gamepad::default()
+            Gamepad {
+                buttons: act::tapped(),
+                ..Gamepad::default()
+            }
         }
     };
     READS.fetch_add(1, Relaxed);

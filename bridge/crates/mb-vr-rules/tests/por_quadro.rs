@@ -5,7 +5,9 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use mb_gesture::Pose;
-use mb_vr_rules::{Anchor, Catalog, Fit, Follow, Frame, HandFrame, MAX_TOTAL, Reader, RuleSpec, Rules, Slot, When};
+use mb_vr_rules::{
+    Anchor, Catalog, Fit, Follow, Frame, HandFrame, MAX_TOTAL, Reader, RuleSpec, Rules, Slot, When,
+};
 
 struct Counting;
 
@@ -53,15 +55,28 @@ fn a_full_table_costs_microseconds_and_never_allocates() {
             position: [(x + sin * 0.3) as f32, (1.3 + cos * 0.2) as f32, -0.1],
             rotation: [0.0, 0.1, 0.0, 0.995],
         };
-        let hand = |x| HandFrame { pose: Some(pose(x)), buttons: [if i % 90 < 80 { 1.0 } else { 0.0 }; 3] };
-        Frame { time_s: t, playing: true, head: Some(Pose { position: [0.0, 1.7, 0.0], ..pose(0.0) }), hands: [hand(-0.1), hand(0.1)] }
+        let hand = |x| HandFrame {
+            pose: Some(pose(x)),
+            buttons: [if i % 90 < 80 { 1.0 } else { 0.0 }; 3],
+        };
+        Frame {
+            time_s: t,
+            playing: true,
+            head: Some(Pose {
+                position: [0.0, 1.7, 0.0],
+                ..pose(0.0)
+            }),
+            hands: [hand(-0.1), hand(0.1)],
+        }
     };
     const N: u32 = 20_000;
     let mut fired = 0;
     let before = ALLOCS.get();
     let start = Instant::now();
     for i in 0..N {
-        reader.step(follow.get(&slot), &frame(i), &Fit::default(), |_| fired += 1);
+        reader.step(follow.get(&slot), &frame(i), &Fit::default(), |_| {
+            fired += 1
+        });
     }
     let each = start.elapsed() / N;
     assert_eq!(ALLOCS.get(), before, "alocou no quadro");

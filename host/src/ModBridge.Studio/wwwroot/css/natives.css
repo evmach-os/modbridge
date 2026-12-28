@@ -1,9 +1,9 @@
 /* Nativos (projetos prontos do app) e painel "Opções" (natives.js). Separado do app.css para não misturar escopos. */
 
 /* Selo "nativo" (explorador, abas, galeria). */
-.badge.native { background: rgba(137, 209, 133, 0.18); color: var(--kind-connections); font-weight: 600; }
-.badge.native.row-badge { margin-left: 6px; font-size: 10px; line-height: 14px; padding: 0 5px; flex: none; }
-.badge.native.tab-badge { margin-left: 4px; font-size: 10px; line-height: 14px; padding: 0 5px; flex: none; }
+.badge.native { background: color-mix(in srgb, var(--kind-connections) 18%, transparent); color: var(--kind-connections); font-weight: 600; }
+.badge.native.row-badge { margin-left: 6px; font-size: 12px; line-height: 14px; padding: 0 5px; flex: none; }
+.badge.native.tab-badge { margin-left: 4px; font-size: 12px; line-height: 14px; padding: 0 5px; flex: none; }
 
 /* Arquivos do nativo: só leitura (um pouco mais apagados). */
 .tree-row.file.native .row-label { font-style: italic; }
@@ -12,7 +12,7 @@
 
 /* Faixa do projeto que usa um nativo. */
 .native-banner {
-  margin: 6px 8px 8px; padding: 8px 10px; border-radius: 4px;
+  margin: 6px 8px 8px; padding: 8px 10px; border-radius: 7px;
   border: 1px solid var(--border); border-left: 3px solid var(--kind-connections);
   background: var(--bg-elev); font-size: 12px;
 }
@@ -27,7 +27,7 @@
 
 /* Projeto vazio: "Usar um nativo". */
 .native-empty {
-  margin: 6px 8px 8px; padding: 8px 10px; border-radius: 4px;
+  margin: 6px 8px 8px; padding: 8px 10px; border-radius: 7px;
   border: 1px dashed var(--border-strong); background: var(--bg-elev);
 }
 .native-empty-title { font-weight: 600; color: var(--fg-strong); font-size: 12px; }
@@ -37,18 +37,8 @@
 .native-choice .row-icon { display: inline-flex; color: var(--kind-connections); }
 .native-choice-title { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Galeria "Nativos" (reaproveita os cartões da galeria de exemplos). */
-.natives-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-.native-card .example-summary { min-height: 3em; }
-
-/* Painel "Opções". */
-.options-form { display: flex; flex-direction: column; gap: 12px; max-height: 60vh; overflow: auto; padding-right: 4px; }
-.option-row { gap: 4px; }
-.option-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.option-key { opacity: 0.8; font-size: 11px; }
-.option-check { align-items: center; }
-.option-row select.input, .option-row input.input { width: 100%; }
-/* Opção "ai-model": lista dos modelos do motor + campo para digitar ("Outro…"). */
+/* Opções: o que é largo (texto, modelo, voz). */
 .option-ai-model { display: flex; flex-direction: column; gap: 4px; }
 .option-ai-model .row > .input { min-width: 0; }
+.option-ai-model .badge { align-self: flex-start; }
 .modal-detail.small { font-size: 12px; }

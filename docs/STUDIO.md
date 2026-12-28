@@ -398,15 +398,18 @@ versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz 
 - **Use um save separado** para o co-op. Missões, diálogos e casas continuam de cada um.
 - A sala usa a porta UDP 47810, criptografada, aberta só enquanto ela existir.
 
-### Cyberpunk 2077 (botão Jogos e mods)
+### Cyberpunk 2077 (tela Jogar)
 
-Só a versão 2.51 da Steam. O cartão do jogo faz tudo; não é preciso copiar arquivos.
+Só a versão 2.51 da Steam. A tela faz tudo; não é preciso copiar arquivos.
 
-1. **Instalar…** pergunta se você vai jogar no **Monitor** ou em **VR**. O jogo precisa estar fechado.
-2. **Abrir o jogo** abre pela Steam. Depois o cartão diz se o ModBridge ligou e, se não ligou, por quê.
-3. Para trocar entre Monitor e VR, use **Jogar em** no cartão. Não precisa reinstalar.
+1. Escolha **Monitor** ou **VR** em **Jogar em**. Dá para trocar sem reinstalar.
+2. O botão grande instala ou atualiza o mod, se faltar, e abre o jogo pela Steam. Se o ModBridge não ligar, a tela diz por quê.
 
-- **VR:** o cartão mostra qual programa de VR o Windows vai usar (Virtual Desktop, SteamVR…). Sem headset, o jogo abre no monitor.
+- **VR:** a tela confere o programa de VR (Virtual Desktop, SteamVR…) e, no Virtual Desktop, se o headset está conectado. Sem ele, o
+  botão vira **Abrir e esperar o headset**. Não precisa de teclado: veja o [guia do VR](jogos/cyberpunk/VR.md).
+- **Continuar do último save:** em VR, abre o save sozinho, com cinco segundos para escolher outro.
+- **No menu do jogo:** tela grande no headset, ou só no monitor até você entrar na partida.
+- **Criar atalho** põe na área de trabalho um ícone que abre o jogo com estas escolhas.
 - **Reparar** aparece quando a instalação parou no meio ou o antivírus tirou um arquivo.
 - **Remover** tira só o que o ModBridge instalou. O jogo, os saves e os outros mods ficam.
 - **Outros mods** (RED4ext, Cyber Engine Tweaks, ReShade, Vortex…) só geram um aviso; o ModBridge não mexe neles.
@@ -682,7 +685,7 @@ Para voltar ao padrão, feche o Studio e apague o `studio.json`.
 | Build falha com mensagem sobre o Monaco | Sem internet no primeiro build ou hash diferente | Tente de novo com rede; o pacote fica em cache em `obj/` |
 | Cyberpunk: "O jogo foi atualizado" | O ModBridge só conhece a versão 2.51 | O jogo abre normal, sem ModBridge nem VR. Espere uma versão nova do ModBridge |
 | Cyberpunk: um arquivo com o nome do nosso já está na pasta | Outro mod usa `hid.dll` | Remova o outro mod primeiro; o ModBridge não troca arquivo dos outros |
-| Cyberpunk: "Ligou sem o VR" | Headset desligado ou programa de VR fechado | O motivo está ao lado. Ligue o headset: o VR tenta de novo sozinho. Se não ligar, aperte **F8 + V** no jogo |
+| Cyberpunk: "Ligou sem o VR" | Headset desligado ou programa de VR fechado | O motivo está ao lado. Ligue o headset: o VR tenta de novo sozinho. Se não ligar, aperte **Ligar o VR de novo** em Jogar |
 | "Bridge indisponível" | Bridge fechado ou em outro endereço | Abra o bridge; confira o endereço nas configurações ([COMO-RODAR.md §16](COMO-RODAR.md#16-solução-de-problemas)) |
 | Nenhuma sessão na lista | Jogo não conectou (ou o bridge está sem `--mock`) | `modbridge status`; para testar sem jogo, bridge com `--mock` |
 | Comando falha com `UNIMPLEMENTED` | O jogo da sessão não tem a capacidade | Confira as capacidades da sessão e use `Capabilities.Has(...)` |
@@ -723,6 +726,9 @@ os arquivos (`.cs` e subpastas) e a memória/estado para o projeto, troca `nativ
 mantém só leitura (o Studio não pergunta de novo por alguns segundos). Também pelo menu da aba/arquivo e pelo botão
 **Tornar seu…** da faixa; **Novo arquivo** num projeto vinculado faz a mesma pergunta. Depois disso o projeto não
 atualiza mais com o ModBridge.
+
+**Personagem:** num projeto com o parceiro do Cyberpunk, Opções › **Escolher** abre a tela com a aparência, o jeito de falar e o que ele faz
+na história.
 
 **Opções (sem código):** o botão **Opções** (barra de ferramentas, cabeçalho do Explorador ou faixa do nativo) existe em todo
 projeto. Traz a **IA deste projeto** e as opções que o nativo (ou o seu manifesto, na lista `"options"`) declara — texto, número inteiro, número

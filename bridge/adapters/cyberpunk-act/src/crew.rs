@@ -22,6 +22,11 @@ impl Claimed {
         }
         self.ids.insert(id)
     }
+
+    /// Foi embora. O jogo reaproveita quem saiu: o próximo pedido pode trazer o mesmo id, e aí ele é um recém-criado.
+    pub fn release(&mut self, id: u64) {
+        self.ids.remove(&id);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +102,12 @@ impl Crew {
         self.members.iter().find(|m| m.id == id)
     }
 
+    pub fn rename(&mut self, id: u64, name: String) {
+        if let Some(m) = self.members.iter_mut().find(|m| m.id == id) {
+            m.name = name;
+        }
+    }
+
     pub fn remove(&mut self, id: u64) {
         self.members.retain(|m| m.id != id);
     }
@@ -153,6 +164,8 @@ mod tests {
     fn um_recem_criado_tem_um_dono_so() {
         let mut c = Claimed::default();
         assert!(c.claim(1, 7) && !c.claim(1, 7) && c.claim(1, 8));
+        c.release(7);
+        assert!(c.claim(1, 7), "o jogo trouxe o mesmo de volta");
         assert!(c.claim(2, 7), "os ids de outra partida são outros");
     }
 

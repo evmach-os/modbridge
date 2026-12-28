@@ -261,13 +261,7 @@ function cardBody(card) {
 }
 
 function languageField(busy) {
-  const select = dialogs.languageSelect(storageGet('mb.language', 'csharp'));
-  select.disabled = busy;
-  select.addEventListener('change', () => {
-    storageSet('mb.language', select.value);
-    render();
-  });
-  return h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Linguagem' }), select);
+  return dialogs.languageField({ disabled: busy, onChange: () => render() }).el;
 }
 
 function renderCard(card, busy) {

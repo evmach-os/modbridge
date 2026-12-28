@@ -133,6 +133,13 @@ pub fn choose(down: bool) {
     pad::REQUESTS.choose(down);
 }
 
+/// Um toque em A agora, para passar uma tela do jogo que espera um botão. Vale até com o headset fora da cabeça. Desligado, não
+/// faz nada. Sem trava: pode ser chamada da thread do jogo.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub fn pass_screen() {
+    act::tap(pad::button::A);
+}
+
 /// O que o jogador dirige: fechar a mão no volante (ou no guidão) passa a virar o veículo no lugar do analógico esquerdo,
 /// para os lados. Essa mão não vira LB nem RB e não conta para os outros movimentos. Volante solto = vale o analógico.
 ///

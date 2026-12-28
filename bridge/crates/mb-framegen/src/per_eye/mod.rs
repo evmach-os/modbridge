@@ -212,8 +212,18 @@ fn install_options() -> Result<(), String> {
     // SAFETY: função exportada pelo Streamline 2 com esta assinatura; é segura entre threads (sl_core_api.h).
     let get = unsafe { std::mem::transmute::<usize, GetFeatureFunction>(get) };
     let all = [
-        (DLSS, c"slDLSSSetOptions", on_dlss as *const () as usize, &SET_DLSS),
-        (RAY_RECONSTRUCTION, c"slDLSSDSetOptions", on_ray as *const () as usize, &SET_RAY),
+        (
+            DLSS,
+            c"slDLSSSetOptions",
+            on_dlss as *const () as usize,
+            &SET_DLSS,
+        ),
+        (
+            RAY_RECONSTRUCTION,
+            c"slDLSSDSetOptions",
+            on_ray as *const () as usize,
+            &SET_RAY,
+        ),
     ];
     for (hook, (feature, name, detour, original)) in hooks.iter_mut().zip(all) {
         if hook.is_some() {
@@ -224,7 +234,9 @@ fn install_options() -> Result<(), String> {
         let found = unsafe { get(feature, name.as_ptr(), &mut function) };
         if found == OK && !function.is_null() {
             // SAFETY: função do Streamline, com a assinatura do desvio. O plugin fica até o jogo fechar.
-            *hook = Some(unsafe { library::install(function as usize, detour, original) }.map_err(reason)?);
+            *hook = Some(
+                unsafe { library::install(function as usize, detour, original) }.map_err(reason)?,
+            );
         }
     }
     Ok(())
@@ -336,9 +348,8 @@ pub unsafe fn note_tags(
         return;
     };
     TAGS.with_borrow_mut(|held| {
-        let same = |t: &Tags| {
-            t.viewport == viewport && (t.commands == commands || commands.is_null())
-        };
+        let same =
+            |t: &Tags| t.viewport == viewport && (t.commands == commands || commands.is_null());
         if !held.as_ref().is_some_and(same) {
             let all = held.take().map_or_else(Vec::new, |mut t| {
                 t.all.clear();
@@ -566,7 +577,9 @@ unsafe fn split(
         if kind == OUTPUT_COLOR {
             // O esquerdo já está no canto: escreve direto.
             let half = b.half(1);
-            result = state.copies.get(&b.texture, kind, Use::Output, [half[2], half[3]]);
+            result = state
+                .copies
+                .get(&b.texture, kind, Use::Output, [half[2], half[3]]);
             missing |= result.is_none();
             continue;
         }
@@ -672,7 +685,9 @@ unsafe fn split(
                 let (mut tag, mut resource) = (b.tag, b.resource);
                 let own = plan.iter().find(|(k, e, _)| (*k, *e) == (kind, eye));
                 let replaced = match own {
-                    Some((_, _, job)) => Some((&job.to, READ, [job.area.unwrap_or_default()[2], b.area[3]])),
+                    Some((_, _, job)) => {
+                        Some((&job.to, READ, [job.area.unwrap_or_default()[2], b.area[3]]))
+                    }
                     None if kind == OUTPUT_COLOR && eye == 1 => Some((&result, WRITE, size)),
                     None => None,
                 };
@@ -717,7 +732,8 @@ unsafe fn split(
             COUNT[2].fetch_add(1, Relaxed);
             state.failed += 1;
             state.last = None;
-            state.tags = format!("olho {eye}: respostas {codes:?} (opções, constantes, buffers, avaliação)");
+            state.tags =
+                format!("olho {eye}: respostas {codes:?} (opções, constantes, buffers, avaliação)");
             if state.failed >= FAILURES {
                 ON.store(false, SeqCst);
             }
@@ -764,7 +780,11 @@ fn describe_tags(buffers: &[Buffer], others: &[(Tag, Resource)]) -> String {
             b.tag.buffer, b.area, b.resource.state, b.tag.lifecycle
         );
     }
-    let _ = write!(out, "\n  outros: {:?}", others.iter().map(|(t, _)| t.buffer).collect::<Vec<_>>());
+    let _ = write!(
+        out,
+        "\n  outros: {:?}",
+        others.iter().map(|(t, _)| t.buffer).collect::<Vec<_>>()
+    );
     out
 }
 
@@ -785,7 +805,11 @@ pub fn summary() -> String {
         "DLSS por olho: {split} quadros separados, {left} como o jogo fez, {failed} com erro, {} recomeços, {} texturas; {}",
         FRESH.load(Relaxed),
         state.copies.count(),
-        if state.why.is_empty() { "sem recusa" } else { state.why }
+        if state.why.is_empty() {
+            "sem recusa"
+        } else {
+            state.why
+        }
     )
 }
 
@@ -820,7 +844,11 @@ pub fn describe() -> String {
         None => out.push_str("sem opções do Ray Reconstruction\n"),
     }
     if let Some((v, o)) = state.dlss {
-        let _ = writeln!(out, "DLSS, vista {v}, versão {}: modo {}, saída {:?}", o.base.version, o.mode, o.output);
+        let _ = writeln!(
+            out,
+            "DLSS, vista {v}, versão {}: modo {}, saída {:?}",
+            o.base.version, o.mode, o.output
+        );
     }
     let _ = writeln!(out, "buffers:{}", state.tags);
     out
