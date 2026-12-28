@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace ModBridge.Memory;
@@ -16,6 +17,9 @@ public sealed class MemoryStore : IAsyncDisposable
     public const string GlobalWorld = "_global";
 
     private static readonly TimeSpan s_backgroundWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>Por quanto tempo insistir na última gravação.</summary>
+    private static readonly TimeSpan s_closingWait = TimeSpan.FromSeconds(5);
 
     private readonly object _lock = new();
     private readonly Dictionary<string, CharacterMemory> _cache = new(StringComparer.Ordinal);
@@ -226,13 +230,24 @@ public sealed class MemoryStore : IAsyncDisposable
             }
         }
 
-        try
+        // Não haverá outra gravação: se outro programa segura o arquivo (antivírus, editor), insiste mais do que durante o jogo.
+        var closing = Stopwatch.StartNew();
+        while (true)
         {
-            await FlushAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Warn($"não foi possível gravar as memórias ao fechar: {ex.Message}");
+            try
+            {
+                await FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                break;
+            }
+            catch (IOException) when (closing.Elapsed < s_closingWait)
+            {
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Warn($"não foi possível gravar as memórias ao fechar: {ex.Message}");
+                break;
+            }
         }
 
         // _lifetime não é descartado: uma compactação que passou do tempo ainda pode olhar o token (já cancelado).
