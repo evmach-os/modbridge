@@ -12,7 +12,7 @@ internal sealed partial class RuntimeService
 
     /// <summary><c>darksouls3/setMonitorPlay</c>.</summary>
     public async Task<InstallResultDto> SetDarkSouls3MonitorPlayAsync(MonitorPlayParams p, CancellationToken ct) =>
-        await LoggedAsync(await DarkSouls3.SetMonitorPlayAsync(p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.Fill, ct));
+        await LoggedAsync(await DarkSouls3.SetMonitorPlayAsync(p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.Fill, p.Sharpness, ct));
 
     /// <summary><c>darksouls3/findNvidia</c>.</summary>
     public async Task<InstallResultDto> FindDarkSouls3NvidiaAsync(string? directory, CancellationToken ct) =>

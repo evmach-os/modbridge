@@ -425,6 +425,7 @@ internal sealed record CyberpunkCardDto(
     string Frames = "off",
     string Dlss = "game",
     bool OwnDlss = true,
+    double Sharpness = 0,
     string Latency = "on",
     ModBridge.Installers.MonitorPlay? Monitor = null,
     bool FollowBody = true);
@@ -450,13 +451,13 @@ internal sealed record DarkSouls3CardDto(
 internal sealed record DarkSouls3DirectoryParams(string? Directory);
 
 /// <summary><c>cyberpunk/setMonitorPlay</c> e <c>darksouls3/setMonitorPlay</c>: nulo = não muda. <c>Fill</c> só vale no segundo.</summary>
-internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null);
+internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null, double? Sharpness = null);
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null, double? Sharpness = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

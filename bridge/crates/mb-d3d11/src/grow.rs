@@ -3,6 +3,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use mb_dlss::crisp::Crisp11;
 use mb_dlss::{Camera, D3d11, Frame, Mode, Noise, Runtime, Setup, Upscaler};
 use mb_vr_d3d12::capture::Image;
 use windows::Win32::Foundation::HMODULE;
@@ -63,6 +64,32 @@ impl Paper {
             write,
         })
     }
+}
+
+/// A maior ampliação do DLSS.
+const MOST: u32 = 3;
+
+/// O modo e o tamanho de saída para um jogo que desenha em `from`. Com `screen`, a saída é a do monitor, seja qual for o tamanho que o
+/// jogo oferece, e o modo é o que serve a essa ampliação.
+pub(crate) fn output(mode: Mode, from: [u32; 2], screen: Option<[u32; 2]>) -> (Mode, [u32; 2]) {
+    let own = (mode, mode.output(from));
+    let Some(to) = screen.map(|s| crate::full::shape(s, from)) else {
+        return own;
+    };
+    if to[0] <= from[0] {
+        return (Mode::Dlaa, from);
+    }
+    if to[0] > MOST * from[0] {
+        return own;
+    }
+    let scale = from[0] as f32 / to[0] as f32;
+    let mode = match scale {
+        0.62.. => Mode::Quality,
+        0.54.. => Mode::Balanced,
+        0.42.. => Mode::Performance,
+        _ => Mode::Ultra,
+    };
+    (mode, to)
 }
 
 /// Onde o HUD passa a ser desenhado.
@@ -177,8 +204,11 @@ pub(crate) struct Grow {
     mode: Mode,
     from: [u32; 2],
     to: [u32; 2],
-    /// O que o DLSS fez, sem o HUD.
+    /// O que o DLSS fez.
+    soft: Paper,
+    /// O mesmo com a nitidez pedida, ainda sem o HUD.
     pub clean: Paper,
+    crisp: Crisp11,
     canvas: Canvas,
 }
 
@@ -190,6 +220,8 @@ pub(crate) struct Small<'a> {
     pub reversed: bool,
     pub jitter: [f32; 2],
     pub reset: bool,
+    /// De 0 a 1.
+    pub sharpness: f32,
 }
 
 impl Grow {
@@ -197,10 +229,11 @@ impl Grow {
         device: &ID3D11Device,
         image: Image,
         mode: Mode,
+        screen: Option<[u32; 2]>,
     ) -> std::result::Result<Self, String> {
         warm(device)?;
         let from = [image.width, image.height];
-        let to = mode.output(from);
+        let (mode, to) = output(mode, from, screen);
         let make = || {
             Ok::<_, windows::core::Error>(Self {
                 device: device.clone(),
@@ -208,7 +241,9 @@ impl Grow {
                 mode,
                 from,
                 to,
+                soft: Paper::new(device, to, readable(image.format))?,
                 clean: Paper::new(device, to, readable(image.format))?,
+                crisp: Crisp11::new(device)?,
                 canvas: Canvas::new(device, to, image.format)?,
             })
         };
@@ -253,7 +288,7 @@ impl Grow {
         };
         let resource = |t: &ID3D11Texture2D| t.cast::<ID3D11Resource>().map_err(|e| e.to_string());
         let (color, depth) = (resource(small.color)?, resource(small.depth)?);
-        let (motion, output) = (resource(small.motion)?, resource(&self.clean.texture)?);
+        let (motion, output) = (resource(small.motion)?, resource(&self.soft.texture)?);
         let frame = Frame {
             color: &color,
             color_from: [0; 2],
@@ -272,7 +307,14 @@ impl Grow {
         // SAFETY: texturas deste device, vivas enquanto ele viver; na thread do contexto principal.
         unsafe {
             upscaler.draw(context, &frame)?;
-            context.CopySubresourceRegion(&self.canvas.texture, 0, 0, 0, 0, &output, 0, None);
+            let clean = &self.clean.texture;
+            if let Some(to) = self.clean.write.as_ref().filter(|_| small.sharpness > 0.0) {
+                let (from, strength) = (&self.soft.read, small.sharpness);
+                self.crisp.draw(context, from, to, self.to, strength);
+            } else {
+                context.CopySubresourceRegion(clean, 0, 0, 0, 0, &output, 0, None);
+            }
+            context.CopySubresourceRegion(&self.canvas.texture, 0, 0, 0, 0, clean, 0, None);
             let both = (D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL).0;
             context.ClearDepthStencilView(&self.canvas.depth, both, 1.0, 0);
         }
@@ -293,5 +335,32 @@ impl Grow {
             depth: Some(self.canvas.depth.clone()),
             times: [0, 1].map(|i| self.to[i] as f32 / self.from[i] as f32),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_output_is_the_size_of_the_monitor() {
+        let screen = Some([2560, 1440]);
+        let out = |mode, from| output(mode, from, screen);
+        // Desenhando no tamanho do monitor não há o que ampliar.
+        assert_eq!(out(Mode::Quality, [2560, 1440]), (Mode::Dlaa, [2560, 1440]));
+        // O jogo não oferece 1707x960.
+        assert_eq!(
+            out(Mode::Quality, [1680, 945]),
+            (Mode::Quality, [2560, 1440])
+        );
+        // Escolhido com o jogo aberto, numa imagem menor.
+        assert_eq!(
+            out(Mode::Dlaa, [1280, 720]),
+            (Mode::Performance, [2560, 1440])
+        );
+        // Mais do que o DLSS aceita.
+        assert_eq!(out(Mode::Dlaa, [800, 450]), (Mode::Dlaa, [800, 450]));
+        let own = output(Mode::Performance, [1280, 720], None);
+        assert_eq!(own, (Mode::Performance, [2560, 1440]));
     }
 }

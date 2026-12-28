@@ -187,6 +187,9 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         Assert.True((await installer.SetMonitorPlayAsync(frames: "nvidia", ct: TestUtil.Ct)).Success);
 
         Assert.Equal(new MonitorPlay("nvidia", "quality", true, "game", true), installer.MonitorPlay);
+        Assert.Null(installer.MonitorPlay.Sharpness);
+        Assert.True((await installer.SetMonitorPlayAsync(sharpness: 0.5, ct: TestUtil.Ct)).Success);
+        Assert.Equal(new MonitorPlay("nvidia", "quality", true, "game", true, 0.5), installer.MonitorPlay);
         var text = File.ReadAllText(installer.ConfigFile);
         Assert.Contains("[monitor]", text);
         Assert.Contains("window = \"fill\"", text);

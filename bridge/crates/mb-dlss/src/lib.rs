@@ -17,6 +17,7 @@
 
 #![cfg(all(windows, target_arch = "x86_64"))]
 
+pub mod crisp;
 pub mod eyes;
 pub mod keep;
 mod layers;

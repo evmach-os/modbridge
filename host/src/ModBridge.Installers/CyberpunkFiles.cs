@@ -73,7 +73,7 @@ internal static partial class CyberpunkVrConfig
                 OneOf(ReadKey(lines, "comfort", "hud"), CyberpunkVrPlay.HudChoices),
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
                 ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices),
-                ReadKey(lines, "comfort", "body_tracking") != "false");
+                ReadKey(lines, "comfort", "body_tracking") != "false", Strength(ReadKey(lines, "dlss", "sharpness")) ?? 0);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
@@ -84,6 +84,12 @@ internal static partial class CyberpunkVrConfig
     /// <summary>Um valor que a DLL não conhece vale o padrão, como nela.</summary>
     private static string OneOf(string? value, IReadOnlyList<string> choices) =>
         value?.Trim('"', '\'') is { } name && choices.Contains(name) ? name : choices[0];
+
+    /// <summary>De 0 a 1; nulo = não está no arquivo.</summary>
+    private static double? Strength(string? value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? Math.Clamp(n, 0, 1) : null;
+
+    private static string Written(double strength) => Math.Clamp(strength, 0, 1).ToString("0.0#", CultureInfo.InvariantCulture);
 
     private static string Known(string value, IReadOnlyList<string> choices) =>
         choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
@@ -97,7 +103,8 @@ internal static partial class CyberpunkVrConfig
             string? Value(string key) => ReadKey(lines, MonitorSection, key);
             return new MonitorPlay(OneOf(Value("frames"), MonitorPlay.FrameChoices), OneOf(Value("dlss"), CyberpunkVrPlay.DlssChoices),
                 Value("dlss_from") is "\"mod\"" or "'mod'", OneOf(Value("latency"), MonitorPlay.LatencyChoices),
-                Value("window") is "\"fill\"" or "'fill'");
+                Value("window") is "\"fill\"" or "'fill'",
+                Strength(Value("sharpness")));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
@@ -106,7 +113,7 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetMonitor(string file, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? fill = null)
+    public static void SetMonitor(string file, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? fill = null, double? sharpness = null)
     {
         List<(string, string, string)> changes = [];
         if (frames is not null)
@@ -134,11 +141,16 @@ internal static partial class CyberpunkVrConfig
             changes.Add((MonitorSection, "window", whole ? "\"fill\"" : "\"game\""));
         }
 
+        if (sharpness is { } sharp)
+        {
+            changes.Add((MonitorSection, "sharpness", Written(sharp)));
+        }
+
         Put(file, [.. changes]);
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, double? sharpness = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -174,6 +186,11 @@ internal static partial class CyberpunkVrConfig
         if (ownDlss is { } own)
         {
             changes.Add(("dlss", "from", own ? "\"mod\"" : "\"game\""));
+        }
+
+        if (sharpness is { } sharp)
+        {
+            changes.Add(("dlss", "sharpness", Written(sharp)));
         }
 
         if (latency is not null)
@@ -345,7 +362,8 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
 /// <param name="FollowBody">Usa o corpo visto pelo headset ou por rastreadores; o que faltar sai das contas do ModBridge.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true)
+/// <param name="Sharpness">A nitidez posta depois do DLSS do ModBridge, de 0 a 1, além da do menu do jogo.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true, double Sharpness = 0)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> HudChoices { get; } = ["wrist", "hologram", "watch", "screen"];
@@ -365,8 +383,9 @@ public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string H
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do jogo, a do ModBridge, ela com Boost ou nenhuma.</param>
-/// <param name="Fill">A janela sem bordas, do tamanho do monitor (só nos jogos em DirectX 11).</param>
-public sealed record MonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game", bool Fill = false)
+/// <param name="Fill">A janela sem bordas, do tamanho e na resolução do monitor (só nos jogos em DirectX 11).</param>
+/// <param name="Sharpness">A nitidez posta depois do DLSS do ModBridge, de 0 a 1; nulo = o costume de cada jogo.</param>
+public sealed record MonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game", bool Fill = false, double? Sharpness = null)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> FrameChoices { get; } = ["game", "nvidia", "reprojection"];

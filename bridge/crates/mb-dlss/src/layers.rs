@@ -214,7 +214,7 @@ pub unsafe fn ready(
     unsafe { barriers(list, turns.collect()) };
 }
 
-fn place(texture: &ID3D12Resource) -> D3D12_TEXTURE_COPY_LOCATION {
+pub(crate) fn place(texture: &ID3D12Resource) -> D3D12_TEXTURE_COPY_LOCATION {
     D3D12_TEXTURE_COPY_LOCATION {
         pResource: ManuallyDrop::new(Some(texture.clone())),
         Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
@@ -224,7 +224,7 @@ fn place(texture: &ID3D12Resource) -> D3D12_TEXTURE_COPY_LOCATION {
     }
 }
 
-fn turn(
+pub(crate) fn turn(
     texture: &ID3D12Resource,
     from: D3D12_RESOURCE_STATES,
     to: D3D12_RESOURCE_STATES,
@@ -245,7 +245,10 @@ fn turn(
 
 /// # Safety
 /// Todas são de transição, e os estados de antes são os de verdade.
-unsafe fn barriers(list: &ID3D12GraphicsCommandList, mut all: Vec<D3D12_RESOURCE_BARRIER>) {
+pub(crate) unsafe fn barriers(
+    list: &ID3D12GraphicsCommandList,
+    mut all: Vec<D3D12_RESOURCE_BARRIER>,
+) {
     if all.is_empty() {
         return;
     }

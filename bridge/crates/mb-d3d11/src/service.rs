@@ -55,8 +55,16 @@ impl Wish {
     }
 }
 
+/// As escolhas de agora, para quem precisa delas antes de o jogo abrir a janela.
+pub fn chosen(dir: &Path) -> MonitorConfig {
+    std::fs::read_to_string(dir.join("vr.toml"))
+        .ok()
+        .and_then(|text| VrConfig::parse(&text).ok())
+        .map_or_else(MonitorConfig::default, |(config, _)| config.monitor)
+}
+
 /// O DLSS do mod. O jogo em DirectX 11 raramente tem o dele, mas a escolha é a mesma.
-fn upscale(c: &MonitorConfig) -> Option<Dlss> {
+pub fn upscale(c: &MonitorConfig) -> Option<Dlss> {
     Some(match c.dlss.filter(|_| c.own_dlss)? {
         config::Dlss::Dlaa => Dlss::Dlaa,
         config::Dlss::Quality => Dlss::Quality,
@@ -95,6 +103,7 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
                 ));
                 latency::choose(waits(&new).map(|m| (m, Place::AfterPresent)));
                 feed::upscale(upscale(&new));
+                mb_dlss::service::sharpen(new.sharpness.unwrap_or(mb_dlss::crisp::USUAL));
                 if new.frames != now.frames || upscale(&new) != upscale(&now) {
                     show.stop(&game);
                 }

@@ -29,6 +29,8 @@ pub struct VrConfig {
     pub dlss: Option<Dlss>,
     /// Quem amplia é o DLSS do ModBridge, e não o do jogo.
     pub own_dlss: bool,
+    /// A nitidez posta na imagem do DLSS do mod, de 0 a 1, além da que o jogo já faça.
+    pub sharpness: f32,
     /// De quem é a baixa latência, e como.
     pub latency: Latency,
     /// As mesmas escolhas para o jogo no monitor, com o VR desligado.
@@ -36,11 +38,13 @@ pub struct VrConfig {
 }
 
 /// O jogo sem VR. O padrão não muda nada nele.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonitorConfig {
     pub frames: MonitorFrames,
     pub dlss: Option<Dlss>,
     pub own_dlss: bool,
+    /// A nitidez posta na imagem do DLSS do mod, de 0 a 1. `None` = o costume de cada jogo.
+    pub sharpness: Option<f32>,
     pub latency: Latency,
     /// A janela do jogo sem bordas, do tamanho do monitor. Só nos jogos em DirectX 11.
     pub fill: bool,
@@ -64,6 +68,7 @@ impl Default for MonitorConfig {
             frames: MonitorFrames::Game,
             dlss: None,
             own_dlss: false,
+            sharpness: None,
             latency: Latency::Game,
             fill: false,
         }
@@ -98,6 +103,7 @@ impl Default for VrConfig {
             frames: Choice::default(),
             dlss: None,
             own_dlss: true,
+            sharpness: 0.0,
             latency: Latency::default(),
             monitor: MonitorConfig::default(),
         }
@@ -554,6 +560,12 @@ impl Reader<'_> {
         found
     }
 
+    /// De 0 a 1, se estiver no arquivo.
+    fn strength(&mut self, path: (&str, &str)) -> Option<f32> {
+        let n = self.number(path, -1.0, 0.0, 1.0);
+        (n >= 0.0).then_some(n)
+    }
+
     fn number(&mut self, path: (&str, &str), default: f32, min: f32, max: f32) -> f32 {
         let read = |v: &Value| {
             v.as_float()
@@ -743,6 +755,7 @@ impl VrConfig {
                     _ => None,
                 })
                 .unwrap_or(true),
+            sharpness: r.strength(("dlss", "sharpness")).unwrap_or(0.0),
             latency: r
                 .get(("latency", "mode"), |v| {
                     let name = v.as_str()?;
@@ -771,6 +784,7 @@ impl VrConfig {
                         _ => None,
                     })
                     .unwrap_or(false),
+                sharpness: r.strength(("monitor", "sharpness")),
                 latency: r
                     .get(("monitor", "latency"), |v| {
                         let name = v.as_str()?;
@@ -1116,6 +1130,11 @@ mod tests {
         assert!(m.frames == MonitorFrames::Reprojection && m.follows_image());
         assert!(!read("[monitor]\nframes = \"outro\"\n").any());
         assert!(read("[monitor]\nwindow = \"fill\"\n").fill);
+        assert_eq!(read("").sharpness, None);
+        assert_eq!(read("[monitor]\nsharpness = 0\n").sharpness, Some(0.0));
+        assert_eq!(read("[monitor]\nsharpness = 0.45\n").sharpness, Some(0.45));
+        let vr = |text: &str| VrConfig::parse(text).unwrap().0.sharpness;
+        assert_eq!((vr(""), vr("[dlss]\nsharpness = 0.6\n")), (0.0, 0.6));
     }
 
     #[test]

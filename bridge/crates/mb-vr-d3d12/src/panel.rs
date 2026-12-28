@@ -59,6 +59,8 @@ pub struct Facts {
     pub frames: Choice,
     /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
     pub dlss: Option<(bool, Option<Dlss>)>,
+    /// De 0 a 1. Só com o DLSS do ModBridge.
+    pub sharpness: f32,
     /// `None` = o jogo ainda não o usa.
     pub latency: Option<Latency>,
 }
@@ -122,6 +124,9 @@ enum Act {
 pub const TURNS: [f32; 3] = [0.0, 30.0, 45.0];
 /// Idem, quanto escurecer as bordas.
 pub const VIGNETTES: [f32; 3] = [0.0, 0.5, 1.0];
+
+/// Idem, a nitidez depois do DLSS.
+pub const SHARPNESS: [f32; 6] = [0.0, 0.15, 0.3, 0.45, 0.6, 0.8];
 
 /// O valor depois de `now` na lista; um que não está nela vai para o começo.
 pub fn next(list: &[f32], now: f32) -> f32 {
@@ -210,6 +215,13 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                     Some(Dlss::Ultra) => "Ultradesempenho",
                 };
                 all.push(row(Act::Change(Command::Dlss), "Modo do DLSS", now));
+                if own {
+                    let now = match (facts.sharpness * 100.0).round() {
+                        0.0 => "só a do jogo".to_owned(),
+                        n => format!("{n}%"),
+                    };
+                    all.push(row(Act::Change(Command::Sharpness), "Nitidez", &now));
+                }
             }
             if let Some(latency) = facts.latency {
                 let now = match latency {
@@ -588,6 +600,7 @@ mod tests {
         },
         frames: Choice::Off,
         dlss: Some((true, None)),
+        sharpness: 0.0,
         latency: Some(Latency::On),
     };
 
@@ -735,6 +748,7 @@ mod tests {
             Command::Frames,
             Command::DlssFrom,
             Command::Dlss,
+            Command::Sharpness,
             Command::Latency,
         ];
         for command in all {

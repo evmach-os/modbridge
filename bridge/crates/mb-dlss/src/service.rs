@@ -2,7 +2,7 @@
 //! do jogo valer. Quem conhece o jogo só monta o [`Given`].
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_STATES, ID3D12Device, ID3D12GraphicsCommandList, ID3D12Resource,
 };
 
+use crate::crisp::{Crisp12, Whole};
 use crate::eyes::{Eyes, View};
 use crate::keep;
 use crate::layers::{self, Layers};
@@ -62,9 +63,57 @@ type Say = Box<dyn Fn(&str) + Send>;
 enum Ready {
     No,
     Opening,
-    Yes(Box<(Eyes<D3d12>, Layers)>),
+    Yes(Box<(Eyes<D3d12>, Layers, Finish)>),
     /// Não insiste: a razão já foi dita.
     Never(String),
+}
+
+/// A nitidez, aberta só quando alguém a pede.
+#[derive(Default)]
+enum Finish {
+    #[default]
+    No,
+    Yes(Box<Crisp12>),
+    /// Falhou: a imagem continua, sem ela.
+    Never,
+}
+
+impl Finish {
+    /// # Safety
+    /// Ver [`Crisp12::draw`].
+    unsafe fn draw(&mut self, g: &Given<'_>, strength: f32) -> windows::core::Result<()> {
+        if matches!(self, Self::No) {
+            let mut device: Option<ID3D12Device> = None;
+            // SAFETY: textura viva.
+            unsafe { g.output.texture.GetDevice(&mut device) }?;
+            let device = device.ok_or_else(windows::core::Error::empty)?;
+            *self = Self::Yes(Box::new(Crisp12::new(&device)?));
+        }
+        let Self::Yes(crisp) = self else {
+            return Ok(());
+        };
+        let whole = Whole {
+            texture: g.output.texture,
+            area: g.output.area,
+            views: g.views.len() as u32,
+            hdr: g.hdr,
+        };
+        // SAFETY: contrato desta função.
+        unsafe { crisp.draw(g.list, &whole, strength) }
+    }
+}
+
+/// De 0 a 1, nos bits de um `f32`.
+static SHARPNESS: AtomicU32 = AtomicU32::new(0);
+
+/// A nitidez posta depois do DLSS, de 0 a 1, em qualquer versão do Direct3D. Vale no próximo quadro.
+pub fn sharpen(strength: f32) {
+    SHARPNESS.store(strength.clamp(0.0, 1.0).to_bits(), Relaxed);
+}
+
+/// O que [`sharpen`] pediu.
+pub fn sharpness() -> f32 {
+    f32::from_bits(SHARPNESS.load(Relaxed))
 }
 
 static READY: Mutex<Ready> = Mutex::new(Ready::No);
@@ -113,7 +162,11 @@ fn open(device: ID3D12Device) -> Result<(), String> {
         let opened = Runtime::<D3d12>::open(&device, &folders, &std::env::temp_dir());
         let (ready, text) = match opened {
             Ok(r) => (
-                Ready::Yes(Box::new((Eyes::new(r), Layers::default()))),
+                Ready::Yes(Box::new((
+                    Eyes::new(r),
+                    Layers::default(),
+                    Finish::default(),
+                ))),
                 "DLSS do mod pronto".into(),
             ),
             Err(e) => (Ready::Never(e.clone()), format!("sem o DLSS do mod: {e}")),
@@ -173,7 +226,7 @@ unsafe fn attempt(g: &Given<'_>) -> bool {
         depth_reversed: g.depth_reversed,
         noise: g.noise,
     };
-    let (eyes, split) = &mut **eyes;
+    let (eyes, split, finish) = &mut **eyes;
     let guides: Vec<_> = (g.guides.iter())
         .filter(|(guide, _)| !layers::is_whole(*guide))
         .map(|(guide, p)| (*guide, p.texture, p.from()))
@@ -203,6 +256,14 @@ unsafe fn attempt(g: &Given<'_>) -> bool {
                 .collect();
             layers::ready(g.list, &inputs, &g.output, false);
             let done = eyes.draw(g.list, setup, g.views, &own, &frame);
+            let strength = sharpness();
+            if done.is_ok()
+                && strength > 0.0
+                && let Err(e) = finish.draw(g, strength)
+            {
+                say(&format!("sem a nitidez: {e}"));
+                *finish = Finish::Never;
+            }
             layers::ready(g.list, &inputs, &g.output, true);
             done
         })

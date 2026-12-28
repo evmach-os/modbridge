@@ -736,7 +736,7 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
     `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
   - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
     Steam), `cyberpunk/setVrStart { continueLast?, menuOnMonitor? }`,
-    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
+    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody?, sharpness? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency?, sharpness? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
     `{ state: connected | missing | unknown, name }` e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
     Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
   - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,
@@ -745,7 +745,7 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
   (`DllPackage` e `DllManifest`, comuns aos dois), em `Game`, com a `dinput8.dll` por último. Só a versão 1.15.2.
   - **Offline:** a tela mostra o aviso antes da primeira instalação, e o atalho `--play` nunca instala sozinho pela primeira vez. Se um arquivo
     nosso mudou e ficou na pasta, remover responde erro, para ninguém voltar ao online achando que a pasta está limpa.
-  - **Métodos:** `darksouls3/setMonitorPlay { frames?, dlss?, ownDlss?, latency?, fill? }` (`[monitor]` do `%LOCALAPPDATA%\ModBridge\darksouls3\vr.toml`),
+  - **Métodos:** `darksouls3/setMonitorPlay { frames?, dlss?, ownDlss?, latency?, fill?, sharpness? }` (`[monitor]` do `%LOCALAPPDATA%\ModBridge\darksouls3\vr.toml`),
     `darksouls3/setDirectory { directory }` (`darkSouls3Directory` no `studio.json`) e `darksouls3/findNvidia { directory }`: copia `nvngx_dlss.dll` e
     `nvngx_dlssg.dll` do jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). Abrir é `games/launch`.
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão

@@ -698,11 +698,15 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.Equal(new MonitorPlay("game", "game", false, "game"), New().MonitorPlay);
 
         var vr = New().VrPlay;
-        Assert.True((await New().SetMonitorPlayAsync("nvidia", "dlaa", true, "on", TestUtil.Ct)).Success);
+        Assert.True((await New().SetMonitorPlayAsync("nvidia", "dlaa", true, "on", ct: TestUtil.Ct)).Success);
         Assert.Equal(new MonitorPlay("nvidia", "dlaa", true, "on"), New().MonitorPlay);
         Assert.Equal(vr, New().VrPlay);
         Assert.True((await New().SetMonitorPlayAsync(frames: "reprojection", ct: TestUtil.Ct)).Success);
         Assert.Equal(new MonitorPlay("reprojection", "dlaa", true, "on"), New().MonitorPlay);
+        Assert.Equal(0, New().VrPlay.Sharpness);
+        Assert.True((await New().SetMonitorPlayAsync(sharpness: 0.3, ct: TestUtil.Ct)).Success);
+        Assert.True((await New().SetVrPlayAsync(null, null, null, sharpness: 0.45, ct: TestUtil.Ct)).Success);
+        Assert.Equal((0.3, 0.45), (New().MonitorPlay.Sharpness, New().VrPlay.Sharpness));
         Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetMonitor(VrToml, frames: "1:1"));
     }
 

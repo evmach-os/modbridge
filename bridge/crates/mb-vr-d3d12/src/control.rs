@@ -510,6 +510,7 @@ impl Control {
             Command::Frames => return self.other_frames(),
             Command::Dlss => return self.other_dlss(),
             Command::DlssFrom => return self.whose_dlss(),
+            Command::Sharpness => return self.other_sharpness(),
             Command::Latency => return self.other_latency(),
             Command::Eye => return self.compare(),
             Command::PickEye => return self.pick(),
@@ -622,6 +623,15 @@ impl Control {
         self.sound(MB_OK);
     }
 
+    fn other_sharpness(&mut self) {
+        if !self.options.dlss || !self.config.own_dlss {
+            return self.sound(MB_ICONHAND);
+        }
+        self.config.sharpness = panel::next(&panel::SHARPNESS, self.config.sharpness);
+        self.keep_value("dlss", "sharpness", &format!("{:?}", self.config.sharpness));
+        self.sound(MB_OK);
+    }
+
     fn other_latency(&mut self) {
         if !self.options.latency {
             return self.sound(MB_ICONHAND);
@@ -637,12 +647,17 @@ impl Control {
 
     /// Faz valer o que já está em `config`, e o grava.
     fn keep(&mut self, section: &str, key: &str, name: &str) {
+        self.keep_value(section, key, &format!("\"{name}\""));
+    }
+
+    /// `value`: como fica no arquivo.
+    fn keep_value(&mut self, section: &str, key: &str, value: &str) {
         self.share_config();
         (self.options.on_config)(&self.config);
-        let saved = self.rewrite(|text| with_value(text, section, key, &format!("\"{name}\"")));
+        let saved = self.rewrite(|text| with_value(text, section, key, value));
         self.options.log.line(match saved {
-            Ok(()) => format!("{section}: {name}"),
-            Err(e) => format!("{section}: {name}, mas não gravei no vr.toml: {e}"),
+            Ok(()) => format!("{section}: {value}"),
+            Err(e) => format!("{section}: {value}, mas não gravei no vr.toml: {e}"),
         });
     }
 

@@ -21,13 +21,19 @@ pub(crate) enum Change {
     Scale([f32; 2]),
 }
 
+/// Quanto a área deslocada passa de cada borda, em pontos. A placa corta a área em pontos inteiros: sem isto, a última coluna ou a
+/// última linha ficaria sem desenho em parte dos quadros, piscando. A imagem cresce um ponto no total.
+const SPARE: f32 = 0.5;
+
 impl Change {
     fn view(self, v: D3D11_VIEWPORT) -> D3D11_VIEWPORT {
         match self {
             Self::None => v,
             Self::Move([x, y]) => D3D11_VIEWPORT {
-                TopLeftX: v.TopLeftX + x,
-                TopLeftY: v.TopLeftY + y,
+                TopLeftX: v.TopLeftX + x - SPARE,
+                TopLeftY: v.TopLeftY + y - SPARE,
+                Width: v.Width + 2.0 * SPARE,
+                Height: v.Height + 2.0 * SPARE,
                 ..v
             },
             Self::Scale([x, y]) => D3D11_VIEWPORT {
@@ -206,6 +212,12 @@ pub(crate) fn install([now, later]: &[ID3D11DeviceContext; 2]) -> std::result::R
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Graphics::Direct3D::{
+        D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
+    };
+    use windows::Win32::Graphics::Direct3D11::*;
+    use windows::Win32::Graphics::Dxgi::Common::*;
+
     use super::*;
 
     #[test]
@@ -221,7 +233,7 @@ mod tests {
         let moved = Change::Move([0.25, -0.5]).view(v);
         assert_eq!(
             [moved.TopLeftX, moved.TopLeftY, moved.Width],
-            [10.25, 19.5, 100.0]
+            [9.75, 19.0, 101.0]
         );
         let grown = Change::Scale([1.5, 2.0]).view(v);
         assert_eq!([grown.TopLeftX, grown.Width], [15.0, 150.0]);
@@ -233,5 +245,126 @@ mod tests {
             bottom: 3,
         });
         assert_eq!([r.left, r.top, r.right, r.bottom], [1, 1, 5, 5]);
+    }
+
+    /// Quantos pontos da última coluna e da última linha ficam sem desenho, com o tremor `by`.
+    fn left_out(driver: D3D_DRIVER_TYPE, by: [f32; 2]) -> [usize; 2] {
+        use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+        use windows::Win32::Graphics::Direct3D::*;
+        const SIZE: u32 = 64;
+        // Um triângulo que passa de todas as bordas, como a cena de um jogo.
+        const CODE: &str = "float4 v(uint i : SV_VertexID) : SV_Position \
+            { return float4(i == 2 ? 9 : -3, i == 1 ? 9 : -3, 0.5, 1); } \
+            float4 p() : SV_Target { return 1; }";
+        // SAFETY: objetos vivos, nesta thread.
+        unsafe {
+            let (mut device, mut context) = (None, None);
+            D3D11CreateDevice(
+                None,
+                driver,
+                Default::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .unwrap();
+            let (device, context) = (device.unwrap(), context.unwrap());
+            let code = |entry, target| {
+                let mut out = None;
+                D3DCompile(
+                    CODE.as_ptr().cast(),
+                    CODE.len(),
+                    None,
+                    None,
+                    None,
+                    entry,
+                    target,
+                    0,
+                    0,
+                    &mut out,
+                    None,
+                )
+                .unwrap();
+                let out: ID3DBlob = out.unwrap();
+                std::slice::from_raw_parts(out.GetBufferPointer().cast::<u8>(), out.GetBufferSize())
+                    .to_vec()
+            };
+            let (mut vertex, mut pixel) = (None, None);
+            let bytes = code(windows::core::s!("v"), windows::core::s!("vs_5_0"));
+            device
+                .CreateVertexShader(&bytes, None, Some(&mut vertex))
+                .unwrap();
+            let bytes = code(windows::core::s!("p"), windows::core::s!("ps_5_0"));
+            device
+                .CreatePixelShader(&bytes, None, Some(&mut pixel))
+                .unwrap();
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: SIZE,
+                Height: SIZE,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                ..Default::default()
+            };
+            let (mut texture, mut target) = (None, None);
+            device
+                .CreateTexture2D(&desc, None, Some(&mut texture))
+                .unwrap();
+            let texture = texture.unwrap();
+            device
+                .CreateRenderTargetView(&texture, None, Some(&mut target))
+                .unwrap();
+            let whole = D3D11_VIEWPORT {
+                Width: SIZE as f32,
+                Height: SIZE as f32,
+                MaxDepth: 1.0,
+                ..Default::default()
+            };
+            context.RSSetViewports(Some(&[Change::Move(by).view(whole)]));
+            context.OMSetRenderTargets(Some(&[target]), None);
+            context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(vertex.as_ref(), None);
+            context.PSSetShader(pixel.as_ref(), None);
+            context.Draw(3, 0);
+            let raw = crate::picture::raw(&texture).unwrap();
+            let empty = |x: usize, y: usize| raw.bytes[y * raw.pitch as usize + x * 4] == 0;
+            let last = SIZE as usize - 1;
+            let edges = [0, last];
+            [
+                (0..=last)
+                    .filter(|i| edges.iter().any(|e| empty(*e, *i)))
+                    .count(),
+                (0..=last)
+                    .filter(|i| edges.iter().any(|e| empty(*i, *e)))
+                    .count(),
+            ]
+        }
+    }
+
+    fn no_edge_is_left_out(driver: D3D_DRIVER_TYPE) {
+        for frame in 0..32 {
+            let by = mb_dlss::jitter(frame, [1, 1], [2, 2]);
+            assert_eq!(left_out(driver, by), [0, 0], "{by:?}");
+        }
+    }
+
+    #[test]
+    fn the_shake_leaves_no_edge_undrawn() {
+        no_edge_is_left_out(D3D_DRIVER_TYPE_WARP);
+    }
+
+    /// `cargo test -p mb-d3d11 -- --ignored`.
+    #[test]
+    #[ignore = "precisa da placa de vídeo"]
+    fn the_shake_leaves_no_edge_undrawn_on_the_card() {
+        no_edge_is_left_out(D3D_DRIVER_TYPE_HARDWARE);
     }
 }
