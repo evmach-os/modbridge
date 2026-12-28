@@ -88,7 +88,7 @@ public sealed class CoopApi
 
 /// <summary>
 /// As primitivas de co-op num jogo (<c>Coop.Control</c>, §26.3). O jogo só executa: quem é dono do quê e quanto dano vale é
-/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c> e <c>coop.combat</c>.
+/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c>, <c>coop.combat</c> e <c>coop.progress</c>.
 /// </summary>
 public sealed class CoopGameApi : SessionApi
 {
@@ -105,6 +105,23 @@ public sealed class CoopGameApi : SessionApi
         return CommandAsync(o => Raw.Coop.ControlAsync(request, o), CapabilityFor(request), ct);
     }
 
+    /// <summary>
+    /// Começa (ou para) de avisar o progresso com o evento <c>coop.progress</c> e devolve tudo que o jogo divide, como está agora. Repetir é
+    /// seguro. Com a sala do Studio aberta, quem cuida disto é ela.
+    /// </summary>
+    public async Task<CoopProgressCatalog> WatchProgressAsync(bool enabled = true, CancellationToken ct = default) =>
+        CoopProgressCatalog.Read(await ControlAsync(new CoopRequest { ProgressWatch = new CoopProgressWatch { Enabled = enabled } }, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// Leva estas marcas ao estado pedido, <b>no save de quem joga</b>, e nunca baixa um estado. Aqui não há cópia do save: quem chama a faz antes.
+    /// </summary>
+    public async Task<CoopProgressResult> ApplyProgressAsync(IEnumerable<CoopProgressMark> marks, CancellationToken ct = default)
+    {
+        var apply = new CoopProgressApply();
+        apply.Marks.AddRange(marks);
+        return CoopProgressResult.Read(await ControlAsync(new CoopRequest { ProgressApply = apply }, ct).ConfigureAwait(false));
+    }
+
     /// <summary>A capacidade que a primitiva exige.</summary>
     public static string CapabilityFor(CoopRequest request)
     {
@@ -117,6 +134,7 @@ public sealed class CoopGameApi : SessionApi
             CoopRequest.ActionOneofCase.Life or CoopRequest.ActionOneofCase.Guard or CoopRequest.ActionOneofCase.LootRead
                 or CoopRequest.ActionOneofCase.LootTake or CoopRequest.ActionOneofCase.LootLock
                 or CoopRequest.ActionOneofCase.LootRemove or CoopRequest.ActionOneofCase.Experience => CapabilityNames.CoopCombat,
+            CoopRequest.ActionOneofCase.ProgressWatch or CoopRequest.ActionOneofCase.ProgressApply => CapabilityNames.CoopProgress,
             _ => CapabilityNames.CoopPose,
         };
     }

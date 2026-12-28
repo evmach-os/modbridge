@@ -3,8 +3,13 @@
 Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga, o jogo abre normalmente e o motivo aparece na tela Jogar.
 
 > **Só offline.** Mods no online podem banir a conta. Com o mod instalado, o ModBridge fecha a internet para o jogo: sem mensagens,
-> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**. Um save que
-> um mod alterou (almas, itens, posição) continua sendo um risco no online: guarde uma cópia do seu antes.
+> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**.
+>
+> **O save é separado.** Com o mod, o jogo usa `saves\darksouls3` na [pasta de dados](../../COMO-RODAR.md#pacote-pronto-modbridgeexe-e-modo-portátil) do
+> ModBridge: `dados` ao lado do programa ou `%ProgramData%\Evmach\ModBridge`, a que você escolheu. Na primeira vez, essa pasta recebe uma cópia dos
+> seus saves; depois disso, o que você faz com o mod não aparece no save normal, nem o contrário. Nunca copie um save de lá para o jogo
+> online: almas, itens ou chefes alterados podem banir a conta. Se o mod não conseguir separar os saves, ele não liga: a tela **Jogar**
+> diz o motivo, e o jogo abre offline com o seu save normal.
 
 ## Instalar e jogar
 
@@ -12,7 +17,8 @@ Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga,
 2. Aperte **Instalar e jogar** e confirme o aviso do offline.
 3. No jogo, em Sistema › Configurações do PC, deixe o modo de tela em **janela**.
 
-A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs; os saves e as escolhas de imagem ficam.
+A mesma tela repara, atualiza e remove. Remover tira só o que o ModBridge pôs: o jogo volta ao seu save normal, e os saves do mod e as escolhas
+de imagem ficam guardados.
 
 ## Imagem
 
@@ -38,6 +44,38 @@ seu que tenha DLSS, sem mudar nada nele. Sem eles, a Reprojeção e a baixa lat�
 
 Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo.
 
+## Jogar com amigos
+
+Cada um no próprio computador, com o próprio jogo e o próprio save, na mesma rede ou por VPN. A sala é do ModBridge e **não usa os
+servidores do jogo**: não precisa de brasa nem de sinal de invocação, e o jogo continua offline. Todos precisam da mesma versão.
+
+1. Todos abrem o jogo pelo ModBridge e entram na partida.
+2. Um abre a sala em **Jogar com amigos** e manda o convite. Os outros colam o convite, e quem abriu aceita cada um.
+3. Encontrem-se na mesma área do jogo.
+
+**O que é de todos**
+
+- Ver o amigo andar, correr e golpear, e falar com ele por voz ou texto.
+- A vida dos inimigos e dos chefes: o golpe de qualquer um vale para todos.
+- Chefes derrotados, fogueiras acesas, portas e escadas abertas com a sala aberta: ficam no save de cada um. Antes da primeira
+  mudança, o ModBridge guarda uma cópia do seu save. Dá para desligar na tela da sala.
+
+**O que é de cada um**: itens, almas, nível, frascos, missões e conversas. Cada jogo dá as próprias recompensas.
+
+**Bom saber**
+
+- O amigo aparece sempre como um cavaleiro, qualquer que seja o equipamento dele.
+- Cada inimigo enfrenta quem está naquele jogo: ele não escolhe entre você e o amigo, e não fere o corpo do amigo.
+- Se um amigo derrotar um chefe **longe de você**, a derrota passa a valer no seu mundo. O jogo entrega os itens do chefe (a alma
+  dele e o que abre o caminho, como a Espada Serpentina), mas não as almas da luta. A conquista da Steam desse chefe pode sair
+  também. Se quer vencer cada chefe você mesmo, desligue "Dividir chefes e lugares de descanso" antes.
+- Se esse chefe já estava carregado no seu jogo, **descanse numa fogueira**: ele some, e as almas da vitória vêm.
+- Uma porta que o amigo abriu aparece aberta quando a área recarrega: **saia para o menu e continue**. Descansar não basta.
+- O jogo não abre duas vezes no mesmo computador: cada pessoa precisa do seu.
+- Quem morre volta à própria fogueira e pode ir de novo até os amigos.
+- Dois personagens seus com o mesmo nome e a mesma classe contam como o mesmo save.
+- Baús, elevadores e alavancas não são divididos.
+
 ## Mods
 
 Sessão: `darksouls3-1`, com uma partida aberta. O que os scripts podem fazer está na
@@ -55,9 +93,12 @@ O input virtual e a captura do bridge funcionam como em qualquer jogo: [COMO-ROD
 
 ## Problemas comuns
 
+Se você mudou o ModBridge de lugar, abra o jogo por ele uma vez: é assim que o jogo fica sabendo da pasta nova. Se a pasta antiga ainda
+existir, os saves vão junto.
+
 | O que aparece | O que fazer |
 | --- | --- |
 | "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
 | O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
 | Nada muda na imagem | O jogo está em tela cheia. Passe para janela |
-| O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `%LOCALAPPDATA%\ModBridge\darksouls3\modbridge-darksouls3.log` |
+| O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `darksouls3\modbridge-darksouls3.log`, na pasta de dados |

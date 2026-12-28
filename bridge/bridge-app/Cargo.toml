@@ -52,8 +52,9 @@ futures.workspace = true
 tokio-util = { workspace = true, features = ["codec"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
 
-# O jogo de mentira do co-op do Cyberpunk.
+# Os jogos de mentira do co-op.
 [target.'cfg(windows)'.dev-dependencies]
 mb-cyberpunk-coop.workspace = true
 mb-cyberpunk-rtti.workspace = true
+mb-darksouls3-coop.workspace = true
 mb-shim.workspace = true

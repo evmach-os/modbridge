@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 #define MB_PROTOCOL_MAJOR 1
-#define MB_PROTOCOL_MINOR 14
+#define MB_PROTOCOL_MINOR 15
 
 typedef struct MbShim MbShim;
 

@@ -15,6 +15,7 @@ namespace ModBridge.IntegrationTests;
 /// validação, no máximo 3, pendentes em <c>sugestoes.json</c>, aceitar (pelo caminho de impacts/set e priors/set),
 /// recusar, e sem IA (motor fechado ou modelo carregando) nada acontece.
 /// </summary>
+[Collection(TimedCollection.Name)]
 public sealed class LearningSuggestionsTests : IDisposable
 {
     private const string Reflex = "combate";

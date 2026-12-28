@@ -74,6 +74,20 @@ public interface ICoopLink
     Task LeaveAsync(CancellationToken ct);
 }
 
+/// <summary>Onde o jogo diz que grava.</summary>
+/// <param name="Directory">A pasta.</param>
+/// <param name="Files">O padrão dos arquivos (<c>*.sl2</c>).</param>
+public sealed record CoopSaveSource(string Directory, string Files);
+
+/// <summary>Quem guarda a cópia do save antes de o progresso dos amigos entrar nele.</summary>
+public interface ICoopSaves
+{
+    /// <summary>Copia e devolve onde ficou. Falhou (<see cref="IOException"/>, <see cref="UnauthorizedAccessException"/>) = nada é gravado.</summary>
+    /// <param name="game">O que o jogo informou; nulo = nada.</param>
+    /// <param name="ct">Cancelamento.</param>
+    Task<string> CopyAsync(CoopSaveSource? game, CancellationToken ct);
+}
+
 /// <summary>O jogo de uma sessão do bridge.</summary>
 /// <param name="session">A sessão.</param>
 /// <param name="modBridgeVersion">A versão do ModBridge, para o convite.</param>
@@ -108,10 +122,12 @@ public sealed class SessionGame(GameSession session, string modBridgeVersion = "
     public Task<WorldState> WorldAsync(CancellationToken ct) => session.World.GetAsync(ct: ct);
 
     /// <inheritdoc/>
-    public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) => session.World.SetTimeAsync(timeOfDayMs, ct: ct);
+    public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) =>
+        session.Capabilities.Has(CapabilityNames.WorldTime) ? session.World.SetTimeAsync(timeOfDayMs, ct: ct) : Task.CompletedTask;
 
     /// <inheritdoc/>
-    public Task SetWeatherAsync(string weather, CancellationToken ct) => session.World.SetWeatherAsync(weather, ct: ct);
+    public Task SetWeatherAsync(string weather, CancellationToken ct) =>
+        session.Capabilities.Has(CapabilityNames.WorldWeather) ? session.World.SetWeatherAsync(weather, ct: ct) : Task.CompletedTask;
 
     /// <inheritdoc/>
     public Task TeleportAsync(string? entityId, Vec3 position, float yaw, string world, CancellationToken ct) =>
@@ -122,7 +138,9 @@ public sealed class SessionGame(GameSession session, string modBridgeVersion = "
 
     /// <inheritdoc/>
     public Task NoticeAsync(string text, CancellationToken ct) =>
-        session.Player.ChatAsync(text.TrimStart('/', ' '), ct: ct); // "/..." seria um comando do jogo
+        session.Capabilities.Has(CapabilityNames.PlayerChat)
+            ? session.Player.ChatAsync(text.TrimStart('/', ' '), ct: ct) // "/..." seria um comando do jogo
+            : Task.CompletedTask; // fica só na tela do Studio
 
     /// <inheritdoc/>
     public Task VoiceAsync(string entityId, CompanionVoiceChunk chunk, CancellationToken ct) => session.Companions.SendVoiceAsync(entityId, chunk, ct);

@@ -1,7 +1,7 @@
 // "Jogar com amigos": abrir uma sala, entrar com um convite, jogadores, regras, conversa, loot e "Ir até o host".
 
 import * as rpc from './rpc.js';
-import { SIZES, sizeHint, choicesFor, chosen, describeRules, describeRoom } from './coop-rules.js';
+import { SIZES, sizeHint, choicesFor, chosen, describeProgress, describeRules, describeRoom, dividesCombat } from './coop-rules.js';
 import { confirmDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { select, setRow, tabs, toggleRow } from './ui.js';
@@ -93,6 +93,44 @@ function saveSettings(patch) {
   return call('coop/save', state.settings);
 }
 
+// O que cada um divide do próprio mundo. Aparece antes e durante a sala, e muda na hora.
+function progressFields() {
+  if (!state.support || !state.support.progress) return [];
+  const s = state.settings;
+  return [
+    toggleRow('Dividir portas, atalhos e alavancas', 'O que você abre vale no mundo dos amigos, e o que eles abrem vale no seu', s.shareWorld, (on) => saveSettings({ shareWorld: on })),
+    toggleRow('Dividir chefes e lugares de descanso', 'Só o que acontecer com a sala aberta. Itens e experiência continuam de cada um', s.shareMilestones, (on) => saveSettings({ shareMilestones: on })),
+  ];
+}
+
+// As cópias feitas antes de o progresso dos amigos entrar num save, para voltar atrás.
+function saveCopies() {
+  const list = h('ul', { class: 'coop-list' });
+  const box = more('Cópias dos seus saves', [h('p', { class: 'muted', text: 'Feitas antes de o progresso dos amigos entrar. Para restaurar, feche o jogo.' }), list]);
+  box.hidden = true;
+  const show = ({ copies }) => {
+    box.hidden = !copies.length;
+    clear(list);
+    list.append(...copies.map((c) => h('li', {}, h('strong', { text: c.gameName }),
+      h('span', { class: 'coop-grow muted', text: new Date(c.atMs).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }), title: c.folder }),
+      button('Restaurar', async () => {
+        const sure = await confirmDialog({
+          title: 'Restaurar o save', okLabel: 'Restaurar', danger: true,
+          message: `O save de ${c.gameName} volta a ser o de ${new Date(c.atMs).toLocaleString('pt-BR')}. O de agora também fica guardado numa cópia.`,
+        });
+        if (!sure) return;
+        try {
+          show(await rpc.request('coop/restoreSave', { game: c.game, id: c.id }));
+          toast('Save restaurado.', 'info');
+        } catch (error) {
+          toast(errorMessage(error), 'error', 9000);
+        }
+      }))));
+  };
+  rpc.request('coop/saveCopies').then((r) => { if (open) show(r); }).catch(() => {});
+  return box;
+}
+
 function startView() {
   const s = state.settings;
   const blocked = Boolean(state.unavailable || state.busy);
@@ -101,6 +139,7 @@ function startView() {
   const pick = toggleRow('Escolher item por item ao abrir um baú', 'A lista aparece aqui na janela', !s.takeAll, (on) => saveSettings({ takeAll: !on }));
   const copy = toggleRow('Copiar os 3 saves mais novos antes', 'Nada é apagado. O que você ganha e perde na sala fica no seu save: prefira um só para jogar junto', s.copySaves, (on) => saveSettings({ copySaves: on }));
   const card = h('div', { attrs: { 'aria-live': 'polite' } });
+  const combat = dividesCombat(state.support);
 
   body.append(
     h('p', { class: 'page-intro', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi.' }));
@@ -127,9 +166,10 @@ function startView() {
     if (address.value !== s.address) address.value = '';
     const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
     open.disabled = blocked;
-    body.append(h('div', { class: 'sec' }, setRow('Tamanho da sala', hint, size), pick, copy),
-      more('Regras e rede', [h('p', { class: 'muted', text: 'Quem abre a sala é o host: o jogo dele decide combate, itens, hora e clima. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.' }),
+    body.append(h('div', { class: 'sec' }, setRow('Tamanho da sala', hint, size), ...progressFields(), combat ? pick : '', copy),
+      more('Regras e rede', [h('p', { class: 'muted', text: `Quem abre a sala é o host${combat ? ': o jogo dele decide combate, itens, hora e clima' : ''}. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.` }),
         ...ruleFields(), setRow('Rede dos amigos', '', address)]),
+      saveCopies(),
       h('div', { class: 'acts end sec' }, open));
     return {};
   }
@@ -141,8 +181,9 @@ function startView() {
   }, 'primary');
   join.disabled = blocked;
   body.append(h('label', { class: 'field sec' }, h('span', { class: 'field-label', text: 'Convite' }), invite), card,
-    h('div', { class: 'sec' }, pick, copy),
+    h('div', { class: 'sec' }, ...progressFields(), combat ? pick : '', copy),
     h('p', { class: 'muted', text: 'Todos precisam da mesma versão do jogo, do ModBridge e dos mods. Se algo for diferente, a tela diz o quê.' }),
+    saveCopies(),
     h('div', { class: 'acts end sec' }, join));
   return { update: () => showInvite(card) };
 }
@@ -217,7 +258,10 @@ function roomView() {
       h('p', { class: 'muted', text: `Vale só para esta sala (porta ${state.room.port}). Você ainda aprova cada um que entrar.` }));
   }
 
+  const shared = h('ul', { class: 'coop-list', attrs: { 'aria-live': 'polite' } });
+  const sharedNote = h('p', { class: 'muted' });
   body.append(asks, h('h2', { text: 'Jogadores' }), people, status, loot,
+    ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), ...progressFields(), shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
   body.append(isHost ? more('Regras da sala', ruleFields()) : rules);
@@ -254,6 +298,18 @@ function roomView() {
         loot.append(...room.offers.map(offer));
       }
 
+      if (room.progress && changed('progress', room.progress)) {
+        const p = room.progress;
+        clear(shared);
+        shared.append(...p.items.map((item) => {
+          const d = describeProgress(item);
+          return h('li', {}, h('strong', { text: d.title }), h('span', { class: 'coop-grow muted', text: d.who }), h('span', { class: d.wrong ? 'coop-bad' : 'muted', text: d.result }));
+        }));
+        sharedNote.className = p.problem ? 'coop-lag' : 'muted';
+        sharedNote.textContent = p.problem || (p.copy ? `Antes de mudar o seu save, guardamos uma cópia em ${p.copy}`
+          : !p.ready ? 'Esperando o jogo dizer como está o seu mundo.' : p.items.length ? '' : 'Nada ainda. O que cada um fizer a partir de agora aparece aqui.');
+      }
+
       if (!isHost && changed('rules', [room.options, state.support])) {
         rules.lastChild.replaceChildren(h('ul', { class: 'muted' }, ...describeRules(room.options, state.support).map((line) => h('li', { text: line }))));
       }
@@ -267,7 +323,7 @@ function roomView() {
       visit.disabled = Boolean(room.visitRefused);
       visit.title = room.visitRefused || 'Leva você e a sua companheira para perto do host';
       status.textContent = [
-        isHost ? '' : room.inRegion ? 'Você está na região do host: combate e loot divididos.' : 'Fora da região do host: aqui você joga sozinho.',
+        isHost || !dividesCombat(state.support) ? '' : room.inRegion ? 'Você está na região do host: combate e loot divididos.' : 'Fora da região do host: aqui você joga sozinho.',
         isHost || !room.visitRefused ? '' : `Ir até o host: ${room.visitRefused}`,
         room.problem ? `O jogo recusou: ${room.problem}` : '',
       ].filter(Boolean).join(' ');
@@ -320,8 +376,10 @@ function ruleFields() {
     return setRow(label, hint, input);
   };
   const choice = (c) => setRow(c.label, '', select({ options: c.options.map((x) => [x.value, x.text]), value: chosen(c, o), label: c.label, onChange: (v) => save({ [c.key]: v }) }));
+  const visit = check('askBeforeVisit', 'Perguntar antes de alguém vir até mim');
+  if (!dividesCombat(state.support)) return [visit];
   return [...choicesFor(state.support).map(choice),
-    check('friendlyFire', 'Fogo amigo'), check('askBeforeVisit', 'Perguntar antes de alguém vir até mim'),
+    check('friendlyFire', 'Fogo amigo'), visit,
     number('playerDamage', 'Dano dos convidados', '1 é o normal', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados', '1 é o normal', 0, 5, 0.1),
     number('downedSeconds', 'Tempo caído até desistir', 'Em segundos', 10, 600, 5)];
 }

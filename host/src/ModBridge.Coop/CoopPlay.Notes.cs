@@ -32,7 +32,7 @@ public sealed partial class CoopPlay
             ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "" },
             WhereNote n => double.IsFinite(n.X + n.Y + n.Z) && n.World is not null ? n : null,
             ChatNote n => Clean(n.Text) is { Length: > 0 } text ? n with { Text = text } : null,
-            DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote => note,
+            ProgressNote or DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote => note,
             _ => null, // só o host diz isto
         };
     }
@@ -150,6 +150,9 @@ public sealed partial class CoopPlay
             case XpNote n when double.IsFinite(n.Amount) && n.Amount > 0:
                 await DoAsync(new CoopRequest { Experience = new CoopExperience { EntityId = _entities.GetValueOrDefault(n.Key) ?? "", Amount = n.Amount } }, ct).ConfigureAwait(false);
                 break;
+            case ProgressNote n when n.From != Self:
+                await ProgressAsync(n, ct).ConfigureAwait(false);
+                break;
             case OfferNote or OwnNote or GrantNote or LootGoneNote or DroppedNote or DropsGoneNote:
                 await LootNoteAsync(note, ct).ConfigureAwait(false);
                 break;
@@ -194,6 +197,9 @@ public sealed partial class CoopPlay
                     struck.StruckBy(Self);
                 }
 
+                break;
+            case EventTypes.CoopProgress:
+                await ProgressHappenedAsync(e, ct).ConfigureAwait(false);
                 break;
             case EventTypes.CoopDowned:
                 await ToHostAsync(new FellNote(), ct).ConfigureAwait(false);

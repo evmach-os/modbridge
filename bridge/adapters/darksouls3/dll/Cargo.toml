@@ -14,6 +14,7 @@ doctest = false
 
 [target.'cfg(windows)'.dependencies]
 mb-d3d11.workspace = true
+mb-darksouls3-coop.workspace = true
 mb-dlss.workspace = true
 mb-latency.workspace = true
 mb-loader.workspace = true
@@ -24,5 +25,6 @@ tracing.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

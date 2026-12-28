@@ -253,6 +253,54 @@ fn run(line: &str) -> String {
             }
             format!("{:?} em {:x?}", flags.get(id), flags.find(id))
         }
+        // Guia um personagem por um tempo: quem, o rumo, a força dele e por quanto tempo.
+        ["guia", id, x, z, ms] => {
+            let number = |t: &str| t.parse::<f32>().unwrap_or(0.0);
+            let (x, z) = (number(x), number(z));
+            let until = std::time::Instant::now() + Duration::from_millis(number(ms) as u64);
+            let Some(table) = objects::mover() else {
+                return "sem quem move".into();
+            };
+            let _ = crate::walk::start(table);
+            let mut path = String::new();
+            while std::time::Instant::now() < until {
+                let all = session::beings();
+                let who = all.iter().find(|b| Some(b.handle.into()) == hex(id));
+                let Some((b, mover)) = who.and_then(|b| Some((b, b.mover?))) else {
+                    return "sumiu".into();
+                };
+                let yaw = (-x).atan2(-z);
+                let turn = yaw - b.yaw;
+                let course = crate::walk::Course {
+                    ahead: [x, z],
+                    yaw,
+                    turn: turn.sin().atan2(turn.cos()),
+                    calm: true,
+                };
+                crate::walk::steer(mover, course);
+                let _ = write!(path, "{:.2},{:.2} ", b.position[0], b.position[2]);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            path
+        }
+        // Uma função do jogo, chamada dentro de um quadro: o lugar no executável e os argumentos.
+        ["chama", at, ref with @ ..] => {
+            let at = module_base() + hex(at).unwrap_or(0);
+            let with: Vec<u64> = with.iter().filter_map(|w| hex(w)).collect();
+            let arg = move |i: usize| with.get(i).copied().unwrap_or(0);
+            let Some(table) = objects::creator() else {
+                return "sem quem cria personagens".into();
+            };
+            let done = crate::frame::run(table, move || {
+                type Any = unsafe extern "system" fn(u64, u64, u64, u64) -> u64;
+                // SAFETY: só nos testes, com o endereço conferido por quem pede.
+                unsafe {
+                    let f = std::mem::transmute::<usize, Any>(at as usize);
+                    f(arg(0), arg(1), arg(2), arg(3))
+                }
+            });
+            format!("{done:x?}")
+        }
         ["quadro"] => trace_report(),
         // O que chegou à tela num segundo.
         ["etapas"] => mb_d3d11::feed::look_inside(),
@@ -351,6 +399,7 @@ fn run(line: &str) -> String {
             mb_loader::offline::refused(),
             [0, 1, 2, 3, 4, 5].map(objects::get)
         ),
+        ["saves"] => format!("{} caminhos trocados", mb_loader::saves::moved()),
         ["quem"] => session::beings()
             .iter()
             .map(|b| {

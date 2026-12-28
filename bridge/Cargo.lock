@@ -1329,10 +1329,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-darksouls3-coop"
+version = "0.0.0"
+dependencies = [
+ "mb-coop-pose",
+ "mb-shim",
+]
+
+[[package]]
 name = "mb-darksouls3-dll"
 version = "0.0.0"
 dependencies = [
  "mb-d3d11",
+ "mb-darksouls3-coop",
  "mb-dlss",
  "mb-latency",
  "mb-loader",
@@ -1680,6 +1689,7 @@ dependencies = [
  "mb-core",
  "mb-cyberpunk-coop",
  "mb-cyberpunk-rtti",
+ "mb-darksouls3-coop",
  "mb-gamelink",
  "mb-media",
  "mb-proto",

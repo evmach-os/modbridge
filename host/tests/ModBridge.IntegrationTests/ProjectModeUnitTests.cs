@@ -226,8 +226,8 @@ public sealed class ProjectModeUnitTests
         // 1.9: companion.control_released/restored, downed, recovered, lost, dialogue.line, quest.updated, location.changed
         // 0.5: player.voice e hearing.speech (a escuta, sem capacidade do jogo).
         // 1.11: os oito coop.*; mais coop.message (mensagens do mod, criado pelo host).
-        // 1.13: vr.gesture; 1.14: vr.rule.
-        Assert.Equal(49, constants.Count);
+        // 1.13: vr.gesture; 1.14: vr.rule; 1.15: coop.progress.
+        Assert.Equal(50, constants.Count);
         foreach (var type in constants)
         {
             var info = EventCatalog.Find(type);
@@ -251,6 +251,8 @@ public sealed class ProjectModeUnitTests
         Assert.Equal("events.quest", EventCatalog.Find("quest.updated")!.Capability);
         Assert.Equal("events.location", EventCatalog.Find("location.changed")!.Capability);
         Assert.Equal("vr.gesture", EventCatalog.Find("vr.gesture")!.Capability);
+        Assert.Equal("coop.progress", EventCatalog.Find("coop.progress")!.Capability);
+        Assert.Equal("coop.pose", EventCatalog.Find("coop.door")!.Capability);
         Assert.Equal(new[] { "amount", "cause" }, EventCatalog.Find("entity.damaged")!.DataKeys.ToArray());
         Assert.Equal("entity", EventCatalog.Find("entity.spawned")!.Payload);
         Assert.Equal("perception", EventCatalog.Find("perception.changed")!.Payload);

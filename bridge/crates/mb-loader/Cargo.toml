@@ -16,6 +16,7 @@ iced-x86 = { workspace = true, features = ["std", "decoder", "encoder", "block_e
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",

@@ -1,7 +1,7 @@
 // As regras da sala em palavras (wwwroot/js/coop-rules.js). Rodar: node --test host/tests/ModBridge.Studio.Ui/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SIZES, choicesFor, chosen, describeRoom, describeRules, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
+import { SIZES, choicesFor, chosen, describeProgress, describeRoom, describeRules, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
 
 const none = { singleLoot: false, experience: false, guestQuestItems: true };
 const all = { singleLoot: true, experience: true, guestQuestItems: false };
@@ -27,6 +27,20 @@ test('as regras em frases, sem as que não valem', () => {
     'Itens de corpos e baús: sorteio entre quem participou', 'Dinheiro: quem pegar primeiro leva', 'Experiência: só para quem derrotou',
     'Fogo amigo: ligado', 'Dano dos inimigos nos convidados: 1,5x']);
   assert.deepEqual(describeRules(null, all), []);
+});
+
+test('jogo que só divide o progresso não fala de combate nem de itens', () => {
+  const only = { ...none, combat: false, bodies: false, progress: true };
+  assert.deepEqual(keys(only), []);
+  assert.equal(describeRules(rules, only).length, 1);
+  assert.match(describeRules(rules, { ...none, combat: true, progress: true })[1], /Portas, atalhos e chefes/);
+});
+
+test('cada linha do progresso diz quem fez e o que houve no save', () => {
+  const door = { name: 'Porta do porão', by: 'Bia', mine: false, state: 1, max: 1, result: 'Applied' };
+  assert.deepEqual(describeProgress(door), { title: 'Porta do porão', who: 'Bia', result: 'vale no seu mundo também', wrong: false });
+  assert.deepEqual(describeProgress({ ...door, name: 'Alavanca', max: 2, mine: true, result: 'Sent' }), { title: 'Alavanca, etapa 1 de 2', who: 'Você', result: 'contado aos amigos', wrong: false });
+  assert.equal(describeProgress({ ...door, by: '', result: 'Refused' }).wrong, true);
 });
 
 test('o convite mostra jogo, pessoas, versão, regras e o que difere', () => {

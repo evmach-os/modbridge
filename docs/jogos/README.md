@@ -20,7 +20,7 @@ gerais, e cada página de jogo aponta para eles:
 | Baldur's Gate 3 | [bg3/](bg3/README.md) | planejado – fase 9 | nenhuma ainda | Só input virtual e captura (sem shim) |
 | The Witcher 3 | [witcher3/](witcher3/README.md) | planejado – fase 10 | nenhuma ainda | Só input virtual e captura (sem shim) |
 | Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | **em desenvolvimento – fase 11**, só na versão 2.51 | `cyberpunk-1`, com a DLL instalada | Jogador, NPCs, inventário, teleporte, [VR](cyberpunk/VR.md), input virtual e captura |
-| Dark Souls III 1.15.2 (Steam) | [darksouls3/](darksouls3/README.md) | **funciona, só offline** | `darksouls3-1`, com o mod instalado | Jogador, inimigos e NPCs por perto (ler e comandar), inventário, comandos, teleporte, avisos na tela, chefes e fogueiras; DLSS, quadros gerados e baixa latência |
+| Dark Souls III 1.15.2 (Steam) | [darksouls3/](darksouls3/README.md) | **funciona, só offline** | `darksouls3-1`, com o mod instalado | Jogador, inimigos e NPCs por perto (ler e comandar), inventário, comandos, teleporte, avisos na tela, chefes e fogueiras; jogar com amigos, com progresso dividido; DLSS, quadros gerados e baixa latência |
 
 Para quem vai implementar um shim: o código e o plano técnico de cada jogo ficam em
 [`games/<jogo>/`](../../games/README.md) e o lado do bridge em `bridge/adapters/<jogo>/`. A ordem e

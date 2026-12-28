@@ -30,6 +30,7 @@ members = [
     "adapters/bg3",
     "adapters/witcher3",
     "adapters/darksouls3",
+    "adapters/darksouls3/coop",
     "adapters/darksouls3/dll",
     "adapters/cyberpunk",
     "adapters/cyberpunk/dll",
@@ -95,6 +96,7 @@ mb-adapter-skyrim = { path = "adapters/skyrim" }
 mb-adapter-bg3 = { path = "adapters/bg3" }
 mb-adapter-witcher3 = { path = "adapters/witcher3" }
 mb-adapter-darksouls3 = { path = "adapters/darksouls3" }
+mb-darksouls3-coop = { path = "adapters/darksouls3/coop" }
 mb-adapter-cyberpunk = { path = "adapters/cyberpunk" }
 mb-adapter-vrchat = { path = "adapters/vrchat" }
 

@@ -88,7 +88,7 @@ public sealed record DiagnosticFacts
 public static class DiagnosticChecks
 {
     /// <summary>Protocolo deste ModBridge.</summary>
-    public const uint ProtocolMinor = 14;
+    public const uint ProtocolMinor = 15;
 
     private const long GiB = 1024L * 1024 * 1024;
 

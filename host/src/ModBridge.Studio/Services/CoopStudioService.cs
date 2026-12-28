@@ -32,6 +32,12 @@ internal sealed record CoopSettings
 
     public CoopOptions Options { get; init; } = new();
 
+    /// <summary>Dividir portas, atalhos e alavancas (§26.8).</summary>
+    public bool ShareWorld { get; init; } = true;
+
+    /// <summary>Dividir chefes derrotados e lugares de descanso.</summary>
+    public bool ShareMilestones { get; init; } = true;
+
     /// <summary>Código aleatório deste computador (ver <see cref="CoopSelf.Token"/>); a tela não o recebe.</summary>
     public string Token { get; init; } = "";
 }
@@ -63,6 +69,13 @@ internal sealed record CoopPeekDto(
 internal sealed record CoopPeerParams(uint Peer, bool Accept);
 
 internal sealed record CoopChatParams(string Text);
+
+/// <summary>Uma cópia dos saves, para a tela. <paramref name="Id"/> = o nome da pasta.</summary>
+internal sealed record CoopSaveCopyDto(string Game, string GameName, string Id, long AtMs, string Folder);
+
+internal sealed record CoopSaveCopiesDto(IReadOnlyList<CoopSaveCopyDto> Copies);
+
+internal sealed record CoopRestoreParams(string Game, string Id);
 
 internal sealed record CoopTakeParams(uint Key, string? Id, IReadOnlyList<LootItem>? Items);
 
@@ -126,6 +139,8 @@ internal sealed class CoopStudioService : IAsyncDisposable
         rpc.Handle<CoopPeerParams, CoopStateDto>("coop/answerVisit", (p, _) => Do(r => r.AnswerVisit(p.Peer, p.Accept)));
         rpc.Handle<CoopStateDto>("coop/visit", _ => Do(r => r.Visit()));
         rpc.Handle<CoopChatParams, CoopStateDto>("coop/chat", (p, _) => Do(r => r.Chat(p.Text)));
+        rpc.Handle<CoopSaveCopiesDto>("coop/saveCopies", _ => Task.Run(SaveCopiesDto));
+        rpc.Handle<CoopRestoreParams, CoopSaveCopiesDto>("coop/restoreSave", (p, _) => Task.Run(() => RestoreSave(p)));
         rpc.Handle<CoopTakeParams, CoopStateDto>("coop/take", (p, _) => Do(r => r.Take(new LootRef(p.Key, p.Id ?? ""), p.Items)));
     }
 
@@ -143,6 +158,44 @@ internal sealed class CoopStudioService : IAsyncDisposable
 
         await CloseAsync();
         await _notify.DisposeAsync();
+    }
+
+    private static string CopiesFolder => ModBridgeHome.PathOf(Path.Combine("coop", "copias"));
+
+    private CoopSaveCopiesDto RestoreSave(CoopRestoreParams p)
+    {
+        if (string.Equals(_bridge.Session?.Game, p.Game, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new StudioException("Feche o jogo antes: aberto, ele grava por cima do save restaurado.");
+        }
+
+        var backup = SaveBackups.List(CopiesFolder).FirstOrDefault(b => b.Game == p.Game && Path.GetFileName(b.Folder) == p.Id)
+                     ?? throw new StudioException("Esta cópia não existe mais.");
+        try
+        {
+            var before = SaveBackups.Restore(backup, CopiesFolder, DateTimeOffset.Now);
+            _console.Write(ScriptLogLevel.Info, "co-op", $"Save restaurado de {backup.Folder}." + (before is null ? "" : $" O que havia ficou em {before.Folder}."));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new StudioException($"Não foi possível restaurar: {ex.Message} Confira se o jogo está fechado.");
+        }
+
+        return SaveCopiesDto();
+    }
+
+    private static CoopSaveCopiesDto SaveCopiesDto() => new([.. SaveBackups.List(CopiesFolder).Take(30).Select(b => new CoopSaveCopyDto(
+        b.Game, GameInstallers.Find(b.Game)?.DisplayName ?? b.Game, Path.GetFileName(b.Folder), b.At.ToUnixTimeMilliseconds(), b.Folder))]);
+
+    /// <summary>A cópia antes de o progresso dos amigos entrar: a pasta vem do instalador do jogo ou, sem ela, do próprio jogo.</summary>
+    private sealed class Saves(string game) : ICoopSaves
+    {
+        public Task<string> CopyAsync(CoopSaveSource? told, CancellationToken ct) => Task.Run(() =>
+        {
+            var found = (GameInstallers.Find(game) as IGameSaves)?.FindSaves() ?? (told is null ? null : new GameSaves(told.Directory, told.Files))
+                        ?? throw new IOException("O mod deste jogo não diz onde ficam os saves.");
+            return SaveBackups.Create(game, found.Directory, found.Files, CopiesFolder, DateTimeOffset.Now).Folder;
+        }, ct);
     }
 
     private CoopPlay Room() => _play ?? throw new StudioException("Não há sala aberta.");
@@ -173,7 +226,7 @@ internal sealed class CoopStudioService : IAsyncDisposable
     {
         null => "Abra o jogo com o mod instalado e carregue um save.",
         { Game: "minecraft" } => "O Minecraft já tem multiplayer: abra o mundo para a rede (LAN) ou use um servidor.",
-        { } s when !s.Capabilities.Has(CapabilityNames.CoopPuppet) => $"O mod instalado em {s.Game} não tem co-op: atualize em \"Jogos e mods\".",
+        { } s when !s.Capabilities.Has(CapabilityNames.CoopPuppet) && !s.Capabilities.Has(CapabilityNames.CoopProgress) => $"O mod instalado em {s.Game} não tem co-op: atualize em \"Jogos e mods\".",
         _ => null,
     };
 
@@ -253,10 +306,10 @@ internal sealed class CoopStudioService : IAsyncDisposable
                 room = await client.Coop.JoinAsync(request, ct);
             }
 
-            var me = new CoopSelf { Name = name, Avatar = _settings.Avatar.Trim(), TakeAll = _settings.TakeAll, Token = _settings.Token };
+            var me = new CoopSelf { Name = name, Avatar = _settings.Avatar.Trim(), TakeAll = _settings.TakeAll, Token = _settings.Token, ShareWorld = _settings.ShareWorld, ShareMilestones = _settings.ShareMilestones };
             var game = new SessionGame(session, s_version);
             _support = game.About.Support;
-            var play = new CoopPlay(game, new BridgeLink(client), room, me, _settings.Options, LedgerPath(world.SaveId));
+            var play = new CoopPlay(game, new BridgeLink(client), room, me, _settings.Options, LedgerPath(world.SaveId), saves: new Saves(session.Game));
             play.Changed += Changed;
             play.Log += text => _console.Write(ScriptLogLevel.Warning, "co-op", text);
             play.Closed += why =>
@@ -363,6 +416,7 @@ internal sealed class CoopStudioService : IAsyncDisposable
             Options = (p.Options ?? new CoopOptions()).Clean(),
         };
         _play?.SetOptions(_settings.Options);
+        _play?.SetSharing(_settings.ShareWorld, _settings.ShareMilestones);
         try
         {
             Directory.CreateDirectory(ModBridgeHome.Directory);

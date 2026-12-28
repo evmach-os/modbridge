@@ -12,6 +12,7 @@ namespace ModBridge.IntegrationTests;
 /// veredito aplicado, a validação (habilidade desconhecida, troca de objetivo), as lições, o registro, a falha de passo
 /// (decisão devolvida ao runner), o gatilho "ordem" e "sem IA, não reflete".
 /// </summary>
+[Collection(TimedCollection.Name)]
 public sealed class ReflectionTests : IAsyncLifetime
 {
     private const string Agent = "parceiro";

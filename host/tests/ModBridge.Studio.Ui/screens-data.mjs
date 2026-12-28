@@ -95,7 +95,7 @@ export function studioData({ host, mode, theme }) {
       { gameId: 'skyrim', displayName: 'Skyrim Special Edition', status: games[2], install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 's', displayName: 'Skyrim SE', modsDirectory: `${steam}Skyrim Special Edition\\Data`, gameVersion: '1.7.104' }] },
         skyrim: { gameDirectory: `${steam}Skyrim Special Edition`, skse: 'missing', gameVersion: '1.7.104', gameSupported: true, supportedGameVersion: '1.7.104', supportedSkseVersion: '2.3.0', canLaunch: false, alwaysActive: false, skseArchives: [], skseArchiveName: 'skse64.7z' } },
       { gameId: 'darksouls3', displayName: 'Dark Souls III', status: null, install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Dark Souls III 1.15.2.0', modsDirectory: `${steam}DARK SOULS III\\Game` }] },
-        darkSouls3: { gameDirectory: `${steam}DARK SOULS III`, chosen: false, gameVersion: '1.15.2.0', gameSupported: true, supportedGameVersion: '1.15.2', files: 'none', foreign: [], running: false, lastStart: null, missingNvidia: ['nvngx_dlssg.dll'], conflicts: [], offlineNotice: 'Com o mod instalado, o Dark Souls III joga só offline.', monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', fill: false } } },
+        darkSouls3: { gameDirectory: `${steam}DARK SOULS III`, chosen: false, gameVersion: '1.15.2.0', gameSupported: true, supportedGameVersion: '1.15.2', files: 'none', foreign: [], running: false, lastStart: null, missingNvidia: ['nvngx_dlssg.dll'], conflicts: [], offlineNotice: 'Com o mod instalado, o Dark Souls III joga só offline.', monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', fill: false }, savesDirectory: 'C:\\Users\\Ana\\AppData\\Local\\ModBridge\\saves\\darksouls3' } },
       { gameId: 'vrchat', displayName: 'VRChat', status: null, install: { state: 'notRequired', message: 'Ative o OSC no Menu de Ação, Opções, OSC.', targets: [] } },
       { gameId: 'bg3', displayName: "Baldur's Gate 3", status: null, install: { state: 'notSupportedYet', targets: [] } }] },
     'gamepad/status': { bridgeReachable: true, gamepad: false, keyboard: true, mouse: true, reason: 'O driver ViGEmBus não está instalado.', cliAvailable: true },
@@ -104,6 +104,16 @@ export function studioData({ host, mode, theme }) {
     'ai/online': { supported: true, accepted: false, providers: [{ id: 'anthropic', name: 'Anthropic', hasKey: true }, { id: 'openai', name: 'OpenAI' }] },
     'diagnostics/run': { files: [{ name: 'studio.json', text: '{}' }], items: [{ group: 'Jogos', level: 'ok', title: 'Cyberpunk 2077', text: 'O mod está no jogo.' }, { group: 'IA', level: 'warning', title: 'Motor fechado', text: 'A IA está ligada, mas o motor-llm está fechado.', fix: 'open:ai', fixLabel: 'Abrir a tela IA' }] },
     'coop/addresses': { addresses: ['Rede local: 192.168.0.10'] },
-    'coop/state': { room: null, busy: null, unavailable: null, ended: null, support: {}, settings: { name: 'Ana', avatar: '', maxPlayers: 4, address: '', copySaves: true, takeAll: false, options: {} } },
+    'coop/saveCopies': { copies: [{ game: 'jogo', gameName: 'Jogo simulado', id: 'a', atMs: 1735000000000, folder: 'C:\\Users\\Ana\\.modbridge\\coop\\copias\\jogo\\a' }] },
+    'coop/state': { room: null, busy: null, unavailable: null, ended: null, support: { bodies: true, combat: true, progress: true }, settings: { name: 'Ana', avatar: '', maxPlayers: 4, address: '', copySaves: true, takeAll: false, shareWorld: true, shareMilestones: false, options: {} } },
+    'coop/state (sala)': { busy: null, unavailable: null, ended: null, support: { bodies: false, combat: false, progress: true },
+      settings: { name: 'Ana', avatar: '', maxPlayers: 4, address: '', copySaves: true, takeAll: false, shareWorld: true, shareMilestones: true, options: {} },
+      room: { isHost: true, invite: 'MB1-convite', port: 47810, maxPlayers: 4, options: {}, joinAsks: [], visitAsks: [], offers: [], lines: [], inRegion: true, visitRefused: 'Você é o host.', problem: null,
+        players: [{ id: 1, name: 'Ana', self: true, host: true, connected: true, rttMs: 0, loss: 0, health: 1, downed: false, near: true, place: '', companion: '', hands: false },
+          { id: 2, name: 'Bia', self: false, host: false, connected: true, rttMs: 20, loss: 0, health: 1, downed: false, near: true, place: '', companion: '', hands: false }],
+        progress: { world: true, milestones: true, ready: true, copy: 'C:\\Users\\Ana\\.modbridge\\coop\\copias\\jogo\\2026-12-28 10-00-00', problem: null, items: [
+          { key: 'a', name: 'Gigante da ponte', kind: 'milestone', by: 'Bia', mine: false, state: 1, max: 1, result: 'Applied' },
+          { key: 'b', name: 'Alavanca da ponte', kind: 'world', by: 'Ana', mine: true, state: 1, max: 2, result: 'Sent' },
+          { key: 'c', name: 'Uma porta com um nome bem comprido, para ver se a linha quebra', kind: 'world', by: 'Bia', mine: false, state: 1, max: 1, result: 'Waiting' }] } } },
   };
 }

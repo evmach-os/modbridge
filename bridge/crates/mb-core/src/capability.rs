@@ -111,6 +111,8 @@ pub mod names {
     pub const COOP_PUPPET: &str = "coop.puppet";
     /// Command.coop: vida imposta, dano local suspenso e loot (`life`, `guard`, `loot_*`; protocolo 1.11)
     pub const COOP_COMBAT: &str = "coop.combat";
+    /// Command.coop: portas, atalhos e chefes no save de cada um (`progress_*`) e o evento coop.progress (protocolo 1.15)
+    pub const COOP_PROGRESS: &str = "coop.progress";
     /// Vr.GetStatus (protocolo 1.13)
     pub const VR_STATUS: &str = "vr.status";
     /// Vr.GetFrame, Vr.Watch: cabeça e mãos (protocolo 1.13)
@@ -201,6 +203,7 @@ pub const GAME_CAPABILITIES: &[&str] = &[
     names::COOP_POSE,
     names::COOP_PUPPET,
     names::COOP_COMBAT,
+    names::COOP_PROGRESS,
     names::VR_STATUS,
     names::VR_POSE,
     names::VR_INPUT,
@@ -405,6 +408,11 @@ pub fn requirement(op: &Op) -> Requirement {
                 | CoopAction::LootRemove(_)
                 | CoopAction::Experience(_),
             ) => Requirement::One(COOP_COMBAT),
+            Some(CoopAction::ProgressWatch(_) | CoopAction::ProgressApply(_)) => {
+                Requirement::One(COOP_PROGRESS)
+            }
+            // O jogo pode dividir só o progresso, sem poses.
+            Some(CoopAction::Reset(_)) => Requirement::AnyOf(&[COOP_POSE, COOP_PROGRESS]),
             _ => Requirement::One(COOP_POSE),
         },
         Op::VrHaptics(_) => Requirement::One(VR_HAPTICS),
@@ -1057,6 +1065,33 @@ mod tests {
         for c in GAME_CAPABILITIES {
             assert!(!c.starts_with("input.") && !c.starts_with("media."));
         }
-        assert_eq!(GAME_CAPABILITIES.len(), 55);
+        assert_eq!(GAME_CAPABILITIES.len(), 56);
+    }
+
+    #[test]
+    fn progress_needs_only_its_capability() {
+        let ask = |action| {
+            Op::Coop(mb_proto::v1::CoopRequest {
+                session: String::new(),
+                action: Some(action),
+            })
+        };
+        let caps = capabilities(&[names::COOP_PROGRESS]);
+        assert!(satisfies(
+            &caps,
+            &ask(CoopAction::ProgressWatch(Default::default()))
+        ));
+        assert!(satisfies(
+            &caps,
+            &ask(CoopAction::ProgressApply(Default::default()))
+        ));
+        assert!(satisfies(
+            &caps,
+            &ask(CoopAction::Reset(Default::default()))
+        ));
+        assert!(!satisfies(
+            &caps,
+            &ask(CoopAction::Stream(Default::default()))
+        ));
     }
 }

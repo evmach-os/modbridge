@@ -443,7 +443,8 @@ internal sealed record DarkSouls3CardDto(
     IReadOnlyList<string> MissingNvidia,
     IReadOnlyList<string> Conflicts,
     string OfflineNotice,
-    ModBridge.Installers.MonitorPlay Monitor);
+    ModBridge.Installers.MonitorPlay Monitor,
+    string? SavesDirectory);
 
 /// <summary><c>darksouls3/setDirectory</c> (nulo = voltar a procurar na Steam) e <c>darksouls3/findNvidia</c> (nulo = nos jogos da Steam).</summary>
 internal sealed record DarkSouls3DirectoryParams(string? Directory);

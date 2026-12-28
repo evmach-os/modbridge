@@ -15,9 +15,9 @@ const EVERY: Duration = Duration::from_secs(1);
 const PIECE: usize = 1 << 20;
 
 /// Os que usamos e a variável de cada um, a partir do começo do executável: quem está no mundo, o progresso da pessoa, o jogo em si, a
-/// área, os textos, a mira e os parâmetros. Enquanto carrega, o jogo guarda alguns também em lugares passageiros: por isso a variável é
+/// área, os textos, a mira, os parâmetros e os mapas. Enquanto carrega, o jogo guarda alguns também em lugares passageiros: por isso a variável é
 /// a certa desta versão, e a classe só confere.
-const CLASSES: [(&str, u64); 7] = [
+const CLASSES: [(&str, u64); 8] = [
     ("WorldChrManImp@NS_SPRJ@@", 0x477_FDB8),
     ("GameDataMan@NS_SPRJ@@", 0x475_72B8),
     ("GameMan@NS_SPRJ@@", 0x475_AC00),
@@ -25,12 +25,17 @@ const CLASSES: [(&str, u64); 7] = [
     ("MsgRepositoryImp@NS_SPRJ@@", 0x479_72A0),
     ("LockTgtManImp@NS_SPRJ@@", 0x477_DBE0),
     ("SoloParamRepositoryImp@NS_SPRJ@@", 0x479_8108),
+    ("MsbRepositoryImp@NS_SPRJ@@", 0x479_70B8),
 ];
 /// As marcas de evento não têm nome de classe: este é o trecho do jogo que guarda o endereço delas ao fechar uma partida.
 const FLAGS_CODE: &str =
     "48 C7 05 ? ? ? ? 00 00 00 00 48 8B 7C 24 38 C7 46 54 FF FF FF FF 48 83 C4 20 5E C3";
+/// O começo da função que tira do mundo um personagem criado a pedido.
+const REMOVE_CODE: &str = "48 85 D2 0F 84 ? ? ? ? 48 89 5C 24 10 57 48 83 EC 20 48 8B 81 00 30 00 00 48 8B F9 48 8B 89 F8 2F 00 00 48 8B DA";
 /// Quem decide para onde anda cada personagem do jogo.
 const MOVER: &str = "ComManipulator@NS_SPRJ@@";
+/// Quem cria personagens a pedido, e o jogo atualiza a cada quadro.
+const CREATOR: &str = "CSDebugChrCreator@NS_SPRJ@@";
 
 pub const WORLD: usize = 0;
 pub const GAME_DATA: usize = 1;
@@ -38,12 +43,20 @@ pub const GAME: usize = 2;
 pub const FIELD: usize = 3;
 pub const TEXTS: usize = 4;
 pub const PARAMS: usize = 6;
-pub const FLAGS: usize = 7;
+pub const MAPS: usize = 7;
+pub const FLAGS: usize = 8;
 
 /// Onde está a variável com o endereço de cada um; 0 = ainda não achada.
 static HOLDERS: [AtomicU64; FLAGS + 1] = [const { AtomicU64::new(0) }; FLAGS + 1];
 static MOVER_TABLE: AtomicU64 = AtomicU64::new(0);
+static CREATOR_TABLE: AtomicU64 = AtomicU64::new(0);
+static REMOVER: AtomicU64 = AtomicU64::new(0);
 static TABLES: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
+
+/// Onde o jogo guarda o endereço do objeto, já antes de criá-lo.
+pub fn place(which: usize) -> u64 {
+    module_base() + CLASSES[which].1
+}
 
 /// O endereço do objeto agora, ou `None` se o jogo não o tem.
 pub fn get(which: usize) -> Option<u64> {
@@ -54,6 +67,16 @@ pub fn get(which: usize) -> Option<u64> {
 /// A tabela de funções de quem decide o movimento, ou `None` se ainda não a procuramos.
 pub fn mover() -> Option<u64> {
     Some(MOVER_TABLE.load(Acquire)).filter(|t| *t != 0)
+}
+
+/// A tabela de funções de quem cria personagens.
+pub fn creator() -> Option<u64> {
+    Some(CREATOR_TABLE.load(Acquire)).filter(|t| *t != 0)
+}
+
+/// A função que tira do mundo quem ele criou.
+pub fn remover() -> Option<u64> {
+    Some(REMOVER.load(Acquire)).filter(|t| *t != 0)
 }
 
 /// O que se acha uma vez só, no próprio executável.
@@ -67,6 +90,15 @@ fn once(image: &Image, log: &FileLog) {
     match image.tables(MOVER)[..] {
         [table] => MOVER_TABLE.store(image.base + u64::from(table), Release),
         _ => log.line("não achei quem decide o movimento dos personagens"),
+    }
+    match image.tables(CREATOR)[..] {
+        [table] => CREATOR_TABLE.store(image.base + u64::from(table), Release),
+        _ => log.line("não achei quem cria personagens"),
+    }
+    let remove = Pattern::parse(REMOVE_CODE).ok();
+    match remove.and_then(|p| p.find_unique(&image.bytes).ok()) {
+        Some(at) => REMOVER.store(image.base + at as u64, Release),
+        None => log.line("não achei como tirar personagens do mundo"),
     }
 }
 

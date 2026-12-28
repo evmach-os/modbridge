@@ -5,25 +5,29 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use mb_darksouls3_coop::Coop;
 use mb_loader::memory::ProcessMemory;
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
 use mb_shim::reading::{self, Tracker};
-use mb_shim::v1::{Capability, Event, Side, Value, ValueList, value::Kind};
+use mb_shim::v1::{Capability, Event, Side, Value, ValueList, command::Op, value::Kind};
 use mb_shim::{config, log};
 
+use crate::friends::{self, Fights, Friends};
 use crate::orders::Orders;
 use crate::story::{Sources, Story};
 use crate::world::{self, Being, GAME_ID};
 use crate::{objects, pad, params};
 
 const TICK: Duration = Duration::from_millis(50);
+/// Com amigos, as poses saem a cada 30 ms, e os corpos andam lisos.
+const QUICK: Duration = Duration::from_millis(12);
 /// Chefes, fogueiras e lugares mudam devagar.
 const SLOW: Duration = Duration::from_millis(500);
 /// Sentar numa fogueira, ficar e levantar.
 const RESTING: std::ops::Range<i32> = 68_000..69_000;
 
 /// O que esta DLL faz. A mesma lista do adaptador no bridge.
-const NAMES: [&str; 22] = [
+const NAMES: [&str; 26] = [
     "player.query",
     "player.inventory",
     "player.equip",
@@ -46,7 +50,26 @@ const NAMES: [&str; 22] = [
     "events.entity",
     "events.quest",
     "events.location",
+    "coop.pose",
+    "coop.puppet",
+    "coop.combat",
+    "coop.progress",
 ];
+
+/// O mais rápido que alguém se move: uma queda.
+const MAX_SPEED: f64 = 60.0;
+
+fn number(v: f64) -> Value {
+    Value {
+        kind: Some(Kind::DoubleValue(v)),
+    }
+}
+
+fn no() -> Value {
+    Value {
+        kind: Some(Kind::BoolValue(false)),
+    }
+}
 
 fn capabilities() -> Vec<Capability> {
     let writable = ["health", "focus", "souls"].map(string_value).to_vec();
@@ -62,6 +85,10 @@ fn capabilities() -> Vec<Capability> {
         "npc.move_to" | "npc.follow" => HashMap::from([("path".into(), string_value("straight"))]),
         "npc.animation" => HashMap::from([("names".into(), string_value("number"))]),
         "entity.parameters" => HashMap::from([("writable".into(), list.clone())]),
+        "coop.pose" => HashMap::from([("max_speed_mps".into(), number(MAX_SPEED))]),
+        "coop.combat" => HashMap::from(
+            ["loot_remove", "experience", "guest_quest_items"].map(|name| (name.into(), no())),
+        ),
         _ => HashMap::new(),
     };
     NAMES
@@ -160,6 +187,10 @@ pub fn beings() -> Vec<Being> {
             let name = known.as_ref().and_then(|k| k.get(&b.kind));
             b.name = name.cloned().unwrap_or_default();
         }
+        let place = world::place_of(&ProcessMemory, world, None).id;
+        for b in &mut all {
+            b.place.clone_from(&place);
+        }
     }
     all
 }
@@ -190,23 +221,47 @@ fn publish(link: &Link) {
     let mut before = Vec::new();
     let mut orders = Orders::default();
     let mut story = Story::default();
-    let mut looked = Instant::now();
+    let (mut coop, mut friends, mut fights) =
+        (Coop::default(), Friends::default(), Fights::default());
+    let began = Instant::now();
+    let mut looked = began;
+    let mut told = began;
     let mut connected = false;
     loop {
         let captured_us = unix_us();
-        let beings = beings();
+        let mut beings = beings();
+        fights.see(&mut beings, Instant::now());
+        friends.see(&beings);
         let now: Vec<_> = beings.iter().map(world::state).collect();
+        let people: Vec<_> = beings.iter().map(friends::someone).collect();
+        let place = beings.first().map_or("", |b| b.place.as_str());
+        // Começa em 1: zero é "nunca" para quem conta o tempo da sala.
+        let ms = began.elapsed().as_millis() as i64 + 1;
         let was = std::mem::replace(&mut connected, link.state() == STATE_CONNECTED);
         if was && !connected {
             orders.drop_all();
+            coop.reset(&mut friends);
+        }
+        while let Some(frame) = link.poll_coop_poses() {
+            coop.incoming(&frame, ms);
         }
         while let Some(command) = link.poll_command() {
-            if let Some(result) = orders.answer(&command, &beings, &now) {
+            let result = match &command.op {
+                Some(Op::Coop(r)) => coop.answer(&mut friends, &command, r, &people, ms),
+                _ => orders.answer(&command, &beings, &now),
+            };
+            if let Some(result) = result {
                 link.send_result(result);
             }
         }
         for result in orders.tick(&beings) {
             link.send_result(result);
+        }
+        let out = coop.tick(&mut friends, &people, place, ms);
+        out.results.into_iter().for_each(|r| link.send_result(r));
+        out.events.into_iter().for_each(|e| link.emit_event(e));
+        if let Some(frame) = out.poses {
+            link.send_coop_poses(frame);
         }
         match beings.first() {
             None => story.leave(),
@@ -218,7 +273,8 @@ fn publish(link: &Link) {
             }
             Some(_) => {}
         }
-        if connected {
+        if connected && told.elapsed() >= TICK {
+            told = Instant::now();
             // Entrar numa partida não é "apareceu todo mundo", nem sair é "sumiu todo mundo".
             if !before.is_empty() && !now.is_empty() {
                 for event in reading::events(&before, &now) {
@@ -234,6 +290,6 @@ fn publish(link: &Link) {
                 None => link.state_unchanged(captured_us),
             }
         }
-        std::thread::sleep(TICK);
+        std::thread::sleep(if coop.is_open() { QUICK } else { TICK });
     }
 }

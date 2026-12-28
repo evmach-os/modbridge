@@ -2086,7 +2086,7 @@ mod tests {
 
     #[test]
     fn accepts_older_minor_and_acks_current_version() {
-        assert_eq!((PROTOCOL_MAJOR, PROTOCOL_MINOR), (1, 14));
+        assert_eq!((PROTOCOL_MAJOR, PROTOCOL_MINOR), (1, 15));
         let core = core_with(100, AdapterRegistry::new());
         let mut h = hello("g", "i", Side::Both, &[]);
         h.protocol_version = Some(ProtocolVersion { major: 1, minor: 0 });
@@ -2099,7 +2099,7 @@ mod tests {
             opened.ack.protocol_version,
             Some(ProtocolVersion {
                 major: 1,
-                minor: 14
+                minor: 15
             })
         );
         // A sessão guarda a versão que o shim falou.

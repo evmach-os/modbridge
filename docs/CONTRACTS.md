@@ -191,6 +191,7 @@ O core rejeita com `UNIMPLEMENTED` um comando cuja capacidade a sessão não dec
 | `companion.craft` | As ações `craft` e `place` do ControlCompanion (1.6, §19) |
 | `companion.voice` | A ação `voice` do ControlCompanion (1.10, §25) |
 | `coop.pose` · `coop.puppet` · `coop.combat` | Coop.Control: poses, bonecos e portas, vida e loot (1.11, §26) |
+| `coop.progress` | Coop.Control: `progress_watch` e `progress_apply`; evento coop.progress (1.15, §26.8) |
 | `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | Vr.*: estado, cabeça e mãos, botões, vibração (1.13, §27) |
 | `vr.gesture` | evento vr.gesture (1.13, §27) |
 | `vr.rules` | Vr.SetRules, ClearRules e GetRules; evento vr.rule (1.14, §27.6). `params`: `actions` (lista) e `gestures` (mapa do gesto padrão para a ação dele) |
@@ -248,7 +249,7 @@ Capacidade exigida × sessão:
 | `player.task_finished` | shim | (1.7) source = jogador; data: `action`, `success`, `reason` (na falha) e os dados da ação (§20.5) |
 | `host.work_finished` / `host.work_progress` | **host** (sintético, não passa pelo bridge) | (1.8) trabalhos de `ModBridge.Voxels`: `action`, `success`, `reason`, `message`, `count`, `elapsed_ms`, `cancelled` / `action`, `detail`, `progress` (§21.7) |
 
-Eventos `coop.*` (1.11, só com a sala aberta): §26.4. Evento `vr.gesture` (1.13): §27.4. Evento `vr.rule` (1.14): §27.6.
+Eventos `coop.*` (1.11; `coop.progress`, 1.15; só com a sala aberta): §26.4. Evento `vr.gesture` (1.13): §27.4. Evento `vr.rule` (1.14): §27.6.
 
 `timestamp_ms` é Unix epoch em ms. O filtro de `Subscribe` aceita prefixo com `*` (`entity.*`).
 
@@ -2153,8 +2154,9 @@ modo autônomo só abre um baú com `owned = false`.
 
 ## 26. Co-op entre computadores (protocolo 1.11)
 
-De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo sem multiplayer próprio
-que declare as três capacidades (hoje, o Skyrim e, se o jogador ligar, o Cyberpunk). O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
+De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo que
+declare as três capacidades (hoje, o Skyrim, o Dark Souls III e, se o jogador ligar, o Cyberpunk) ou a do progresso (`coop.progress`, §26.8). Quem só
+tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
 
 ### 26.1 Três caminhos
 
@@ -2204,7 +2206,8 @@ que declare as três capacidades (hoje, o Skyrim e, se o jogador ligar, o Cyberp
 | `loot_lock` | Ativar vira `coop.loot_requested`, sem menu; a companheira também não mexe nele |
 | `loot_remove` | Tira estes itens do corpo ou baú deste jogo, sem dar a ninguém: outro jogador ficou com eles |
 | `experience` | Dá ao jogador `amount` de experiência por um inimigo derrotado (`entity_id`; vazio = ele não está neste jogo). Ver §26.5 |
-| `reset` | Fim da sala: poses, bonecos, `guard`, travas e jogador caído voltam ao normal. Sempre seguro repetir |
+| `progress_watch` · `progress_apply` | O progresso no save de cada um (1.15): §26.8 |
+| `reset` | Fim da sala: para o `progress_watch`; poses, bonecos, `guard`, travas e jogador caído voltam ao normal. Sempre seguro repetir |
 
 Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro mundo ficam escondidos. Sem pose nova por 1 s, param.
 
@@ -2221,6 +2224,7 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 | `coop.door` | a porta | quem usou | `open`; só porta que não carrega outra área |
 | `coop.downed` | o jogador | – | – (a vida chegaria a 0: fica caído, com `DOWNED` na pose) |
 | `coop.goto_requested` | o jogador | – | – (atalho no jogo) |
+| `coop.progress` | o jogador | – | `key`, `kind` (`world` ou `milestone`), `name`, `state` (§26.8) |
 
 ### 26.5 O que o jogo informa
 
@@ -2293,6 +2297,48 @@ Opcional: só quem tem mãos (VR) manda. Ausente, o boneco usa as animações no
 
 Limites: um inimigo que nasce só no jogo do convidado fica só nele; o inimigo comum pode ter outra aparência em cada jogo; quem
 carrega um save anterior não recebe de novo o loot que já retirou; NPCs pacíficos, missões e diálogos não são compartilhados.
+
+### 26.8 Progresso dividido (protocolo 1.15)
+
+Cada um no próprio mundo e save. O que alguém faz **com a sala aberta** passa a valer no save de todos: o **mundo** (`world`: portas,
+atalhos, alavancas) e os **marcos** (`milestone`: chefe derrotado, lugar de descanso). O save inteiro nunca é comparado nem enviado.
+Loot segue individual (§26.6); missões ficam de fora. Tudo vai direto entre os jogadores, nunca pelos servidores do jogo.
+
+**O que o jogo cumpre** (capacidade `coop.progress`; também precisa de `player.query` e `world.query`):
+
+| | |
+| --- | --- |
+| `progress_watch { enabled }` | Liga ou desliga o evento. Responde sempre `data.marks`: lista de mapas `key`, `kind`, `name`, `state` e `max`, com **tudo** que ele aceita dividir, como está agora. Opcionais: `data.saves` (pasta dos saves) e `data.save_files` (padrão, como `*.sl2`; vale nas subpastas); `data.open` verdadeiro = ele aceita também marcas fora da lista, as de uma área que ainda não carregou: a sala as aprende pelo evento, sempre com `max` 1, e o jogo confere cada uma ao gravar |
+| `progress_apply { marks }` | Leva cada chave ao estado, no save daqui. Responde `data.applied` (inclui a que já estava lá) e `data.refused` (não divide). Em nenhuma das duas, ou erro: é pedida de novo a cada 1 s |
+| `coop.progress` | Só ligado, só quando o jogador (ou o mundo dele) muda algo jogando. Carregar um save não gera evento, nem o `progress_apply` |
+
+- **Chave**: até 128 bytes, a mesma em todos os computadores com a mesma versão do jogo e em toda partida (o número da marca no save,
+  não um endereço). A lista é do jogo: só entra o que é seguro gravar fora de ordem.
+- **Estado**: 0 = como o jogo começa; 1 = feito; acima disso, etapas até `max`. **Só cresce.** Porta que abre e fecha não entra aqui: é
+  `coop.door`.
+- `progress_apply` faz o mesmo que o jogo faria ao acontecer (marca, porta no mundo carregado), sem dar item nem experiência.
+- O jogo não grava enquanto carrega ou está no menu: responde com erro.
+- `WorldState.save_id` diz qual personagem está carregado e não muda ao recarregar um save anterior dele. Sem ele, a troca de personagem
+  no meio da sala não é percebida.
+
+**As regras** (`CoopPlay.Progress.cs`, `ProgressBook`):
+
+- **Conflito: vale o maior estado.** Por isso repetir ou chegar fora de ordem não muda nada, e nada volta atrás.
+- O convidado conta ao host; o host confere a chave e o estado na lista do jogo dele e repassa só o que é novidade. O que chegou de fora
+  não é contado de novo.
+- **Quem cai e volta** à mesma sala recebe o que perdeu, e manda o que fez. Quem entra depois não recebe o que veio antes dele. A sala
+  acabou: o registro acaba com ela.
+- **Cada um escolhe** (`CoopSelf.ShareWorld` e `ShareMilestones`, ligados por padrão), nos dois sentidos e a qualquer hora. O host que
+  desliga continua repassando entre os outros. O que passou desligado não é recuperado ao ligar.
+- **Cópia antes de gravar**: na primeira gravação da sala, os saves são copiados para `coop/copias/<jogo>/<data>` e conferidos
+  (`SaveBackups`). A pasta vem do instalador do jogo (`IGameSaves`) ou de `data.saves`. **Sem cópia, nada é gravado**: a tela diz o
+  motivo e tenta de novo a cada 30 s.
+- **Restaurar** (tela "Jogar com amigos"): com o jogo fechado; confere a cópia, guarda o que havia em outra cópia e troca. Nada é
+  apagado. Com a nuvem da loja ligada, ela pode perguntar qual save vale: é o deste computador.
+- **Outro save carregado**: nada sai nem entra até voltar ao da sala. Carregou um save anterior do mesmo: o que veio dos amigos é gravado
+  de novo em até 15 s; o que a própria pessoa fez, não.
+
+Para testar sem jogo: o simulado (`--mock`) tem quatro marcas e `/mb progress <chave> [estado]`.
 
 ## 27. Realidade virtual (protocolo 1.13)
 

@@ -139,6 +139,19 @@ public sealed record DroppedNote(uint Key, uint Owner, string Tag, LootItem Item
 /// <summary>Host → todos: itens que saíram do chão. <paramref name="Taken"/> falso = quem largou saiu e ficou com ele.</summary>
 public sealed record DropsGoneNote(IReadOnlyList<uint> Keys, bool Taken) : CoopNote;
 
+/// <summary>
+/// Progresso feito com a sala aberta (§26.8). Do convidado ao host, o que ele fez; do host a cada um, o que os outros fizeram.
+/// </summary>
+public sealed record ProgressNote(IReadOnlyList<ProgressMark> Marks) : CoopNote;
+
+/// <summary>Uma marca do progresso.</summary>
+/// <param name="Key">A chave do jogo.</param>
+/// <param name="State">O estado; só cresce.</param>
+/// <param name="Who">O nome de quem fez (o host preenche: o que o convidado escrever é ignorado).</param>
+/// <param name="Kind">O tipo, para o jogo de quem ainda não carregou a área da marca.</param>
+/// <param name="Name">O nome para mostrar, pelo mesmo motivo.</param>
+public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "");
+
 /// <summary>Convidado → host: posso ir até você?</summary>
 public sealed record VisitNote : CoopNote;
 

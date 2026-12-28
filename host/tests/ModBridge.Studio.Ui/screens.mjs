@@ -37,7 +37,8 @@ const SCREENS = {
   studio: [
     ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Projetos prontos')],
     ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
-    ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')], ['ia', nav('IA')],
+    ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')],
+    ['amigos-sala', nav('Amigos'), "testNotify('coop/changed', 'coop/state (sala)')"], ['ia', nav('IA')],
     ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
     ['editor', nav('Início'), button('Abrir')],
     ['memoria', nav('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')],
@@ -102,6 +103,7 @@ function fakeHost(data) {
       setTimeout(() => listeners.forEach((l) => l({ data: known ? { id: message.id, result: data[message.method] } : { id: message.id, error: { message: `simulado: ${message.method}` } } })), 2);
     },
   };
+  window.testNotify = (method, key) => listeners.forEach((l) => l({ data: { method, params: data[key] } }));
   window.chrome = window.chrome || {};
   Object.defineProperty(window.chrome, 'webview', { value: webview });
 }

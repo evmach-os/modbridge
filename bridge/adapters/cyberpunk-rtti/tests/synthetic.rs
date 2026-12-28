@@ -739,7 +739,7 @@ fn session_publishes_vr() {
         session_id: "cyberpunk-1".into(),
         protocol_version: Some(ProtocolVersion {
             major: 1,
-            minor: 14,
+            minor: 15,
         }),
         heartbeat_interval_ms: 1000,
         link_timeout_ms: 5000,

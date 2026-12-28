@@ -431,7 +431,7 @@ export async function openPlayPage(page) {
       ds.foreign.length ? checkLine(false, 'Outro mod', inst.message) : null,
       checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[ds.files]),
       ds.conflicts.length ? checkLine(false, 'Outro mod de imagem', `${ds.conflicts.join(' e ')} na pasta do jogo; se a imagem falhar, teste sem ele`) : null,
-      h('p', { class: 'muted small', text: ds.files === 'none' ? ds.offlineNotice : 'Só offline: o ModBridge fecha a internet para o jogo. Se ele mostrar o acordo do serviço online, recuse. Para voltar ao online, remova o mod.' }),
+      h('p', { class: 'muted small', text: ds.files === 'none' ? ds.offlineNotice : 'Só offline: o ModBridge fecha a internet para o jogo. Se ele mostrar o acordo do serviço online, recuse. Para voltar ao online, remova o mod. O save daqui é separado do seu save normal.' }),
       modRow(card),
       setRow('Tela', 'Sem bordas, a imagem enche o monitor em qualquer resolução. No jogo, deixe o modo de tela em janela', select({
         options: [['game', 'Como no menu do jogo'], ['fill', 'Cheia, sem bordas']], value: image.fill ? 'fill' : 'game', label: 'Tela',
@@ -456,8 +456,11 @@ export async function openPlayPage(page) {
       launchBar(card, button(text, play, { primary: true, disabled: working() || ds.running || (!complete && (!usable || !inst.bundledModFile)) })),
       more('darksouls3', 'Detalhes e manutenção', [
         folder(ds.gameDirectory),
+        ds.savesDirectory ? h('p', { class: 'muted small', text: 'Saves de jogar com o mod:' }) : null,
+        ds.savesDirectory ? folder(ds.savesDirectory) : null,
         h('div', { class: 'acts' },
           button('Trocar a pasta', pick, { disabled: working() }),
+          ds.savesDirectory ? button('Abrir a pasta dos saves', () => rpc.request('app/revealInExplorer', { path: ds.savesDirectory })) : null,
           ds.chosen ? button('Usar a da Steam', () => act('dir', 'darksouls3/setDirectory', { directory: null }), { disabled: working() }) : null,
           usable && ds.files !== 'none' ? button('Reparar o mod', () => install(card, target), { disabled: working() || ds.running || !inst.bundledModFile }) : null,
           target && ds.files !== 'none' ? button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || ds.running }) : null),

@@ -55,7 +55,8 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         CapabilityNames.PlayerTeleport, CapabilityNames.PlayerChat, CapabilityNames.NpcQuery, CapabilityNames.NpcMoveTo,
         CapabilityNames.NpcFollow, CapabilityNames.NpcAttack, CapabilityNames.NpcLookAt, CapabilityNames.NpcAnimation,
         CapabilityNames.NpcSay, CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
-        CapabilityNames.EventsQuest, CapabilityNames.EventsLocation,
+        CapabilityNames.EventsQuest, CapabilityNames.EventsLocation, CapabilityNames.CoopPose, CapabilityNames.CoopPuppet,
+        CapabilityNames.CoopCombat, CapabilityNames.CoopProgress,
     ];
 
     private static readonly string[] s_vrchat =
@@ -106,6 +107,7 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         [CapabilityNames.CoopPose] = "mostrar os jogadores de outros computadores (co-op)",
         [CapabilityNames.CoopPuppet] = "criar os bonecos dos outros jogadores (co-op)",
         [CapabilityNames.CoopCombat] = "dividir combate e loot entre os jogadores (co-op)",
+        [CapabilityNames.CoopProgress] = "dividir portas, atalhos e chefes derrotados no save de cada um (co-op)",
         [CapabilityNames.VrStatus] = "saber se o jogador está em VR",
         [CapabilityNames.VrPose] = "saber onde estão a cabeça e as mãos do jogador (VR)",
         [CapabilityNames.VrInput] = "ler os botões dos controles (VR)",

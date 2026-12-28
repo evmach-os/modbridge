@@ -182,10 +182,13 @@ public sealed class RulesTests
             return CoopSupport.Of(new CapabilitySet([capability]));
         }
 
-        Assert.Equal(new CoopSupport(false, false, true), Of());
-        Assert.Equal(new CoopSupport(false, false, true), CoopSupport.Of(new CapabilitySet([])));
-        Assert.Equal(new CoopSupport(true, true, false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
-        Assert.Equal(new CoopSupport(false, false, true), Of(("loot_remove", "sim"), ("experience", 1.0), ("guest_quest_items", "não")));
+        CoopSupport combat = new(Bodies: false);
+        Assert.Equal(combat, Of());
+        Assert.Equal(new CoopSupport(Bodies: false, Combat: false), CoopSupport.Of(new CapabilitySet([])));
+        Assert.Equal(new CoopSupport(Bodies: false, Combat: false, Progress: true), CoopSupport.Of(new CapabilitySet([new Capability { Name = CapabilityNames.CoopProgress }])));
+        Assert.Equal(new CoopSupport(Combat: false), CoopSupport.Of(new CapabilitySet([new Capability { Name = CapabilityNames.CoopPose }, new Capability { Name = CapabilityNames.CoopPuppet }])));
+        Assert.Equal(new CoopSupport(true, true, false, Bodies: false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
+        Assert.Equal(combat, Of(("loot_remove", "sim"), ("experience", 1.0), ("guest_quest_items", "não")));
     }
 
     [Fact]

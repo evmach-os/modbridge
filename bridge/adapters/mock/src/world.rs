@@ -737,6 +737,8 @@ pub struct MockWorld {
     pub(crate) vr: crate::vr::VrPlayer,
     /// Protocolo 1.14: as regras de gestos dos projetos.
     pub(crate) vr_rules: crate::vr::VrRulesPlayer,
+    /// Protocolo 1.15: o progresso que o co-op divide (módulo `progress`).
+    pub(crate) progress: crate::progress::Progress,
     /// Protocolo 1.10: por companheira, a fala atual e o próximo pedaço esperado.
     pub(crate) voices: HashMap<String, (u64, u32)>,
 }
@@ -796,6 +798,7 @@ impl MockWorld {
             rpg: RpgState::new(),
             vr: crate::vr::VrPlayer::new(),
             vr_rules: crate::vr::VrRulesPlayer::new(),
+            progress: Default::default(),
         };
 
         let mut player = Entity::new(
