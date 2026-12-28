@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, Dlss, Latency, StereoMode, Walk};
+use crate::config::{ComfortConfig, Dlss, Hud, Latency, StereoMode, Walk};
 use crate::hotkeys::Command;
 use crate::pace::Choice;
 
@@ -185,14 +185,15 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 ),
                 row(
                     Act::Change(Command::Frames),
-                    "Reprojeção",
+                    "Quadros gerados",
                     &match facts.frames {
-                        Choice::Off => "desligada".to_string(),
-                        Choice::Auto => "automática".to_string(),
+                        Choice::Off => "desligados".to_string(),
+                        Choice::Auto => "Reprojeção automática".to_string(),
+                        Choice::Nvidia => "NVIDIA, 1 para cada 1".to_string(),
                         Choice::Game => "os do jogo".to_string(),
                         Choice::Fixed(r) => {
                             let (made, real) = r.counts();
-                            format!("{made} para cada {real} do jogo")
+                            format!("Reprojeção, {made} para cada {real}")
                         }
                     },
                 ),
@@ -243,10 +244,11 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
             row(
                 Act::Change(Command::Hud),
                 "Vida, mapa e munição",
-                if c.hud_on_wrist {
-                    "no pulso"
-                } else {
-                    "na tela"
+                match c.hud {
+                    Hud::Wrist => "na mão",
+                    Hud::Hologram => "na mão, holograma",
+                    Hud::Watch => "na mão, relógio",
+                    Hud::Screen => "na tela",
                 },
             ),
             row(
@@ -570,7 +572,7 @@ mod tests {
             turn_step: 0.0,
             weapon_hand: mb_vr::Eye::Right,
             walk: Walk::Head,
-            hud_on_wrist: true,
+            hud: Hud::Wrist,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -744,7 +746,7 @@ mod tests {
         assert_eq!(
             values(&t.facts)[1..5],
             [
-                "2 para cada 3 do jogo",
+                "Reprojeção, 2 para cada 3",
                 "do jogo",
                 "Qualidade",
                 "do ModBridge"

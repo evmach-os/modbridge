@@ -429,9 +429,9 @@ export async function openPlayPage(page) {
           options: [['quality', 'Qualidade'], ['performance', 'Desempenho']], value: cp.performance ? 'performance' : 'quality', label: 'Imagem',
           onChange: (value) => setPlay({ performance: value === 'performance' }),
         })),
-        setRow('Reprojeção', 'Cria imagens entre as do jogo, para o movimento ficar mais liso', select({
-          options: [['off', 'Desligada'], ['1:1', '1 para cada 1 do jogo'], ['2:3', '2 para cada 3 do jogo'], ['1:2', '1 para cada 2 do jogo'], ['1:3', '1 para cada 3 do jogo'], ['auto', 'Automática']],
-          value: cp.frames || 'off', label: 'Reprojeção', onChange: (value) => setPlay({ frames: value }),
+        setRow('Quadros gerados', 'Imagens a mais entre as do jogo. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. A da NVIDIA deixa menos rastro no que se mexe, atrasa um pouco mais e pede uma RTX 40 ou mais nova', select({
+          options: [['off', 'Desligados'], ['nvidia', 'NVIDIA, 1 para cada 1 do jogo'], ['1:1', 'Reprojeção, 1 para cada 1'], ['2:3', 'Reprojeção, 2 para cada 3'], ['1:2', 'Reprojeção, 1 para cada 2'], ['1:3', 'Reprojeção, 1 para cada 3'], ['auto', 'Reprojeção automática']],
+          value: cp.frames || 'off', label: 'Quadros gerados', onChange: (value) => setPlay({ frames: value }),
         })),
         setRow('DLSS', 'Quem amplia a imagem. O do ModBridge cuida de cada olho separado', select({
           options: [['mod', 'Do ModBridge'], ['game', 'Do jogo']], value: cp.ownDlss === false ? 'game' : 'mod', label: 'DLSS',
@@ -449,9 +449,9 @@ export async function openPlayPage(page) {
           options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: cp.walkByHand ? 'hand' : 'head', label: 'Andar para onde',
           onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
         })),
-        setRow('Vida, munição e mapa', 'No pulso: aparecem quando você olha para as costas da mão sem arma', select({
-          options: [['wrist', 'No pulso'], ['screen', 'Sempre à vista']], value: cp.hudOnScreen ? 'screen' : 'wrist', label: 'Vida, munição e mapa',
-          onChange: (value) => setPlay({ hudOnScreen: value === 'screen' }),
+        setRow('Vida, munição e mapa', 'Na mão sem arma, os itens aceitam o toque do dedo. Holograma: vire a palma para você. Relógio: vire as costas da mão', select({
+          options: [['hologram', 'Na mão, em holograma'], ['watch', 'Na mão, como relógio'], ['screen', 'Sempre à vista']], value: !cp.hud || cp.hud === 'wrist' ? 'hologram' : cp.hud, label: 'Vida, munição e mapa',
+          onChange: (value) => setPlay({ hud: value }),
         })),
         toggleRow('Continuar do último save', cp.menuOnMonitor ? 'Só com o menu no headset' : 'Cinco segundos para escolher outro', cp.continueLast && !cp.menuOnMonitor, (value) => setStart({ continueLast: value }), { disabled: working() || cp.menuOnMonitor }),
         setRow('No menu do jogo', 'O 3D entra só dentro da fase', select({

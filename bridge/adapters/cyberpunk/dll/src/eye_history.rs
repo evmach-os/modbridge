@@ -183,6 +183,27 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             all.iter().enumerate().map(line).collect::<Vec<_>>().join(" ")
         }
         ["partes"] => crate::pairing::summary(),
+        // Onde tocar cada item do HUD na mão.
+        // Quantas imagens do meio e do jogo o headset mostrou desde a última vez.
+        ["meio"] => format!("{:?}", mb_vr_d3d12::SHOWN.each_ref().map(|n| n.swap(0, std::sync::atomic::Ordering::Relaxed))),
+        ["itens"] => format!("{:?}", mb_vr_d3d12::wrist::ITEMS.lock()),
+        // Uma opção interna do jogo, pelo endereço do valor: `f` = número, `b` = sim ou não.
+        ["opcoes", part] => options(part),
+        ["opcao", rva, kind, value] => {
+            let at = u64::from_str_radix(rva, 16).map(|r| mb_cyberpunk_rtti::memory::module_base() + r);
+            let (Ok(at), Ok(value)) = (at, value.parse::<f32>()) else {
+                return "ERRO vr9 opcao RVA f|b VALOR".into();
+            };
+            let to = std::ptr::with_exposed_provenance_mut::<u8>(at as usize);
+            // SAFETY: só em teste; o endereço é o de uma opção do jogo, que é memória dele e aceita escrita.
+            unsafe {
+                match kind {
+                    "f" => to.cast::<f32>().write_volatile(value),
+                    _ => to.write_volatile(u8::from(value != 0.0)),
+                }
+            }
+            format!("{rva} = {value}")
+        }
         ["alcance", _] => match number(1) {
             Some(reach) => {
                 mb_vr_d3d12::pace::set_reach(reach);
@@ -210,4 +231,33 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
         }
         _ => "ERRO vr9 ritmo | alcance N | segura sim|nao | limite US | estado | olhos sim|nao | tremor INTEIRA OLHO | quadros sim|nao|menu".into(),
     }
+}
+
+/// As opções internas do jogo com `part` no nome ou no grupo: endereço, grupo/nome e os 8 bytes do valor.
+#[cfg(debug_assertions)]
+fn options(part: &str) -> String {
+    use mb_cyberpunk_rtti::memory::{Memory, ProcessMemory, module_base};
+    let (base, m) = (module_base(), &ProcessMemory);
+    let text = |at: u64| {
+        let near = (base..base + 0x600_0000).contains(&at);
+        let bytes = near.then(|| m.block(at, 48)).flatten()?;
+        let end = bytes.iter().position(|b| *b == 0).filter(|n| *n > 1)?;
+        let word = bytes[..end].iter().all(|b| b.is_ascii_graphic());
+        word.then(|| String::from_utf8_lossy(&bytes[..end]).into_owned())
+    };
+    let part = part.to_lowercase();
+    let mut out = Vec::new();
+    for rva in (0x4CD_0000..0x4D1_0000u64).step_by(8) {
+        let at = base + rva;
+        let names = [8, 16].map(|o| m.u64(at + o).and_then(text));
+        let [Some(name), Some(group)] = names else {
+            continue;
+        };
+        let full = format!("{group}/{name}");
+        if full.to_lowercase().contains(&part) {
+            let value = [0x28, 0x30, 0x38].map(|o| m.u64(at + o).unwrap_or_default());
+            out.push(format!("{rva:x} {full} {value:x?}"));
+        }
+    }
+    out.join("\n")
 }

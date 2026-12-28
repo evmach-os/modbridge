@@ -541,7 +541,7 @@ impl Control {
         self.config.frames = next;
         self.keep("frames", "ratio", next.name());
         (self.options.notice)(&in_words(next));
-        self.unproven = matches!(next, Choice::Fixed(_)).then_some(next);
+        self.unproven = next.is_fixed().then_some(next);
         self.sound(MB_OK);
     }
 
@@ -623,9 +623,8 @@ impl Control {
                 ("walk", format!("\"{}\"", c.walk.name()))
             }
             Command::Hud => {
-                c.hud_on_wrist = !c.hud_on_wrist;
-                let place = if c.hud_on_wrist { "wrist" } else { "screen" };
-                ("hud", format!("\"{place}\""))
+                c.hud = c.hud.next();
+                ("hud", format!("\"{}\"", c.hud.name()))
             }
             Command::Vignette => {
                 c.vignette = panel::next(&panel::VIGNETTES, c.vignette);
@@ -1078,6 +1077,7 @@ fn in_words(choice: Choice) -> String {
     let ratio = match choice {
         Choice::Off => return "Reprojeção: desligada".into(),
         Choice::Auto => return "Reprojeção: automática".into(),
+        Choice::Nvidia => return "Quadros gerados: NVIDIA, 1 para cada 1 do jogo".into(),
         Choice::Game => return "Reprojeção: os quadros do jogo".into(),
         Choice::Fixed(ratio) => ratio,
     };

@@ -42,16 +42,20 @@ pub mod control;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod gpu;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod halfway;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hooks;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hotkeys;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod keep;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod news;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod one_eye;
 pub mod pace;
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub mod painter;
+#[cfg(windows)]
+mod painter;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod panel;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -81,6 +85,9 @@ pub mod wrist;
 pub use config::Walk;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use control::{Options, Vr, start};
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(debug_assertions)]
+pub use halfway::SHOWN;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use hotkeys::Command;
 #[cfg(all(windows, target_arch = "x86_64"))]

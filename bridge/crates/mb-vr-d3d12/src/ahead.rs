@@ -10,7 +10,7 @@
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
-use mb_vr::math::{Pose, Vec3};
+use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr::{Eye, View};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
@@ -57,6 +57,7 @@ struct Constants {
     depth: [f32; 4],
     motion: [f32; 4],
     output: [f32; 4],
+    turn: [[f32; 4]; 3],
 }
 
 const CONSTANTS: usize = size_of::<Constants>() / 4;
@@ -93,19 +94,9 @@ impl Aside {
         let kind = D3D12_COMMAND_LIST_TYPE_COMPUTE;
         // SAFETY: device vivo; estruturas completas.
         unsafe {
-            let queue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
-                Type: kind,
-                Priority: D3D12_COMMAND_QUEUE_PRIORITY_HIGH.0,
-                ..Default::default()
-            })?;
+            let queue = gpu::compute_queue(device)?;
             let frames = (0..IN_FLIGHT)
-                .map(|_| {
-                    let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(kind)?;
-                    let list: ID3D12GraphicsCommandList =
-                        device.CreateCommandList(0, kind, &allocator, None)?;
-                    list.Close()?;
-                    Ok((allocator, list))
-                })
+                .map(|_| gpu::command_list_for(device, kind))
                 .collect::<Result<Vec<_>>>()?;
             Ok(Self {
                 read: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
@@ -143,13 +134,13 @@ pub struct Ahead {
 }
 
 /// Uma parte da imagem e a câmera dela.
-struct Piece {
-    part: Part,
-    view: View,
-    eye: Option<Eye>,
+pub(crate) struct Piece {
+    pub(crate) part: Part,
+    pub(crate) view: View,
+    pub(crate) eye: Option<Eye>,
 }
 
-fn pieces(shot: Shot) -> Vec<Piece> {
+pub(crate) fn pieces(shot: Shot) -> Vec<Piece> {
     let one = |part, view, eye| Piece { part, view, eye };
     match shot {
         Shot::Half { eye, view, .. } => vec![one(Part::Whole, view, Some(eye))],
@@ -163,7 +154,7 @@ fn pieces(shot: Shot) -> Vec<Piece> {
 }
 
 /// A mesma imagem, com os olhos em `now`.
-fn moved(mut shot: Shot, now: [Vec3; 2]) -> Shot {
+pub(crate) fn moved(mut shot: Shot, now: [Vec3; 2]) -> Shot {
     match &mut shot {
         Shot::Half { eye, view, .. } => view.pose.position = now[eye.index()],
         Shot::One { main, image, views } => {
@@ -183,24 +174,24 @@ fn moved(mut shot: Shot, now: [Vec3; 2]) -> Shot {
 
 /// Quanto continuar o que se mexe, e as câmeras de antes.
 fn pace(taken: &Taken, pieces: &[Piece], at: Instant) -> Option<(f32, Vec<Pose>)> {
-    let (shot, then) = taken.before?;
+    let (_, then) = taken.before?;
     let step = taken.at.checked_duration_since(then)?;
     if step.is_zero() || step > SLOWEST {
         return None;
     }
-    let old = self::pieces(shot);
-    let same = old.len() == pieces.len() && old.iter().zip(pieces).all(|(a, b)| a.eye == b.eye);
     let ahead = at.saturating_duration_since(taken.at).as_secs_f32() / step.as_secs_f32();
-    same.then(|| {
-        (
-            ahead.min(MOST_AHEAD),
-            old.iter().map(|p| p.view.pose).collect(),
-        )
-    })
+    Some((ahead.min(MOST_AHEAD), before(taken, pieces)?))
+}
+
+/// As câmeras da imagem anterior, uma por parte desta.
+fn before(taken: &Taken, pieces: &[Piece]) -> Option<Vec<Pose>> {
+    let old = self::pieces(taken.before?.0);
+    let same = old.len() == pieces.len() && old.iter().zip(pieces).all(|(a, b)| a.eye == b.eye);
+    same.then(|| old.iter().map(|p| p.view.pose).collect())
 }
 
 /// A parte `part` de uma área de textura.
-fn inside([left, top, width, height]: [u32; 4], [l, t, r, b]: [f32; 4]) -> [f32; 4] {
+pub(crate) fn inside([left, top, width, height]: [u32; 4], [l, t, r, b]: [f32; 4]) -> [f32; 4] {
     let (w, h) = (width as f32, height as f32);
     let x = (l * w).round();
     let y = (t * h).round();
@@ -212,10 +203,21 @@ fn inside([left, top, width, height]: [u32; 4], [l, t, r, b]: [f32; 4]) -> [f32;
     ]
 }
 
+/// O giro e o lugar, em linhas: `(x, y, z, 1)` de uns eixos para os outros.
+fn rows(turn: Quat, at: Vec3) -> [[f32; 4]; 3] {
+    let [a, b, c] = [Vec3::RIGHT, Vec3::UP, -Vec3::FORWARD].map(|v| turn.rotate(v));
+    [
+        [a.x, b.x, c.x, at.x],
+        [a.y, b.y, c.y, at.y],
+        [a.z, b.z, c.z, at.z],
+    ]
+}
+
 fn constants(
     depth: &TakenDepth,
     piece: &Piece,
     now: Vec3,
+    turned: Quat,
     past: Option<(f32, Pose)>,
 ) -> Option<Constants> {
     let pose = piece.view.pose;
@@ -234,18 +236,15 @@ fn constants(
         hands: depth.hands.map_or(world, |h| h.inverse_metres),
         limit: depth.hands.map_or(2.0, |h| h.beyond),
         depth: inside(depth.area, window),
+        turn: rows(turned.conjugate() * pose.rotation, Vec3::ZERO),
         ..Default::default()
     };
     if let Some(((ahead, old), motion)) = past.zip(depth.motion.as_ref()) {
         let turn = old.rotation.conjugate();
-        let axes =
-            [Vec3::RIGHT, Vec3::UP, -Vec3::FORWARD].map(|a| turn.rotate(pose.rotation.rotate(a)));
-        let at = turn.rotate(pose.position - old.position);
-        c.before = [
-            [axes[0].x, axes[1].x, axes[2].x, at.x],
-            [axes[0].y, axes[1].y, axes[2].y, at.y],
-            [axes[0].z, axes[1].z, axes[2].z, at.z],
-        ];
+        c.before = rows(
+            turn * pose.rotation,
+            turn.rotate(pose.position - old.position),
+        );
         c.ahead = ahead;
         c.moves = 1.0;
         c.scale = [motion.scale[0] / (r - l), motion.scale[1] / (b - t)];
@@ -552,27 +551,47 @@ impl Ahead {
     }
 }
 
-impl Maker for Ahead {
-    fn step(&mut self, taken: &Taken, now: [Vec3; 2], at: Instant) -> Result<Option<Taken>> {
-        let (Some(shot), Some(depth)) = (taken.shot, &taken.depth) else {
+impl Ahead {
+    /// A imagem vista de `to`, com o que se mexe `ahead` intervalos do jogo adiante; negativo = para trás.
+    pub(crate) fn seen_from(
+        &mut self,
+        taken: &Taken,
+        to: Shot,
+        ahead: f32,
+    ) -> Result<Option<Taken>> {
+        let Some(shot) = taken.shot else {
             return Ok(None);
         };
-        let pieces = pieces(shot);
-        let past = pace(taken, &pieces, at);
+        let past = before(taken, &pieces(shot)).map(|poses| (ahead, poses));
+        self.go(taken, to, past)
+    }
+
+    fn go(
+        &mut self,
+        taken: &Taken,
+        shot: Shot,
+        past: Option<(f32, Vec<Pose>)>,
+    ) -> Result<Option<Taken>> {
+        let (Some(from), Some(depth)) = (taken.shot, &taken.depth) else {
+            return Ok(None);
+        };
+        let (pieces, to) = (pieces(from), self::pieces(shot));
+        if pieces.len() != to.len() {
+            return Ok(None);
+        }
         let all: Option<Vec<_>> = pieces
             .iter()
             .enumerate()
             .map(|(i, piece)| {
-                let eye = piece.eye.map_or(0, Eye::index);
+                let to = to[i].view.pose;
                 let past = past.as_ref().map(|(ahead, poses)| (*ahead, poses[i]));
-                constants(depth, piece, now[eye], past).map(|c| (piece.part, c))
+                constants(depth, piece, to.position, to.rotation, past).map(|c| (piece.part, c))
             })
             .collect();
         let Some(all) = all else { return Ok(None) };
         let (color, inverse) = self.draw(taken, depth, &all)?;
         let image = taken.image;
-        let shot = moved(shot, now);
-        let after = self::pieces(shot)[0].view.pose;
+        let after = to[0].view.pose;
         Ok(Some(
             taken.with(
                 color,
@@ -593,6 +612,16 @@ impl Maker for Ahead {
                 },
             ),
         ))
+    }
+}
+
+impl Maker for Ahead {
+    fn step(&mut self, taken: &Taken, now: [Vec3; 2], at: Instant) -> Result<Option<Taken>> {
+        let Some(shot) = taken.shot else {
+            return Ok(None);
+        };
+        let past = pace(taken, &pieces(shot), at);
+        self.go(taken, moved(shot, now), past)
     }
 
     fn spent(&mut self) -> Option<f64> {
@@ -636,7 +665,7 @@ impl Drop for Ahead {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::capture::TakenMotion;
     use crate::color::Source;
@@ -644,7 +673,7 @@ mod tests {
     use crate::rebuild::tests::textura;
     use mb_vr::math::{Fov, Quat};
 
-    const COR: (u32, u32) = (640, 480);
+    pub(crate) const COR: (u32, u32) = (640, 480);
     const FUNDO: (u32, u32) = (428, 320);
     const PERTO: f32 = 0.02;
     /// Vetores de 16 bits com sinal: 1 = um quarto da imagem.
@@ -703,7 +732,7 @@ mod tests {
             .collect()
     }
 
-    fn foto(olho: Pose, t: f32) -> Vec<u8> {
+    pub(crate) fn foto(olho: Pose, t: f32) -> Vec<u8> {
         let [_, _, dx, dy] = aim::tangents(lente(), COR);
         cada(COR, |x, y| {
             let mut soma = [0.0; 3];
@@ -717,13 +746,19 @@ mod tests {
     }
 
     /// A cabeça vai e volta de lado, 8 cm a 1,5 Hz, balançando o olhar junto.
-    fn olho(t: f32) -> Pose {
+    pub(crate) fn olho(t: f32) -> Pose {
         let fase = (t * 1.5 * std::f32::consts::TAU).sin();
         let lado = Vec3::new(0.08 * fase, 0.1, 0.02 * fase);
         Pose::new(lado, Quat::from_yaw(0.25 * fase))
     }
 
-    fn captura(gpu: &mut Gpu, t: f32, antes: f32, inicio: Instant, vetores: bool) -> Taken {
+    pub(crate) fn captura(
+        gpu: &mut Gpu,
+        t: f32,
+        antes: f32,
+        inicio: Instant,
+        vetores: bool,
+    ) -> Taken {
         let (agora, velho) = (olho(t), olho(antes));
         let cor = textura(gpu, COR, DXGI_FORMAT_R8G8B8A8_UNORM, &foto(agora, t));
         let fundo = cada(FUNDO, |x, y| {
@@ -788,7 +823,7 @@ mod tests {
         taken
     }
 
-    fn ler(gpu: &mut Gpu, r: &ID3D12Resource) -> Vec<u8> {
+    pub(crate) fn ler(gpu: &mut Gpu, r: &ID3D12Resource) -> Vec<u8> {
         let (a, b) = (
             D3D12_RESOURCE_STATE_COPY_DEST,
             D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -804,7 +839,7 @@ mod tests {
     }
 
     /// Quanto por cento dos pontos erra mais que 24 de 255.
-    fn erra(a: &[u8], certa: &[u8]) -> f32 {
+    pub(crate) fn erra(a: &[u8], certa: &[u8]) -> f32 {
         let ruins = a
             .chunks(4)
             .zip(certa.chunks(4))
@@ -813,7 +848,7 @@ mod tests {
         400.0 * ruins as f32 / certa.len() as f32
     }
 
-    fn gravar(nome: &str, rgba: &[u8]) {
+    pub(crate) fn gravar(nome: &str, rgba: &[u8]) {
         if let Some(pasta) = std::env::var_os("MB_VR_PNG") {
             let pasta = std::path::PathBuf::from(pasta);
             std::fs::create_dir_all(&pasta).unwrap();

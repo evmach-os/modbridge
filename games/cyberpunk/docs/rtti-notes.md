@@ -498,7 +498,7 @@ lateral sozinho e com gatilho):
 | Lateral no corpo | coldre, granada, injetor | o mesmo, e recarga | o mesmo | como no ar | LB, RB |
 | Gatilho da mão da arma | nada | ataca | nada | acelera; fora do volante e com arma sacada, atira | RT |
 | Gatilho da outra mão | nada | mira ou bloqueia | bloqueia | freia | LT |
-| Lateral + gatilho nas duas mãos + botão de baixo de uma, 0,5 s | implante ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
+| Lateral + gatilho nas duas mãos: punhos juntos à frente do peito, 0,3 s, ou o botão de baixo da outra, 0,5 s | implante, ou lança-projéteis | o botão de baixo | recolhe | nada | os botões |
 
 - Guardar a arma: soltar o lateral que a sacou, ou parar com ela num coldre (J). A que veio da roda ou de um botão não é guardada ao
   soltar. Na troca de implante (`UpperBody` 2) os braços continuam com os controles (J).
@@ -726,7 +726,7 @@ Código: `bridge/adapters/cyberpunk-reach`. A mão escolhe o alvo; o aviso, o so
 - **Telefone:** `PhoneSystem.QueueRequest(PickupPhoneRequest)` com `CallInformation` e `shouldBeRejected` atende. O fato
   `phonecall_<quem>_with_player` diz o estado: 0 acabou, 1 tocando, 2 conversando, 3 recusada. Sem resposta, acaba em 5 s.
   Visto no jogo pela mão no ouvido: 1, depois 2, e o scanner não abre enquanto a mão fica ali (J).
-  Um toque no direcional para baixo não atendeu. Ligação de teste: `questTriggerCallRequest`.
+  Um toque no direcional para baixo não atendeu; segurar 0,5 s abre os contatos, e com alguém ligando recusa. Ligação de teste: `questTriggerCallRequest`.
 - **Quem escolhe é a mão:** com a porta a 45° e a 90° da frente do corpo, o quadro `UIInteractions.InteractionChoiceHub` só fica
   `active` com a mão nela. A 135° o jogo não oferece nada, com ou sem a mão.
 - **Máquinas de venda** têm tela de toque própria: o botão de usar não faz nada nelas. Tocar com o

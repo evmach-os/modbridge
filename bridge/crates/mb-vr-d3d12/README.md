@@ -30,7 +30,7 @@ Ficam como reserva. Com o jogo em foco:
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
 | **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
-| **F8 + G** | passa para a próxima escolha da reprojeção: desligada, 1:1, 2:3, 1:2, 1:3 e automática |
+| **F8 + G** | passa para a próxima escolha dos quadros gerados: desligados, reprojeção 1:1, 2:3, 1:2, 1:3 e automática, e NVIDIA |
 | **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
 | **F8 + P** | fica com a opção que está aparecendo |
 | **F8** (um toque) | recentraliza |
@@ -92,7 +92,8 @@ scale = 1.0
 resolution = "headset"
 
 [frames]
-# Reprojeção: quadros gerados para cada tantos do jogo: "off", "1:1", "2:3", "1:2", "1:3", "auto" ou, se o jogo
+# Quadros gerados para cada tantos do jogo. Reprojeção: "1:1", "2:3", "1:2", "1:3" ou "auto". "nvidia": a geração da
+# NVIDIA, 1 para cada 1, com uma RTX 40 ou mais nova. "off" desliga. Se o jogo
 # deixar escolher, "game" (os dele).
 # Num headset de 120 Hz o jogo faz 60, 72, 80 ou 90 por segundo; "auto" usa a maior taxa que ele aguenta.
 ratio = "off"
@@ -115,8 +116,8 @@ turn_step = 0
 weapon_hand = "right"
 # Para onde é "em frente" no analógico de andar: "head" (para onde você olha) ou "hand" (para onde aponta a mão do analógico).
 walk = "head"
-# Vida, minimapa, missão, munição e atalhos: "wrist" (no pulso da mão sem arma, como um relógio: vire as costas da mão para você e
-# olhe para ela) ou "screen" (sempre na tela).
+# Vida, minimapa, missão, munição e atalhos: "wrist" (na mão sem arma), "screen" (sempre na tela) ou, para escolher a
+# aparência na mão, "hologram" (vire a palma para você e olhe para ela) ou "watch" (relógio, nas costas da mão). "wrist" usa a que combina com o jogo.
 hud = "wrist"
 # "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
 posture = "standing"
@@ -157,11 +158,13 @@ white_nits = 200.0
 | `stereo.resolution` | `"headset"`: no modo `full`, o jogo desenha 2064 x 2208 por olho; `"monitor"`: metade do monitor para cada olho, mais leve. Vale ao abrir o jogo, no modo sem bordas |
 | `dlss.mode` | `game`, `dlaa`, `quality`, `balanced`, `performance` ou `ultra` |
 | `latency.mode` | `on`, `boost`, `off` ou `game` |
-| `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3` ou `auto` |
+| `frames.ratio` | `off`, `1:1`, `2:3`, `1:2`, `1:3`, `auto` ou `nvidia` |
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
 | `comfort.walk` | `head` ou `hand` |
-| `comfort.hud` | `wrist` ou `screen` |
+| `comfort.hud` | `wrist`, `hologram`, `watch` ou `screen` |
+| `hud.size` | 0,6 a 1,6: o tamanho do HUD na mão |
+| `hud.places` | muda o layout do HUD na mão. Uma linha por pedaço: `mapa = [x, y, largura]`, de 0 a 1 no quadro, ou `= false` para ele ficar na tela. Os nomes são do jogo |
 | `comfort.posture` | `standing` ou `seated` |
 | `comfort.body_height`, `comfort.body_width` | 0,5 a 1,5 |
 | `comfort.finger_ahead` | -0,1 a 0,1 |

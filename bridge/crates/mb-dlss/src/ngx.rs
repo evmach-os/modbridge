@@ -4,6 +4,7 @@ use std::ffi::{CStr, CString, c_void};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -33,6 +34,8 @@ const VERSION: u32 = 0x15;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Feature {
     Upscale = 1,
+    /// Frame Generation: o quadro entre dois.
+    Generate = 11,
     /// Ray Reconstruction: tira o ruído e amplia.
     Denoise = 13,
 }
@@ -144,6 +147,13 @@ impl Parameters {
     }
 }
 
+/// A biblioteca não aceita duas chamadas ao mesmo tempo, e o DLSS e a geração rodam em threads diferentes.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 pub struct Functions {
     init: Init,
     capabilities: Make,
@@ -165,7 +175,7 @@ fn check(what: &str, code: Code) -> Result<(), String> {
     let why = match code & 0xFFFFF {
         1 => "sem suporte nesta placa",
         2 => "erro do Direct3D ou do driver",
-        4 => "falta o arquivo nvngx_dlss.dll ou nvngx_dlssd.dll",
+        4 => "falta o arquivo da NVIDIA (nvngx_dlss.dll, nvngx_dlssd.dll ou nvngx_dlssg.dll)",
         5 => "parâmetro recusado",
         8 | 14 => "formato de textura recusado",
         9 => "a saída não aceita escrita",
@@ -264,6 +274,7 @@ impl Functions {
             level: 0,
             only_ours: false,
         };
+        let _alone = alone();
         // SAFETY: contrato desta função; textos e estrutura vivos durante a chamada.
         let code = unsafe {
             (self.init)(
@@ -302,6 +313,7 @@ impl Functions {
         p: &Parameters,
     ) -> Result<Handle, String> {
         let mut handle = null_mut();
+        let _alone = alone();
         // SAFETY: contrato desta função; saída válida.
         let code = unsafe { (self.create)(commands, feature as u32, p.0, &mut handle) };
         check("criar", code)?;
@@ -316,8 +328,9 @@ impl Functions {
         handle: &Handle,
         p: &Parameters,
     ) -> Result<(), String> {
+        let _alone = alone();
         // SAFETY: contrato desta função.
-        check("ampliar", unsafe {
+        check("desenhar", unsafe {
             (self.evaluate)(commands, handle.0, p.0, null())
         })
     }
@@ -325,6 +338,7 @@ impl Functions {
     /// # Safety
     /// Os dois vieram daqui e não são usados depois.
     pub unsafe fn release(&self, handle: &Handle, p: &Parameters) {
+        let _alone = alone();
         // SAFETY: contrato desta função.
         unsafe {
             (self.release)(handle.0);

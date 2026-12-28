@@ -206,13 +206,13 @@ internal static partial class CyberpunkVrConfig
         {
             var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
             return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
-                ReadKey(lines, "comfort", "hud") is "\"screen\"" or "'screen'",
+                OneOf(ReadKey(lines, "comfort", "hud"), CyberpunkVrPlay.HudChoices),
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
                 ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkVrPlay(false, false, false, CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0]);
+            return new CyberpunkVrPlay(false, false, CyberpunkVrPlay.HudChoices[0], CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0]);
         }
 
         // Um valor que a DLL não conhece vale o padrão, como nela.
@@ -221,7 +221,7 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, bool? hudOnScreen, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -234,9 +234,9 @@ internal static partial class CyberpunkVrConfig
             changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
         }
 
-        if (hudOnScreen is { } screen)
+        if (hud is not null)
         {
-            changes.Add(("comfort", "hud", screen ? "\"screen\"" : "\"wrist\""));
+            changes.Add(("comfort", "hud", Known(hud, CyberpunkVrPlay.HudChoices)));
         }
 
         if (frames is not null)
@@ -420,15 +420,18 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <summary>Como se joga em VR: <c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>.</summary>
 /// <param name="Performance">O jogo desenha um olho e o outro é reconstruído; senão, desenha os dois.</param>
 /// <param name="WalkByHand">Anda para onde a mão do analógico aponta; senão, para onde a pessoa olha.</param>
-/// <param name="HudOnScreen">O HUD fica sempre à vista; senão, no pulso, como um relógio.</param>
-/// <param name="Frames">Reprojeção: quadros gerados pelo ModBridge para cada tantos do jogo. Os do próprio jogo não chegam ao headset.</param>
+/// <param name="Hud">Onde fica o HUD: na mão sem arma, com a aparência do jogo (<c>wrist</c>), em holograma ou como relógio, ou sempre à vista.</param>
+/// <param name="Frames">Quadros gerados para cada tantos do jogo: a Reprojeção, do ModBridge, ou <c>nvidia</c>. Os do próprio jogo não chegam ao headset.</param>
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, bool HudOnScreen, string Frames, string Dlss, bool OwnDlss, string Latency)
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency)
 {
     /// <summary>O primeiro é o padrão.</summary>
-    public static IReadOnlyList<string> FrameChoices { get; } = ["off", "1:1", "2:3", "1:2", "1:3", "auto"];
+    public static IReadOnlyList<string> HudChoices { get; } = ["wrist", "hologram", "watch", "screen"];
+
+    /// <summary>O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> FrameChoices { get; } = ["off", "1:1", "2:3", "1:2", "1:3", "auto", "nvidia"];
 
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> DlssChoices { get; } = ["game", "dlaa", "quality", "balanced", "performance", "ultra"];

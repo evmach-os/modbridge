@@ -20,6 +20,7 @@
 pub mod eyes;
 pub mod keep;
 mod layers;
+pub mod middle;
 mod ngx;
 pub mod service;
 
@@ -317,12 +318,9 @@ impl<A: Api> Runtime<A> {
     /// `folders`: onde procurar `nvngx_dlss.dll`, em ordem. `data`: uma pasta em que se possa escrever. Leva um tempo: fora da thread
     /// do jogo.
     pub fn open(device: &A::Device, folders: &[&Path], data: &Path) -> Result<Self, String> {
-        let functions = Functions::load(A::NAME)?;
-        // SAFETY: device vivo, da mesma versão das funções.
-        unsafe { functions.init(device.as_raw(), folders, data) }?;
-        std::mem::forget(device.clone());
+        let ready = Self::start(device, folders, data)?;
         // SAFETY: a biblioteca acabou de ser iniciada.
-        let answer = unsafe { functions.capabilities() }?;
+        let answer = unsafe { ready.functions.capabilities() }?;
         // SAFETY: parâmetros vivos, e a saída é um inteiro.
         let available = unsafe { answer.int(c"SuperSampling.Available") };
         if available != Some(1) {
@@ -333,6 +331,15 @@ impl<A: Api> Runtime<A> {
                 _ => "esta placa não tem DLSS, ou falta o arquivo nvngx_dlss.dll".into(),
             });
         }
+        Ok(ready)
+    }
+
+    /// O mesmo, sem conferir se há DLSS: para quem só vai gerar quadros ([`middle`]).
+    pub fn start(device: &A::Device, folders: &[&Path], data: &Path) -> Result<Self, String> {
+        let functions = Functions::load(A::NAME)?;
+        // SAFETY: device vivo, da mesma versão das funções.
+        unsafe { functions.init(device.as_raw(), folders, data) }?;
+        std::mem::forget(device.clone());
         Ok(Self {
             functions,
             _api: PhantomData,

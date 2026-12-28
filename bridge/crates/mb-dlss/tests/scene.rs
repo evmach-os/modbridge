@@ -333,6 +333,133 @@ fn direct3d_12_beats_stretching() {
     }
 }
 
+/// Quanto o quadrado anda por quadro, e onde começa.
+const STEP: f32 = 48.0;
+const BOX: [f32; 4] = [200.0, 260.0, 200.0, 200.0];
+/// Os dois olhos, lado a lado.
+const EYE: [u32; 2] = [OUT[0] / 2, OUT[1]];
+
+/// O olho de um ponto, e onde ele cai no quadrado do quadro `t`. Num olho o quadrado vai para a direita, no outro volta.
+fn in_box(x: f32, y: f32, t: f32) -> Option<[f32; 2]> {
+    let eye = EYE[0] as f32;
+    let right = x >= eye;
+    let (x, way) = if right { (x - eye, -t) } else { (x, t) };
+    let at = [x - BOX[0] - STEP * way, y - BOX[1]];
+    ((0.0..BOX[2]).contains(&at[0]) && (0.0..BOX[3]).contains(&at[1])).then_some(at)
+}
+
+/// Um quadrado com desenho próprio andando na frente da cena parada.
+fn moving(t: f32) -> Vec<u8> {
+    pixels(OUT, |x, y| match in_box(x, y, t) {
+        Some([u, v]) => 0.35 + 0.5 * f32::from(((u / 25.0) as i32 + (v / 25.0) as i32) % 2 == 0),
+        None => scene(x / OUT[0] as f32, y / OUT[1] as f32),
+    })
+}
+
+fn bytes(at: impl Fn(f32, f32) -> [u8; 4]) -> Vec<u8> {
+    let points = (0..OUT[1]).flat_map(|y| (0..OUT[0]).map(move |x| (x as f32, y as f32)));
+    points.flat_map(|(x, y)| at(x, y)).collect()
+}
+
+#[test]
+#[ignore = "precisa de uma placa RTX 40 e de nvngx_dlssg.dll"]
+fn the_frame_between_shows_things_halfway_in_each_eye() {
+    use mb_dlss::middle::{IDENTITY, Lens, Next, Shape};
+    let mut gpu = Twelve::new();
+    let runtime = Runtime::<D3d12>::open(&gpu.device, &[&folder()], &std::env::temp_dir()).unwrap();
+    let shape = Shape {
+        size: EYE,
+        format: DXGI_FORMAT_R8G8B8A8_UNORM,
+        guides: EYE,
+        hdr: false,
+        depth_reversed: true,
+    };
+    let (near, fov, aspect) = (0.1f32, 1.0f32, EYE[0] as f32 / EYE[1] as f32);
+    let f = 1.0 / (fov / 2.0).tan();
+    let mut to = [[0.0; 4]; 4];
+    (to[0][0], to[1][1], to[2][3], to[3][2]) = (f / aspect, f, 1.0, near);
+    let mut back = [[0.0; 4]; 4];
+    (back[0][0], back[1][1], back[2][3], back[3][2]) = (aspect / f, 1.0 / f, 1.0 / near, 1.0);
+    let lens = Lens {
+        view_to_clip: to,
+        clip_to_view: back,
+        clip_to_before: IDENTITY,
+        before_to_clip: IDENTITY,
+        at: [0.0; 3],
+        up: [0.0, 1.0, 0.0],
+        right: [1.0, 0.0, 0.0],
+        ahead: [0.0, 0.0, 1.0],
+        near,
+        far: 10_000.0,
+        fov,
+        aspect,
+    };
+    let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    let outputs = [0, 1].map(|_| {
+        gpu.texture(
+            OUT,
+            DXGI_FORMAT_R8G8B8A8_UNORM,
+            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        )
+    });
+    let mut eyes = gpu
+        .run(|list| [0, 1].map(|_| runtime.generator(list, shape)))
+        .map(Result::unwrap);
+    let mut last: Vec<Vec<u8>> = Vec::new();
+    for i in 0..5 {
+        let t = i as f32;
+        let color = gpu.upload(OUT, shape.format, &moving(t), read);
+        let depth = bytes(|x, y| {
+            let near = in_box(x, y, t).is_some();
+            if near { 0.05f32 } else { 0.005 }.to_le_bytes()
+        });
+        let depth = gpu.upload(OUT, DXGI_FORMAT_R32_FLOAT, &depth, read);
+        // De onde veio: 48 pontos para trás, em meio número.
+        let moves = bytes(|x, y| match in_box(x, y, t) {
+            Some(_) if x < EYE[0] as f32 => [0x00, 0xD2, 0, 0],
+            Some(_) => [0x00, 0x52, 0, 0],
+            None => [0; 4],
+        });
+        let motion = gpu.upload(OUT, DXGI_FORMAT_R16G16_FLOAT, &moves, read);
+        gpu.run(|list| {
+            for (eye, made) in eyes.iter_mut().enumerate() {
+                let from = [EYE[0] * eye as u32, 0];
+                let next = Next {
+                    color: &color,
+                    color_from: from,
+                    depth: &depth,
+                    depth_from: from,
+                    motion: &motion,
+                    motion_from: from,
+                    motion_scale: [1.0; 2],
+                    output: &outputs[eye],
+                    output_from: from,
+                    lens: &lens,
+                    reset: i == 0,
+                };
+                // SAFETY: texturas deste device, no estado pedido; `run` espera a placa.
+                unsafe { made.draw(list, &next) }.unwrap();
+            }
+        });
+        last = outputs.iter().map(|o| gpu.read(o)).collect();
+    }
+    for (eye, last) in last.iter().enumerate() {
+        let [middle, before, after] = [3.5, 3.0, 4.0].map(|t| {
+            let whole = moving(t);
+            let row = (OUT[0] * 4) as usize;
+            let part = eye * row / 2..(eye + 1) * row / 2;
+            let sum: f64 = (last.chunks(row).zip(whole.chunks(row)))
+                .flat_map(|(a, b)| a[part.clone()].iter().zip(&b[part.clone()]))
+                .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+                .sum();
+            (sum * 2.0 / last.len() as f64).sqrt()
+        });
+        println!("olho {eye}: longe do meio {middle:.1}, do antes {before:.1}, do novo {after:.1}");
+        assert!(middle < before / 3.0 && middle < after / 3.0);
+    }
+}
+
 struct Twelve {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,

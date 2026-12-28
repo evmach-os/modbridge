@@ -49,6 +49,8 @@ pub struct Class {
     /// Componente que mostra uma tela no mundo.
     pub screen: bool,
     pub device: bool,
+    /// O painel de um andar, que chama o elevador.
+    pub floor: bool,
     /// Controlador da tela de um aparelho.
     pub panel: bool,
     pub computer: bool,
@@ -85,6 +87,7 @@ impl Class {
             product: is("ImageActionButtonLogicController"),
             screen: is("WorldWidgetComponent"),
             device: is("Device"),
+            floor: is("ElevatorFloorTerminal"),
             panel: is("DeviceInkGameControllerBase"),
             computer: is("ComputerInkGameController"),
             vending: is("VendingMachineInkGameController"),

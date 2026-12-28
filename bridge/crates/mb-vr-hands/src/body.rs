@@ -158,6 +158,12 @@ pub fn at_floor(local: Vec3, fit: &Fit) -> bool {
     local.y < -0.72 * fit.height && local.z > 0.25 && local.x.abs() < 0.4 * fit.width
 }
 
+/// À frente do peito, longe do corpo o bastante para não ser um bolso dele, e abaixo de quem se protege num soco.
+pub fn at_front(local: Vec3, fit: &Fit) -> bool {
+    let y = (-0.6 * fit.height)..(-0.15 * fit.height);
+    local.z > 0.18 && y.contains(&local.y) && local.x.abs() < 0.25 * fit.width
+}
+
 /// A mão está no pescoço, onde se aplica o injetor?
 pub fn at_neck(local: Vec3) -> bool {
     let ([x, y, z], radius) = NECK;

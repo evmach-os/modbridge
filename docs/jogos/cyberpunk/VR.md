@@ -29,7 +29,7 @@ O jogo abre sem a janela da CD Projekt RED. Se você usa mods do próprio jogo (
 | **F8 + V** | liga ou desliga o VR |
 | **F8 + T** | liga ou desliga só uma tela grande à sua frente |
 | **F8 + D** | troca o 3D: qualidade ou desempenho |
-| **F8 + G** | troca a reprojeção: desligada, 1:1, 2:3, 1:2, 1:3 ou automática |
+| **F8 + G** | troca os quadros gerados: desligados, reprojeção 1:1, 2:3, 1:2, 1:3 ou automática, e NVIDIA |
 | **F8** | centraliza |
 
 Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
@@ -52,9 +52,15 @@ qual, e **F8 + P** fica com a que você viu melhor.
 **Baixa latência:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Imagem: a do
 ModBridge (padrão), ela com Boost, desligada ou a do jogo (o Reflex da NVIDIA). A baixa latência forçada no painel da NVIDIA vale por cima da escolha.
 
-**Reprojeção:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Imagem. Quem faz os quadros é o ModBridge, com a posição
-atual da cabeça, nos dois modos. A do menu do jogo fica desligada em VR: as imagens dela não chegam ao headset e deixam o jogo mais lento. Vale na hora. **F8 + G** também troca. Se o jogo não
-alcançar o ritmo da proporção, use 1 para cada 1 ou a automática.
+**Quadros gerados:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Imagem:
+
+- **Reprojeção:** é do ModBridge. Leva a última imagem para a posição atual da cabeça. Serve a qualquer placa e não segura nenhuma imagem.
+- **NVIDIA:** é a geração oficial (DLSS Frame Generation), chamada pelo ModBridge para cada olho. Mostra o instante entre duas imagens
+  prontas: o que se mexe fica mais limpo, e o jogo responde cerca de um quadro do headset mais tarde. Pede uma RTX 40 ou mais nova; sem ela, vale a
+  Reprojeção.
+
+A do menu do jogo fica desligada em VR: as imagens dela não chegam ao headset e deixam o jogo mais lento. Vale na hora. **F8 + G** também troca. Se o jogo não
+alcançar o ritmo da proporção, use a reprojeção 1 para cada 1 ou a automática.
 
 **DLSS:** nos mesmos lugares. Pode ser o do ModBridge (o padrão, que cuida de cada olho separado) ou o do jogo; a imagem e a velocidade
 são equivalentes. Vale na hora e só em VR; o menu do jogo continua com o que você deixou, e é isso que volta ao sair do
@@ -80,8 +86,8 @@ VR. "Escala de resolução" precisa estar em DLSS no jogo. Um ajuste do DLSS no 
 | Usar telas, máquinas e elevadores | toque com o indicador esticado: lateral fechado e dedo fora do gatilho |
 | Responder diálogos | aponte para a resposta e confirme com o **gatilho** |
 | Dirigir | lateral no volante ou guidão; gatilhos aceleram e freiam |
-| Implante de braço | mãos vazias: feche as **duas** mãos (lateral e gatilho) e segure o botão de baixo da mão da arma por 0,5 s |
-| Lança-projéteis | o mesmo, com o botão de baixo da outra mão |
+| Implante de braço | mãos vazias: feche as **duas** mãos (lateral e gatilho) e junte os punhos à frente do peito. Repita para recolher |
+| Lança-projéteis | feche as duas mãos e segure o botão de baixo da mão sem arma por 0,5 s |
 
 De mãos vazias, os dedos seguem o controle: gatilho fecha o indicador, lateral fecha os outros três, e o polegar em cima de um
 botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
@@ -93,8 +99,36 @@ onde a mão sem arma aponta.
 
 ## Vida, munição e mapa
 
-Ficam no pulso da mão sem arma, como um relógio: vire as costas da mão para você e olhe para ela. Em **Jogar**, na linha
-**Vida, munição e mapa**, dá para deixá-los sempre à vista.
+Ficam num holograma que sai do pulso da mão sem arma: vire a palma da mão para você e olhe para ela. Em **Jogar**, na linha
+**Vida, munição e mapa**, dá para trocar por um relógio, que aparece com as costas da mão, ou deixá-los sempre à vista.
+
+Com o indicador da outra mão, toque num item do holograma:
+
+| Item | Faz |
+| --- | --- |
+| Mapa | abre o mapa |
+| Arma | troca de arma |
+| Telefone | abre os contatos; com alguém ligando, atende |
+| Veículo, rádio | o mesmo que o botão de cada um |
+| Cura | usa |
+
+A granada não responde ao toque, para não ser lançada sem querer.
+
+Quando alguém liga, chega uma mensagem ou aparece um serviço novo, a mão do holograma vibra duas vezes e o aviso fica nela enquanto durar. Toque nele
+para atender ou recusar, ler ou rastrear o serviço. Com o HUD sempre à vista, os avisos ficam na tela.
+
+Para mudar o layout, no `vr.toml`: canto e largura de cada pedaço, de 0 a 1 no quadro. `false` deixa o pedaço na tela.
+
+```toml
+[hud]
+size = 1.1
+
+[hud.places]
+map = [0.0, 0.2, 0.6]
+life = false
+```
+
+Os pedaços são `life`, `map`, `weapon`, `items`, `mission`, `call` (chamada) e `job` (serviço novo e mensagem).
 
 ## Conforto
 
@@ -122,7 +156,7 @@ Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por 
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
 | Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar** no painel (ou um toque em **F8**) |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
-| Pouco fps | Ligue a reprojeção, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
+| Pouco fps | Ligue os quadros gerados, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |
 | O jogo atualizou | O VR não liga numa versão desconhecida. Espere uma versão nova do ModBridge |
 

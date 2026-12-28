@@ -21,7 +21,7 @@ use crate::body::Fit;
 use crate::pad::{Mapper, Pulls, Requests};
 
 /// O que uma regra pode mandar o jogo fazer. O que não cabe agora (recarregar sem arma de fogo) não faz nada.
-pub const ACTIONS: [&str; 10] = [
+pub const ACTIONS: [&str; 16] = [
     "weapon.draw",
     "weapon.holster",
     "weapon.reload",
@@ -32,6 +32,12 @@ pub const ACTIONS: [&str; 10] = [
     "melee.quick",
     "arms.toggle",
     "launcher.toggle",
+    "weapon.next",
+    "phone.open",
+    "vehicle.call",
+    "radio.toggle",
+    "map.open",
+    "notice.open",
 ];
 
 /// Os gestos padrão e o que fazem: primeiro os de [`mb_vr_hands::Gesture::ALL`], na ordem de lá. Os três últimos duram

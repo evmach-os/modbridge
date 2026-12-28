@@ -7,6 +7,7 @@ use mb_vr::Eye;
 use toml::{Table, Value};
 
 use crate::pace::Choice;
+use crate::wrist::{Look, Place};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VrConfig {
@@ -19,6 +20,9 @@ pub struct VrConfig {
     pub image: ImageConfig,
     pub stereo: StereoConfig,
     pub comfort: ComfortConfig,
+    /// O tamanho do HUD na mão, e onde a pessoa quer cada pedaço dele: ver [`crate::wrist::Place`].
+    pub hud_scale: f32,
+    pub hud_places: Vec<(String, Place)>,
     /// Quantos quadros gerar para cada tantos do jogo.
     pub frames: Choice,
     /// O modo do DLSS. `None` = o do menu do jogo.
@@ -40,6 +44,8 @@ impl Default for VrConfig {
             image: ImageConfig::default(),
             stereo: StereoConfig::default(),
             comfort: ComfortConfig::default(),
+            hud_scale: 1.0,
+            hud_places: Vec::new(),
             frames: Choice::default(),
             dlss: None,
             own_dlss: true,
@@ -173,6 +179,45 @@ impl Walk {
     }
 }
 
+/// O HUD do jogo: na mão sem arma, ou na tela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Hud {
+    /// Na mão, com a aparência que o jogo escolheu.
+    #[default]
+    Wrist,
+    Hologram,
+    Watch,
+    Screen,
+}
+
+impl Hud {
+    pub const ALL: [Self; 4] = [Self::Wrist, Self::Hologram, Self::Watch, Self::Screen];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Wrist => "wrist",
+            Self::Hologram => "hologram",
+            Self::Watch => "watch",
+            Self::Screen => "screen",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|h| *h == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+
+    /// `None` = na tela.
+    pub fn look(self, of_the_game: Look) -> Option<Look> {
+        match self {
+            Self::Wrist => Some(of_the_game),
+            Self::Hologram => Some(Look::Hologram),
+            Self::Watch => Some(Look::Watch),
+            Self::Screen => None,
+        }
+    }
+}
+
 /// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComfortConfig {
@@ -180,8 +225,8 @@ pub struct ComfortConfig {
     pub turn_step: f32,
     pub weapon_hand: Eye,
     pub walk: Walk,
-    /// Vida, minimapa, munição e atalhos no pulso, como um relógio, em vez de na tela.
-    pub hud_on_wrist: bool,
+    /// Onde ficam vida, minimapa, munição e atalhos.
+    pub hud: Hud,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
     pub body_height: f32,
@@ -200,7 +245,7 @@ impl Default for ComfortConfig {
             turn_step: 0.0,
             weapon_hand: Eye::Right,
             walk: Walk::Head,
-            hud_on_wrist: true,
+            hud: Hud::Wrist,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -472,6 +517,34 @@ impl Reader<'_> {
         }
         n.clamp(min, max)
     }
+
+    /// `[hud.places]`: um pedaço do HUD por linha, `nome = [x, y, largura]` ou `nome = false`.
+    fn places(&mut self) -> Vec<(String, Place)> {
+        let number = |v: &Value| Some(v.as_float().or(v.as_integer().map(|i| i as f64))? as f32);
+        let read = |v: &Value| -> Option<Place> {
+            if v.as_bool() == Some(false) {
+                return Some(None);
+            }
+            let all: Vec<f32> = v.as_array()?.iter().filter_map(number).collect();
+            let [x, y, width] = all[..] else { return None };
+            let fits = x >= 0.0 && (0.0..1.0).contains(&y) && width > 0.05 && x + width <= 1.0;
+            fits.then_some(Some([x, y, width]))
+        };
+        let table = self.table;
+        let all = (table.get("hud"))
+            .and_then(|h| h.get("places"))
+            .and_then(Value::as_table);
+        let mut places = Vec::new();
+        for (name, value) in all.into_iter().flatten() {
+            match read(value) {
+                Some(place) => places.push((name.clone(), place)),
+                None => self.warnings.push(format!(
+                    "hud.places.{name} não vale; use [x, y, largura], de 0 a 1, ou false"
+                )),
+            }
+        }
+        places
+    }
 }
 
 fn show(value: &Value) -> String {
@@ -623,6 +696,8 @@ impl VrConfig {
                     Latency::ALL.into_iter().find(|m| m.name() == name)
                 })
                 .unwrap_or_default(),
+            hud_scale: r.number(("hud", "size"), 1.0, 0.6, 1.6),
+            hud_places: r.places(),
             comfort: ComfortConfig {
                 turn_step: r.number(("comfort", "turn_step"), comfort.turn_step, 0.0, 90.0),
                 weapon_hand: r
@@ -636,13 +711,12 @@ impl VrConfig {
                             .find(|w| w.name() == name)
                     })
                     .unwrap_or(comfort.walk),
-                hud_on_wrist: r
-                    .get(("comfort", "hud"), |v| match v.as_str()? {
-                        "wrist" => Some(true),
-                        "screen" => Some(false),
-                        _ => None,
+                hud: r
+                    .get(("comfort", "hud"), |v| {
+                        let name = v.as_str()?;
+                        Hud::ALL.into_iter().find(|h| h.name() == name)
                     })
-                    .unwrap_or(comfort.hud_on_wrist),
+                    .unwrap_or(comfort.hud),
                 seated: r
                     .get(("comfort", "posture"), |v| match v.as_str()? {
                         "standing" => Some(false),
@@ -825,7 +899,7 @@ mod tests {
             turn_step: 45.0,
             weapon_hand: Eye::Left,
             walk: Walk::Hand,
-            hud_on_wrist: false,
+            hud: Hud::Screen,
             seated: true,
             body_height: 0.9,
             body_width: 1.2,
@@ -843,6 +917,27 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ler(ruim), (limite, 5));
+    }
+
+    #[test]
+    fn the_hud_goes_where_the_person_wants() {
+        let read = |t: &str| {
+            let (c, warnings) = VrConfig::parse(t).unwrap();
+            (c.comfort.hud, c.hud_scale, c.hud_places, warnings.len())
+        };
+        assert_eq!(read(""), (Hud::Wrist, 1.0, vec![], 0));
+        for hud in Hud::ALL {
+            let text = format!("[comfort]\nhud = \"{}\"\n", hud.name());
+            assert_eq!(read(&text).0, hud);
+        }
+        let text = "[hud]\nsize = 1.2\n[hud.places]\nlife = false\nmap = [0, 0.5, 0.4]\nweapon = [0.8, 0, 0.5]\n";
+        let places = vec![
+            ("life".to_string(), None),
+            ("map".to_string(), Some([0.0, 0.5, 0.4])),
+        ];
+        assert_eq!(read(text), (Hud::Wrist, 1.2, places, 1));
+        assert_eq!(Hud::Wrist.look(Look::Hologram), Some(Look::Hologram));
+        assert_eq!(Hud::Screen.look(Look::Watch), None);
     }
 
     /// O exemplo do README é o que o usuário copia: tem de ser válido e igual aos padrões.
