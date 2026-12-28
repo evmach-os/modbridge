@@ -97,6 +97,18 @@ public sealed record GameNote(string Id, string Title, string Text, bool Warning
 /// <param name="InstalledPath">Arquivo instalado (nulo ao remover ou em caso de erro).</param>
 public sealed record InstallResult(bool Success, string Message, string? InstalledPath);
 
+/// <summary>Os saves de um jogo no disco.</summary>
+/// <param name="Directory">A pasta.</param>
+/// <param name="Files">O padrão dos arquivos (<c>*.sl2</c>), também nas subpastas.</param>
+public sealed record GameSaves(string Directory, string Files);
+
+/// <summary>Instalador que sabe onde o jogo grava: é de onde sai a cópia antes de o progresso dos amigos entrar (CONTRACTS §26.8).</summary>
+public interface IGameSaves
+{
+    /// <summary>Onde estão; nulo = não achou.</summary>
+    GameSaves? FindSaves();
+}
+
 /// <summary>Instalação assistida do mod/shim do ModBridge num jogo.</summary>
 public interface IGameModInstaller
 {

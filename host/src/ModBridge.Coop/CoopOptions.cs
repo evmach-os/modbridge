@@ -117,6 +117,12 @@ public sealed record CoopSelf
     /// <summary>Pegar a sua cópia do loot inteira ao abrir. Desligado: escolha na tela Jogar com amigos.</summary>
     public bool TakeAll { get; init; } = true;
 
+    /// <summary>Dividir portas, atalhos e alavancas: contar as suas e receber as dos amigos (§26.8).</summary>
+    public bool ShareWorld { get; init; } = true;
+
+    /// <summary>Dividir chefes derrotados e lugares de descanso.</summary>
+    public bool ShareMilestones { get; init; } = true;
+
     /// <summary>
     /// Identifica este computador para o host lembrar o que você já pegou. Aleatório, sem nada seu, e só o host o recebe.
     /// </summary>

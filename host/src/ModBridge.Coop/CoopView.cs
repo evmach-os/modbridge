@@ -1,3 +1,4 @@
+using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
 
 namespace ModBridge.Coop;
@@ -38,6 +39,27 @@ public sealed record CoopAskView(uint Peer, string Name, string Detail);
 /// <summary>Uma linha da conversa ou um aviso.</summary>
 public sealed record CoopLineView(string Who, string Text, DateTimeOffset At);
 
+/// <summary>Uma linha do progresso dividido.</summary>
+/// <param name="Key">A chave do jogo.</param>
+/// <param name="Name">O nome para mostrar.</param>
+/// <param name="Kind"><c>world</c> ou <c>milestone</c>.</param>
+/// <param name="By">Quem fez.</param>
+/// <param name="Mine">Foi você.</param>
+/// <param name="State">O estado.</param>
+/// <param name="Max">O último estado.</param>
+/// <param name="Result">O que houve no seu save.</param>
+/// <param name="At">Quando.</param>
+public sealed record CoopProgressItem(string Key, string Name, string Kind, string By, bool Mine, uint State, uint Max, ProgressResult Result, DateTimeOffset At);
+
+/// <summary>O progresso dividido desta sala (§26.8).</summary>
+/// <param name="World">Você divide o mundo.</param>
+/// <param name="Milestones">Você divide os marcos.</param>
+/// <param name="Items">O que já foi dividido, do mais novo ao mais antigo.</param>
+/// <param name="Copy">A cópia do seu save feita antes da primeira gravação; nulo = nada foi gravado ainda.</param>
+/// <param name="Problem">Por que está parado; nulo = não está.</param>
+/// <param name="Ready">O jogo já disse como está o seu mundo; antes disso, nada é dividido.</param>
+public sealed record CoopProgressView(bool World, bool Milestones, IReadOnlyList<CoopProgressItem> Items, string? Copy, string? Problem, bool Ready);
+
 /// <summary>A sala, para a tela.</summary>
 /// <param name="IsHost">Este computador é o host.</param>
 /// <param name="Invite">O convite (só no host).</param>
@@ -52,6 +74,8 @@ public sealed record CoopLineView(string Who, string Text, DateTimeOffset At);
 /// <param name="VisitRefused">Por que não dá para ir até o host agora; nulo = dá.</param>
 /// <param name="Problem">O que o jogo recusou por último.</param>
 /// <param name="MaxPlayers">Quantos cabem, contando o host.</param>
+/// <param name="Progress">O progresso dividido; nulo = o jogo não divide.</param>
 public sealed record CoopView(
     bool IsHost, string Invite, uint Port, IReadOnlyList<CoopPlayerView> Players, CoopOptions Options, IReadOnlyList<CoopAskView> JoinAsks,
-    IReadOnlyList<CoopAskView> VisitAsks, IReadOnlyList<OfferNote> Offers, IReadOnlyList<CoopLineView> Lines, bool InRegion, string? VisitRefused, string? Problem, uint MaxPlayers);
+    IReadOnlyList<CoopAskView> VisitAsks, IReadOnlyList<OfferNote> Offers, IReadOnlyList<CoopLineView> Lines, bool InRegion, string? VisitRefused, string? Problem, uint MaxPlayers,
+    CoopProgressView? Progress = null);

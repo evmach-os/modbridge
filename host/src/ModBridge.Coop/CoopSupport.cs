@@ -9,7 +9,11 @@ namespace ModBridge.Coop;
 /// <param name="SingleLoot"><c>loot_remove</c>: sabe tirar do corpo ou baú o que outro pegou. Sem isto não há "quem pegar primeiro" nem sorteio.</param>
 /// <param name="Experience"><c>experience</c>: deixa a experiência com a sala.</param>
 /// <param name="GuestQuestItems"><c>guest_quest_items</c>: o convidado recebe os itens de missão do próprio save. Falso = a história é só a do host.</param>
-public sealed record CoopSupport(bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true)
+/// <param name="Bodies">Mostra o corpo dos amigos (<c>coop.pose</c> e <c>coop.puppet</c>).</param>
+/// <param name="Combat">Divide combate e loot (<c>coop.combat</c>).</param>
+/// <param name="Progress">Divide portas, atalhos e chefes no save de cada um (<c>coop.progress</c>).</param>
+public sealed record CoopSupport(
+    bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false)
 {
     /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
     public static CoopSupport Of(CapabilitySet capabilities)
@@ -17,7 +21,9 @@ public sealed record CoopSupport(bool SingleLoot = false, bool Experience = fals
         ArgumentNullException.ThrowIfNull(capabilities);
         bool Flag(string name, bool missing) =>
             capabilities.GetParam(CapabilityNames.CoopCombat, name) is { KindCase: Value.KindOneofCase.BoolValue } v ? v.BoolValue : missing;
-        return new CoopSupport(Flag("loot_remove", false), Flag("experience", false), Flag("guest_quest_items", true));
+        return new CoopSupport(Flag("loot_remove", false), Flag("experience", false), Flag("guest_quest_items", true),
+            capabilities.Has(CapabilityNames.CoopPose) && capabilities.Has(CapabilityNames.CoopPuppet), capabilities.Has(CapabilityNames.CoopCombat),
+            capabilities.Has(CapabilityNames.CoopProgress));
     }
 
     /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>

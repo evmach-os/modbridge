@@ -61,9 +61,14 @@ public sealed partial class CoopPlay
 
     private async Task HostCycleAsync(CancellationToken ct)
     {
-        await TryAsync("inimigos", () => EnemiesAsync(ct)).ConfigureAwait(false);
-        await RewardAsync(ct).ConfigureAwait(false);
-        if (Due("quedas", 0.25))
+        var support = _game.About.Support;
+        if (support is { Bodies: true, Combat: true })
+        {
+            await TryAsync("inimigos", () => EnemiesAsync(ct)).ConfigureAwait(false);
+            await RewardAsync(ct).ConfigureAwait(false);
+        }
+
+        if (support.Combat && Due("quedas", 0.25))
         {
             await TryAsync("quedas", () => DownsAsync(ct)).ConfigureAwait(false);
         }
@@ -265,6 +270,7 @@ public sealed partial class CoopPlay
         }
 
         await GrantAgainAsync(peer, ct).ConfigureAwait(false);
+        await SyncProgressAsync(peer, ct).ConfigureAwait(false);
     }
 
     private async Task HostForgetAsync(uint peer, CancellationToken ct)

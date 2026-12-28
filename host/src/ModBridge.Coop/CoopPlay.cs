@@ -68,8 +68,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
     /// <param name="options">As regras (só valem no host).</param>
     /// <param name="ledgerPath">Onde o host guarda o livro do loot deste save (nulo = só na memória).</param>
     /// <param name="clock">O relógio.</param>
-    public CoopPlay(ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null)
+    /// <param name="saves">Quem copia o save antes de o progresso dos amigos entrar nele (nulo = ele nunca entra).</param>
+    public CoopPlay(
+        ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null, ICoopSaves? saves = null)
     {
+        (_saves, _shareWorld, _shareMilestones) = (saves, me.ShareWorld, me.ShareMilestones);
         (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, game.About.Support.Fit(options), ledgerPath, clock ?? TimeProvider.System);
         IsHost = room.Role == CoopRole.Host;
         Self = room.SelfPeer;
@@ -577,6 +580,8 @@ public sealed partial class CoopPlay : IAsyncDisposable
         {
             await ToHostAsync(equip, ct).ConfigureAwait(false);
         }
+
+        await SendProgressAsync(CoopKeys.Host, _progress.Mine(), ct).ConfigureAwait(false); // o que fez enquanto estava sem sala
     }
 
     // ------------------------------------------------------------ o ciclo
@@ -596,6 +601,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private async Task BeginAsync(CancellationToken ct)
     {
         await DoAsync(new CoopRequest { Reset = new CoopReset() }, ct).ConfigureAwait(false); // resto de uma partida que caiu
+        if (!_game.About.Support.Bodies)
+        {
+            return; // divide só o progresso
+        }
+
         await DoAsync(new CoopRequest { Stream = new CoopStream { Enabled = true, PeriodMs = PoseMs, UnpausedMenus = true } }, ct).ConfigureAwait(false);
         await DoAsync(new CoopRequest { Share = new CoopShare { Key = CoopKeys.Player(Self), Every = 1 } }, ct).ConfigureAwait(false);
     }
@@ -613,12 +623,18 @@ public sealed partial class CoopPlay : IAsyncDisposable
             await TryAsync("posição", () => WhereAmIAsync(ct)).ConfigureAwait(false);
         }
 
-        if (Due("companheira", 2))
+        var support = _game.About.Support;
+        if (support.Progress && Due("progresso", 1))
+        {
+            await ProgressCycleAsync(ct).ConfigureAwait(false);
+        }
+
+        if (support.Bodies && Due("companheira", 2))
         {
             await TryAsync("companheira", () => ProfileAsync(ct)).ConfigureAwait(false);
         }
 
-        if (Due("bonecos", 0.5))
+        if (support.Bodies && Due("bonecos", 0.5))
         {
             await PuppetsAsync(ct).ConfigureAwait(false);
         }
@@ -627,12 +643,12 @@ public sealed partial class CoopPlay : IAsyncDisposable
         {
             await HostCycleAsync(ct).ConfigureAwait(false);
         }
-        else if (Due("inimigos", 0.5))
+        else if (support.Bodies && Due("inimigos", 0.5))
         {
             await LinkEnemiesAsync(ct).ConfigureAwait(false);
         }
 
-        if (Due("loot", 2))
+        if (support.Combat && Due("loot", 2))
         {
             await TryAsync("baús", () => LockLootAsync(ct)).ConfigureAwait(false);
         }
@@ -704,7 +720,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         _near = near;
-        if (!IsHost)
+        if (!IsHost && _game.About.Support.Combat)
         {
             await SayAsync(near ? "Na região do host: combate e loot divididos." : "Fora da região do host: aqui você joga sozinho.", ct).ConfigureAwait(false);
             if (!near)
@@ -907,6 +923,6 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }).ToList();
         return new CoopView(
             IsHost, _room.Invite, _room.Port, players, _options, [.. _joinAsks.Values], [.. _visitAsks.Values], [.. _offers.Values], [.. _lines], _near,
-            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem, _room.MaxPlayers);
+            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem, _room.MaxPlayers, ProgressView());
     }
 }

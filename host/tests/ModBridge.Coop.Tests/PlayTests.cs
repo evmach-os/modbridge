@@ -9,7 +9,7 @@ using Xunit;
 namespace ModBridge.Coop.Tests;
 
 /// <summary>Uma partida inteira com jogos e sala de mentira: host (1), Bia (2) e Caio (3).</summary>
-public sealed class PlayTests
+public sealed partial class PlayTests
 {
     [Fact]
     public async Task First_TheOthersLoseTheItem_AndTheQuestItemStaysWithTheHost()
@@ -200,20 +200,54 @@ public sealed class PlayTests
 
         public Game this[uint peer] => Games[(int)peer - 1];
 
+        public CoopOptions Options { get; private init; } = new();
+
+        /// <summary>O convidado cai: o host o esquece, e o ModBridge dele fecha.</summary>
+        public async Task DropAsync(uint peer)
+        {
+            var room = Room(1);
+            room.Peers.Remove(room.Peers.Single(p => p.Id == peer));
+            _inbox[0].Writer.TryWrite(new CoopUpdate { Room = room });
+            await Plays[(int)peer - 1].DisposeAsync();
+            await Until(() => Plays[0].View.Players.All(p => p.Id != peer), "o host soube que saiu");
+        }
+
+        /// <summary>E volta, com o ModBridge aberto de novo.</summary>
+        public void Return(uint peer)
+        {
+            var at = (int)peer - 1;
+            _inbox[at] = Channel.CreateUnbounded<CoopUpdate>();
+            _inbox[0].Writer.TryWrite(new CoopUpdate { Room = Room(1) });
+            _inbox[at].Writer.TryWrite(new CoopUpdate { Room = Room(peer) });
+            Plays[at] = Play(peer);
+            Plays[at].Start();
+        }
+
+        private CoopPlay Play(uint peer) => new(
+            this[peer], new Link(this, peer), Room(peer), new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" }, Options, saves: this[peer]);
+
         public static async Task<Party> OpenAsync(CoopOptions options, CoopSupport? support = null)
         {
-            var party = new Party();
+            var party = new Party { Options = options };
             for (uint peer = 1; peer <= 3; peer++)
             {
                 party.Games.Add(new Game { About = new("jogo", "2.5", "1.2.3", support ?? new(true, true)) });
                 party._inbox.Add(Channel.CreateUnbounded<CoopUpdate>());
-                var me = new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" };
-                party.Plays.Add(new CoopPlay(party[peer], new Link(party, peer), Room(peer), me, options));
+                party.Plays.Add(party.Play(peer));
                 party._inbox[^1].Writer.TryWrite(new CoopUpdate { Room = Room(peer) });
             }
 
             party.Plays.ForEach(p => p.Start());
             await party.Until(() => party.Plays.All(p => p.View.InRegion || p.IsHost), "todos na região do host");
+            return party;
+        }
+
+        /// <summary>Um jogo que só divide o progresso, já lido nos três.</summary>
+        public static async Task<Party> OpenProgressAsync(Action<Party>? set = null)
+        {
+            var party = await OpenAsync(new(), s_onlyProgress);
+            set?.Invoke(party);
+            await party.Until(() => party.Plays.All(p => p.View.Progress!.Ready), "o progresso lido");
             return party;
         }
 
@@ -310,7 +344,7 @@ public sealed class PlayTests
         }
     }
 
-    private sealed class Game : ICoopGame
+    private sealed partial class Game : ICoopGame
     {
         public required CoopAbout About { get; init; }
 
@@ -372,6 +406,7 @@ public sealed class PlayTests
                 reply.Data["items"] = new Value { ListValue = list };
             }
 
+            Progress(request, reply);
             return Task.FromResult(reply);
         }
 
@@ -386,7 +421,7 @@ public sealed class PlayTests
 
         public Task<IReadOnlyList<WorldObject>> LootablesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<WorldObject>>([.. Objects]);
 
-        public Task<WorldState> WorldAsync(CancellationToken ct) => Task.FromResult(new WorldState { World = "mapa", DayLengthMs = 86_400_000 });
+        public Task<WorldState> WorldAsync(CancellationToken ct) => Task.FromResult(new WorldState { World = "mapa", SaveId = SaveId, DayLengthMs = 86_400_000 });
 
         public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) => Task.CompletedTask;
 

@@ -138,6 +138,12 @@ public static class CapabilityNames
     /// <summary>Protocolo 1.11 (§26): vida decidida pelo host da sala, dano local suspenso e loot sem o menu do jogo.</summary>
     public const string CoopCombat = "coop.combat";
 
+    /// <summary>
+    /// Protocolo 1.15 (§26.8): portas, atalhos e chefes no save de cada um (<see cref="CoopGameApi.WatchProgressAsync"/>) e o evento
+    /// <c>coop.progress</c>.
+    /// </summary>
+    public const string CoopProgress = "coop.progress";
+
     /// <summary>Protocolo 1.13 (§27): estado do VR (<see cref="VrApi.GetStatusAsync"/>).</summary>
     public const string VrStatus = "vr.status";
 
@@ -207,7 +213,7 @@ public static class CapabilityNames
         NpcQuery, NpcGoals, NpcMoveTo, NpcFollow, NpcAttack, NpcLookAt, NpcAnimation, NpcSay,
         CompanionSpawn, CompanionControl, CompanionInventory, CompanionDig, CompanionCraft,
         CompanionInteract, CompanionAbilities, CompanionAppearance, CompanionVoice,
-        CoopPose, CoopPuppet, CoopCombat,
+        CoopPose, CoopPuppet, CoopCombat, CoopProgress,
         VrStatus, VrPose, VrInput, VrHaptics, VrGesture, VrRules,
         PerceptionVision, PerceptionHearing,
         EventsEntity, EventsPerception, EventsCompanion, EventsDialogue, EventsQuest, EventsLocation,
@@ -476,6 +482,12 @@ public static class EventTypes
     /// <summary>O jogador abriu ou fechou uma porta que não carrega outra área. source = a porta; data: <c>open</c>.</summary>
     public const string CoopDoor = "coop.door";
 
+    /// <summary>
+    /// Protocolo 1.15 (§26.8), só com a sala aberta: o jogador mudou algo que o co-op divide. source = o jogador; data: <c>key</c>,
+    /// <c>kind</c> (<c>world</c> ou <c>milestone</c>), <c>name</c> e <c>state</c>. O que veio de um amigo não gera este evento.
+    /// </summary>
+    public const string CoopProgress = "coop.progress";
+
     /// <summary>O jogador local ia morrer e ficou caído. source = o jogador.</summary>
     public const string CoopDowned = "coop.downed";
 
@@ -539,9 +551,10 @@ public static class ProtocolInfo
     /// quebrar um bloco e andar por pontos —, com as macros que decidiam no jogo aposentadas; 9 = companheira humana e
     /// RPGs — esperar, interagir, usar habilidade, aparência, ativar, regra de controle e eventos de diálogo, missão e
     /// lugar; 10 = voz da companheira tocada pelo jogo; 11 = co-op entre computadores, boca e emoção na voz;
-    /// 12 = estado em memória compartilhada; 13 = realidade virtual; 14 = regras de gestos do VR por projeto).
+    /// 12 = estado em memória compartilhada; 13 = realidade virtual; 14 = regras de gestos do VR por projeto;
+    /// 15 = progresso dividido no co-op).
     /// </summary>
-    public const uint Minor = 14;
+    public const uint Minor = 15;
 }
 
 /// <summary>Marcadores genéricos de <c>EntityState.tags</c>.</summary>
