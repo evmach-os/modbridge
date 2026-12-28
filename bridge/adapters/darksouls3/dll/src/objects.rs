@@ -53,6 +53,11 @@ static CREATOR_TABLE: AtomicU64 = AtomicU64::new(0);
 static REMOVER: AtomicU64 = AtomicU64::new(0);
 static TABLES: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
 
+/// Onde o jogo guarda o endereço do objeto, já antes de criá-lo.
+pub fn place(which: usize) -> u64 {
+    module_base() + CLASSES[which].1
+}
+
 /// O endereço do objeto agora, ou `None` se o jogo não o tem.
 pub fn get(which: usize) -> Option<u64> {
     let holder = HOLDERS.get(which)?.load(Acquire);

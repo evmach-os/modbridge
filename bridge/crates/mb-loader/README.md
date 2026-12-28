@@ -20,6 +20,7 @@ jogo.exe ──carrega──▶ hid.dll (nossa proxy, mb-proxy) ──repassa─
 | `reloc` | Copia o começo de uma função para outro endereço (decodificador `iced-x86`, MIT) | pronto |
 | `pe` | Exports, imports e versão de um executável ou DLL | pronto |
 | `proxy` | Dados da proxy ([mb-proxy](../mb-proxy/README.md)) e aviso de proxies de outros mods | pronto |
+| `saves` | Com o mod, os saves ficam numa pasta nossa e a original só é lida: primeira cópia e desvio dos arquivos (`ntdll`) | pronto, provado no Dark Souls III |
 | `filelog` | `modbridge.log` ao lado do jogo | pronto |
 
 ## Ganchos

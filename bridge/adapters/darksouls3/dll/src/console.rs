@@ -399,6 +399,7 @@ fn run(line: &str) -> String {
             mb_loader::offline::refused(),
             [0, 1, 2, 3, 4, 5].map(objects::get)
         ),
+        ["saves"] => format!("{} caminhos trocados", mb_loader::saves::moved()),
         ["quem"] => session::beings()
             .iter()
             .map(|b| {

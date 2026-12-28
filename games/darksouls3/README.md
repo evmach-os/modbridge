@@ -11,6 +11,7 @@ Só uma DLL nossa, em Rust, sem outros mods. Conhece a versão 1.15.2 (Steam). O
 2. A proxy carrega a `modbridge_darksouls3.dll`.
 3. A primeira coisa que ela faz é **fechar a internet para o jogo** (`mb-loader::offline`). Sem essa garantia, ou numa versão
    desconhecida, ela se desliga sem tocar em nada.
+4. Logo depois, ela **separa os saves** (`mb-loader::saves`). Se não conseguir, também se desliga.
 
 Compilar as duas (de `bridge`):
 
@@ -21,6 +22,18 @@ cargo build --release -p mb-proxy -p mb-darksouls3-dll
 
 O `tools/publish.ps1` faz isso e põe as duas em `mods/darksouls3/Game/` do pacote.
 
+## Saves separados
+
+Com o mod, o jogo usa `%LOCALAPPDATA%\ModBridge\saves\darksouls3`, com o mesmo conteúdo de `%APPDATA%\DarkSoulsIII`. A pasta normal só
+é lida: um save que o mod alterou não vai parar no online.
+
+- **Primeira vez**: sem nenhum `.sl2` na pasta nova, copia tudo da normal e confere. Uma cópia que parou no meio é refeita. Depois, as
+  duas seguem separadas: o que se joga em uma não aparece na outra.
+- **Como**: o caminho é trocado nas funções de arquivo do `ntdll`, por onde passa tudo o que o jogo abre, grava, lista, move ou apaga.
+- **Quando desliga o mod**: não deu para copiar ou desviar, o save já estava aberto, ou o jogo já o tinha lido. O motivo fica em
+  `modbridge.log`, e o jogo segue sem o mod, com o save normal e sem internet até fechar.
+- **Medido na 1.15.2**: o desvio liga uns 2 segundos antes de o jogo tocar na pasta e uns 18 antes de ler o save.
+
 ## O que é do jogo e o que é comum
 
 | Parte | Onde |
@@ -29,7 +42,7 @@ O `tools/publish.ps1` faz isso e põe as duas em `mods/darksouls3/Game/` do paco
 | DLSS, quadros gerados e baixa latência em DirectX 11, janela sem bordas, avisos na tela | `mb-d3d11`, `mb-dlss`, `mb-latency` |
 | Co-op: corpos dos amigos, vida dos inimigos e progresso, sem nada do jogo (testável fora dele) | `adapters/darksouls3/coop` |
 | Ligação com o bridge, eventos a partir de duas leituras | `mb-shim` |
-| Proxy, leitura do executável e bloqueio da internet | `mb-proxy`, `mb-loader` |
+| Proxy, leitura do executável, bloqueio da internet e saves separados | `mb-proxy`, `mb-loader` |
 
 ## Capacidades
 

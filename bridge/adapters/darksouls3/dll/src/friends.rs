@@ -337,8 +337,7 @@ impl Engine for Friends {
     }
 
     fn saves(&self) -> Option<String> {
-        let dir = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("DarkSoulsIII");
-        dir.is_dir().then(|| dir.display().to_string())
+        crate::saves::folder().map(|dir| dir.display().to_string())
     }
 
     fn say(&mut self, text: &str) {
