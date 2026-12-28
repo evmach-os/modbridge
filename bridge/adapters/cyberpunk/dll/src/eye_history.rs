@@ -155,6 +155,12 @@ pub fn console(line: &str, log: &mb_loader::filelog::FileLog) -> String {
             std::thread::sleep(std::time::Duration::from_millis(1500));
             format!("{} | {}", mb_dlss::service::summary(), per_eye::summary())
         }
+        // `vr9 espera propria|driver`
+        ["espera", which] => {
+            mb_reflex::service::prefer_own(which == "propria");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            mb_reflex::service::summary()
+        }
         // `vr9 resposta on|boost|off|game`
         ["resposta", which] => {
             let all = mb_vr_d3d12::config::Reflex::ALL;

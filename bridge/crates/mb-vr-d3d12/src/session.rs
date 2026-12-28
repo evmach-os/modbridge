@@ -110,6 +110,9 @@ impl Shared {
     }
 
     pub fn set_stereo(&self, mode: StereoMode) {
+        // Com um olho feito aqui, a espera do driver conta o nosso trabalho como se fosse do jogo: a placa ficava 22% parada, e o
+        // jogo caía de 56 para 42 quadros por segundo.
+        mb_reflex::service::prefer_own(mode == StereoMode::Depth);
         *self.stereo.lock().unwrap_or_else(PoisonError::into_inner) = mode;
     }
 

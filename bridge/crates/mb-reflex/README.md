@@ -8,6 +8,9 @@ a placa precisar dele: o jogo lê os comandos mais tarde, e eles aparecem mais c
 | NVIDIA | o driver, pela `nvapi64.dll` do Windows (`driver`) |
 | outras, ou driver sem Reflex | a conta daqui (`queue`), com o tempo de verdade de cada quadro na placa (`own`) |
 
+Com muito trabalho além do jogo na placa, como um segundo olho, a do driver segura demais: `service::prefer_own(true)` põe a daqui
+no lugar. O `mb-vr-d3d12` já faz isso no modo desempenho. Nela, o Boost vale como ligado.
+
 ## Num jogo novo
 
 1. `service::gpu(...)` com o device do jogo; no Direct3D 12, também a fila que apresenta. `None` ao perdê-lo.

@@ -345,9 +345,7 @@ fn compare(name: &str, game: &mut dyn Game) {
             service::gpu(None);
             service::gpu(Some(game.gpu()));
             service::choose(Some((Mode::On, at)));
-            if own {
-                service::without_driver();
-            }
+            service::prefer_own(own);
             let seen = play(game, copies, 150, at);
             println!("{name} {round} {what}: {seen:?} | {}", service::summary());
             if !own {

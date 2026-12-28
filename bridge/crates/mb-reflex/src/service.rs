@@ -40,6 +40,8 @@ struct Ready {
 struct State {
     choice: Option<(Mode, Place)>,
     gpu: Option<Gpu>,
+    /// A espera própria mesmo com o Reflex do driver.
+    own: bool,
     ready: Option<Arc<Ready>>,
     /// Por que não há nenhum para esta placa.
     failed: Option<String>,
@@ -53,6 +55,7 @@ unsafe impl Send for State {}
 static STATE: Mutex<State> = Mutex::new(State {
     choice: None,
     gpu: None,
+    own: false,
     ready: None,
     failed: None,
     not_driver: None,
@@ -137,6 +140,19 @@ pub fn gpu(gpu: Option<Gpu>) {
     }
 }
 
+/// A espera própria no lugar da do driver. Ele conta tudo o que o processo põe na placa, em qualquer fila: com outro trabalho
+/// além do jogo, segura demais, e ela fica parada. A nossa só olha os quadros do jogo.
+pub fn prefer_own(yes: bool) {
+    let mut s = state();
+    if s.own != yes {
+        s.own = yes;
+        if let Some(ready) = s.ready.take() {
+            ready.leave();
+        }
+        (s.failed, s.not_driver) = (None, None);
+    }
+}
+
 fn current(place: Option<Place>) -> Option<(Arc<Ready>, Mode)> {
     let mut s = state();
     let (mode, at) = s.choice?;
@@ -144,7 +160,7 @@ fn current(place: Option<Place>) -> Option<(Arc<Ready>, Mode)> {
         return None;
     }
     if s.ready.is_none() {
-        let (ready, why) = Ready::open(s.gpu.as_ref()?, true);
+        let (ready, why) = Ready::open(s.gpu.as_ref()?, !s.own);
         s.not_driver = why;
         match ready {
             Ok(r) => s.ready = Some(Arc::new(r)),
@@ -233,17 +249,4 @@ pub fn summary() -> String {
         "Reflex do mod: {mode:?}, {kind}; {n} esperas de {:.2} ms em média",
         us as f64 / 1e3 / n.max(1) as f64
     )
-}
-
-/// Só para testes: a espera própria mesmo numa placa com Reflex.
-#[doc(hidden)]
-pub fn without_driver() {
-    let mut s = state();
-    let Some(gpu) = s.gpu.clone() else { return };
-    let (ready, why) = Ready::open(&gpu, false);
-    s.not_driver = why;
-    match ready {
-        Ok(r) => s.ready = Some(Arc::new(r)),
-        Err(e) => s.failed = Some(e),
-    }
 }
