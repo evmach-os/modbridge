@@ -11,7 +11,11 @@ Só uma DLL nossa, em Rust, sem outros mods. Conhece a versão 1.15.2 (Steam). O
 2. A proxy carrega a `modbridge_darksouls3.dll`.
 3. A primeira coisa que ela faz é **fechar a internet para o jogo** (`mb-loader::offline`). Sem essa garantia, ou numa versão
    desconhecida, ela se desliga sem tocar em nada.
-4. Logo depois, ela **separa os saves** (`mb-loader::saves`). Se não conseguir, também se desliga.
+4. Depois, ela lê em `Game\modbridge-dados.txt` onde fica a **pasta de dados** do ModBridge (`mb-loader::home`). Quem escreve esse arquivo
+   é o ModBridge, ao instalar e ao abrir o jogo. Sem ele, ou se a pasta não existir, ela se desliga: não há pasta reserva.
+5. Por fim, ela **separa os saves** (`mb-loader::saves`). Se não conseguir, também se desliga.
+
+Na pasta de dados: `saves\darksouls3` tem os saves, e `darksouls3` tem a configuração, o log e os arquivos da NVIDIA.
 
 Compilar as duas (de `bridge`):
 
@@ -24,8 +28,7 @@ O `tools/publish.ps1` faz isso e põe as duas em `mods/darksouls3/Game/` do paco
 
 ## Saves separados
 
-Com o mod, o jogo usa `%LOCALAPPDATA%\ModBridge\saves\darksouls3`, com o mesmo conteúdo de `%APPDATA%\DarkSoulsIII`. A pasta normal só
-é lida: um save que o mod alterou não vai parar no online.
+Com o mod, o jogo usa `<pasta de dados>\saves\darksouls3`, com o mesmo conteúdo de `%APPDATA%\DarkSoulsIII`. A pasta normal só é lida: um save que o mod alterou não vai parar no online.
 
 - **Primeira vez**: sem nenhum `.sl2` na pasta nova, copia tudo da normal e confere. Uma cópia que parou no meio é refeita. Depois, as
   duas seguem separadas: o que se joga em uma não aparece na outra.
