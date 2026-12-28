@@ -81,6 +81,7 @@ tools/.cache/
 /games/skyrim/plugin/build/
 /games/skyrim/dist/
 /games/cyberpunk/dist/
+/games/darksouls3/dist/
 /games/skyrim/dist-avatar-*/
 
 # --- Propostas: áudios de teste de voz (só nesta máquina) --------------------

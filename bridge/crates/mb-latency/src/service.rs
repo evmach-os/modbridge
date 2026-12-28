@@ -109,13 +109,18 @@ impl Ready {
                 }
                 drop(applied);
                 let _ = driver.sleep();
-                if mode != Mode::Off && self.tried.load(Relaxed) < ENOUGH {
-                    let last = self.tried.fetch_add(1, Relaxed) + 1 == ENOUGH;
-                    return !last || driver.is_on().unwrap_or(true);
-                }
+                return mode == Mode::Off || self.keeps_word(|| driver.is_on().unwrap_or(true));
             }
         }
         true
+    }
+
+    /// Pergunta uma vez só, depois de [`ENOUGH`] quadros: logo no começo ele ainda pode estar ligando.
+    fn keeps_word(&self, is_on: impl FnOnce() -> bool) -> bool {
+        if self.tried.load(Relaxed) >= ENOUGH {
+            return true;
+        }
+        self.tried.fetch_add(1, Relaxed) + 1 < ENOUGH || is_on()
     }
 
     /// Deixa o driver desligado, como num jogo sem Reflex. A espera própria volta a contar do zero.
@@ -282,4 +287,61 @@ pub fn summary() -> String {
         "baixa latência do mod: {mode:?}, {kind}; {n} esperas de {:.2} ms em média",
         us as f64 / 1e3 / n.max(1) as f64
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::*;
+
+    use super::*;
+
+    /// A placa simulada pelo Windows: não é da NVIDIA.
+    fn simulated() -> Gpu {
+        let mut device = None;
+        // SAFETY: saída viva durante a chamada.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_WARP,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        Gpu::D3d11(device.unwrap())
+    }
+
+    #[test]
+    fn the_driver_is_asked_once_after_enough_frames() {
+        let ready = Ready::open(&simulated(), false).0.unwrap();
+        for _ in 1..ENOUGH {
+            assert!(ready.keeps_word(|| panic!("cedo demais")));
+        }
+        assert!(!ready.keeps_word(|| false));
+        assert!(ready.keeps_word(|| panic!("já perguntou")));
+    }
+
+    #[test]
+    fn a_driver_that_does_not_keep_its_word_gives_place_to_our_wait() {
+        choose(Some((Mode::On, Place::Game)));
+        gpu(Some(simulated()));
+        let (first, _) = current(None).unwrap();
+        use_own_instead(&first);
+        let (second, _) = current(None).unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(matches!(second.kind, Kind::Own(_)));
+        assert!(state().not_driver.is_some());
+        // Um aviso atrasado, do que já saiu, não troca de novo.
+        use_own_instead(&first);
+        assert!(Arc::ptr_eq(&second, &current(None).unwrap().0));
+        choose(None);
+        gpu(None);
+    }
 }
