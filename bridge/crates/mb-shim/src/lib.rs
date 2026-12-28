@@ -8,6 +8,7 @@
 //!   `CapabilitiesUpdate` e reconexão 0,5 s → 5 s (CONTRACTS §6), no molde do `GameLinkConnection` do Minecraft.
 //! - Mensagens entram e saem em JSON no mapeamento canônico do proto3 ([`json`]).
 //! - Configuração: o JSON do `mb_shim_create`, o `modbridge.toml` e `MODBRIDGE_GAMELINK` ([`config`]).
+//! - O que mudou, o que aconteceu e as respostas de leitura, iguais em todo jogo ([`reading`]).
 //! - Log em arquivo com rotação de 5 MB e no depurador ([`log`]).
 
 use std::ffi::{CStr, CString, c_char, c_int};
@@ -19,6 +20,7 @@ pub mod config;
 pub mod json;
 pub mod link;
 pub mod log;
+pub mod reading;
 pub mod state_shm;
 pub mod vr;
 pub mod vr_rules;

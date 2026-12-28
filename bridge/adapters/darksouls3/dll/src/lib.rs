@@ -8,6 +8,10 @@
 #[cfg(debug_assertions)]
 mod console;
 mod objects;
+mod pad;
+mod session;
+mod texts;
+mod world;
 
 use std::path::{Path, PathBuf};
 
@@ -57,9 +61,12 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     log.line(format!("Dark Souls III {version}: versão conhecida"));
     let dir = data_dir().ok_or("sem a pasta LOCALAPPDATA")?;
     objects::watch(log.clone())?;
+    if let Err(e) = pad::start() {
+        log.line(format!("sem os comandos de andar e atacar: {e}"));
+    }
+    session::start(&dir, version)?;
     #[cfg(debug_assertions)]
     console::start(log, &dir);
-    let _ = dir;
     Ok(())
 }
 

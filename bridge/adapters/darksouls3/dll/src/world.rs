@@ -1,0 +1,498 @@
+//! Quem está no mundo, lido da memória do jogo. As posições dos campos são da versão 1.15.2.
+
+use std::collections::HashMap;
+
+use mb_loader::memory::{Memory, f32_at, i32_at, is_object_address, u32_at, u64_at};
+use mb_shim::link::string_value;
+use mb_shim::v1::{
+    EntityRef, EntityState, InventoryItem, InventoryState, Rotation, Value, Vec3, WorldState,
+    value::Kind,
+};
+
+use crate::texts;
+
+pub const GAME_ID: &str = "darksouls3";
+
+/// Entidades além disto não são publicadas.
+const RADIUS_M: f32 = 100.0;
+const LIMIT: usize = 200;
+/// Mais do que isto numa lista é memória estragada.
+const MANY: u32 = 1000;
+
+// O mundo (`WorldChrManImp`).
+const WORLD_BLOCKS: u64 = 0x20;
+const WORLD_PLAYER: u64 = 0x80;
+/// A área onde a pessoa está, e o código do mapa nela.
+const WORLD_HERE: u64 = 0xC8;
+const BLOCK_INFO: u64 = 0x08;
+const INFO_MAP: u64 = 0x08;
+const BLOCK_SIZE: u64 = 0x138;
+/// Dentro de cada área, a quantidade de lugares e a lista deles.
+const BLOCK_ROOM: u64 = 0x80;
+const SEAT_SIZE: usize = 0x38;
+// Um personagem (`ChrIns`).
+const CHR_HANDLE: u64 = 0x08;
+const CHR_MODULES: u64 = 0x1F90;
+const PLAYER_PROGRESS: u64 = 0x1FA0;
+const MODULE_DATA: u64 = 0x18;
+const MODULE_PHYSICS: u64 = 0x68;
+// Os números dele (`SprjChrDataModule`).
+const DATA_MODEL: usize = 0x130;
+const DATA_HEALTH: usize = 0xD8;
+const DATA_FOCUS: usize = 0xE4;
+const DATA_STAMINA: usize = 0xF0;
+const DATA_SIZE: usize = 0x144;
+// O corpo (`SprjChrPhysicsModule`).
+const BODY_YAW: usize = 0x74;
+const BODY_POSITION: usize = 0x80;
+const BODY_SIZE: usize = 0x90;
+// O progresso da pessoa (`PlayerGameData`).
+const PROGRESS_LEVEL: usize = 0x70;
+const PROGRESS_SOULS: usize = 0x74;
+const PROGRESS_NAME: usize = 0x88;
+const PROGRESS_SIZE: usize = 0x100;
+/// Quantos lugares cada parte do inventário tem e onde ela está: itens comuns e itens-chave.
+const BAGS: [(u64, u64); 2] = [(0x3E4, 0x3E8), (0x3F4, 0x3F8)];
+const BAG_ITEM: usize = 16;
+/// O código de cada peça equipada: armas da mão esquerda e da direita, alternadas, e a armadura.
+const WORN: u64 = 0x32C;
+const WORN_ARMOR: u64 = 0x35C;
+const ATTRIBUTES: [(&str, usize); 9] = [
+    ("vigor", 0x44),
+    ("attunement", 0x48),
+    ("endurance", 0x4C),
+    ("vitality", 0x6C),
+    ("strength", 0x50),
+    ("dexterity", 0x54),
+    ("intelligence", 0x58),
+    ("faith", 0x5C),
+    ("luck", 0x60),
+];
+/// Tempo de jogo em milissegundos, no `GameDataMan`.
+const GAME_TIME: u64 = 0xA4;
+
+/// Um personagem lido, com os endereços do que se pode mudar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Being {
+    pub handle: u32,
+    pub model: String,
+    pub player: bool,
+    pub position: [f32; 3],
+    /// Radianos; 0 olha para -Z.
+    pub yaw: f32,
+    pub health: [i32; 2],
+    pub focus: [i32; 2],
+    pub stamina: [i32; 2],
+    data: u64,
+    body: u64,
+    progress: Option<Progress>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Progress {
+    at: u64,
+    name: String,
+    level: i32,
+    souls: i32,
+    attributes: [i32; ATTRIBUTES.len()],
+}
+
+/// Texto de duas em duas letras, até o zero.
+fn text(block: &[u8]) -> String {
+    let letters: Vec<u16> = block
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
+        .take_while(|c| *c != 0)
+        .collect();
+    String::from_utf16_lossy(&letters)
+}
+
+fn pair(block: &[u8], at: usize) -> Option<[i32; 2]> {
+    Some([i32_at(block, at)?, i32_at(block, at + 4)?])
+}
+
+fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
+    let handle = m.u32(chr + CHR_HANDLE)?;
+    let modules = m.ptr(chr + CHR_MODULES)?;
+    let (data, body) = (
+        m.ptr(modules + MODULE_DATA)?,
+        m.ptr(modules + MODULE_PHYSICS)?,
+    );
+    let (d, b) = (m.block(data, DATA_SIZE)?, m.block(body, BODY_SIZE)?);
+    let at = |i: usize| f32_at(&b, BODY_POSITION + i * 4);
+    let position = [at(0)?, at(1)?, at(2)?];
+    let yaw = f32_at(&b, BODY_YAW)?;
+    let health = pair(&d, DATA_HEALTH)?;
+    let sane = position.iter().all(|v| v.is_finite()) && yaw.is_finite() && health[1] > 0;
+    sane.then(|| Being {
+        handle,
+        model: text(&d[DATA_MODEL..])
+            .split('_')
+            .next()
+            .unwrap_or_default()
+            .into(),
+        player: false,
+        position,
+        yaw,
+        health,
+        focus: pair(&d, DATA_FOCUS).unwrap_or_default(),
+        stamina: pair(&d, DATA_STAMINA).unwrap_or_default(),
+        data,
+        body,
+        progress: None,
+    })
+}
+
+fn progress<M: Memory>(m: &M, chr: u64) -> Option<Progress> {
+    let at = m.ptr(chr + PLAYER_PROGRESS)?;
+    let p = m.block(at, PROGRESS_SIZE)?;
+    Some(Progress {
+        at,
+        name: text(&p[PROGRESS_NAME..PROGRESS_NAME + 32]),
+        level: i32_at(&p, PROGRESS_LEVEL)?,
+        souls: i32_at(&p, PROGRESS_SOULS)?,
+        attributes: ATTRIBUTES.map(|(_, at)| i32_at(&p, at).unwrap_or(0)),
+    })
+}
+
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).powi(2))
+        .sum::<f32>()
+        .sqrt()
+}
+
+/// Quem joga vem primeiro, depois os outros, do mais perto ao mais longe. Vazio = no menu ou carregando.
+pub fn read<M: Memory>(m: &M, world: u64) -> Vec<Being> {
+    let me = m.ptr(world + WORLD_PLAYER);
+    let Some((chr, mut player)) = me.and_then(|chr| Some((chr, being(m, chr)?))) else {
+        return Vec::new();
+    };
+    player.player = true;
+    player.progress = progress(m, chr);
+    let mut others = Vec::new();
+    let blocks = m.u32(world + WORLD_BLOCKS).filter(|n| *n <= MANY);
+    let first = m.ptr(world + WORLD_BLOCKS + 8);
+    for i in 0..u64::from(blocks.unwrap_or(0)) {
+        let Some(block) = first.map(|f| f + i * BLOCK_SIZE) else {
+            break;
+        };
+        let room = m.u32(block + BLOCK_ROOM).filter(|n| (1..=MANY).contains(n));
+        let seats =
+            room.and_then(|n| m.block(m.ptr(block + BLOCK_ROOM + 8)?, n as usize * SEAT_SIZE));
+        for seat in seats.unwrap_or_default().as_chunks::<SEAT_SIZE>().0 {
+            let who = u64_at(seat, 0).filter(|p| is_object_address(*p) && *p != chr);
+            others.extend(who.and_then(|p| being(m, p)));
+        }
+    }
+    let far = |b: &Being| distance(b.position, player.position);
+    others.retain(|b| far(b) <= RADIUS_M);
+    others.sort_by(|a, b| far(a).total_cmp(&far(b)));
+    others.dedup_by_key(|b| b.handle);
+    others.truncate(LIMIT);
+    others.insert(0, player);
+    others
+}
+
+fn integer(v: i32) -> Value {
+    Value {
+        kind: Some(Kind::IntValue(v.into())),
+    }
+}
+
+pub fn entity_id(handle: u32) -> String {
+    format!("0x{handle:08x}")
+}
+
+/// O giro do contrato (0 = +z, 90 = -x) para o do jogo, e de volta: é a mesma conta.
+fn turned(degrees: f32) -> f32 {
+    (180.0 - degrees + 180.0).rem_euclid(360.0) - 180.0
+}
+
+pub fn state(b: &Being) -> EntityState {
+    let tags: &[&str] = if b.player {
+        &["player", "local"]
+    } else {
+        &["npc"]
+    };
+    let mut parameters = HashMap::from([("health".to_string(), integer(b.health[0]))]);
+    let mut extra = HashMap::new();
+    let mut name = String::new();
+    if let Some(p) = &b.progress {
+        name.clone_from(&p.name);
+        parameters.insert("focus".into(), integer(b.focus[0]));
+        parameters.insert("souls".into(), integer(p.souls));
+        extra.insert("stamina".into(), integer(b.stamina[0]));
+        extra.insert("max_stamina".into(), integer(b.stamina[1]));
+        extra.insert("max_focus".into(), integer(b.focus[1]));
+        extra.insert("level".into(), integer(p.level));
+        for ((name, _), v) in ATTRIBUTES.iter().zip(p.attributes) {
+            extra.insert((*name).into(), integer(v));
+        }
+    }
+    let [x, y, z] = b.position.map(f64::from);
+    EntityState {
+        r#ref: Some(EntityRef {
+            game: GAME_ID.into(),
+            session: String::new(),
+            id: entity_id(b.handle),
+        }),
+        r#type: if b.player {
+            "player".into()
+        } else {
+            b.model.clone()
+        },
+        name,
+        position: Some(Vec3 { x, y, z }),
+        rotation: Some(Rotation {
+            yaw: turned(b.yaw.to_degrees()),
+            ..Rotation::default()
+        }),
+        health: b.health[0].into(),
+        max_health: b.health[1].into(),
+        alive: b.health[0] > 0,
+        tags: tags.iter().map(|t| (*t).to_string()).collect(),
+        parameters,
+        extra,
+        ..EntityState::default()
+    }
+}
+
+/// O tipo de um item vai nos 4 bits de cima do código.
+const ARMOR: u32 = 1 << 28;
+/// A mão vazia também é uma arma.
+const BARE_HAND: u32 = 110_000;
+
+/// Um item, com o nome do jogo. Armas guardam a melhoria nos dois últimos algarismos.
+fn item<M: Memory>(m: &M, texts: Option<u64>, code: u32, count: u32) -> Option<InventoryItem> {
+    let number = code & 0x0FFF_FFFF;
+    let (kind, names, base) = match code >> 28 {
+        0 if code == BARE_HAND => return None,
+        0 => ("weapon", texts::WEAPONS, number - number % 100),
+        1 => ("armor", texts::ARMOR, number),
+        2 => ("ring", texts::RINGS, number),
+        4 => ("goods", texts::GOODS, number),
+        _ => return None,
+    };
+    let mut name = texts
+        .and_then(|t| texts::find(m, t, names, base))
+        .unwrap_or_default();
+    if base != number && !name.is_empty() {
+        name += &format!(" +{}", number - base);
+    }
+    Some(InventoryItem {
+        id: format!("{kind}:{number}"),
+        name,
+        count: i32::try_from(count).ok()?,
+        kinds: vec![kind.into()],
+        ..InventoryItem::default()
+    })
+}
+
+pub fn inventory<M: Memory>(m: &M, texts: Option<u64>, player: &Being) -> Option<InventoryState> {
+    let at = player.progress.as_ref()?.at;
+    let mut backpack = Vec::new();
+    for (room, list) in BAGS {
+        let room = m.u32(at + room).filter(|n| *n <= 0x2000)? as usize;
+        let bag = m.block(m.ptr(at + list)?, room * BAG_ITEM)?;
+        backpack.extend(bag.as_chunks::<BAG_ITEM>().0.iter().filter_map(|i| {
+            let (handle, code, count) = (u32_at(i, 0)?, u32_at(i, 4)?, u32_at(i, 8)?);
+            item(m, texts, code, count).filter(|_| handle != 0 && count > 0)
+        }));
+    }
+    let worn = |at: u64, kind: u32| {
+        let code = m.u32(at).filter(|c| *c != u32::MAX)?;
+        item(m, texts, code | kind, 1)
+    };
+    Some(InventoryState {
+        player: state(player).r#ref,
+        main_hand: worn(at + WORN + 4, 0),
+        off_hand: worn(at + WORN, 0),
+        armor: (0..4)
+            .filter_map(|i| worn(at + WORN_ARMOR + i * 4, ARMOR))
+            .collect(),
+        backpack,
+        ..InventoryState::default()
+    })
+}
+
+/// O mapa onde a pessoa está: área e parte, como em `m30_01`.
+fn map<M: Memory>(m: &M, world: u64) -> Option<(u32, u32)> {
+    let info = m.ptr(m.ptr(world + WORLD_HERE)? + BLOCK_INFO)?;
+    let [_, _, part, area] = m.u32(info + INFO_MAP)?.to_le_bytes();
+    Some((area.into(), part.into()))
+}
+
+/// O jogo não tem relógio de dia e noite: só o tempo jogado.
+pub fn about<M: Memory>(
+    m: &M,
+    world: Option<u64>,
+    game: Option<u64>,
+    texts: Option<u64>,
+    player: &Being,
+) -> WorldState {
+    let here = world.and_then(|w| map(m, w));
+    let world = here.map_or_else(String::new, |(a, p)| format!("m{a:02}_{p:02}"));
+    let place = here.zip(texts).and_then(|((area, part), texts)| {
+        let named = |id| texts::find(m, texts, texts::PLACES, id);
+        named(area * 100 + part * 10).or_else(|| named(area * 100))
+    });
+    let time = game.and_then(|g| m.block(g + GAME_TIME, 4));
+    let name = player.progress.as_ref().map(|p| p.name.clone());
+    WorldState {
+        world,
+        game_time_ms: time.and_then(|t| u32_at(&t, 0)).unwrap_or(0).into(),
+        save_name: name.unwrap_or_default(),
+        extra: HashMap::from([
+            ("up_axis".to_string(), string_value("y")),
+            (
+                "place".to_string(),
+                string_value(&place.unwrap_or_default()),
+            ),
+        ]),
+        ..WorldState::default()
+    }
+}
+
+/// O que um comando pode mudar num personagem: endereço e bytes.
+pub type Write = (u64, Vec<u8>);
+
+/// Muda um número. O máximo é o do próprio personagem.
+pub fn set(b: &Being, name: &str, value: f64) -> Result<Write, String> {
+    let put = |at: u64, max: i32| {
+        let v = value.clamp(0.0, max.into()) as i32;
+        Ok((at, v.to_le_bytes().to_vec()))
+    };
+    match (name, &b.progress) {
+        _ if !value.is_finite() => Err(format!("{name}: número inválido")),
+        ("health", _) => put(b.data + DATA_HEALTH as u64, b.health[1]),
+        ("focus", Some(_)) => put(b.data + DATA_FOCUS as u64, b.focus[1]),
+        ("souls", Some(p)) => put(p.at + PROGRESS_SOULS as u64, 999_999_999),
+        _ => Err(format!("{name} não pode ser mudado")),
+    }
+}
+
+/// Leva o personagem a outro lugar. `yaw` em graus do contrato.
+pub fn place(b: &Being, to: [f64; 3], yaw: Option<f32>) -> Result<Vec<Write>, String> {
+    if !to.iter().all(|v| v.is_finite()) {
+        return Err("posição inválida".into());
+    }
+    let bytes = to.iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+    let mut all = vec![(b.body + BODY_POSITION as u64, bytes)];
+    if let Some(yaw) = yaw.filter(|y| y.is_finite()) {
+        let radians = turned(yaw).to_radians().to_le_bytes().to_vec();
+        all.push((b.body + BODY_YAW as u64, radians));
+    }
+    Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// Uma memória de mentira, com zero onde nada foi escrito.
+    struct Fake(RefCell<Vec<u8>>);
+    const BASE: u64 = 0x10_0000;
+
+    impl Memory for Fake {
+        fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+            let all = self.0.borrow();
+            let Some(from) = addr.checked_sub(BASE).map(|a| a as usize) else {
+                return false;
+            };
+            let Some(part) = all.get(from..from + buf.len()) else {
+                return false;
+            };
+            buf.copy_from_slice(part);
+            true
+        }
+    }
+
+    impl Fake {
+        fn put(&self, (at, bytes): Write) {
+            let from = (at - BASE) as usize;
+            self.0.borrow_mut()[from..from + bytes.len()].copy_from_slice(&bytes);
+        }
+        fn number(&self, at: u64, v: i32) {
+            self.put((at, v.to_le_bytes().to_vec()));
+        }
+        fn pointer(&self, at: u64, to: u64) {
+            self.put((at, to.to_le_bytes().to_vec()));
+        }
+        fn someone(&self, at: u64, handle: i32, x: f32) {
+            self.number(at + CHR_HANDLE, handle);
+            let (modules, data, body) = (at + 0x3000, at + 0x4000, at + 0x5000);
+            self.pointer(at + CHR_MODULES, modules);
+            self.pointer(modules + MODULE_DATA, data);
+            self.pointer(modules + MODULE_PHYSICS, body);
+            self.number(data + DATA_HEALTH as u64, 50);
+            self.number(data + DATA_HEALTH as u64 + 4, 100);
+            let model: Vec<u8> = "c1100_0001"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            self.put((data + DATA_MODEL as u64, model[..18].to_vec()));
+            self.put((body + BODY_POSITION as u64, x.to_le_bytes().to_vec()));
+        }
+    }
+
+    const WORLD: u64 = BASE + 0x100;
+    const PLAYER: u64 = BASE + 0x1_0000;
+
+    fn game() -> Fake {
+        let m = Fake(RefCell::new(vec![0; 0x6_0000]));
+        m.someone(PLAYER, 1, 0.0);
+        m.pointer(WORLD + WORLD_PLAYER, PLAYER);
+        m.pointer(PLAYER + PLAYER_PROGRESS, PLAYER + 0x6000);
+        m.number(PLAYER + 0x6000 + PROGRESS_SOULS as u64, 7);
+        let (blocks, seats) = (BASE + 0x1000, BASE + 0x2000);
+        m.number(WORLD + WORLD_BLOCKS, 2);
+        m.pointer(WORLD + WORLD_BLOCKS + 8, blocks);
+        // A primeira área está vazia, como as que o jogo não carregou.
+        let block = blocks + BLOCK_SIZE;
+        m.number(block + BLOCK_ROOM, 4);
+        m.pointer(block + BLOCK_ROOM + 8, seats);
+        for (i, x) in [30.0, 5.0, 500.0].into_iter().enumerate() {
+            let at = BASE + 0x2_0000 + i as u64 * 0x1_0000;
+            m.someone(at, 10 + i as i32, x);
+            m.pointer(seats + (i * SEAT_SIZE) as u64, at);
+        }
+        m
+    }
+
+    #[test]
+    fn the_player_comes_first_and_then_who_is_near() {
+        let all = read(&game(), WORLD);
+        let who: Vec<_> = all.iter().map(|b| b.handle).collect();
+        assert_eq!(who, [1, 11, 10]); // o terceiro está longe demais
+        let me = state(&all[0]);
+        assert_eq!(me.parameters["souls"], integer(7));
+        assert!(me.tags.contains(&"player".to_string()));
+        assert_eq!(state(&all[1]).r#type, "c1100");
+        assert!(read(&Fake(RefCell::new(vec![0; 0x1000])), WORLD).is_empty());
+    }
+
+    #[test]
+    fn changes_land_where_they_are_read() {
+        let m = game();
+        let me = read(&m, WORLD).remove(0);
+        m.put(set(&me, "health", 9999.0).unwrap());
+        m.put(set(&me, "souls", 1234.0).unwrap());
+        for w in place(&me, [1.0, 2.0, 3.0], Some(90.0)).unwrap() {
+            m.put(w);
+        }
+        let now = read(&m, WORLD).remove(0);
+        assert_eq!(now.health, [100, 100]);
+        assert_eq!(state(&now).parameters["souls"], integer(1234));
+        assert_eq!(now.position, [1.0, 2.0, 3.0]);
+        assert!((state(&now).rotation.unwrap().yaw - 90.0).abs() < 0.01);
+        assert!(set(&me, "level", 1.0).is_err());
+        assert!(set(&me, "health", f64::NAN).is_err());
+        assert!(place(&me, [f64::NAN, 0.0, 0.0], None).is_err());
+    }
+}

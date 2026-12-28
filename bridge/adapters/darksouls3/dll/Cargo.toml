@@ -15,6 +15,8 @@ doctest = false
 [target.'cfg(windows)'.dependencies]
 mb-d3d11.workspace = true
 mb-loader.workspace = true
+mb-shim.workspace = true
+tracing.workspace = true
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",

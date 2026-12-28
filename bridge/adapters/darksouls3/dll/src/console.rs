@@ -3,9 +3,9 @@
 
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use mb_loader::filelog::FileLog;
 use mb_loader::hooks::InlineHook;
@@ -13,47 +13,11 @@ use mb_loader::memory::{Memory, ProcessMemory, module_base};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP};
 
-use crate::objects;
+use crate::{objects, pad, session, world};
 
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-struct Pad {
-    packet: u32,
-    buttons: u16,
-    triggers: [u8; 2],
-    sticks: [i16; 4],
-}
-
-type GetState = unsafe extern "system" fn(u32, *mut Pad) -> u32;
-
-static PAD: Mutex<(Option<Instant>, Pad)> = Mutex::new((
-    None,
-    Pad {
-        packet: 0,
-        buttons: 0,
-        triggers: [0; 2],
-        sticks: [0; 4],
-    },
-));
-static READS: AtomicU32 = AtomicU32::new(0);
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static SHOT: Mutex<Option<String>> = Mutex::new(None);
 static SHOTS: AtomicU64 = AtomicU64::new(0);
-
-/// No lugar do controle de verdade: sempre ligado, parado se nada foi pedido.
-unsafe extern "system" fn get_state(index: u32, out: *mut Pad) -> u32 {
-    if index != 0 || out.is_null() {
-        return 1167; // ERROR_DEVICE_NOT_CONNECTED
-    }
-    let mut pad = PAD.lock().unwrap_or_else(PoisonError::into_inner);
-    if pad.0.is_some_and(|until| Instant::now() > until) {
-        *pad = (None, Pad::default());
-    }
-    pad.1.packet = READS.fetch_add(1, Relaxed);
-    // SAFETY: o jogo passa uma estrutura dele.
-    unsafe { *out = pad.1 };
-    0
-}
 
 unsafe extern "system" fn foreground() -> usize {
     WINDOW.load(Acquire)
@@ -85,11 +49,6 @@ fn replace(library: &str, function: *const u8, detour: usize) -> Result<(), Stri
 
 pub fn start(log: &FileLog, dir: &Path) {
     let all = [
-        (
-            "XINPUT1_3.dll",
-            std::ptr::without_provenance(2),
-            get_state as GetState as usize,
-        ),
         (
             "user32.dll",
             c"GetForegroundWindow".as_ptr().cast(),
@@ -125,7 +84,73 @@ pub fn start(log: &FileLog, dir: &Path) {
     });
 }
 
+/// 0 = nada, 1 = pôr os ganchos e guardar o próximo quadro, 2 = guardando, 3 = pronto.
+static TRACE: AtomicUsize = AtomicUsize::new(0);
+static PASSES: Mutex<Vec<mb_d3d11::trace::Pass>> = Mutex::new(Vec::new());
+static HOOKED: std::sync::Once = std::sync::Once::new();
+/// Texturas a copiar no fim do quadro, e onde gravar.
+static RAWS: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+
+fn follow_trace(swapchain: &mb_d3d11::present::IDXGISwapChain) {
+    use mb_d3d11::trace;
+    match TRACE.load(Acquire) {
+        1 => {
+            // SAFETY: objeto do jogo, vivo durante a chamada.
+            if let Ok(device) = unsafe { swapchain.GetDevice() } {
+                HOOKED.call_once(|| {
+                    if let Err(e) = trace::install(&device) {
+                        tracing::error!("rastreio: {e}");
+                    }
+                });
+            }
+            trace::start();
+            TRACE.store(2, Release);
+        }
+        2 => {
+            *PASSES.lock().unwrap_or_else(PoisonError::into_inner) = trace::stop();
+            TRACE.store(3, Release);
+        }
+        _ => {}
+    }
+    for (texture, path) in RAWS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .drain(..)
+    {
+        // SAFETY: só imagens do quadro guardado, que o jogo mantém enquanto não muda de resolução.
+        if let Some(Ok(r)) = unsafe { mb_d3d11::picture::raw_of(texture) } {
+            let head = [r.width, r.height, r.format as u32, r.pitch].map(u32::to_le_bytes);
+            let _ = std::fs::write(path, [head.concat(), r.bytes].concat());
+        }
+    }
+}
+
+fn trace_report() -> String {
+    TRACE.store(1, Release);
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(20));
+        if TRACE.load(Acquire) == 3 {
+            break;
+        }
+    }
+    let show =
+        |i: &mb_d3d11::trace::Image| format!("{:x}:{}x{}f{}", i.id, i.width, i.height, i.format);
+    let all = PASSES.lock().unwrap_or_else(PoisonError::into_inner);
+    let lines = all.iter().map(|p| {
+        let targets: Vec<_> = p.targets.iter().map(show).collect();
+        let depth = p.depth.as_ref().map(show).unwrap_or_default();
+        format!(
+            "{:x} [{}] z={depth} {}",
+            p.context,
+            targets.join(" "),
+            p.draws
+        )
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 fn on_present(swapchain: &mb_d3d11::present::IDXGISwapChain) {
+    follow_trace(swapchain);
     if WINDOW.load(Relaxed) == 0 {
         // SAFETY: objeto do jogo, vivo durante a chamada.
         if let Ok(desc) = unsafe { swapchain.GetDesc() } {
@@ -176,21 +201,38 @@ fn class_of(at: u64) -> Option<String> {
 }
 
 fn run(line: &str) -> String {
+    // Um comando do protocolo, como o bridge manda.
+    if let Some(command) = line.strip_prefix("pede ") {
+        let command = match mb_shim::json::from_json(command, "comando") {
+            Ok(c) => c,
+            Err(e) => return e,
+        };
+        let beings = session::beings();
+        let now: Vec<_> = beings.iter().map(world::state).collect();
+        return mb_shim::json::to_json(&session::answer(&command, &beings, &now));
+    }
     let words: Vec<&str> = line.split_whitespace().collect();
     match words[..] {
         // Botões em hexadecimal, analógicos de -1 a 1, e por quanto tempo.
         ["pad", buttons, a, b, c, d, ms] => {
-            let sticks = [a, b, c, d].map(|s| (s.parse::<f32>().unwrap_or(0.0) * 32767.0) as i16);
-            let until = Instant::now() + Duration::from_millis(ms.parse().unwrap_or(100));
-            *PAD.lock().unwrap_or_else(PoisonError::into_inner) = (
-                Some(until),
-                Pad {
-                    buttons: hex(buttons).unwrap_or(0) as u16,
-                    sticks,
-                    ..Pad::default()
-                },
-            );
+            let sticks = [a, b, c, d].map(|s| s.parse::<f32>().unwrap_or(0.0));
+            let time = Duration::from_millis(ms.parse().unwrap_or(100));
+            pad::press(hex(buttons).unwrap_or(0) as u16, Some(sticks), time);
             "apertado".into()
+        }
+        ["quadro"] => trace_report(),
+        ["crua", id, path] => {
+            let texture = hex(id).unwrap_or(0) as usize;
+            let known = PASSES.lock().unwrap_or_else(PoisonError::into_inner);
+            let known = known
+                .iter()
+                .any(|p| p.targets.iter().chain(&p.depth).any(|i| i.id == texture));
+            if !known {
+                return "não está no quadro".into();
+            }
+            (RAWS.lock().unwrap_or_else(PoisonError::into_inner)).push((texture, path.into()));
+            std::thread::sleep(Duration::from_millis(400));
+            "pedida".into()
         }
         ["texto", text] => {
             for letter in text.encode_utf16() {
@@ -219,12 +261,23 @@ fn run(line: &str) -> String {
             "sem foto".into()
         }
         ["estado"] => format!(
-            "{} quadros, {} leituras do controle, {} conversas recusadas, objetos {:x?}",
+            "{} quadros, {} conversas recusadas, objetos {:x?}",
             mb_d3d11::present::frames(),
-            READS.load(Relaxed),
             mb_loader::offline::refused(),
-            [0, 1, 2, 3].map(objects::get)
+            [0, 1, 2, 3, 4, 5].map(objects::get)
         ),
+        ["quem"] => session::beings()
+            .iter()
+            .map(|b| {
+                let s = world::state(b);
+                let at = b.position;
+                format!(
+                    "{:x} {} {:?} {at:.1?} {}/{}",
+                    b.handle, s.r#type, s.name, s.health, s.max_health
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
         // Cada palavra de um objeto, com a classe do que ela aponta.
         ["ver", at, len] => {
             let (Some(at), Some(len)) = (hex(at), hex(len)) else {

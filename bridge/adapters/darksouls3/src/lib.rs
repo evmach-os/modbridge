@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mb_core::capability::names;
 use mb_core::{GameAdapter, RouteTarget};
 use mb_proto::v1::command::Op;
 
@@ -12,9 +13,19 @@ use mb_proto::v1::command::Op;
 pub const GAME_ID: &str = "darksouls3";
 
 /// O que a DLL anuncia. Com ela desconectada, o bridge responde "indisponível" em vez de "não existe".
-///
-/// TODO(fase-12, darksouls3): preencher conforme a DLL ler e agir no jogo.
-pub const CAPABILITIES: &[&str] = &[];
+pub const CAPABILITIES: &[&str] = &[
+    names::PLAYER_QUERY,
+    names::PLAYER_INVENTORY,
+    names::PLAYER_MOVEMENT,
+    names::PLAYER_JUMP,
+    names::PLAYER_ATTACK,
+    names::PLAYER_USE_ITEM,
+    names::PLAYER_TELEPORT,
+    names::NPC_QUERY,
+    names::WORLD_QUERY,
+    names::ENTITY_PARAMETERS,
+    names::EVENTS_ENTITY,
+];
 
 /// Adaptador de Dark Souls III.
 #[derive(Debug, Default, Clone, Copy)]

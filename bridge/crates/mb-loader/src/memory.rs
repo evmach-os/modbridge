@@ -95,6 +95,13 @@ mod win {
             len: usize,
             read: *mut usize,
         ) -> i32;
+        pub fn WriteProcessMemory(
+            process: *mut c_void,
+            addr: *const c_void,
+            buf: *const c_void,
+            len: usize,
+            written: *mut usize,
+        ) -> i32;
         pub fn GetModuleHandleW(name: *const u16) -> *mut c_void;
     }
 }
@@ -115,6 +122,26 @@ impl Memory for ProcessMemory {
             )
         };
         ok != 0 && done == buf.len()
+    }
+}
+
+#[cfg(windows)]
+impl ProcessMemory {
+    /// Escreve `bytes` em `addr`. Falso = o endereço não aceita escrita. Quem chama garante que ali está o campo esperado.
+    pub fn write(&self, addr: u64, bytes: &[u8]) -> bool {
+        let mut done = 0usize;
+        // SAFETY: `bytes` é nosso; o destino é validado pelo Windows, que devolve 0 se não puder escrever.
+        let ok = is_user_address(addr)
+            && unsafe {
+                win::WriteProcessMemory(
+                    win::GetCurrentProcess(),
+                    std::ptr::with_exposed_provenance(addr as usize),
+                    bytes.as_ptr().cast(),
+                    bytes.len(),
+                    &mut done,
+                )
+            } != 0;
+        ok && done == bytes.len()
     }
 }
 

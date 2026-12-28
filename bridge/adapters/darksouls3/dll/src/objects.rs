@@ -13,13 +13,19 @@ const EVERY: Duration = Duration::from_secs(1);
 /// Quanto do executável copiar de uma vez.
 const PIECE: usize = 1 << 20;
 
-/// Os que procuramos: quem está no mundo, o progresso da pessoa, o jogo em si e a área.
-const CLASSES: [&str; 4] = [
+/// Os que procuramos: quem está no mundo, o progresso da pessoa, o jogo em si, a área, os textos e a mira.
+const CLASSES: [&str; 6] = [
     "WorldChrManImp@NS_SPRJ@@",
     "GameDataMan@NS_SPRJ@@",
     "GameMan@NS_SPRJ@@",
     "FieldArea@NS_SPRJ@@",
+    "MsgRepositoryImp@NS_SPRJ@@",
+    "LockTgtManImp@NS_SPRJ@@",
 ];
+
+pub const WORLD: usize = 0;
+pub const GAME_DATA: usize = 1;
+pub const TEXTS: usize = 4;
 
 /// Onde está a variável com o endereço de cada um; 0 = ainda não achada.
 static HOLDERS: [AtomicU64; CLASSES.len()] = [const { AtomicU64::new(0) }; CLASSES.len()];

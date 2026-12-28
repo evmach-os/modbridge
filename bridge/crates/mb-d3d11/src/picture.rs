@@ -3,7 +3,56 @@
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
-use windows::core::{Error, Result};
+use windows::core::{Error, Interface, Result};
+
+/// Uma textura como ela é, sem converter.
+pub struct Raw {
+    pub width: u32,
+    pub height: u32,
+    pub format: i32,
+    /// Bytes por linha.
+    pub pitch: u32,
+    pub bytes: Vec<u8>,
+}
+
+/// Copia qualquer textura sem amostras múltiplas. Só na thread que usa o contexto do jogo.
+pub fn raw(texture: &ID3D11Texture2D) -> Result<Raw> {
+    // SAFETY: objetos vivos, na thread do contexto; copiar não muda nada do que está ligado.
+    unsafe {
+        let device: ID3D11Device = texture.GetDevice()?;
+        let context = device.GetImmediateContext()?;
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        texture.GetDesc(&mut desc);
+        let mut readable = None;
+        device.CreateTexture2D(
+            &D3D11_TEXTURE2D_DESC {
+                MipLevels: 1,
+                ArraySize: 1,
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+                ..desc
+            },
+            None,
+            Some(&mut readable),
+        )?;
+        let readable = readable.ok_or_else(Error::empty)?;
+        context.CopySubresourceRegion(&readable, 0, 0, 0, 0, texture, 0, None);
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        context.Map(&readable, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+        let size = mapped.RowPitch as usize * desc.Height as usize;
+        let bytes = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), size).to_vec();
+        context.Unmap(&readable, 0);
+        Ok(Raw {
+            width: desc.Width,
+            height: desc.Height,
+            format: desc.Format.0,
+            pitch: mapped.RowPitch,
+            bytes,
+        })
+    }
+}
 
 pub struct Picture {
     pub width: u32,
@@ -83,4 +132,14 @@ pub fn take(swapchain: &IDXGISwapChain) -> Result<Picture> {
             rgba,
         })
     }
+}
+
+/// [`raw`] de um endereço visto no [`crate::trace`].
+///
+/// # Safety
+/// `texture` tem de ser uma `ID3D11Texture2D` ainda viva.
+pub unsafe fn raw_of(texture: usize) -> Option<Result<Raw>> {
+    let texture = std::ptr::with_exposed_provenance_mut(texture);
+    // SAFETY: garantido por quem chama.
+    unsafe { ID3D11Texture2D::from_raw_borrowed(&texture) }.map(raw)
 }
