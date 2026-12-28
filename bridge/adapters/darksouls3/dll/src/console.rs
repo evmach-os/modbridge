@@ -13,7 +13,11 @@ use mb_loader::memory::{Memory, ProcessMemory, module_base};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP};
 
+use crate::flags::{self, Flags};
+use crate::orders::Orders;
 use crate::{objects, pad, session, world};
+
+static ORDERS: Mutex<Option<Orders>> = Mutex::new(None);
 
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static SHOT: Mutex<Option<String>> = Mutex::new(None);
@@ -206,7 +210,24 @@ fn run(line: &str) -> String {
         };
         let beings = session::beings();
         let now: Vec<_> = beings.iter().map(world::state).collect();
-        return mb_shim::json::to_json(&session::answer(&command, &beings, &now));
+        let mut orders = ORDERS.lock().unwrap_or_else(PoisonError::into_inner);
+        let orders = orders.get_or_insert_with(|| {
+            // As ordens daqui também precisam de quem as continue.
+            std::thread::spawn(|| {
+                loop {
+                    std::thread::sleep(Duration::from_millis(50));
+                    let mut orders = ORDERS.lock().unwrap_or_else(PoisonError::into_inner);
+                    if let Some(orders) = orders.as_mut() {
+                        for said in orders.tick(&session::beings()) {
+                            tracing::info!("teste: {}", mb_shim::json::to_json(&said));
+                        }
+                    }
+                }
+            });
+            Orders::default()
+        });
+        let said = orders.answer(&command, &beings, &now);
+        return said.map_or_else(|| "em andamento".into(), |s| mb_shim::json::to_json(&s));
     }
     let words: Vec<&str> = line.split_whitespace().collect();
     match words[..] {
@@ -216,6 +237,21 @@ fn run(line: &str) -> String {
             let time = Duration::from_millis(ms.parse().unwrap_or(100));
             pad::press(hex(buttons).unwrap_or(0) as u16, Some(sticks), time);
             "apertado".into()
+        }
+        // Uma marca de evento: lê, liga ou desliga.
+        ["marca", id, ref on @ ..] => {
+            let m = &ProcessMemory;
+            let [man, field] =
+                [objects::FLAGS, objects::FIELD].map(|w| objects::get(w).unwrap_or(0));
+            let flags = Flags::open(m, man, field);
+            let Some((flags, id)) = flags.zip(id.parse().ok()) else {
+                return "sem partida".into();
+            };
+            if let ([on], Some(spot)) = (on, flags.find(id)) {
+                // SAFETY: achada agora, neste processo.
+                unsafe { flags::set(spot, *on == "1") };
+            }
+            format!("{:?} em {:x?}", flags.get(id), flags.find(id))
         }
         ["quadro"] => trace_report(),
         // O que chegou à tela num segundo.

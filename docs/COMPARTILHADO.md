@@ -37,7 +37,7 @@
 | O VR na API `vr.*` dos mods | `mb-vr-api` |
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |
-| Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, e a janela sem bordas | `mb-d3d11` |
+| Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, a janela sem bordas e avisos na tela | `mb-d3d11` |
 
 O VR do `mb-vr-d3d12` só atende jogos em **DirectX 12**. No monitor, os dois são atendidos.
 

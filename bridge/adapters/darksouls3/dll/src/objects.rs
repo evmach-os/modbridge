@@ -1,4 +1,4 @@
-//! Os objetos únicos do jogo, achados pelo nome da classe. O jogo os cria aos poucos, enquanto abre.
+//! Os objetos únicos do jogo, conferidos pelo nome da classe. O jogo os cria aos poucos, enquanto abre.
 
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -8,34 +8,66 @@ use std::time::Duration;
 use mb_loader::classes::Image;
 use mb_loader::filelog::FileLog;
 use mb_loader::memory::{Memory, ProcessMemory, module_base};
+use mb_loader::pattern_scan::{Pattern, resolve_rip_relative};
 
 const EVERY: Duration = Duration::from_secs(1);
 /// Quanto do executável copiar de uma vez.
 const PIECE: usize = 1 << 20;
 
-/// Os que procuramos: quem está no mundo, o progresso da pessoa, o jogo em si, a área, os textos e a mira.
-const CLASSES: [&str; 6] = [
-    "WorldChrManImp@NS_SPRJ@@",
-    "GameDataMan@NS_SPRJ@@",
-    "GameMan@NS_SPRJ@@",
-    "FieldArea@NS_SPRJ@@",
-    "MsgRepositoryImp@NS_SPRJ@@",
-    "LockTgtManImp@NS_SPRJ@@",
+/// Os que usamos e a variável de cada um, a partir do começo do executável: quem está no mundo, o progresso da pessoa, o jogo em si, a
+/// área, os textos, a mira e os parâmetros. Enquanto carrega, o jogo guarda alguns também em lugares passageiros: por isso a variável é
+/// a certa desta versão, e a classe só confere.
+const CLASSES: [(&str, u64); 7] = [
+    ("WorldChrManImp@NS_SPRJ@@", 0x477_FDB8),
+    ("GameDataMan@NS_SPRJ@@", 0x475_72B8),
+    ("GameMan@NS_SPRJ@@", 0x475_AC00),
+    ("FieldArea@NS_SPRJ@@", 0x475_ABD0),
+    ("MsgRepositoryImp@NS_SPRJ@@", 0x479_72A0),
+    ("LockTgtManImp@NS_SPRJ@@", 0x477_DBE0),
+    ("SoloParamRepositoryImp@NS_SPRJ@@", 0x479_8108),
 ];
+/// As marcas de evento não têm nome de classe: este é o trecho do jogo que guarda o endereço delas ao fechar uma partida.
+const FLAGS_CODE: &str =
+    "48 C7 05 ? ? ? ? 00 00 00 00 48 8B 7C 24 38 C7 46 54 FF FF FF FF 48 83 C4 20 5E C3";
+/// Quem decide para onde anda cada personagem do jogo.
+const MOVER: &str = "ComManipulator@NS_SPRJ@@";
 
 pub const WORLD: usize = 0;
 pub const GAME_DATA: usize = 1;
+pub const GAME: usize = 2;
 pub const FIELD: usize = 3;
 pub const TEXTS: usize = 4;
+pub const PARAMS: usize = 6;
+pub const FLAGS: usize = 7;
 
 /// Onde está a variável com o endereço de cada um; 0 = ainda não achada.
-static HOLDERS: [AtomicU64; CLASSES.len()] = [const { AtomicU64::new(0) }; CLASSES.len()];
+static HOLDERS: [AtomicU64; FLAGS + 1] = [const { AtomicU64::new(0) }; FLAGS + 1];
+static MOVER_TABLE: AtomicU64 = AtomicU64::new(0);
 static TABLES: Mutex<Vec<Vec<u32>>> = Mutex::new(Vec::new());
 
 /// O endereço do objeto agora, ou `None` se o jogo não o tem.
 pub fn get(which: usize) -> Option<u64> {
     let holder = HOLDERS.get(which)?.load(Acquire);
     ProcessMemory.ptr((holder != 0).then_some(holder)?)
+}
+
+/// A tabela de funções de quem decide o movimento, ou `None` se ainda não a procuramos.
+pub fn mover() -> Option<u64> {
+    Some(MOVER_TABLE.load(Acquire)).filter(|t| *t != 0)
+}
+
+/// O que se acha uma vez só, no próprio executável.
+fn once(image: &Image, log: &FileLog) {
+    let flags = Pattern::parse(FLAGS_CODE).ok();
+    let flags = flags.and_then(|p| p.find_unique(&image.bytes).ok());
+    match flags.and_then(|at| resolve_rip_relative(&image.bytes, at, 3, 11)) {
+        Some(at) => HOLDERS[FLAGS].store(image.base + at as u64, Release),
+        None => log.line("não achei as marcas de evento"),
+    }
+    match image.tables(MOVER)[..] {
+        [table] => MOVER_TABLE.store(image.base + u64::from(table), Release),
+        _ => log.line("não achei quem decide o movimento dos personagens"),
+    }
 }
 
 fn image() -> Option<Image> {
@@ -69,29 +101,54 @@ pub fn watch(log: FileLog) -> Result<(), String> {
 
 /// Verdadeiro = nada mais a procurar.
 fn look(log: &FileLog) -> bool {
-    let Some(image) = image() else { return false };
     let mut tables = TABLES.lock().unwrap_or_else(PoisonError::into_inner);
     if tables.is_empty() {
-        *tables = CLASSES.iter().map(|c| image.tables(c)).collect();
-        for (class, found) in CLASSES.iter().zip(&*tables) {
+        let Some(image) = image() else { return false };
+        once(&image, log);
+        *tables = CLASSES.iter().map(|(c, _)| image.tables(c)).collect();
+        for ((class, _), found) in CLASSES.iter().zip(&*tables) {
             if found.is_empty() {
                 log.line(format!("o jogo não tem a classe {class}"));
             }
         }
     }
     let mut all = true;
-    for ((class, tables), holder) in CLASSES.iter().zip(&*tables).zip(&HOLDERS) {
+    for (((class, variable), tables), holder) in CLASSES.iter().zip(&*tables).zip(&HOLDERS) {
         if holder.load(Acquire) != 0 || tables.is_empty() {
             continue;
         }
-        let found = image.holders(tables, |at| ProcessMemory.u64(at));
-        match found.first() {
-            Some(at) => {
-                holder.store(image.base + u64::from(*at), Release);
-                log.line(format!("{class}: em {at:#x} ({} lugares)", found.len()));
-            }
-            None => all = false,
+        let at = module_base() + variable;
+        if is_one_of(&ProcessMemory, at, module_base(), tables) {
+            holder.store(at, Release);
+            log.line(format!("{class}: pronto"));
+        } else {
+            all = false;
         }
     }
     all
+}
+
+/// A variável em `at` aponta para um objeto de uma dessas tabelas?
+fn is_one_of<M: Memory>(m: &M, at: u64, base: u64, tables: &[u32]) -> bool {
+    let first = m.ptr(at).and_then(|object| m.u64(object));
+    first.is_some_and(|f| tables.iter().any(|t| base + u64::from(*t) == f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake::{BASE, Fake};
+
+    #[test]
+    fn an_object_counts_only_with_its_own_class() {
+        let m = Fake::new(0x1000);
+        let (variable, object) = (BASE + 0x100, BASE + 0x200);
+        let is = |m: &Fake| is_one_of(m, variable, BASE, &[0x800]);
+        assert!(!is(&m));
+        m.pointer(variable, object);
+        m.pointer(object, BASE + 0x900);
+        assert!(!is(&m));
+        m.pointer(object, BASE + 0x800);
+        assert!(is(&m));
+    }
 }

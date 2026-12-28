@@ -50,9 +50,12 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
     // As que a DLL declara (bridge/adapters/darksouls3).
     private static readonly string[] s_darkSouls3 =
     [
-        CapabilityNames.PlayerQuery, CapabilityNames.PlayerInventory, CapabilityNames.PlayerMovement, CapabilityNames.PlayerJump,
-        CapabilityNames.PlayerAttack, CapabilityNames.PlayerUseItem, CapabilityNames.PlayerTeleport, CapabilityNames.NpcQuery,
-        CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
+        CapabilityNames.PlayerQuery, CapabilityNames.PlayerInventory, CapabilityNames.PlayerEquip, CapabilityNames.PlayerMovement,
+        CapabilityNames.PlayerLook, CapabilityNames.PlayerJump, CapabilityNames.PlayerAttack, CapabilityNames.PlayerUseItem,
+        CapabilityNames.PlayerTeleport, CapabilityNames.PlayerChat, CapabilityNames.NpcQuery, CapabilityNames.NpcMoveTo,
+        CapabilityNames.NpcFollow, CapabilityNames.NpcAttack, CapabilityNames.NpcLookAt, CapabilityNames.NpcAnimation,
+        CapabilityNames.NpcSay, CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
+        CapabilityNames.EventsQuest, CapabilityNames.EventsLocation,
     ];
 
     private static readonly string[] s_vrchat =

@@ -26,7 +26,7 @@ O `tools/publish.ps1` faz isso e põe as duas em `mods/darksouls3/Game/` do paco
 | Parte | Onde |
 | --- | --- |
 | Endereços, estruturas, textos e câmera do jogo | `adapters/darksouls3/dll` |
-| DLSS, quadros gerados e baixa latência em DirectX 11, janela sem bordas | `mb-d3d11`, `mb-dlss`, `mb-latency` |
+| DLSS, quadros gerados e baixa latência em DirectX 11, janela sem bordas, avisos na tela | `mb-d3d11`, `mb-dlss`, `mb-latency` |
 | Ligação com o bridge, eventos a partir de duas leituras | `mb-shim` |
 | Proxy, leitura do executável e bloqueio da internet | `mb-proxy`, `mb-loader` |
 
@@ -35,14 +35,26 @@ O `tools/publish.ps1` faz isso e põe as duas em `mods/darksouls3/Game/` do paco
 | Capacidade | O que faz neste jogo |
 | --- | --- |
 | `player.query` | Posição, giro, vida, nível, almas, foco e vigor |
-| `player.inventory` | Itens com os nomes do jogo e o que está equipado |
+| `player.inventory` | Itens com os nomes do jogo e o que está equipado. A barra tem as armas: 0 a 2 da mão direita, 3 a 5 da esquerda |
+| `player.equip` | Troca a arma pelo lugar na barra. Passar a arma de uma mão para a outra não existe no jogo |
+| `player.look` | Vira a câmera, pelo controle: ângulo, giro a mais, lugar ou personagem. Responde quando chega |
+| `player.chat` | Um aviso na tela, só para quem joga. Não há comandos com `/` |
 | `player.movement`, `player.jump` | Andar, correr e pular, pelo controle do jogo |
 | `player.attack` | Um golpe com a mão direita |
 | `player.use_item` | `main` = o item da barra rápida; `off` = a mão esquerda (escudo) |
-| `player.teleport` | Só dentro da área carregada |
-| `npc.query` | Quem está por perto: posição, vida e modelo |
+| `player.teleport` | Só dentro da área carregada. Recusa quando o jogo devolve quem foi: dentro de uma parede ou longe demais |
+| `npc.query` | Quem está por perto: posição, vida, modelo e nome, para quem o jogo dá nome. `extra.active` falso = corpo do cenário |
+| `npc.move_to`, `npc.follow` | Em linha reta, sem desviar: para depois de 4 segundos preso, e pode cair de um penhasco. Só quem está ativo e por perto; o jogo congela os outros |
+| `npc.attack` | Vai até o alvo e golpeia. O dano é o do jogo |
+| `npc.look_at` | Vira o corpo e segura por 3 segundos; depois, o jogo decide. Recusa quem cumpre outra ordem |
+| `npc.animation` | Pelo número do jogo, como `3000` (o primeiro golpe). Uma vez, sem repetir |
+| `npc.say` | O nome dele e o texto, num aviso na tela, se estiver a até 30 m |
 | `world.query` | Área, nome do lugar, tempo de jogo e nome do personagem |
 | `entity.parameters` | Muda `health`, `focus` e `souls` |
 | `events.entity` | Surgiu, sumiu, levou dano, morreu e mudou de número. O jogo não diz quem causou |
+| `events.quest` | `quest.updated` com `state = completed`: chefe derrotado (`boss:<marca>`) e fogueira acesa (`bonfire:<marca>`) |
+| `events.location` | `location.changed`: mudou de área (`m40_00`), sentou numa fogueira (`bonfire:<marca>`) ou levantou |
+
+As marcas do jogo (chefes, fogueiras e portas), para o co-op: [docs/MARCAS.md](docs/MARCAS.md).
 
 Fora, por enquanto: hora e clima (o jogo não tem), criar personagens e VR.

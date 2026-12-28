@@ -1,4 +1,4 @@
-//! O DLSS, os quadros gerados e a baixa latência num jogo em DirectX 11, conforme a parte `[monitor]` do `vr.toml`. O arquivo pode mudar com
+//! O DLSS, os quadros gerados, a baixa latência e a janela sem bordas num jogo em DirectX 11, conforme a parte `[monitor]` do `vr.toml`. O arquivo pode mudar com
 //! o jogo aberto.
 
 use std::path::{Path, PathBuf};
@@ -12,6 +12,7 @@ use mb_vr_d3d12::config::{self, MonitorConfig, MonitorFrames, VrConfig};
 use mb_vr_d3d12::flat::Show;
 
 use crate::feed::{self, Options};
+use crate::full::{self, Full};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const CALM: Duration = Duration::from_millis(250);
@@ -74,6 +75,7 @@ fn waits(c: &MonitorConfig) -> Option<Mode> {
 /// Liga. `dir`: a pasta do `vr.toml`. Não chame da thread de desenho do jogo.
 pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
     let game = feed::start(options)?;
+    full::start()?;
     let mut wish = Wish {
         path: dir.join("vr.toml"),
         changed: None,
@@ -82,6 +84,7 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
     let run = move || {
         let mut now = MonitorConfig::default();
         let mut show = Show::default();
+        let mut window = Full::default();
         loop {
             if let Some(new) = wish.news(&log).filter(|n| *n != now) {
                 log.line(format!(
@@ -97,6 +100,7 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
                 }
                 now = new;
             }
+            window.turn(now.fill, &log);
             if let Some(why) = feed::refused() {
                 log.line(format!("sem o DLSS do mod: {why}"));
             }
