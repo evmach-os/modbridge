@@ -112,7 +112,7 @@ public interface IGameSaves
 /// <summary>Instalação assistida do mod/shim do ModBridge num jogo.</summary>
 public interface IGameModInstaller
 {
-    /// <summary>Id do jogo: <c>minecraft</c>, <c>vrchat</c>, <c>skyrim</c>, <c>bg3</c>, <c>witcher3</c>, <c>cyberpunk</c>.</summary>
+    /// <summary>Id do jogo: <c>minecraft</c>, <c>vrchat</c>, <c>skyrim</c>, <c>bg3</c>, <c>witcher3</c>, <c>cyberpunk</c>, <c>darksouls3</c>.</summary>
     string GameId { get; }
 
     /// <summary>Nome do jogo para mostrar.</summary>

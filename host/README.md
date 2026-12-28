@@ -22,7 +22,7 @@ de memória compartilhada estão em [`docs/CONTRACTS.md`](../docs/CONTRACTS.md).
 | `tools/ModBridge.Bench` | Benchmark de Ping (p50/p95/p99) com relatório em `docs/benchmarks/`. |
 | `tests/ModBridge.IntegrationTests` | xUnit v3: sobe o bridge real com `--mock` e testa SDK, scripts e hot reload. |
 | `scripts/` | Scripts avulsos (modo antigo; os três exemplos rodam sem mudança no mock e no jogo). |
-| `examples/` | Projetos de exemplo do modo projeto, abertos pela galeria do Studio: `geral/` (8 projetos só com a API genérica, rodam em qualquer jogo e no mock), uma pasta por jogo (`minecraft/`: 5 projetos; `vrchat/`; `bg3/`, `witcher3/`, `cyberpunk/`: só o `LEIAME.md` até o shim existir) e `midia/` (ferramentas de mídia). Organização em `examples/LEIAME.md`. |
+| `examples/` | Projetos de exemplo do modo projeto, abertos pela galeria do Studio: `geral/` (8 projetos só com a API genérica, rodam em qualquer jogo e no mock), uma pasta por jogo (`minecraft/`: 5 projetos; `vrchat/`; `cyberpunk/`; `darksouls3/`; `bg3/` e `witcher3/`: só o `LEIAME.md` até o shim existir) e `midia/` (ferramentas de mídia). Organização em `examples/LEIAME.md`. |
 
 Requisitos: .NET SDK 10 (o `global.json` da raiz do repositório fixa 10.0.x e ativa o modo Microsoft Testing Platform do `dotnet test`). Versões de pacotes em `Directory.Packages.props`.
 

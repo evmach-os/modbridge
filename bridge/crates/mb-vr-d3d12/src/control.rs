@@ -484,6 +484,7 @@ impl Control {
             }
             Command::TurnStep
             | Command::Walk
+            | Command::Body
             | Command::Hud
             | Command::Vignette
             | Command::Posture => {
@@ -677,6 +678,10 @@ impl Control {
                     Walk::Hand => Walk::Head,
                 };
                 ("walk", format!("\"{}\"", c.walk.name()))
+            }
+            Command::Body => {
+                c.body_tracking = !c.body_tracking;
+                ("body_tracking", c.body_tracking.to_string())
             }
             Command::Hud => {
                 c.hud = c.hud.next();

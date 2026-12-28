@@ -1,6 +1,7 @@
 //! O que a sessão espera de um runtime de VR. O de verdade é o [`crate::openxr`]; o dos testes,
 //! o [`crate::fake`].
 
+use crate::body::{BodyInput, BodySupport};
 use crate::error::Result;
 use crate::math::{Fov, Pose, Vec3};
 use crate::origin::{BaseSpace, Origin};
@@ -53,6 +54,8 @@ pub struct RuntimeInfo {
     pub has_stage: bool,
     /// Aceita [`BackendLayer::Cylinder`] (`XR_KHR_composition_layer_cylinder`).
     pub curved_layers: bool,
+    /// O que ele diz do corpo da pessoa.
+    pub body: BodySupport,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +243,10 @@ pub trait Backend: Send {
     /// Os olhos no espaço do jogo. `None` sem rastreamento.
     fn locate_views(&mut self, time_ns: i64) -> Result<Option<[View; 2]>>;
     fn read_input(&mut self, time_ns: i64) -> Result<InputState>;
+    /// O corpo da pessoa, no espaço do jogo. Sempre depois de [`Self::read_input`], que atualiza os rastreadores.
+    fn read_body(&mut self, _time_ns: i64) -> Result<BodyInput> {
+        Ok(BodyInput::default())
+    }
 
     /// Bloqueia até a hora de começar o quadro.
     fn wait_frame(&mut self) -> Result<FrameTiming>;

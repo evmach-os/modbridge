@@ -9,143 +9,6 @@ using Microsoft.Win32;
 namespace ModBridge.Installers;
 
 /// <summary>
-/// O que o ModBridge pôs em <c>bin\x64</c> (<c>modbridge-install.json</c>), com o hash de cada arquivo. Só o que está aqui, com um
-/// dos hashes anotados, pode ser trocado ou apagado. É gravado <b>antes</b> da cópia, com <see cref="Pending"/>: se ela parar no
-/// meio, a próxima instalação ou remoção ainda sabe o que é nosso.
-/// </summary>
-internal sealed class CyberpunkManifest
-{
-    /// <summary>Nome do manifesto, em <c>bin\x64</c>.</summary>
-    public const string FileName = "modbridge-install.json";
-
-    /// <summary>Manifesto do <c>games/cyberpunk/scripts/deploy-dev.ps1</c>: <c>{ "arquivo.dll": "HASH" }</c>.</summary>
-    public const string DevFileName = "modbridge-dev.json";
-
-    /// <summary>Final das cópias temporárias.</summary>
-    public const string TempSuffix = ".modbridge-tmp";
-
-    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
-
-    /// <summary>Versão do formato.</summary>
-    public int Schema { get; set; } = 1;
-
-    /// <summary>Versão do ModBridge que instalou.</summary>
-    public string? Version { get; set; }
-
-    /// <summary>Quando (UTC).</summary>
-    public DateTime InstalledAt { get; set; }
-
-    /// <summary>Versão do executável do jogo naquele dia.</summary>
-    public string? GameVersion { get; set; }
-
-    /// <summary>A cópia começou e não terminou.</summary>
-    public bool Pending { get; set; }
-
-    /// <summary>Arquivos.</summary>
-    public List<Entry> Files { get; set; } = [];
-
-    /// <summary>Veio do <c>deploy-dev.ps1</c>.</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public bool FromDev { get; private set; }
-
-    /// <summary>Um arquivo nosso.</summary>
-    public sealed class Entry
-    {
-        /// <summary>Nome em <c>bin\x64</c>.</summary>
-        public string Name { get; set; } = string.Empty;
-
-        /// <summary>SHA-256 do que foi copiado.</summary>
-        public string Sha256 { get; set; } = string.Empty;
-
-        /// <summary>Hashes de versões nossas que ainda podem estar lá (atualização que parou no meio).</summary>
-        public List<string> Older { get; set; } = [];
-
-        /// <summary>O conteúdo é nosso?</summary>
-        public bool Owns(string hash) => Same(Sha256, hash) || Older.Any(o => Same(o, hash));
-
-        private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>A entrada de um arquivo, ou nulo.</summary>
-    public Entry? Find(string name) => Files.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Lê o nosso manifesto; sem ele, o do <c>deploy-dev.ps1</c>. Nulo = nenhum que dê para ler.</summary>
-    public static CyberpunkManifest? Load(string bin)
-    {
-        var own = Read(Path.Combine(bin, FileName), text => JsonSerializer.Deserialize<CyberpunkManifest>(text, s_json));
-        var dev = Read(Path.Combine(bin, DevFileName), text => new CyberpunkManifest
-        {
-            FromDev = true,
-            InstalledAt = File.GetLastWriteTimeUtc(Path.Combine(bin, DevFileName)),
-            Files = [.. (JsonSerializer.Deserialize<Dictionary<string, string>>(text) ?? []).Select(p => new Entry { Name = p.Key, Sha256 = p.Value })],
-        });
-        if (own is null || dev is null)
-        {
-            return own ?? dev;
-        }
-
-        // Os dois: a troca do manifesto de desenvolvimento pelo nosso parou no meio.
-        foreach (var file in dev.Files)
-        {
-            if (own.Find(file.Name) is { } mine)
-            {
-                mine.Older.Add(file.Sha256);
-            }
-            else
-            {
-                own.Files.Add(file);
-            }
-        }
-
-        return own;
-    }
-
-    /// <summary>Grava de uma vez (arquivo temporário e troca).</summary>
-    public void Save(string bin)
-    {
-        var path = Path.Combine(bin, FileName);
-        var temp = path + TempSuffix;
-        File.WriteAllText(temp, JsonSerializer.Serialize(this, s_json));
-        File.Move(temp, path, overwrite: true);
-    }
-
-    private static CyberpunkManifest? Read(string path, Func<string, CyberpunkManifest?> parse)
-    {
-        try
-        {
-            if (!File.Exists(path) || parse(File.ReadAllText(path)) is not { } manifest)
-            {
-                return null;
-            }
-
-            // Só nomes simples de DLL: o manifesto decide o que é apagado e não pode apontar para fora da pasta.
-            manifest.Files = [.. (manifest.Files ?? []).Where(f => f is { Name.Length: > 0, Sha256.Length: 64 } && IsPlainDll(f.Name))];
-            foreach (var file in manifest.Files)
-            {
-                file.Older ??= [];
-            }
-
-            return manifest;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Nome de DLL sem pasta?</summary>
-    internal static bool IsPlainDll(string name) =>
-        name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>SHA-256 lido agora, sem cache: decide o que pode ser trocado ou apagado.</summary>
-    public static string Hash(string path)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
-    }
-}
-
-/// <summary>
 /// A chave <c>enabled</c> do <c>%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml</c>: verdadeiro = VR, falso = monitor. Quem lê o arquivo é a
 /// DLL dentro do jogo; aqui só essa linha muda, e as outras chaves e os comentários ficam como estão.
 /// </summary>
@@ -154,7 +17,7 @@ internal static partial class CyberpunkVrConfig
     private const string StartSection = "start";
     private const string MonitorSection = "monitor";
 
-    private const string NewFile = "# VR do ModBridge no Cyberpunk 2077: true = VR, false = monitor. O Studio muda esta linha.\r\n";
+    private const string NewFile = "# Escolhas do ModBridge neste jogo; o Studio muda este arquivo. enabled: true = VR, false = monitor.\r\n";
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -209,7 +72,8 @@ internal static partial class CyberpunkVrConfig
             return new CyberpunkVrPlay(ReadKey(lines, "stereo", "mode") is "\"depth\"" or "'depth'", ReadKey(lines, "comfort", "walk") is "\"hand\"" or "'hand'",
                 OneOf(ReadKey(lines, "comfort", "hud"), CyberpunkVrPlay.HudChoices),
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
-                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices));
+                ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices),
+                ReadKey(lines, "comfort", "body_tracking") != "false");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
@@ -225,28 +89,29 @@ internal static partial class CyberpunkVrConfig
         choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
 
     /// <summary>O que vale com o jogo no monitor (<c>[monitor]</c>). Sem arquivo ou sem a chave, tudo como o jogo faz.</summary>
-    public static CyberpunkMonitorPlay GetMonitor(string file)
+    public static MonitorPlay GetMonitor(string file)
     {
         try
         {
             var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
             string? Value(string key) => ReadKey(lines, MonitorSection, key);
-            return new CyberpunkMonitorPlay(OneOf(Value("frames"), CyberpunkMonitorPlay.FrameChoices), OneOf(Value("dlss"), CyberpunkVrPlay.DlssChoices),
-                Value("dlss_from") is "\"mod\"" or "'mod'", OneOf(Value("latency"), CyberpunkMonitorPlay.LatencyChoices));
+            return new MonitorPlay(OneOf(Value("frames"), MonitorPlay.FrameChoices), OneOf(Value("dlss"), CyberpunkVrPlay.DlssChoices),
+                Value("dlss_from") is "\"mod\"" or "'mod'", OneOf(Value("latency"), MonitorPlay.LatencyChoices),
+                Value("window") is "\"fill\"" or "'fill'");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkMonitorPlay();
+            return new MonitorPlay();
         }
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetMonitor(string file, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    public static void SetMonitor(string file, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? fill = null)
     {
         List<(string, string, string)> changes = [];
         if (frames is not null)
         {
-            changes.Add((MonitorSection, "frames", Known(frames, CyberpunkMonitorPlay.FrameChoices)));
+            changes.Add((MonitorSection, "frames", Known(frames, MonitorPlay.FrameChoices)));
         }
 
         if (dlss is not null)
@@ -261,14 +126,19 @@ internal static partial class CyberpunkVrConfig
 
         if (latency is not null)
         {
-            changes.Add((MonitorSection, "latency", Known(latency, CyberpunkMonitorPlay.LatencyChoices)));
+            changes.Add((MonitorSection, "latency", Known(latency, MonitorPlay.LatencyChoices)));
+        }
+
+        if (fill is { } whole)
+        {
+            changes.Add((MonitorSection, "window", whole ? "\"fill\"" : "\"game\""));
         }
 
         Put(file, [.. changes]);
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -279,6 +149,11 @@ internal static partial class CyberpunkVrConfig
         if (walkByHand is { } hand)
         {
             changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        if (followBody is { } body)
+        {
+            changes.Add(("comfort", "body_tracking", body ? "true" : "false"));
         }
 
         if (hud is not null)
@@ -398,7 +273,7 @@ internal static partial class CyberpunkVrConfig
     private static void Write(string file, string text)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var temp = file + CyberpunkManifest.TempSuffix;
+        var temp = file + DllManifest.TempSuffix;
         File.WriteAllBytes(temp, s_utf8.GetBytes(text));
         File.Move(temp, file, overwrite: true);
     }
@@ -469,7 +344,8 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency)
+/// <param name="FollowBody">Usa o corpo visto pelo headset ou por rastreadores; o que faltar sai das contas do ModBridge.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> HudChoices { get; } = ["wrist", "hologram", "watch", "screen"];
@@ -489,7 +365,8 @@ public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string H
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do jogo, a do ModBridge, ela com Boost ou nenhuma.</param>
-public sealed record CyberpunkMonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game")
+/// <param name="Fill">A janela sem bordas, do tamanho do monitor (só nos jogos em DirectX 11).</param>
+public sealed record MonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game", bool Fill = false)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> FrameChoices { get; } = ["game", "nvidia", "reprojection"];
@@ -516,13 +393,13 @@ internal static partial class CyberpunkLogs
     private const int TailBytes = 256 * 1024;
 
     /// <summary>A abertura mais recente entre os <c>modbridge.log</c> dados, completada com o log da leitura. Nulo = nenhuma.</summary>
-    public static CyberpunkStart? LastStart(IEnumerable<string> proxyLogs, string gameLog)
+    public static CyberpunkStart? LastStart(IEnumerable<string> proxyLogs, string gameLog, string executable = CyberpunkInstaller.GameExecutable, string payload = CyberpunkInstaller.PayloadDll)
     {
-        var last = proxyLogs.Select(f => ParseProxy(Tail(f), f)).OfType<CyberpunkStart>().MaxBy(s => s.At);
+        var last = proxyLogs.Select(f => ParseProxy(Tail(f), f, executable, payload)).OfType<CyberpunkStart>().MaxBy(s => s.At);
         return last is null ? null : WithGameLog(last, Tail(gameLog));
     }
 
-    internal static CyberpunkStart? ParseProxy(IReadOnlyList<string> lines, string file)
+    internal static CyberpunkStart? ParseProxy(IReadOnlyList<string> lines, string file, string executable = CyberpunkInstaller.GameExecutable, string payload = CyberpunkInstaller.PayloadDll)
     {
         CyberpunkStart? start = null;
         foreach (var line in lines)
@@ -538,7 +415,7 @@ internal static partial class CyberpunkLogs
             if (who == "proxy" && text.StartsWith("proxy carregada", StringComparison.Ordinal))
             {
                 // O log da pasta de dados é o mesmo para qualquer jogo.
-                start = text.Contains(CyberpunkInstaller.GameExecutable, StringComparison.OrdinalIgnoreCase)
+                start = text.Contains(executable, StringComparison.OrdinalIgnoreCase)
                     ? new CyberpunkStart(at, false, null, null, null, file)
                     : null;
                 continue;
@@ -557,7 +434,7 @@ internal static partial class CyberpunkLogs
                 }
                 else if (After(text, "o jogo segue sem o ModBridge: ") is { } missing)
                 {
-                    start = start with { Reason = Simple(missing) };
+                    start = start with { Reason = Simple(missing, payload) };
                 }
                 else if (text.Contains("ficou desligada", StringComparison.Ordinal))
                 {
@@ -566,7 +443,7 @@ internal static partial class CyberpunkLogs
             }
             else if (After(text, "desligado: ") is { } reason)
             {
-                start = start with { Reason = Simple(reason) };
+                start = start with { Reason = Simple(reason, payload) };
             }
             else
             {
@@ -634,15 +511,15 @@ internal static partial class CyberpunkLogs
     private static string? After(string text, string prefix) => text.StartsWith(prefix, StringComparison.Ordinal) ? text[prefix.Length..] : null;
 
     /// <summary>Troca os motivos conhecidos por uma frase simples; os outros ficam como a DLL escreveu.</summary>
-    private static string Simple(string reason) => reason switch
+    private static string Simple(string reason, string payload = CyberpunkInstaller.PayloadDll) => reason switch
     {
         "" => "A DLL do ModBridge não disse o motivo.",
         _ when reason.Contains("versão desconhecida", StringComparison.Ordinal) || reason.Contains("executável carregado não é", StringComparison.Ordinal) =>
             "O ModBridge não conhece esta versão do jogo.",
         _ when reason.Contains("não está na pasta", StringComparison.Ordinal) =>
-            $"Falta a {CyberpunkInstaller.PayloadDll} na pasta do jogo (o antivírus pode ter tirado). Repare a instalação.",
+            $"Falta a {payload} na pasta do jogo (o antivírus pode ter tirado). Repare a instalação.",
         _ when reason.Contains("não carregou", StringComparison.Ordinal) || reason.Contains("modbridge_start", StringComparison.Ordinal) =>
-            $"O Windows não conseguiu carregar a {CyberpunkInstaller.PayloadDll}. Repare a instalação.",
+            $"O Windows não conseguiu carregar a {payload}. Repare a instalação.",
         _ => char.ToUpper(reason[0], CultureInfo.CurrentCulture) + reason[1..].TrimEnd('.') + ".",
     };
 

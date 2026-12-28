@@ -9,6 +9,7 @@
       3. pasta de montagem: host/obj/publish/bundle/{bridge/*.exe, mods/minecraft/<jar>, mods/skyrim/**}
          Cyberpunk: hid.dll (mb_proxy.dll) e modbridge_cyberpunk.dll → mods/cyberpunk/bin/x64/. Vêm de bridge/target/release
          (compiladas na etapa 1) ou, se faltarem lá, de games/cyberpunk/dist. Sem as duas, o pacote sai sem elas, com um aviso.
+         Dark Souls III: igual, com dinput8.dll e modbridge_darksouls3.dll → mods/darksouls3/Game/.
          Skyrim: fora por padrão, porque a licença do SKSE não autoriza expressamente redistribuir. Com -ComSkyrim (só
          para uso próprio; nunca falha): games/skyrim/dist/** (DLL, toml, pex, esp, avatares; gerado pelo build do
          plugin) → mods/skyrim/, e o SKSE compilado do código-fonte oficial (games/skyrim/plugin/.deps/skse-dist,
@@ -77,11 +78,13 @@ $GamepadSetupRs = Join-Path $BridgeDir 'crates\mb-media\src\gamepad_setup.rs'
 $CacheDir = Join-Path $PSScriptRoot '.cache'
 $SkyrimDist = Join-Path $RepoRoot 'games\skyrim\dist'
 $CyberpunkDist = Join-Path $RepoRoot 'games\cyberpunk\dist\bin\x64'
+$DarkSouls3Dist = Join-Path $RepoRoot 'games\darksouls3\dist\Game'
 $SkyrimSkseDist = Join-Path $RepoRoot 'games\skyrim\plugin\.deps\skse-dist'
 
 $script:Timings = New-Object System.Collections.Generic.List[object]
 $script:ModJar = $null
 $script:CyberpunkFailed = $false
+$script:DarkSouls3Failed = $false
 $TotalWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 # ---------------------------------------------------------------------------
@@ -269,7 +272,21 @@ Invoke-Step 'Bridge (cargo build --release)' {
         Push-Location -LiteralPath $BridgeDir
         try {
             Invoke-Native 'cargo build --release -p modbridge-bridge-app -p mb-script' { & cargo build --release -p modbridge-bridge-app -p mb-script }
-            # À parte: sem as DLLs do Cyberpunk, o resto do pacote sai igual.
+            # À parte: sem as DLLs de um jogo, o resto do pacote sai igual. A proxy é a mesma, compilada com outro nome: a do Dark Souls III
+            # vem antes, para a do Cyberpunk ficar em mb_proxy.dll.
+            try {
+                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
+                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_darksouls3.dll'
+                Invoke-Native 'cargo build --release -p mb-proxy -p mb-darksouls3-dll' { & cargo build --release -p mb-proxy -p mb-darksouls3-dll }
+                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'mb_proxy.dll') -Destination (Join-Path $BridgeRelease 'dinput8.dll') -Force
+            }
+            catch {
+                Write-Warning "DLLs do Dark Souls III: $_"
+                $script:DarkSouls3Failed = $true
+            }
+            finally {
+                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
+            }
             try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive } }
             catch {
                 Write-Warning "DLLs do Cyberpunk: $_"
@@ -382,6 +399,20 @@ Invoke-Step 'Montagem (bridge + mods)' {
     }
     else {
         Write-Warning 'O pacote sai sem as DLLs do Cyberpunk (cargo build --release -p mb-proxy -p mb-cyberpunk-dll).'
+    }
+
+    # Dark Souls III: a mesma regra.
+    $soulsFrom = @($BridgeRelease, $DarkSouls3Dist) | Where-Object {
+        $from = $_
+        -not $script:DarkSouls3Failed -and -not (@('dinput8.dll', 'modbridge_darksouls3.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $from $_)) })
+    } | Select-Object -First 1
+    if ($soulsFrom) {
+        $bundleSouls = Join-Path $BundleDir 'mods\darksouls3\Game'
+        New-Item -ItemType Directory -Force -Path $bundleSouls | Out-Null
+        foreach ($name in 'dinput8.dll', 'modbridge_darksouls3.dll') { Copy-Item -LiteralPath (Join-Path $soulsFrom $name) -Destination $bundleSouls -Force }
+    }
+    else {
+        Write-Warning 'O pacote sai sem as DLLs do Dark Souls III.'
     }
 
     # Skyrim: só com -ComSkyrim. Entra o que já existir; nada aqui faz a publicação falhar.

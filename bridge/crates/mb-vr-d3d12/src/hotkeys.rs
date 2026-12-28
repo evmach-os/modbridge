@@ -66,6 +66,8 @@ pub enum Command {
     /// O próximo valor de cada escolha de conforto. Vai para o `vr.toml`.
     TurnStep,
     Walk,
+    /// O corpo da pessoa no personagem, ou só as contas do ModBridge.
+    Body,
     Hud,
     Vignette,
     Posture,

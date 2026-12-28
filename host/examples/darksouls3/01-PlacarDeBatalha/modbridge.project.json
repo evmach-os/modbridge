@@ -1,0 +1,8 @@
+{
+  "formatVersion": 1,
+  "name": "Placar de batalha",
+  "description": "Conta quem caiu perto de você, as suas quedas e a maior sequência sem cair.",
+  "sdkVersion": "0.1",
+  "tickMs": 100,
+  "session": ""
+}

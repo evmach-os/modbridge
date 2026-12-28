@@ -2,35 +2,50 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mb_loader::memory::ProcessMemory;
-use mb_shim::link::{Identity, Link, STATE_CONNECTED, plain_result, string_value};
+use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
 use mb_shim::reading::{self, Tracker};
-use mb_shim::v1::{
-    Capability, Command, CommandResult, EntityState, ResultCode, Side, Value, ValueList,
-    command::Op, command_result::Payload, value::Kind,
-};
+use mb_shim::v1::{Capability, Event, Side, Value, ValueList, value::Kind};
 use mb_shim::{config, log};
 
-use crate::world::{self, Being, GAME_ID, Write};
-use crate::{objects, pad};
+use crate::orders::Orders;
+use crate::story::{Sources, Story};
+use crate::world::{self, Being, GAME_ID};
+use crate::{objects, pad, params};
 
 const TICK: Duration = Duration::from_millis(50);
+/// Chefes, fogueiras e lugares mudam devagar.
+const SLOW: Duration = Duration::from_millis(500);
+/// Sentar numa fogueira, ficar e levantar.
+const RESTING: std::ops::Range<i32> = 68_000..69_000;
 
 /// O que esta DLL faz. A mesma lista do adaptador no bridge.
-const NAMES: [&str; 11] = [
+const NAMES: [&str; 22] = [
     "player.query",
     "player.inventory",
+    "player.equip",
     "player.movement",
+    "player.look",
     "player.jump",
     "player.attack",
     "player.use_item",
     "player.teleport",
+    "player.chat",
     "npc.query",
+    "npc.move_to",
+    "npc.follow",
+    "npc.attack",
+    "npc.look_at",
+    "npc.animation",
+    "npc.say",
     "world.query",
     "entity.parameters",
     "events.entity",
+    "events.quest",
+    "events.location",
 ];
 
 fn capabilities() -> Vec<Capability> {
@@ -40,6 +55,12 @@ fn capabilities() -> Vec<Capability> {
     };
     let params = |name: &str| match name {
         "player.query" | "npc.query" => HashMap::from([("up_axis".into(), string_value("y"))]),
+        "player.look" => HashMap::from([(
+            "convention".into(),
+            string_value("yaw 0 = +z, 90 = -x; pitch positivo = para baixo; vira a câmera"),
+        )]),
+        "npc.move_to" | "npc.follow" => HashMap::from([("path".into(), string_value("straight"))]),
+        "npc.animation" => HashMap::from([("names".into(), string_value("number"))]),
         "entity.parameters" => HashMap::from([("writable".into(), list.clone())]),
         _ => HashMap::new(),
     };
@@ -109,13 +130,67 @@ pub fn start(dir: &Path, version: &'static str) -> Result<(), String> {
         .map_err(|e| format!("não criei a thread de leitura: {e}"))
 }
 
+/// Os nomes já lidos, pelo tipo do personagem. Vazio = ainda não lemos a tabela.
+static PEOPLE: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
+
+fn people() -> Option<HashMap<u32, String>> {
+    let texts = objects::get(objects::TEXTS)?;
+    let all = params::people(&ProcessMemory, objects::get(objects::PARAMS)?)?;
+    let mut said: HashMap<u32, Option<String>> = HashMap::new();
+    let named: HashMap<_, _> = all
+        .into_iter()
+        .filter_map(|(kind, name)| {
+            let text = said.entry(name);
+            let text = text.or_insert_with(|| params::person(&ProcessMemory, texts, name));
+            Some((kind, text.clone()?))
+        })
+        .collect();
+    (!named.is_empty()).then_some(named)
+}
+
 pub fn beings() -> Vec<Being> {
-    objects::get(objects::WORLD).map_or_else(Vec::new, |w| world::read(&ProcessMemory, w))
+    let world = objects::get(objects::WORLD);
+    let mut all = world.map_or_else(Vec::new, |w| world::read(&ProcessMemory, w));
+    if !all.is_empty() {
+        let mut known = PEOPLE.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.is_none() {
+            *known = people();
+        }
+        for b in all.iter_mut().filter(|b| !b.player) {
+            let name = known.as_ref().and_then(|k| k.get(&b.kind));
+            b.name = name.cloned().unwrap_or_default();
+        }
+    }
+    all
+}
+
+/// O que mudou na partida desde a última vez.
+fn news(story: &mut Story, me: &Being) -> Vec<Event> {
+    let m = &ProcessMemory;
+    let of = |which| objects::get(which).unwrap_or_default();
+    let from = Sources {
+        flags: of(objects::FLAGS),
+        field: of(objects::FIELD),
+        params: of(objects::PARAMS),
+        texts: of(objects::TEXTS),
+    };
+    let mut all = story.deeds(m, from);
+    let who = world::state(me).r#ref;
+    let resting = RESTING.contains(&me.doing);
+    let fire = resting.then(|| world::last_fire(m, objects::get(objects::GAME)?));
+    let here = (fire.flatten())
+        .and_then(|entity| story.fire(m, from.texts, entity))
+        .unwrap_or_else(|| world::place_of(m, objects::get(objects::WORLD), Some(from.texts)));
+    all.extend(story.moved(who.as_ref(), here));
+    all
 }
 
 fn publish(link: &Link) {
     let mut tracker = Tracker::default();
     let mut before = Vec::new();
+    let mut orders = Orders::default();
+    let mut story = Story::default();
+    let mut looked = Instant::now();
     let mut connected = false;
     loop {
         let captured_us = unix_us();
@@ -123,10 +198,25 @@ fn publish(link: &Link) {
         let now: Vec<_> = beings.iter().map(world::state).collect();
         let was = std::mem::replace(&mut connected, link.state() == STATE_CONNECTED);
         if was && !connected {
-            pad::release();
+            orders.drop_all();
         }
         while let Some(command) = link.poll_command() {
-            link.send_result(answer(&command, &beings, &now));
+            if let Some(result) = orders.answer(&command, &beings, &now) {
+                link.send_result(result);
+            }
+        }
+        for result in orders.tick(&beings) {
+            link.send_result(result);
+        }
+        match beings.first() {
+            None => story.leave(),
+            Some(me) if looked.elapsed() >= SLOW => {
+                looked = Instant::now();
+                for event in news(&mut story, me) {
+                    link.emit_event(event);
+                }
+            }
+            Some(_) => {}
         }
         if connected {
             // Entrar numa partida não é "apareceu todo mundo", nem sair é "sumiu todo mundo".
@@ -146,111 +236,4 @@ fn publish(link: &Link) {
         }
         std::thread::sleep(TICK);
     }
-}
-
-pub fn answer(command: &Command, beings: &[Being], now: &[EntityState]) -> CommandResult {
-    match act(command, beings) {
-        Some(Ok(payload)) => CommandResult {
-            payload,
-            ..plain_result(command.request_id, ResultCode::Ok, "")
-        },
-        Some(Err((code, why))) => plain_result(command.request_id, code, &why),
-        None => reading::answer(command, now),
-    }
-}
-
-type Answer = Result<Option<Payload>, (ResultCode, String)>;
-
-fn write(all: impl IntoIterator<Item = Write>) -> Answer {
-    let done = all.into_iter().all(|(at, b)| ProcessMemory.write(at, &b));
-    done.then_some(None).ok_or_else(|| {
-        let why = "o jogo não aceitou a mudança".to_string();
-        (ResultCode::Error, why)
-    })
-}
-
-/// `None` = é só uma pergunta sobre quem está no mundo.
-fn act(command: &Command, all: &[Being]) -> Option<Answer> {
-    let find = |id: &str| {
-        let found = all.iter().find(|b| {
-            if id.is_empty() {
-                b.player
-            } else {
-                world::entity_id(b.handle) == id
-            }
-        });
-        found.ok_or_else(|| {
-            (
-                ResultCode::NotFound,
-                "essa entidade não está por perto".into(),
-            )
-        })
-    };
-    let wrong = |why| (ResultCode::InvalidArgument, why);
-    let press = |buttons, sticks, time| {
-        find("")?;
-        pad::press(buttons, sticks, time);
-        Ok(None)
-    };
-    let millis = |ms: i64| Duration::from_millis(ms.max(0) as u64);
-    Some(match command.op.as_ref()? {
-        Op::SetMovement(m) => {
-            let still = m.forward == 0.0 && m.strafe == 0.0;
-            let run = if m.sprint && !still { pad::RUN } else { 0 };
-            // Sem duração, anda até outra ordem (ou o teto do controle).
-            let time = if still {
-                pad::TAP
-            } else if m.duration_ms > 0 {
-                millis(m.duration_ms)
-            } else {
-                Duration::MAX
-            };
-            press(run, Some([m.strafe, m.forward, 0.0, 0.0]), time)
-        }
-        Op::Jump(_) => press(pad::JUMP, None, pad::TAP),
-        Op::Attack(_) => press(pad::ATTACK, None, pad::TAP),
-        Op::UseItem(u) if u.hand == "off" => {
-            press(pad::BLOCK, None, millis(u.hold_ms).max(pad::TAP))
-        }
-        Op::UseItem(u) => press(pad::USE, None, millis(u.hold_ms).max(pad::TAP)),
-        Op::Teleport(t) => find(&t.entity_id).and_then(|b| {
-            let to = t.position.as_ref();
-            let to = to.ok_or_else(|| wrong("falta a posição".into()))?;
-            let yaw = t.rotation.as_ref().filter(|_| !t.keep_rotation);
-            let all = world::place(b, [to.x, to.y, to.z], yaw.map(|r| r.yaw));
-            write(all.map_err(wrong)?)
-        }),
-        Op::SetEntityParameters(s) => find(&s.entity_id).and_then(|b| {
-            let all: Result<Vec<_>, _> = s
-                .parameters
-                .iter()
-                .map(|(name, v)| {
-                    let v = match v.kind {
-                        Some(Kind::IntValue(v)) => v as f64,
-                        Some(Kind::DoubleValue(v)) => v,
-                        _ => return Err(format!("{name}: precisa ser um número")),
-                    };
-                    world::set(b, name, v)
-                })
-                .collect();
-            write(all.map_err(wrong)?)
-        }),
-        Op::GetWorld(_) => find("").map(|b| {
-            let game = objects::get(objects::GAME_DATA);
-            let here = objects::get(objects::WORLD);
-            Some(Payload::World(world::about(
-                &ProcessMemory,
-                here,
-                game,
-                objects::get(objects::TEXTS),
-                b,
-            )))
-        }),
-        Op::GetInventory(_) => find("").and_then(|b| {
-            let bag = world::inventory(&ProcessMemory, objects::get(objects::TEXTS), b);
-            let bag = bag.ok_or((ResultCode::Error, "não li o inventário".into()))?;
-            Ok(Some(Payload::Inventory(bag)))
-        }),
-        _ => return None,
-    })
 }

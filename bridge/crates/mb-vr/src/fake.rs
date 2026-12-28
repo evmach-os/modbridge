@@ -4,8 +4,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::body::{BodyInput, BodySupport, HALF_HIPS, HALF_SHOULDERS, SPINE, TALL, joint};
 use crate::error::{Result, VrError};
-use crate::math::{Fov, Pose, Vec3};
+use crate::math::{Fov, Pose, Quat, Vec3};
 use crate::origin::{BaseSpace, Origin};
 use crate::runtime::*;
 
@@ -18,6 +19,9 @@ pub struct FakeState {
     pub head: Option<Pose>,
     /// Controles na base; a sessão recebe já no espaço do jogo.
     pub input: InputState,
+    /// O corpo na base, como `input`.
+    pub body: BodyInput,
+    pub body_support: BodySupport,
     pub should_render: bool,
     pub ipd: f32,
     pub has_stage: bool,
@@ -40,6 +44,58 @@ pub struct FakeState {
     agora_ns: i64,
 }
 
+/// Um corpo para os testes e para o headset simulado: em pé embaixo da cabeça, virado para `yaw`, no espaço dela.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FakeBody {
+    pub head: Pose,
+    pub yaw: f32,
+    /// Do chão aos olhos da pessoa em pé, em metros. O chão fica em zero.
+    pub height: f32,
+    pub hands: [Vec3; 2],
+    /// Quanto cada cotovelo sai para o lado de fora: 0 = para baixo, 1 = na horizontal.
+    pub elbows_out: f32,
+    /// Quanto cada pé anda, a partir de baixo do quadril: direita, cima e frente do corpo.
+    pub feet: [Vec3; 2],
+}
+
+impl FakeBody {
+    pub fn joints(&self) -> [Option<Vec3>; joint::COUNT] {
+        let turn = Quat::from_yaw(self.yaw);
+        let at = |right: f32, up: f32, ahead: f32| turn.rotate(Vec3::new(right, up, -ahead));
+        let size = self.height / TALL;
+        let neck = self.head.transform_point(Vec3::new(0.0, -0.1, 0.08)) + at(0.0, -0.08, 0.0);
+        let hips = neck + at(0.0, -SPINE * size, 0.0);
+        let mut v = [None; joint::COUNT];
+        v[joint::HIPS] = Some(hips);
+        v[joint::NECK] = Some(neck);
+        for s in [0, 1] {
+            let out = s as f32 * 2.0 - 1.0;
+            let middle = |root: Vec3, end: Vec3, half: f32, way: Vec3| {
+                let along = end - root;
+                let deep = (half * half - along.dot(along) / 4.0).max(0.0).sqrt();
+                let unit = along.normalized().unwrap_or(-Vec3::UP);
+                let way = (way - unit * way.dot(unit)).normalized();
+                root + along * 0.5 + way.unwrap_or(Vec3::ZERO) * deep
+            };
+            let shoulder = neck + at(out * HALF_SHOULDERS * size, -0.05, 0.0);
+            let wrist = self.hands[s];
+            let way = at(out * self.elbows_out, self.elbows_out - 1.0, 0.0);
+            v[joint::SHOULDER + s] = Some(shoulder);
+            v[joint::WRIST + s] = Some(wrist);
+            v[joint::ELBOW + s] = Some(middle(shoulder, wrist, 0.28 * size, way));
+            let thigh = hips + at(out * HALF_HIPS, 0.0, 0.0);
+            let foot = self.feet[s];
+            let mut ankle = thigh + at(foot.x, 0.0, foot.z);
+            ankle.y = 0.08 + foot.y;
+            v[joint::THIGH + s] = Some(thigh);
+            v[joint::ANKLE + s] = Some(ankle);
+            v[joint::KNEE + s] = Some(middle(thigh, ankle, 0.43 * size, at(0.0, 0.0, 1.0)));
+            v[joint::TOES + s] = Some(ankle + at(0.0, -0.05, 0.14));
+        }
+        v
+    }
+}
+
 /// Cópias apontam para o mesmo headset falso.
 #[derive(Debug, Clone)]
 pub struct FakeRuntime(Arc<Mutex<FakeState>>);
@@ -49,6 +105,8 @@ impl Default for FakeRuntime {
         Self(Arc::new(Mutex::new(FakeState {
             head: Some(Pose::new(Vec3::new(0.0, 1.7, 0.0), Default::default())),
             input: InputState::default(),
+            body: BodyInput::default(),
+            body_support: BodySupport::default(),
             should_render: true,
             ipd: 0.063,
             has_stage: true,
@@ -111,6 +169,7 @@ impl Runtime for FakeRuntime {
             format: 29,
             has_stage: e.has_stage,
             curved_layers: e.curved_layers,
+            body: e.body_support,
         };
         Ok(Box::new(Sessao {
             estado: self.clone(),
@@ -278,6 +337,17 @@ impl Backend for Sessao {
             m.aim = m.aim.map(|p| Self::para_o_jogo(&e, p));
         }
         Ok(i)
+    }
+
+    fn read_body(&mut self, _: i64) -> Result<BodyInput> {
+        let e = self.chamada("read_body", self.no_quadro)?;
+        Ok(BodyInput {
+            joints: e.body.joints.map(|p| {
+                let p = Pose::new(p?, Default::default());
+                Some(Self::para_o_jogo(&e, p).position)
+            }),
+            trackers: e.body.trackers.map(|p| Some(Self::para_o_jogo(&e, p?))),
+        })
     }
 
     fn wait_frame(&mut self) -> Result<FrameTiming> {

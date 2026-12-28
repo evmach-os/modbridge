@@ -7,11 +7,15 @@ use std::time::{Duration, Instant};
 use mb_loader::hooks::InlineHook;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
+use crate::camera;
+
 pub const JUMP: u16 = 0x2000; // B: rola ou recua; correndo, pula
 pub const RUN: u16 = 0x2000;
 pub const ATTACK: u16 = 0x0200; // RB
 pub const BLOCK: u16 = 0x0100; // LB
 pub const USE: u16 = 0x4000; // X
+/// Troca a arma da mão esquerda e a da direita.
+pub const NEXT: [u16; 2] = [0x0004, 0x0008];
 
 const NOT_CONNECTED: u32 = 1167;
 /// O jogo lê a cada quadro: um toque dura alguns.
@@ -61,14 +65,20 @@ pub fn press(buttons: u16, sticks: Option<[f32; 4]>, time: Duration) {
 
 pub fn release() {
     presses().clear();
+    camera::stop();
 }
 
-fn over(mut pad: Pad, all: &[Press]) -> Pad {
+fn over(mut pad: Pad, all: &[Press], look: Option<[f32; 2]>) -> Pad {
+    let to_stick = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
     for p in all {
         pad.buttons |= p.buttons;
         if let Some(s) = p.sticks {
-            pad.sticks = s.map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16);
+            pad.sticks = s.map(to_stick);
         }
+    }
+    if let Some(look) = look {
+        let [x, y] = look.map(to_stick);
+        pad.sticks[2..].copy_from_slice(&[x, y]);
     }
     pad
 }
@@ -80,12 +90,13 @@ unsafe extern "system" fn get_state(index: u32, out: *mut Pad) -> u32 {
         unsafe { std::mem::transmute::<usize, GetState>(ORIGINAL.load(Acquire))(index, &mut pad) };
     let mut all = presses();
     all.retain(|p| Instant::now() < p.until);
-    let ours = index == 0 && (!all.is_empty() || cfg!(debug_assertions));
+    let look = if index == 0 { camera::stick() } else { None };
+    let ours = index == 0 && (!all.is_empty() || look.is_some() || cfg!(debug_assertions));
     if out.is_null() || (result != 0 && !ours) {
         return if result == 0 { NOT_CONNECTED } else { result };
     }
     if ours {
-        pad = over(pad, &all);
+        pad = over(pad, &all, look);
         let mut packet = PACKET.lock().unwrap_or_else(PoisonError::into_inner);
         *packet = packet.wrapping_add(1);
         pad.packet = pad.packet.wrapping_add(*packet);
@@ -128,13 +139,16 @@ mod tests {
             buttons: ATTACK,
             sticks: None,
         };
-        let pad = over(real, &[tap]);
+        let pad = over(real, &[tap], None);
         assert_eq!((pad.buttons, pad.sticks), (ATTACK | 1, [5; 4]));
         let walk = Press {
             until,
             buttons: 0,
             sticks: Some([0.0, 2.0, 0.0, -1.0]),
         };
-        assert_eq!(over(real, &[walk]).sticks, [0, 32767, 0, -32767]);
+        assert_eq!(over(real, &[walk], None).sticks, [0, 32767, 0, -32767]);
+        // Andar e virar ao mesmo tempo.
+        let both = over(real, &[walk], Some([1.0, 0.0])).sticks;
+        assert_eq!(both, [0, 32767, 32767, 0]);
     }
 }

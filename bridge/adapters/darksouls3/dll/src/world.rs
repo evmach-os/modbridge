@@ -9,6 +9,7 @@ use mb_shim::v1::{
     value::Kind,
 };
 
+use crate::story::Place;
 use crate::texts;
 
 pub const GAME_ID: &str = "darksouls3";
@@ -32,8 +33,17 @@ const BLOCK_ROOM: u64 = 0x80;
 const SEAT_SIZE: usize = 0x38;
 // Um personagem (`ChrIns`).
 const CHR_HANDLE: u64 = 0x08;
+/// Quem decide o movimento dele, e que tipo de personagem ele é.
+const CHR_MOVER: u64 = 0x58;
+const MOVER_MIND: u64 = 0x320;
+const CHR_KIND: u64 = 0x68;
 const CHR_MODULES: u64 = 0x1F90;
 const PLAYER_PROGRESS: u64 = 0x1FA0;
+/// O que o corpo está fazendo, e a animação que uma cena pediu.
+const MODULE_ACTION: u64 = 0x10;
+const ACTION_NOW: u64 = 0x90;
+const MODULE_EVENT: u64 = 0x58;
+const EVENT_ANIMATION: u64 = 0x20;
 const MODULE_DATA: u64 = 0x18;
 const MODULE_PHYSICS: u64 = 0x68;
 // Os números dele (`SprjChrDataModule`).
@@ -57,6 +67,10 @@ const BAG_ITEM: usize = 16;
 /// O código de cada peça equipada: armas da mão esquerda e da direita, alternadas, e a armadura.
 const WORN: u64 = 0x32C;
 const WORN_ARMOR: u64 = 0x35C;
+/// Qual das armas de cada mão está nela: a esquerda e a direita.
+const WORN_NOW: u64 = 0x2BC;
+/// Armas por mão.
+pub const PER_HAND: usize = 3;
 const ATTRIBUTES: [(&str, usize); 9] = [
     ("vigor", 0x44),
     ("attunement", 0x48),
@@ -68,6 +82,9 @@ const ATTRIBUTES: [(&str, usize); 9] = [
     ("faith", 0x5C),
     ("luck", 0x60),
 ];
+/// A última fogueira usada, no `GameMan`: o lugar de sentar, que é o número da fogueira mais mil.
+const GAME_FIRE: u64 = 0xACC;
+const SEAT: u32 = 1000;
 /// Tempo de jogo em milissegundos, no `GameDataMan`.
 const GAME_TIME: u64 = 0xA4;
 
@@ -83,6 +100,17 @@ pub struct Being {
     pub health: [i32; 2],
     pub focus: [i32; 2],
     pub stamina: [i32; 2],
+    /// O nome que o jogo dá a ele, posto por quem lê os textos.
+    pub name: String,
+    /// O tipo dele nas tabelas do jogo.
+    pub kind: u32,
+    /// A animação em curso.
+    pub doing: i32,
+    /// Quem decide o movimento dele.
+    pub mover: Option<u64>,
+    /// A inteligência do jogo está ligada nele. Os corpos do cenário também são personagens, sem ela.
+    pub thinks: bool,
+    event: Option<u64>,
     data: u64,
     body: u64,
     progress: Option<Progress>,
@@ -139,6 +167,14 @@ fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
         health,
         focus: pair(&d, DATA_FOCUS).unwrap_or_default(),
         stamina: pair(&d, DATA_STAMINA).unwrap_or_default(),
+        name: String::new(),
+        kind: m.u32(chr + CHR_KIND).unwrap_or(0),
+        doing: (m.ptr(modules + MODULE_ACTION))
+            .and_then(|a| m.u32(a + ACTION_NOW))
+            .map_or(-1, |a| a as i32),
+        mover: m.ptr(chr + CHR_MOVER),
+        thinks: (m.ptr(chr + CHR_MOVER)).is_some_and(|at| m.ptr(at + MOVER_MIND).is_some()),
+        event: m.ptr(modules + MODULE_EVENT),
         data,
         body,
         progress: None,
@@ -157,7 +193,7 @@ fn progress<M: Memory>(m: &M, chr: u64) -> Option<Progress> {
     })
 }
 
-fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     a.iter()
         .zip(b)
         .map(|(x, y)| (x - y).powi(2))
@@ -220,7 +256,7 @@ pub fn state(b: &Being) -> EntityState {
     };
     let mut parameters = HashMap::from([("health".to_string(), integer(b.health[0]))]);
     let mut extra = HashMap::new();
-    let mut name = String::new();
+    let mut name = b.name.clone();
     if let Some(p) = &b.progress {
         name.clone_from(&p.name);
         parameters.insert("focus".into(), integer(b.focus[0]));
@@ -232,6 +268,14 @@ pub fn state(b: &Being) -> EntityState {
         for ((name, _), v) in ATTRIBUTES.iter().zip(p.attributes) {
             extra.insert((*name).into(), integer(v));
         }
+    }
+    if !b.player {
+        extra.insert(
+            "active".into(),
+            Value {
+                kind: Some(Kind::BoolValue(b.thinks)),
+            },
+        );
     }
     let [x, y, z] = b.position.map(f64::from);
     EntityState {
@@ -307,15 +351,51 @@ pub fn inventory<M: Memory>(m: &M, texts: Option<u64>, player: &Being) -> Option
         let code = m.u32(at).filter(|c| *c != u32::MAX)?;
         item(m, texts, code | kind, 1)
     };
+    let [left, right] = hands(m, player)?.now;
+    let weapon = |hand: usize, n: usize| worn(at + WORN + ((n * 2 + hand) * 4) as u64, 0);
+    let slot = |i: usize| InventoryItem {
+        slot: i as i32,
+        // Primeiro as da mão direita, a que os scripts chamam de principal.
+        ..weapon(usize::from(i < PER_HAND), i % PER_HAND).unwrap_or_default()
+    };
     Some(InventoryState {
         player: state(player).r#ref,
-        main_hand: worn(at + WORN + 4, 0),
-        off_hand: worn(at + WORN, 0),
+        hotbar: (0..2 * PER_HAND).map(slot).collect(),
+        selected_slot: right as i32,
+        main_hand: weapon(1, right),
+        off_hand: weapon(0, left),
         armor: (0..4)
             .filter_map(|i| worn(at + WORN_ARMOR + i * 4, ARMOR))
             .collect(),
         backpack,
         ..InventoryState::default()
+    })
+}
+
+/// As armas de cada mão, a esquerda e a direita.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hands {
+    pub now: [usize; 2],
+    codes: [[u32; PER_HAND]; 2],
+}
+
+impl Hands {
+    /// A mão já está com a arma do lugar `n`? Todos os lugares vazios são o mesmo: a mão nua.
+    pub fn holds(&self, hand: usize, n: usize) -> bool {
+        let at = |n: usize| self.codes[hand].get(n).copied().unwrap_or(BARE_HAND);
+        self.now[hand] == n || (at(n) == BARE_HAND && at(self.now[hand]) == BARE_HAND)
+    }
+}
+
+pub fn hands<M: Memory>(m: &M, player: &Being) -> Option<Hands> {
+    let at = player.progress.as_ref()?.at;
+    let now = m.block(at + WORN_NOW, 8)?;
+    let codes = m.block(at + WORN, 2 * PER_HAND * 4)?;
+    let code = |hand: usize, n: usize| u32_at(&codes, (n * 2 + hand) * 4).unwrap_or(BARE_HAND);
+    let index = |hand: usize| u32_at(&now, hand * 4).filter(|n| *n < PER_HAND as u32);
+    Some(Hands {
+        now: [index(0)? as usize, index(1)? as usize],
+        codes: [0, 1].map(|hand| [0, 1, 2].map(|n| code(hand, n))),
     })
 }
 
@@ -326,6 +406,19 @@ fn map<M: Memory>(m: &M, world: u64) -> Option<(u32, u32)> {
     Some((area.into(), part.into()))
 }
 
+/// O lugar onde a pessoa está, com o nome que o jogo mostra.
+pub fn place_of<M: Memory>(m: &M, world: Option<u64>, texts: Option<u64>) -> Place {
+    let here = world.and_then(|w| map(m, w));
+    let name = here.zip(texts).and_then(|((area, part), texts)| {
+        let named = |id| texts::find(m, texts, texts::PLACES, id);
+        named(area * 100 + part * 10).or_else(|| named(area * 100))
+    });
+    Place {
+        id: here.map_or_else(String::new, |(a, p)| format!("m{a:02}_{p:02}")),
+        name: name.unwrap_or_default().trim().into(),
+    }
+}
+
 /// O jogo não tem relógio de dia e noite: só o tempo jogado.
 pub fn about<M: Memory>(
     m: &M,
@@ -334,24 +427,16 @@ pub fn about<M: Memory>(
     texts: Option<u64>,
     player: &Being,
 ) -> WorldState {
-    let here = world.and_then(|w| map(m, w));
-    let world = here.map_or_else(String::new, |(a, p)| format!("m{a:02}_{p:02}"));
-    let place = here.zip(texts).and_then(|((area, part), texts)| {
-        let named = |id| texts::find(m, texts, texts::PLACES, id);
-        named(area * 100 + part * 10).or_else(|| named(area * 100))
-    });
+    let place = place_of(m, world, texts);
     let time = game.and_then(|g| m.block(g + GAME_TIME, 4));
     let name = player.progress.as_ref().map(|p| p.name.clone());
     WorldState {
-        world,
+        world: place.id,
         game_time_ms: time.and_then(|t| u32_at(&t, 0)).unwrap_or(0).into(),
         save_name: name.unwrap_or_default(),
         extra: HashMap::from([
             ("up_axis".to_string(), string_value("y")),
-            (
-                "place".to_string(),
-                string_value(&place.unwrap_or_default()),
-            ),
+            ("place".to_string(), string_value(&place.name)),
         ]),
         ..WorldState::default()
     }
@@ -375,6 +460,26 @@ pub fn set(b: &Being, name: &str, value: f64) -> Result<Write, String> {
     }
 }
 
+pub fn last_fire<M: Memory>(m: &M, game: u64) -> Option<u32> {
+    m.u32(game + GAME_FIRE)?.checked_sub(SEAT)
+}
+
+/// O giro do corpo, em radianos do jogo, para olhar de `from` para `to`; a frente dele é -Z.
+pub fn facing(from: [f32; 3], to: [f32; 3]) -> f32 {
+    (from[0] - to[0]).atan2(from[2] - to[2])
+}
+
+/// Vira o corpo, em radianos do jogo.
+pub fn face(b: &Being, yaw: f32) -> Write {
+    (b.body + BODY_YAW as u64, yaw.to_le_bytes().to_vec())
+}
+
+/// Faz o corpo tocar uma animação dele, pelo número.
+pub fn animate(b: &Being, animation: i32) -> Option<Write> {
+    let at = b.event? + EVENT_ANIMATION;
+    Some((at, animation.to_le_bytes().to_vec()))
+}
+
 /// Leva o personagem a outro lugar. `yaw` em graus do contrato.
 pub fn place(b: &Being, to: [f64; 3], yaw: Option<f32>) -> Result<Vec<Write>, String> {
     if !to.iter().all(|v| v.is_finite()) {
@@ -390,63 +495,42 @@ pub fn place(b: &Being, to: [f64; 3], yaw: Option<f32>) -> Result<Vec<Write>, St
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-
+pub mod tests {
     use super::*;
+    use crate::fake::{BASE, Fake};
 
-    /// Uma memória de mentira, com zero onde nada foi escrito.
-    struct Fake(RefCell<Vec<u8>>);
-    const BASE: u64 = 0x10_0000;
-
-    impl Memory for Fake {
-        fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
-            let all = self.0.borrow();
-            let Some(from) = addr.checked_sub(BASE).map(|a| a as usize) else {
-                return false;
-            };
-            let Some(part) = all.get(from..from + buf.len()) else {
-                return false;
-            };
-            buf.copy_from_slice(part);
-            true
-        }
+    fn put(m: &Fake, (at, bytes): Write) {
+        m.put(at, &bytes);
     }
 
-    impl Fake {
-        fn put(&self, (at, bytes): Write) {
-            let from = (at - BASE) as usize;
-            self.0.borrow_mut()[from..from + bytes.len()].copy_from_slice(&bytes);
-        }
-        fn number(&self, at: u64, v: i32) {
-            self.put((at, v.to_le_bytes().to_vec()));
-        }
-        fn pointer(&self, at: u64, to: u64) {
-            self.put((at, to.to_le_bytes().to_vec()));
-        }
-        fn someone(&self, at: u64, handle: i32, x: f32) {
-            self.number(at + CHR_HANDLE, handle);
-            let (modules, data, body) = (at + 0x3000, at + 0x4000, at + 0x5000);
-            self.pointer(at + CHR_MODULES, modules);
-            self.pointer(modules + MODULE_DATA, data);
-            self.pointer(modules + MODULE_PHYSICS, body);
-            self.number(data + DATA_HEALTH as u64, 50);
-            self.number(data + DATA_HEALTH as u64 + 4, 100);
-            let model: Vec<u8> = "c1100_0001"
-                .encode_utf16()
-                .flat_map(u16::to_le_bytes)
-                .collect();
-            self.put((data + DATA_MODEL as u64, model[..18].to_vec()));
-            self.put((body + BODY_POSITION as u64, x.to_le_bytes().to_vec()));
-        }
+    fn someone(m: &Fake, at: u64, handle: i32, x: f32) {
+        m.number(at + CHR_HANDLE, handle);
+        let (modules, data, body) = (at + 0x3000, at + 0x4000, at + 0x5000);
+        m.pointer(at + CHR_MODULES, modules);
+        m.pointer(modules + MODULE_DATA, data);
+        m.pointer(modules + MODULE_PHYSICS, body);
+        m.number(data + DATA_HEALTH as u64, 50);
+        m.number(data + DATA_HEALTH as u64 + 4, 100);
+        let model: Vec<u8> = "c1100_0001"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        m.put(data + DATA_MODEL as u64, &model[..18]);
+        m.put(body + BODY_POSITION as u64, &x.to_le_bytes());
+    }
+
+    pub fn someone_at(position: [f32; 3]) -> Being {
+        let mut b = read(&game(), WORLD).remove(1);
+        b.position = position;
+        b
     }
 
     const WORLD: u64 = BASE + 0x100;
     const PLAYER: u64 = BASE + 0x1_0000;
 
     fn game() -> Fake {
-        let m = Fake(RefCell::new(vec![0; 0x6_0000]));
-        m.someone(PLAYER, 1, 0.0);
+        let m = Fake::new(0x6_0000);
+        someone(&m, PLAYER, 1, 0.0);
         m.pointer(WORLD + WORLD_PLAYER, PLAYER);
         m.pointer(PLAYER + PLAYER_PROGRESS, PLAYER + 0x6000);
         m.number(PLAYER + 0x6000 + PROGRESS_SOULS as u64, 7);
@@ -459,7 +543,7 @@ mod tests {
         m.pointer(block + BLOCK_ROOM + 8, seats);
         for (i, x) in [30.0, 5.0, 500.0].into_iter().enumerate() {
             let at = BASE + 0x2_0000 + i as u64 * 0x1_0000;
-            m.someone(at, 10 + i as i32, x);
+            someone(&m, at, 10 + i as i32, x);
             m.pointer(seats + (i * SEAT_SIZE) as u64, at);
         }
         m
@@ -474,17 +558,17 @@ mod tests {
         assert_eq!(me.parameters["souls"], integer(7));
         assert!(me.tags.contains(&"player".to_string()));
         assert_eq!(state(&all[1]).r#type, "c1100");
-        assert!(read(&Fake(RefCell::new(vec![0; 0x1000])), WORLD).is_empty());
+        assert!(read(&Fake::new(0x1000), WORLD).is_empty());
     }
 
     #[test]
     fn changes_land_where_they_are_read() {
         let m = game();
         let me = read(&m, WORLD).remove(0);
-        m.put(set(&me, "health", 9999.0).unwrap());
-        m.put(set(&me, "souls", 1234.0).unwrap());
+        put(&m, set(&me, "health", 9999.0).unwrap());
+        put(&m, set(&me, "souls", 1234.0).unwrap());
         for w in place(&me, [1.0, 2.0, 3.0], Some(90.0)).unwrap() {
-            m.put(w);
+            put(&m, w);
         }
         let now = read(&m, WORLD).remove(0);
         assert_eq!(now.health, [100, 100]);
@@ -494,5 +578,31 @@ mod tests {
         assert!(set(&me, "level", 1.0).is_err());
         assert!(set(&me, "health", f64::NAN).is_err());
         assert!(place(&me, [f64::NAN, 0.0, 0.0], None).is_err());
+    }
+
+    #[test]
+    fn empty_hands_are_all_the_same() {
+        let m = game();
+        let at = PLAYER + 0x6000;
+        for (i, code) in [21_040_000, 2_010_000, 110_000, 110_000, 110_000, 110_000]
+            .into_iter()
+            .enumerate()
+        {
+            m.number(at + WORN + i as u64 * 4, code);
+        }
+        m.number(at + WORN_NOW + 4, 2);
+        let me = read(&m, WORLD).remove(0);
+        let hands = hands(&m, &me).unwrap();
+        assert_eq!(hands.now, [0, 2]);
+        assert!(hands.holds(1, 2) && hands.holds(1, 1) && !hands.holds(1, 0));
+        assert!(hands.holds(0, 0) && !hands.holds(0, 1));
+    }
+
+    #[test]
+    fn a_body_faces_who_it_looks_at() {
+        assert!(facing([0.0; 3], [0.0, 0.0, -1.0]).abs() < 1e-6);
+        let side = facing([0.0; 3], [-1.0, 0.0, 0.0]).to_degrees();
+        // No contrato, -x é 90.
+        assert!((turned(side) - 90.0).abs() < 1e-3, "{side}");
     }
 }

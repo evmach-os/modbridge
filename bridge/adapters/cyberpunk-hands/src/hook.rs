@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::{HookError, InlineHook, VtableHook};
+use mb_vr::body::BODY;
 use mb_vr::hands::{HANDS, RUMBLE, WORLD};
 use mb_vr::head::{FOLLOWING, SLOT};
 use mb_vr::{Hand, InputState};
@@ -452,6 +453,7 @@ fn moved(now: Instant, input: &InputState, mut rules: Seen) -> Option<Out> {
     let moves = moves.as_mut()?;
     moves.rules = rules;
     moves.scheme = act::scheme();
+    moves.see_torso(BODY.read().and_then(|b| b.yaw()));
     let mut out = moves.step(now, head, input, &around);
     for (rule, hand) in out.told.into_iter().flatten() {
         rules::player(|p| p.fired(rule, hand));
@@ -489,6 +491,7 @@ fn joined(real: State) -> State {
             let parts = (&pad.pulls, &pad.mapper);
             let rules = rules::player(|p| {
                 let (head, fit) = (SLOT.read(), act::fit());
+                p.see_torso(BODY.read().and_then(|b| b.yaw()));
                 p.step(now, on_foot, head, &mut input, &fit, parts, &REQUESTS)
             })
             .unwrap_or_default();

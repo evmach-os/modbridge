@@ -36,7 +36,7 @@ const closeDialog = "[...document.querySelectorAll('.modal')].at(-1)?.querySelec
 const SCREENS = {
   studio: [
     ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Projetos prontos')],
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
+    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
     ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')],
     ['amigos-sala', nav('Amigos'), "testNotify('coop/changed', 'coop/state (sala)')"], ['ia', nav('IA')],
     ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
@@ -48,7 +48,7 @@ const SCREENS = {
     ...['console', 'problems', 'events', 'mod', 'coding', 'blender', 'ai', 'plans', 'learning'].map((id) => [`painel-${id}`, nav('Projeto'), panel(id)]),
   ],
   jogar: [
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
+    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
     ['prontos', nav('Mods'), button('Ver os prontos')], ['opcoes', nav('Mods'), button('Ajustar')], ['personagem', nav('Mods'), button('Personagem')],
     ['memoria', nav('Mods'), button('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')], ['fechar', closeDialog],
     ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],

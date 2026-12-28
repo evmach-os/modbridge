@@ -16,15 +16,26 @@ pub const GAME_ID: &str = "darksouls3";
 pub const CAPABILITIES: &[&str] = &[
     names::PLAYER_QUERY,
     names::PLAYER_INVENTORY,
+    names::PLAYER_EQUIP,
     names::PLAYER_MOVEMENT,
+    names::PLAYER_LOOK,
     names::PLAYER_JUMP,
     names::PLAYER_ATTACK,
     names::PLAYER_USE_ITEM,
     names::PLAYER_TELEPORT,
+    names::PLAYER_CHAT,
     names::NPC_QUERY,
+    names::NPC_MOVE_TO,
+    names::NPC_FOLLOW,
+    names::NPC_ATTACK,
+    names::NPC_LOOK_AT,
+    names::NPC_ANIMATION,
+    names::NPC_SAY,
     names::WORLD_QUERY,
     names::ENTITY_PARAMETERS,
     names::EVENTS_ENTITY,
+    names::EVENTS_QUEST,
+    names::EVENTS_LOCATION,
 ];
 
 /// Adaptador de Dark Souls III.

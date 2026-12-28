@@ -4,6 +4,7 @@
 //! peito colado nos olhos, ou os olhos dentro do pescoço aberto. Aqui a coluna recua só o que falta, a partir da cintura: os
 //! pés, as mãos e o que elas seguram ficam onde estavam.
 
+use mb_vr::body::Part;
 use mb_vr::math::{Pose, Quat, Vec3};
 
 use crate::limb::{Arm, Bone, Limb, between, mix, model, put, reach};
@@ -247,8 +248,13 @@ impl Torso {
         put(bones, parents, self.hips, to)
     }
 
-    /// Recua a coluna até o pescoço caber. `eye` = os olhos do usuário, a partir do corpo; `weight` = quanto do caminho. Devolve
-    /// quanto o pescoço andou, em metros. `None` = a pose não faz sentido, e pode ter ficado pela metade.
+    /// O pescoço e o quadril na pose de agora.
+    pub fn ends(&self, bones: &[Bone], parents: &[i16]) -> Option<(Vec3, Vec3)> {
+        let [neck, hips] = [self.chain[4], self.hips].map(|i| model(bones, parents, i));
+        Some((neck?.position, hips?.position))
+    }
+
+    /// [`Self::settle_as`] sem ninguém vendo o quadril.
     pub fn settle(
         &self,
         bones: &mut [Bone],
@@ -256,6 +262,21 @@ impl Torso {
         arms: &[Arm; 2],
         eye: Vec3,
         room: Room,
+        weight: f32,
+    ) -> Option<f32> {
+        self.settle_as(bones, parents, arms, (eye, room), Part::default(), weight)
+    }
+
+    /// Recua a coluna até o pescoço caber. `eye` = os olhos do usuário, a partir do corpo; `weight` = quanto do caminho. `spine` =
+    /// a direção do pescoço ao quadril da pessoa: diz quanto ela se agacha e quanto só se curva. Devolve quanto o pescoço andou,
+    /// em metros. `None` = a pose não faz sentido, e pode ter ficado pela metade.
+    pub fn settle_as(
+        &self,
+        bones: &mut [Bone],
+        parents: &[i16],
+        arms: &[Arm; 2],
+        (eye, room): (Vec3, Room),
+        spine: Part,
         weight: f32,
     ) -> Option<f32> {
         let [waist, .., neck] = self.chain;
@@ -284,7 +305,10 @@ impl Torso {
         if !to.is_finite() {
             return None;
         }
-        let drop = (waist.z - (to.z - UPRIGHT * whole)).max(0.0) * weight;
+        let hips = model(bones, parents, self.hips)?.position;
+        let guess = (waist.z - (to.z - UPRIGHT * whole)).max(0.0);
+        let seen = (hips.z - (to.z + spine.value.z * from.distance(hips))).max(0.0);
+        let drop = (guess + (seen - guess) * spine.weight) * weight;
         if from.distance(to).max(drop) < ENOUGH {
             return Some(0.0);
         }
@@ -649,6 +673,28 @@ mod tests {
             assert!(hip.z < was[0].z - 0.3, "{hip:?}");
             assert!(knee.y > hip.y + 0.2 && knee.z > foot.z, "{knee:?}");
         }
+    }
+
+    /// Com a cabeça à mesma altura, quem se curva mantém o quadril em cima e quem se agacha o leva para baixo.
+    #[test]
+    fn a_seen_hip_tells_bowing_from_squatting() {
+        let hip = |spine: Vec3, weight: f32| {
+            let (mut b, p, t, arms) = body(0.0);
+            let neck = at(&b, &p, 5);
+            let eye = Vec3::new(0.0, neck.y + 0.15, neck.z + 0.1 - 0.3);
+            let spine = Part {
+                value: spine.normalized().unwrap(),
+                weight,
+            };
+            t.settle_as(&mut b, &p, &arms, (eye, ROOM), spine, 1.0)
+                .unwrap();
+            at(&b, &p, 0).z
+        };
+        let squat = hip(Vec3::new(0.0, 0.0, -1.0), 1.0);
+        let bow = hip(Vec3::new(0.0, -0.8, -0.6), 1.0);
+        let guess = hip(Vec3::new(0.0, 0.0, -1.0), 0.0);
+        assert!(squat < guess && guess < bow, "{squat} {guess} {bow}");
+        assert!(bow - squat > 0.15);
     }
 
     /// O recuo e a mão do usuário no mesmo quadro: o braço cresce uma vez só.

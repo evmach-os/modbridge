@@ -281,6 +281,112 @@ fn camada_curva_so_com_suporte() {
     }
 }
 
+/// Um quadro inteiro, devolvendo o que o runtime disse do corpo.
+fn ver_corpo(vr: &mut VrSession) -> body::BodyInput {
+    let q = vr.begin_frame().unwrap().unwrap();
+    vr.end_frame(&[]).unwrap();
+    q.body
+}
+
+fn corpo_de_teste() -> body::BodyInput {
+    let cabeca = Pose::new(Vec3::new(1.0, 1.6, 2.0), Quat::from_yaw(0.8));
+    *runtime::CABECA.lock().unwrap() = Some(cabeca);
+    let mao = |x| cabeca.transform_point(Vec3::new(x, -0.4, -0.3));
+    let modelo = mb_vr::fake::FakeBody {
+        head: cabeca,
+        yaw: 0.8,
+        height: 1.6,
+        hands: [mao(-0.2), mao(0.2)],
+        elbows_out: 0.3,
+        feet: [Vec3::ZERO; 2],
+    };
+    let mut corpo = body::BodyInput {
+        joints: modelo.joints(),
+        ..Default::default()
+    };
+    corpo.trackers[body::tracker::WAIST] =
+        corpo.joints[body::joint::HIPS].map(|p| Pose::new(p, Quat::from_yaw(0.8)));
+    *runtime::corpo() = runtime::Corpo {
+        pontos: corpo,
+        ativo: true,
+        confianca: 0.8,
+        medida: 1,
+    };
+    corpo
+}
+
+/// Cada combinação que um runtime pode oferecer: a sessão usa o que há e nunca falha por causa do corpo.
+#[test]
+fn o_corpo_vem_de_onde_o_runtime_oferece() {
+    use body::joint;
+    for (corpo, rastreadores) in [
+        (None, false),
+        (Some(false), false),
+        (Some(true), false),
+        (None, true),
+        (Some(true), true),
+    ] {
+        let (_vez, gpu) = preparar();
+        let certo = corpo_de_teste();
+        (estado().corpo, estado().rastreadores) = (corpo, rastreadores);
+        let mut vr = abrir(&gpu);
+        let suporte = vr.info().body;
+        assert_eq!(suporte.torso, corpo.is_some());
+        assert_eq!(suporte.legs, corpo == Some(true));
+        assert_eq!(suporte.trackers, rastreadores);
+        assert_eq!(estado().fidelidade.is_some(), corpo == Some(true));
+        ver_corpo(&mut vr);
+        let visto = ver_corpo(&mut vr);
+        for (i, (visto, certo)) in visto.joints.iter().zip(certo.joints).enumerate() {
+            let deve = corpo == Some(true) || corpo.is_some() && i < joint::THIGH;
+            assert_eq!(visto.is_some(), deve, "{corpo:?} {i}");
+            if let Some(p) = visto {
+                let certo = vr
+                    .origin()
+                    .from_base(Pose::new(certo.unwrap(), Quat::IDENTITY));
+                assert!(p.distance(certo.position) < 1e-3, "{i}: {p:?}");
+            }
+        }
+        let presos = visto.trackers.map(|t| t.is_some());
+        assert_eq!(presos[0], rastreadores);
+        assert!(!presos[1..].contains(&true));
+        // Escondidos, sem confiança ou com a medida errada: nada.
+        for (ativo, confianca, medida) in [
+            (false, 1.0, 1),
+            (true, 0.0, 1),
+            (true, f32::NAN, 1),
+            (true, 1.0, 3),
+        ] {
+            let mut c = runtime::corpo();
+            (c.ativo, c.confianca, c.medida) = (ativo, confianca, medida);
+            drop(c);
+            let nada = ver_corpo(&mut vr).joints.iter().all(Option::is_none);
+            assert!(nada || medida == 3 && corpo == Some(false));
+        }
+        drop(vr);
+        conferir_limpo();
+    }
+    *runtime::CABECA.lock().unwrap() = None;
+}
+
+/// O runtime diz que tem e não tem: a sessão abre igual, sem o corpo.
+#[test]
+fn um_corpo_recusado_nao_impede_o_vr() {
+    for sem_suporte in [true, false] {
+        let (_vez, gpu) = preparar();
+        {
+            let mut e = estado();
+            (e.corpo, e.rastreadores) = (Some(true), !sem_suporte);
+            (e.corpo_sem_suporte, e.recusa_o_corpo) = (sem_suporte, !sem_suporte);
+        }
+        let mut vr = abrir(&gpu);
+        assert!(!vr.info().body.any());
+        assert_eq!(ver_corpo(&mut vr), body::BodyInput::default());
+        drop(vr);
+        conferir_limpo();
+    }
+}
+
 /// O laço do programa de teste inteiro: cena, HUD, mãos, PNG e a troca de postura. O runtime
 /// falso mantém o botão de menu apertado, e segurar 0,6 s é o gesto de sair.
 #[test]

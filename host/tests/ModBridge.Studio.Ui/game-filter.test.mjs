@@ -25,7 +25,7 @@ test('Qualquer jogo traz os que não são de um jogo; Todos traz tudo', () => {
 
 test('Todos e Qualquer jogo vêm antes dos jogos', () => {
   assert.deepEqual(gameOptions([{ games: ['bg3'] }]).map((o) => o.label),
-    ['Todos', 'Qualquer jogo', "Baldur's Gate 3", 'Cyberpunk 2077', 'Minecraft', 'Skyrim', 'VRChat']);
+    ['Todos', 'Qualquer jogo', "Baldur's Gate 3", 'Cyberpunk 2077', 'Dark Souls III', 'Minecraft', 'Skyrim', 'VRChat']);
 });
 
 test('abre no jogo conectado; sem ele, na última escolha', () => {

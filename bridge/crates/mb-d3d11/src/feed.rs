@@ -27,6 +27,7 @@ use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISwapChain};
 use windows::core::{Error, Interface, Result};
 
 use crate::grow::{Grow, Paper, Small};
+use crate::notice::Board;
 use crate::targets::{self, Answer, Bound};
 use crate::{present, views};
 
@@ -376,6 +377,8 @@ struct Inner {
     last: Option<(Scene, Instant)>,
     frames: u64,
     jitter: [f32; 2],
+    /// Os avisos, na imagem do jogo e na ampliada.
+    boards: [Board; 2],
     /// O que deu errado na thread do jogo.
     failed: Option<Error>,
 }
@@ -868,6 +871,21 @@ fn look(bound: &Bound) -> Option<Answer> {
     Some(answer)
 }
 
+fn put_notices(
+    boards: &mut [Board; 2],
+    device: &ID3D11Device,
+    images: [Option<&ID3D11Texture2D>; 2],
+) -> Result<()> {
+    // SAFETY: o device do jogo, na thread que apresenta.
+    let context = unsafe { device.GetImmediateContext()? };
+    for (board, image) in boards.iter_mut().zip(images) {
+        if let Some(image) = image {
+            board.draw(device, &context, image)?;
+        }
+    }
+    Ok(())
+}
+
 /// Antes de cada `Present` do jogo.
 fn on_present(swapchain: &IDXGISwapChain) {
     let mut guard = inner();
@@ -889,14 +907,18 @@ fn on_present(swapchain: &IDXGISwapChain) {
     inner.frames += 1;
     let grow = inner.work.as_ref().and_then(|w| w.grow.as_ref());
     inner.jitter = grow.map_or([0.0; 2], |g| g.jitter(inner.frames));
+    // SAFETY: idem.
+    let back = unsafe { swapchain.GetBuffer::<ID3D11Texture2D>(0) };
+    if let Some(device) = &inner.game {
+        let images = [back.as_ref().ok(), grow.map(Grow::canvas)];
+        // Um aviso que não sai não pode parar a imagem.
+        let _ = put_notices(&mut inner.boards, device, images);
+    }
     if !WANT.load(Relaxed) {
         inner.last = None;
         return;
     }
-    // SAFETY: idem.
-    let Ok(back) = (unsafe { swapchain.GetBuffer::<ID3D11Texture2D>(0) }) else {
-        return;
-    };
+    let Ok(back) = back else { return };
     let desc = desc_of(&back);
     let image = Image {
         width: desc.Width,
@@ -1294,7 +1316,7 @@ mod tests {
 
             let folder = std::env::var("MB_DLSS_PASTA").ok();
             mb_dlss::service::configure(folder.iter().map(Into::into).collect(), |_| {});
-            let modes = [None, Some(Mode::Quality).filter(|_| folder.is_some())];
+            let modes = [None, folder.is_some().then_some(Mode::Quality)];
             for mode in modes {
                 let mut work = Work::new(&device, size, 1, mode).unwrap();
                 assert_eq!(refused(), None);

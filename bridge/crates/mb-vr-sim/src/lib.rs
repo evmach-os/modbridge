@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use mb_vr::fake::quest3_fov;
+use mb_vr::body::{BodyInput, joint, tracker};
+use mb_vr::fake::{FakeBody, quest3_fov};
 use mb_vr::math::{Fov, Pose, Quat, Vec3};
 use openxr::sys::{self, Handle, Result as R};
 use runtime::{CABECA, MAOS, RAPIDEZ, TAMANHO, estado};
@@ -34,7 +35,6 @@ use windows::Win32::System::LibraryLoader::{
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST,
 };
-use windows::core::Interface as _;
 use windows::core::Interface;
 use windows::core::PCWSTR;
 
@@ -52,6 +52,95 @@ struct Rgba {
     width: usize,
     height: usize,
     pixels: Vec<u8>,
+}
+
+/// O corpo de quem usa o headset simulado: em pé embaixo da cabeça, com as mãos onde elas estão.
+#[derive(Clone, Copy)]
+struct Person {
+    /// Quanto o tronco está virado a mais que a cabeça, em radianos.
+    turned: f32,
+    /// Do chão aos olhos em pé, em metros.
+    height: f32,
+    elbows_out: f32,
+    feet: [Vec3; 2],
+    seen: Seen,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Seen {
+    Whole,
+    /// Só o tronco e os braços, mesmo com as pernas oferecidas.
+    Torso,
+    Nothing,
+    /// O runtime diz que vale, e os números não fazem sentido.
+    Broken,
+}
+
+impl Person {
+    /// `corpo inteiro|tronco|perdido|invalido`, `tronco GRAUS`, `cotovelos 0..1` e `pe e|d DIREITA CIMA FRENTE`.
+    fn command(&mut self, name: &str, words: Vec<&str>) {
+        let n: Vec<f32> = words.iter().filter_map(|w| w.parse().ok()).collect();
+        match (name, words.first().copied(), n.as_slice()) {
+            ("corpo", Some("inteiro"), _) => self.seen = Seen::Whole,
+            ("corpo", Some("tronco"), _) => self.seen = Seen::Torso,
+            ("corpo", Some("perdido"), _) => self.seen = Seen::Nothing,
+            ("corpo", Some("invalido"), _) => self.seen = Seen::Broken,
+            ("tronco", _, &[degrees]) => self.turned = degrees.to_radians(),
+            ("cotovelos", _, &[out]) => self.elbows_out = out.clamp(0.0, 1.0),
+            ("pe", Some(side @ ("e" | "d")), &[right, up, ahead]) => {
+                self.feet[usize::from(side == "d")] = Vec3::new(right, up, ahead);
+            }
+            _ => {}
+        }
+    }
+
+    const fn new() -> Self {
+        Self {
+            turned: 0.0,
+            height: 1.7,
+            elbows_out: 0.3,
+            feet: [Vec3::ZERO; 2],
+            seen: Seen::Whole,
+        }
+    }
+
+    fn input(&self, head: Pose, hands: [Option<Vec3>; 2]) -> BodyInput {
+        let yaw = head.rotation.heading() + self.turned;
+        let down = |x| head.position + Quat::from_yaw(yaw).rotate(Vec3::new(x, -0.4, -0.35));
+        let model = FakeBody {
+            head,
+            yaw,
+            height: self.height,
+            hands: [
+                hands[0].unwrap_or(down(-0.2)),
+                hands[1].unwrap_or(down(0.2)),
+            ],
+            elbows_out: self.elbows_out,
+            feet: self.feet,
+        };
+        let mut joints = model.joints();
+        match self.seen {
+            Seen::Whole => {}
+            Seen::Torso => joints[joint::THIGH..].fill(None),
+            Seen::Nothing => joints = [None; joint::COUNT],
+            Seen::Broken => {
+                for (i, p) in joints.iter_mut().enumerate() {
+                    let bad = [f32::NAN, 1e9, f32::INFINITY][i % 3];
+                    *p = Some(Vec3::new(bad, 0.0, bad));
+                }
+            }
+        }
+        let mut trackers = [None; tracker::COUNT];
+        let worn = [
+            (tracker::WAIST, joint::HIPS),
+            (tracker::FOOT, joint::ANKLE),
+            (tracker::FOOT + 1, joint::ANKLE + 1),
+        ];
+        for (tracker, joint) in worn {
+            trackers[tracker] = joints[joint].map(|p| Pose::new(p, Quat::from_yaw(yaw)));
+        }
+        BodyInput { joints, trackers }
+    }
 }
 
 /// Uma mão indo de uma pose a outra.
@@ -179,6 +268,7 @@ struct Photo {
 }
 
 struct Sim {
+    person: Person,
     delay: Option<Delay>,
     hands: [Option<Move>; 2],
     dir: PathBuf,
@@ -214,6 +304,7 @@ fn sim() -> MutexGuard<'static, Sim> {
         let base = Pose::new(Vec3::new(0.0, 1.7, 0.0), Quat::IDENTITY);
         let now = Instant::now();
         Mutex::new(Sim {
+            person: Person::new(),
             delay: None,
             hands: [None; 2],
             dir,
@@ -252,6 +343,10 @@ impl Sim {
         for line in text.lines() {
             let mut words = line.split_whitespace();
             let name = words.next().unwrap_or_default();
+            if matches!(name, "corpo" | "tronco" | "cotovelos" | "pe") {
+                self.person.command(name, words.collect());
+                continue;
+            }
             if matches!(name, "mao" | "botao" | "analogico" | "soltar") {
                 self.hand_command(name, words.collect());
                 continue;
@@ -750,6 +845,8 @@ unsafe extern "system" fn wait_frame(
     let shown = next + AHEAD;
     *MAOS.lock().unwrap_or_else(|e| e.into_inner()) = s.hands.map(|m| Some(m?.at(shown)));
     *RAPIDEZ.lock().unwrap_or_else(|e| e.into_inner()) = s.hands.map(|m| Some(m?.speed_at(shown)));
+    let hands = s.hands.map(|m| Some(m?.at(shown).position));
+    runtime::corpo().pontos = s.person.input(s.head, hands);
     drop(s);
     // SAFETY: os argumentos são os da chamada original.
     let result = unsafe { inner::<sys::pfn::WaitFrame>(c"xrWaitFrame")(session, info, out) };
@@ -864,6 +961,17 @@ unsafe extern "system" fn get_proc(
     R::SUCCESS
 }
 
+/// O que este headset diz saber do corpo. Vale antes de o jogo se conectar.
+fn offer_body(what: &str) {
+    let mut e = estado();
+    e.corpo = match what {
+        "tronco" => Some(false),
+        "inteiro" | "tudo" => Some(true),
+        _ => None,
+    };
+    e.rastreadores = matches!(what, "rastreadores" | "tudo");
+}
+
 #[repr(C)]
 pub struct LoaderInfo {
     _private: [u8; 0],
@@ -923,6 +1031,7 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
             .unwrap_or_default()
     };
     runtime::zerar((luid.LowPart, luid.HighPart));
+    offer_body(&std::env::var("MODBRIDGE_SIM_CORPO").unwrap_or_default());
     *TAMANHO.lock().unwrap_or_else(|e| e.into_inner()) = (2064, 2208);
     request.interface_version = 1;
     request.api_version = sys::Version::new(1, 0, 0).into_raw();
@@ -936,6 +1045,33 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) {
         assert!(a.distance(b) < 0.02, "{a:?}, esperado {b:?}");
+    }
+
+    /// Os comandos do corpo, do texto até o que o ModBridge entrega ao jogo.
+    #[test]
+    fn os_comandos_do_corpo_chegam_ao_jogo() {
+        use mb_vr::body::{Body, BodyFilter};
+        let head = Pose::new(Vec3::new(0.3, 1.7, -0.2), Quat::from_yaw(0.5));
+        let run = |person: &Person, filter: &mut BodyFilter| -> Option<Body> {
+            let input = person.input(head, [None; 2]);
+            let mut last = None;
+            for _ in 0..180 {
+                last = filter.step(&input, Some(head), 1.7, [None; 2], 1.0 / 120.0);
+            }
+            last
+        };
+        let (mut person, mut filter) = (Person::new(), BodyFilter::default());
+        let all = |b: &Body| b.feet.iter().all(|f| f.weight == 1.0);
+        assert!(all(&run(&person, &mut filter).unwrap()));
+        person.command("tronco", vec!["40"]);
+        person.command("pe", vec!["d", "0", "0.2", "0.3"]);
+        let b = run(&person, &mut filter).unwrap();
+        assert!((b.yaw().unwrap().0 - 0.5 - 40f32.to_radians()).abs() < 0.01);
+        assert!((b.feet[1].value.y - 0.2).abs() < 0.03, "{:?}", b.feet[1]);
+        person.command("corpo", vec!["perdido"]);
+        assert_eq!(run(&person, &mut filter), None);
+        person.command("corpo", vec!["invalido"]);
+        assert_eq!(run(&person, &mut filter), None);
     }
 
     /// A última medida acaba com cópias ainda a caminho.

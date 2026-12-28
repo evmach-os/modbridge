@@ -117,7 +117,15 @@ pub struct Body {
 }
 
 impl Body {
-    pub fn step(&mut self, head: &Pose, dt: f32) {
+    /// `seen`: para onde o tronco está virado, se alguém o vê, e quanto isso vale de 0 a 1.
+    pub fn step(&mut self, head: &Pose, seen: Option<(f32, f32)>, dt: f32) {
+        self.guess(head, dt);
+        if let Some((yaw, (seen, weight))) = self.yaw.zip(seen) {
+            self.yaw = Some(wrap(yaw + wrap(seen - yaw) * weight));
+        }
+    }
+
+    fn guess(&mut self, head: &Pose, dt: f32) {
         let front = rotate(head.rotation, [0.0, 0.0, -1.0]);
         let Some(yaw) = self.yaw else {
             self.yaw = Some(heading(head));

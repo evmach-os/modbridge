@@ -5,13 +5,21 @@
 
 #![cfg(windows)]
 
+mod camera;
 #[cfg(debug_assertions)]
 mod console;
+#[cfg(test)]
+mod fake;
+mod flags;
 mod objects;
+mod orders;
 mod pad;
+mod params;
 mod scene;
 mod session;
+mod story;
 mod texts;
+mod walk;
 mod world;
 
 use std::path::{Path, PathBuf};

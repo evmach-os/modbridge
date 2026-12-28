@@ -16,6 +16,7 @@ terceiros. O lado do bridge de cada jogo (capacidades e roteamento) fica em
 | Baldur's Gate 3 | [bg3/](bg3/README.md) | DLL Rust própria + goal do Osiris | Proxy DLL própria | Osiris e templates do Larian Toolkit (oficial) | 9 | preparado |
 | The Witcher 3 | [witcher3/](witcher3/README.md) | WitcherScript próprio + DLL Rust própria | Pasta `mods` + proxy DLL própria | WitcherScript e REDkit (oficial) | 10 | preparado |
 | Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | Só DLL Rust própria, via RTTI | Proxy DLL própria (sem RED4ext) | Nenhum (sem redscript) | 11 | em desenvolvimento |
+| Dark Souls III 1.15.2 | [darksouls3/](darksouls3/README.md) | Só DLL Rust própria | Proxy DLL própria | Nenhum | 12 | funciona, só offline |
 
 "Preparado" = pasta, README com a abordagem técnica, esqueletos com TODOs e adaptador stub no
 bridge declarando zero capacidades.
@@ -35,11 +36,11 @@ bridge declarando zero capacidades.
   do bridge funcionam em **qualquer** um dos quatro jogos **sem shim**. Em cada jogo novo, ele é
   a primeira coisa a testar.
 - **`mb-loader` comum** (`bridge/crates/mb-loader`, fase 8): proxy DLL, pattern scan e hooks em
-  Rust, compartilhados por BG3, Witcher 3 e Cyberpunk.
+  Rust, compartilhados por BG3, Witcher 3, Cyberpunk e Dark Souls III.
 - **Ordem**: comece cada jogo só por leitura (teste de fumaça: conecta, faz `Hello`, lista o
   player), depois NPCs, depois comandos.
 - **TODOs** no formato `TODO(fase-N, jogo): descrição`, com `jogo` = `comum`, `minecraft`, `skyrim`,
-  `bg3`, `witcher3` ou `cyberpunk`. Para listar os de uma fase: `git grep -n "fase-8, "`.
+  `bg3`, `witcher3`, `cyberpunk` ou `darksouls3`. Para listar os de uma fase: `git grep -n "fase-8, "`.
 
 ## Estrutura
 
@@ -57,7 +58,10 @@ games/
 │   ├── README.md
 │   ├── modbridge.toml                 config da DLL (modelo, mesmo formato nos 3 jogos)
 │   └── content/scripts/local/modbridge.ws   WitcherScript (esqueleto)
-└── cyberpunk/
-    ├── README.md
-    └── docs/rtti-notes.md             notas de engenharia reversa do RTTI
+├── cyberpunk/
+│   ├── README.md
+│   └── docs/rtti-notes.md             notas de engenharia reversa do RTTI
+└── darksouls3/
+    ├── README.md                      capacidades e como a DLL entra no jogo
+    └── docs/                          notas do que foi achado no executável
 ```

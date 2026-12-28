@@ -38,9 +38,11 @@ host/examples/
 │   └── 06-MemoriaDoAvatar (+ ...IA)             em duas versões: memória sem IA / com IA
 ├── bg3/            só o LEIAME por enquanto (shim na fase 9)
 ├── witcher3/       só o LEIAME por enquanto (shim na fase 10)
-└── cyberpunk/      específicos do Cyberpunk 2077
-    ├── 01-ParceiraDeRua                         simples (uma personagem do jogo que segue o jogador)
-    └── 02-MeusGestosNoVr                        simples (desliga, troca e cria gestos das mãos)
+├── cyberpunk/      específicos do Cyberpunk 2077
+│   ├── 01-ParceiraDeRua                         simples (uma personagem do jogo que segue o jogador)
+│   └── 02-MeusGestosNoVr                        simples (desliga, troca e cria gestos das mãos)
+└── darksouls3/     pensados para o Dark Souls III
+    └── 01-PlacarDeBatalha ... 03-PontoDeRetorno simples (eventos com estado, reação à vida baixa, teleporte)
 ```
 
 - **`geral/`** — usam só o SDK genérico, conferem as capacidades e degradam com aviso. Rodam contra o `mock`

@@ -37,7 +37,7 @@ flowchart LR
 
     subgraph Bridge["Bridge (Rust, sidecar)"]
         SRV["mb-server<br/>Control API (gRPC)"] --> CORE["mb-core<br/>sessões · capacidades<br/>roteamento · eventos"]
-        CORE --> AD["adaptadores<br/>mock · minecraft · bg3 · witcher3 · cyberpunk"]
+        CORE --> AD["adaptadores<br/>mock · minecraft · bg3 · witcher3 · cyberpunk · darksouls3"]
         AD --> GL["mb-gamelink<br/>servidor TCP"]
         SRV --> MEDIA["mb-media<br/>SendInput · ViGEmBus<br/>WGC · WASAPI"]
     end
@@ -90,11 +90,11 @@ protobuf com prefixo de tamanho com uma dependência mínima.
 | `mb-gamelink` | Servidor TCP do Game Link: framing varint, handshake `Hello`/`HelloAck`, heartbeat, filas de entrada e saída por conexão. |
 | `mb-server` | Servidor gRPC do Control API (named pipe + TCP). Converte `ResultCode` e erros internos em status gRPC. |
 | `mb-media` | Input virtual (SendInput, ViGEmBus), captura de tela (Windows Graphics Capture) e de áudio (WASAPI loopback) para memória compartilhada; fluxo de consentimento do ViGEmBus. |
-| `mb-loader` | Pattern scan, hooks e leitura do PE, comuns aos jogos nativos (usado no Cyberpunk; depois BG3 e Witcher 3). |
+| `mb-loader` | Pattern scan, hooks e leitura do PE, comuns aos jogos nativos (usado no Cyberpunk e no Dark Souls III; depois BG3 e Witcher 3). |
 | `mb-gesture` | Poses do VR no tempo → gestos (apontar, acenar, chamar, parar, oferecer, pegar). Puro e sem dependências; o `mb-shim` o usa dentro do jogo. |
 | `mb-vr-rules` | Regras de gestos do VR por projeto: lugares do corpo, gatilhos, ações, conflitos e a leitura por quadro, sem alocar. Serve ao `mb-core` (confere) e ao mod do jogo (reconhece). |
 | `mb-coop-pose` | Cabeça e mãos do co-op: compactar, conferir e deslizar entre as poses. Puro e sem dependências; serve ao `mb-peer` e ao mod de cada jogo. |
-| `adapters/*` | Um `GameAdapter` por jogo: `mock`, `minecraft` (v0.1), `cyberpunk` (as capacidades que a DLL anuncia), `bg3`, `witcher3` (stubs com zero capacidades), entre outros. |
+| `adapters/*` | Um `GameAdapter` por jogo: `mock`, `minecraft` (v0.1), `cyberpunk` e `darksouls3` (as capacidades que a DLL anuncia), `bg3`, `witcher3` (stubs com zero capacidades), entre outros. |
 | `bridge-app` | Binários `modbridge-bridge` (sidecar) e `modbridge` (CLI: `status`, `setup gamepad`, `bridge`). |
 
 O `GameAdapter` concentra tudo o que muda de um jogo para outro do lado do bridge: o nome do

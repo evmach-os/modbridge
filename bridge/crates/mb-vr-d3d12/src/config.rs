@@ -42,6 +42,8 @@ pub struct MonitorConfig {
     pub dlss: Option<Dlss>,
     pub own_dlss: bool,
     pub latency: Latency,
+    /// A janela do jogo sem bordas, do tamanho do monitor. Só nos jogos em DirectX 11.
+    pub fill: bool,
 }
 
 /// Quem faz os quadros entre os do jogo, no monitor.
@@ -63,6 +65,7 @@ impl Default for MonitorConfig {
             dlss: None,
             own_dlss: false,
             latency: Latency::Game,
+            fill: false,
         }
     }
 }
@@ -284,6 +287,8 @@ pub struct ComfortConfig {
     pub vignette: f32,
     /// Largar a arma no chão por gesto. É perda de item: só para quem pedir.
     pub drop_weapon: bool,
+    /// Usar o corpo que o headset ou rastreadores veem, quando houver um.
+    pub body_tracking: bool,
 }
 
 impl Default for ComfortConfig {
@@ -299,6 +304,7 @@ impl Default for ComfortConfig {
             finger_ahead: 0.0,
             vignette: 0.0,
             drop_weapon: false,
+            body_tracking: true,
         }
     }
 }
@@ -771,6 +777,13 @@ impl VrConfig {
                         Latency::ALL.into_iter().find(|m| m.name() == name)
                     })
                     .unwrap_or(Latency::Game),
+                fill: r
+                    .get(("monitor", "window"), |v| match v.as_str()? {
+                        "fill" => Some(true),
+                        "game" => Some(false),
+                        _ => None,
+                    })
+                    .unwrap_or(false),
             },
             hud_scale: r.number(("hud", "size"), 1.0, 0.6, 1.6),
             hud_places: r.places(),
@@ -812,6 +825,9 @@ impl VrConfig {
                 drop_weapon: r
                     .get(("comfort", "drop_weapon"), Value::as_bool)
                     .unwrap_or(comfort.drop_weapon),
+                body_tracking: r
+                    .get(("comfort", "body_tracking"), Value::as_bool)
+                    .unwrap_or(comfort.body_tracking),
             },
         };
         Ok((config, r.warnings))
@@ -834,6 +850,7 @@ mod tests {
         );
         assert_eq!(c.comfort.turn_step, 0.0);
         assert!(!c.comfort.drop_weapon);
+        assert!(c.comfort.body_tracking);
     }
 
     #[test]
@@ -982,17 +999,18 @@ mod tests {
             finger_ahead: -0.02,
             vignette: 0.6,
             drop_weapon: true,
+            body_tracking: false,
         };
         let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nhud = \"screen\"\nposture = \"seated\"\n\
                      body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
-                     drop_weapon = true\n";
+                     drop_weapon = true\nbody_tracking = false\n";
         assert_eq!(ler(texto), (c, 0));
-        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nhud = 2\nposture = 1\n";
+        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nhud = 2\nposture = 1\nbody_tracking = \"sim\"\n";
         let limite = ComfortConfig {
             turn_step: 90.0,
             ..Default::default()
         };
-        assert_eq!(ler(ruim), (limite, 5));
+        assert_eq!(ler(ruim), (limite, 6));
     }
 
     #[test]
@@ -1049,6 +1067,7 @@ mod tests {
             "body_height",
             "body_width",
             "drop_weapon",
+            "body_tracking",
             "finger_ahead",
         ] {
             assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");
@@ -1096,6 +1115,7 @@ mod tests {
         let m = read("[monitor]\nframes = \"reprojection\"\n");
         assert!(m.frames == MonitorFrames::Reprojection && m.follows_image());
         assert!(!read("[monitor]\nframes = \"outro\"\n").any());
+        assert!(read("[monitor]\nwindow = \"fill\"\n").fill);
     }
 
     #[test]

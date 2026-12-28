@@ -132,5 +132,15 @@ internal sealed class DiagnosticsStudioService
 
             yield return ("cyberpunk.log", cyberpunk.GameLogFile);
         }
+
+        if (GameInstallers.Find(DarkSouls3Installer.Id) is DarkSouls3Installer souls)
+        {
+            if (souls.LastProxyLog() is { } proxy)
+            {
+                yield return ("darksouls3-proxy.log", proxy);
+            }
+
+            yield return ("darksouls3.log", souls.GameLogFile);
+        }
     }
 }

@@ -14,21 +14,26 @@ fn hub() -> (Arc<PeerHub>, Seen) {
 
 async fn host(max_players: u32, max_speed: f32) -> (Arc<PeerHub>, Seen, String) {
     let (hub, seen) = hub();
-    let port = std::net::UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let options = HostOptions {
-        session: "jogo".into(),
-        name: "Ana".into(),
-        port,
-        address: "127.0.0.1".into(),
-        max_players,
-        max_speed,
-        ..Default::default()
+    let mut tries = 0;
+    let invite = loop {
+        let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let options = HostOptions {
+            session: "jogo".into(),
+            name: "Ana".into(),
+            port: free.local_addr().unwrap().port(),
+            address: "127.0.0.1".into(),
+            max_players,
+            max_speed,
+            ..Default::default()
+        };
+        drop(free);
+        match hub.host(options).await {
+            Ok(room) => break room.invite,
+            // Outro teste pode pegar a porta neste meio-tempo.
+            Err(e) if tries == 5 => panic!("{e}"),
+            Err(_) => tries += 1,
+        }
     };
-    let invite = hub.host(options).await.unwrap().invite;
     let (approver, mut updates) = (hub.clone(), hub.watch());
     tokio::spawn(async move {
         while let Ok(u) = updates.recv().await {

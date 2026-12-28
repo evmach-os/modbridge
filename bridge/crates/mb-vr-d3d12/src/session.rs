@@ -10,6 +10,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use mb_vr::body::BODY;
 use mb_vr::hands::{HANDS, RUMBLE, RumbleOut};
 use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
 use mb_vr::math::{Fov, Pose, Vec3};
@@ -753,10 +754,11 @@ fn show(
     let mut vr = VrSession::open(runtime, config)?;
     let info = vr.info().clone();
     shared.log.line(format!(
-        "sessão aberta: {}, {}; tela curva: {}",
+        "sessão aberta: {}, {}; tela curva: {}; corpo da pessoa: {}",
         info.runtime,
         info.headset,
-        if info.curved_layers { "aceita" } else { "não" }
+        if info.curved_layers { "aceita" } else { "não" },
+        info.body
     ));
     let mut painter =
         Painter::new(device, &queue, DXGI_FORMAT(info.format as i32)).map_err(graphics)?;
@@ -775,7 +777,10 @@ fn show(
     let mut report = Report::new(shared.capture.counters());
 
     // A pose da cabeça para quem move a câmera do jogo. Sair daqui avisa que ela acabou.
-    let mut head = HeadTracker::new(&SLOT).with_eyes(&EYES).with_hands(&HANDS);
+    let mut head = HeadTracker::new(&SLOT)
+        .with_eyes(&EYES)
+        .with_hands(&HANDS)
+        .with_body(&BODY);
     let mut rumble = RumbleOut::new(&RUMBLE);
     let mut poses = Poses::default();
     let mut motion = Motion::default();
@@ -874,7 +879,11 @@ fn show(
         // Antes de o jogo ver os botões.
         let seen = frame.should_render && *shown > 0;
         board.step(shared, &mut frame.input, frame.head, seen);
+        head.follow_body = config.comfort.body_tracking;
         let gaze = head.update(&vr, &frame);
+        if let Some(source) = head.body_changed() {
+            shared.log.line(format!("corpo da pessoa: {source}"));
+        }
         rumble.update(&mut vr);
         poses.push(Instant::now(), gaze);
         let regular = clock.tick(Instant::now(), frame.display_time_ns);

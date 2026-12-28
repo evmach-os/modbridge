@@ -248,11 +248,14 @@ internal sealed partial class StudioRpc
         _rpc.Handle<InstallResultDto>("skyrim/launch", ct => _runtime.LaunchSkyrimAsync(ct));
         _rpc.Handle<CyberpunkVrParams, InstallResultDto>("cyberpunk/setVr", (p, ct) => _runtime.SetCyberpunkVrAsync(p.Enabled, ct));
         _rpc.Handle<CyberpunkVrStartParams, InstallResultDto>("cyberpunk/setVrStart", (p, ct) => _runtime.SetCyberpunkVrStartAsync(p, ct));
-        _rpc.Handle<CyberpunkMonitorPlayParams, InstallResultDto>("cyberpunk/setMonitorPlay", (p, ct) => _runtime.SetCyberpunkMonitorPlayAsync(p, ct));
+        _rpc.Handle<MonitorPlayParams, InstallResultDto>("cyberpunk/setMonitorPlay", (p, ct) => _runtime.SetCyberpunkMonitorPlayAsync(p, ct));
         _rpc.Handle<CyberpunkVrPlayParams, InstallResultDto>("cyberpunk/setVrPlay", (p, ct) => _runtime.SetCyberpunkVrPlayAsync(p, ct));
         _rpc.Handle<InstallResultDto>("cyberpunk/enterVr", ct => _runtime.EnterCyberpunkVrAsync(ct));
         _rpc.Handle<VrHeadsetDto>("cyberpunk/headset", ct => _runtime.FindHeadsetAsync(ct));
         _rpc.Handle<CyberpunkDirectoryParams, InstallResultDto>("cyberpunk/setDirectory", (p, ct) => _runtime.SetCyberpunkDirectoryAsync(p.Directory, ct));
+        _rpc.Handle<MonitorPlayParams, InstallResultDto>("darksouls3/setMonitorPlay", (p, ct) => _runtime.SetDarkSouls3MonitorPlayAsync(p, ct));
+        _rpc.Handle<DarkSouls3DirectoryParams, InstallResultDto>("darksouls3/setDirectory", (p, ct) => _runtime.SetDarkSouls3DirectoryAsync(p.Directory, ct));
+        _rpc.Handle<DarkSouls3DirectoryParams, InstallResultDto>("darksouls3/findNvidia", (p, ct) => _runtime.FindDarkSouls3NvidiaAsync(p.Directory, ct));
         _rpc.Handle<InstallResultDto>("cyberpunk/launch", ct => _runtime.LaunchCyberpunkAsync(ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
         _rpc.Handle<GamepadInstallResultDto>("gamepad/install", ct => _runtime.InstallGamepadDriverAsync(ct));

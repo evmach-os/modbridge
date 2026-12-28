@@ -251,6 +251,8 @@ struct Held {
 #[derive(Debug, Default)]
 pub struct Moves {
     pub off: Off,
+    /// Para onde o tronco está virado, se alguém o vê: [`mb_vr::body::Body::yaw`].
+    pub torso: Option<(f32, f32)>,
     last: Option<Instant>,
     body: Body,
     hands: [HandState; 2],
@@ -288,6 +290,7 @@ impl Moves {
         if restarted {
             *self = Self {
                 off: self.off,
+                torso: self.torso,
                 ..Self::new()
             };
         }
@@ -297,7 +300,7 @@ impl Moves {
         }
         let dt = dt.filter(|dt| *dt <= GAP).unwrap_or(0.0);
         self.last = Some(now);
-        self.body.step(head, dt);
+        self.body.step(head, self.torso, dt);
 
         let armed = usize::from(!fit.left_handed);
         let free = 1 - armed;
