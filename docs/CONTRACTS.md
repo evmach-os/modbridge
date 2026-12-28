@@ -2308,7 +2308,7 @@ Loot segue individual (§26.6); missões ficam de fora. Tudo vai direto entre os
 
 | | |
 | --- | --- |
-| `progress_watch { enabled }` | Liga ou desliga o evento. Responde sempre `data.marks`: lista de mapas `key`, `kind`, `name`, `state` e `max`, com **tudo** que ele aceita dividir, como está agora. Opcionais: `data.saves` (pasta dos saves) e `data.save_files` (padrão, como `*.sl2`; vale nas subpastas) |
+| `progress_watch { enabled }` | Liga ou desliga o evento. Responde sempre `data.marks`: lista de mapas `key`, `kind`, `name`, `state` e `max`, com **tudo** que ele aceita dividir, como está agora. Opcionais: `data.saves` (pasta dos saves) e `data.save_files` (padrão, como `*.sl2`; vale nas subpastas); `data.open` verdadeiro = ele aceita também marcas fora da lista, as de uma área que ainda não carregou: a sala as aprende pelo evento, sempre com `max` 1, e o jogo confere cada uma ao gravar |
 | `progress_apply { marks }` | Leva cada chave ao estado, no save daqui. Responde `data.applied` (inclui a que já estava lá) e `data.refused` (não divide). Em nenhuma das duas, ou erro: é pedida de novo a cada 1 s |
 | `coop.progress` | Só ligado, só quando o jogador (ou o mundo dele) muda algo jogando. Carregar um save não gera evento, nem o `progress_apply` |
 

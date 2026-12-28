@@ -55,7 +55,8 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         CapabilityNames.PlayerTeleport, CapabilityNames.PlayerChat, CapabilityNames.NpcQuery, CapabilityNames.NpcMoveTo,
         CapabilityNames.NpcFollow, CapabilityNames.NpcAttack, CapabilityNames.NpcLookAt, CapabilityNames.NpcAnimation,
         CapabilityNames.NpcSay, CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
-        CapabilityNames.EventsQuest, CapabilityNames.EventsLocation,
+        CapabilityNames.EventsQuest, CapabilityNames.EventsLocation, CapabilityNames.CoopPose, CapabilityNames.CoopPuppet,
+        CapabilityNames.CoopCombat, CapabilityNames.CoopProgress,
     ];
 
     private static readonly string[] s_vrchat =

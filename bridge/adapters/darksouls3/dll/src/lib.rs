@@ -8,9 +8,12 @@
 mod camera;
 #[cfg(debug_assertions)]
 mod console;
+mod doors;
 #[cfg(test)]
 mod fake;
 mod flags;
+mod frame;
+mod friends;
 mod objects;
 mod orders;
 mod pad;

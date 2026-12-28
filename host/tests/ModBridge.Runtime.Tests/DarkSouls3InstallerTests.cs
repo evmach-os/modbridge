@@ -40,6 +40,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,
         BundledPayloadLocator = () => _payload,
         LocalAppDataDirectory = Path.Combine(_root, "LocalAppData"),
+        AppDataDirectory = Path.Combine(_root, "AppData"),
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
         FileMover = _mover,
@@ -210,6 +211,15 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         Write(Path.Combine(folder, "nvngx_dlssg.dll"), "310.1.0.0");
         Assert.True((await New().FindNvidiaAsync(folder, TestUtil.Ct)).Success);
         Assert.Empty(New().Inspect().MissingNvidia);
+    }
+
+    [Fact]
+    public void Saves_AreWhereTheGameWritesThem()
+    {
+        Assert.Null(New().FindSaves());
+        var folder = Path.Combine(_root, "AppData", "DarkSoulsIII");
+        Write(Path.Combine(folder, "0110", "DS30000.sl2"), "save");
+        Assert.Equal(new GameSaves(folder, "*.sl2"), New().FindSaves());
     }
 
     [Fact]

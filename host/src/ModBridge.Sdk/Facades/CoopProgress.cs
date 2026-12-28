@@ -24,7 +24,8 @@ public sealed record CoopProgressInfo(string Key, string Kind, string Name, uint
 /// <param name="Marks">Tudo que este jogo aceita dividir, como está agora.</param>
 /// <param name="Saves">A pasta dos saves, se o jogo a informa (vazio = não).</param>
 /// <param name="SavePattern">O padrão dos arquivos nela (<c>*.sl2</c>).</param>
-public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, string Saves, string SavePattern)
+/// <param name="Open">O jogo aceita também marcas fora da lista: as de uma área que ainda não carregou.</param>
+public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, string Saves, string SavePattern, bool Open = false)
 {
     /// <summary>Lê a resposta do jogo; o que vier incompleto fica de fora.</summary>
     public static CoopProgressCatalog Read(CommandReply reply)
@@ -47,7 +48,7 @@ public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, 
             }
         }
 
-        return new CoopProgressCatalog(marks, Text(reply.Data, "saves"), Text(reply.Data, "save_files"));
+        return new CoopProgressCatalog(marks, Text(reply.Data, "saves"), Text(reply.Data, "save_files"), reply.Data.TryGetValue("open", out var open) && open.AsBool() == true);
     }
 }
 

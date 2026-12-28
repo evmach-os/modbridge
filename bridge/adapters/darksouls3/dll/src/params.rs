@@ -7,6 +7,8 @@ use crate::texts;
 /// Onde cada tabela está no repositório.
 const PEOPLE: u64 = 0x220;
 const BONFIRES: u64 = 0xF10;
+/// Como cada tipo de personagem pensa.
+const MINDS: u64 = 0x2F8;
 
 const HOLDER_FILE: u64 = 0x68;
 // O arquivo de uma tabela: a quantidade de linhas e a lista delas, com o código e onde a linha começa.
@@ -66,6 +68,15 @@ pub fn bonfires<M: Memory>(m: &M, params: u64) -> Option<Vec<Bonfire>> {
     (!all.is_empty()).then_some(all)
 }
 
+/// Como pensa um personagem deste tipo; `None` = o jogo não tem o tipo. O mapa é que diz qual é a de cada um, mas a de mesmo número quase
+/// sempre existe; sem ela, a mais simples.
+pub fn mind<M: Memory>(m: &M, params: u64, kind: u32) -> Option<u32> {
+    (lines(m, params, PEOPLE)?.iter()).find(|(id, _)| *id == kind)?;
+    let minds = lines(m, params, MINDS)?;
+    let same = minds.iter().find(|(id, _)| *id == kind);
+    same.or(minds.first()).map(|(id, _)| *id)
+}
+
 pub fn person<M: Memory>(m: &M, texts: u64, name: u32) -> Option<String> {
     let text = texts::find(m, texts, texts::PEOPLE, name)?;
     Some(text.trim().to_string())
@@ -105,6 +116,7 @@ pub mod tests {
             (2, &[(0, 0)]),
         ];
         table(m, params + BONFIRES, params + 0x3000, fires);
+        table(m, params + MINDS, params + 0x4000, &[(1, &[]), (100, &[])]);
     }
 
     #[test]
@@ -119,5 +131,7 @@ pub mod tests {
         };
         assert_eq!(bonfires(&m, BASE), Some(vec![fire]));
         assert_eq!(people(&Fake::new(0x1000), BASE), None);
+        let minds = [100, 511_000, 7].map(|kind| mind(&m, BASE, kind));
+        assert_eq!(minds, [Some(100), Some(1), None]);
     }
 }

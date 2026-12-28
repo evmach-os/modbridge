@@ -253,6 +253,24 @@ fn run(line: &str) -> String {
             }
             format!("{:?} em {:x?}", flags.get(id), flags.find(id))
         }
+        // Uma função do jogo, chamada dentro de um quadro: o lugar no executável e os argumentos.
+        ["chama", at, ref with @ ..] => {
+            let at = module_base() + hex(at).unwrap_or(0);
+            let with: Vec<u64> = with.iter().filter_map(|w| hex(w)).collect();
+            let arg = move |i: usize| with.get(i).copied().unwrap_or(0);
+            let Some(table) = objects::creator() else {
+                return "sem quem cria personagens".into();
+            };
+            let done = crate::frame::run(table, move || {
+                type Any = unsafe extern "system" fn(u64, u64, u64, u64) -> u64;
+                // SAFETY: só nos testes, com o endereço conferido por quem pede.
+                unsafe {
+                    let f = std::mem::transmute::<usize, Any>(at as usize);
+                    f(arg(0), arg(1), arg(2), arg(3))
+                }
+            });
+            format!("{done:x?}")
+        }
         ["quadro"] => trace_report(),
         // O que chegou à tela num segundo.
         ["etapas"] => mb_d3d11::feed::look_inside(),

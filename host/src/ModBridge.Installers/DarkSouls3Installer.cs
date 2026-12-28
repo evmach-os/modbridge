@@ -45,6 +45,9 @@ public sealed class DarkSouls3InstallerOptions
     /// <summary><c>%LOCALAPPDATA%</c>.</summary>
     public string? LocalAppDataDirectory { get; init; }
 
+    /// <summary><c>%APPDATA%</c>, onde o jogo grava.</summary>
+    public string? AppDataDirectory { get; init; }
+
     /// <summary>Quando o jogo desta pasta foi aberto (nulo = fechado).</summary>
     public Func<string, DateTime?>? GameStartedAt { get; init; }
 
@@ -59,7 +62,7 @@ public sealed class DarkSouls3InstallerOptions
 /// Dark Souls III: acha o jogo na Steam ou na pasta escolhida e põe em <c>Game</c> a proxy (<see cref="ProxyDll"/>) e a DLL do ModBridge
 /// (<see cref="PayloadDll"/>). Com o mod instalado o jogo fica sem internet: no online, qualquer arquivo a mais pode custar a conta.
 /// </summary>
-public sealed class DarkSouls3Installer : IGameModInstaller
+public sealed class DarkSouls3Installer : IGameModInstaller, IGameSaves
 {
     /// <summary>Id do jogo.</summary>
     public const string Id = "darksouls3";
@@ -120,6 +123,13 @@ public sealed class DarkSouls3Installer : IGameModInstaller
         ?? Environment.GetEnvironmentVariable("LOCALAPPDATA")
         ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ModBridge", Id);
+
+    /// <inheritdoc />
+    public GameSaves? FindSaves()
+    {
+        var folder = Path.Combine(_options.AppDataDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DarkSoulsIII");
+        return Directory.Exists(folder) ? new GameSaves(folder, "*.sl2") : null;
+    }
 
     /// <summary>As escolhas de imagem.</summary>
     public string ConfigFile => Path.Combine(DataDirectory, "vr.toml");

@@ -148,7 +148,9 @@ public sealed record ProgressNote(IReadOnlyList<ProgressMark> Marks) : CoopNote;
 /// <param name="Key">A chave do jogo.</param>
 /// <param name="State">O estado; só cresce.</param>
 /// <param name="Who">O nome de quem fez (o host preenche: o que o convidado escrever é ignorado).</param>
-public sealed record ProgressMark(string Key, uint State, string Who = "");
+/// <param name="Kind">O tipo, para o jogo de quem ainda não carregou a área da marca.</param>
+/// <param name="Name">O nome para mostrar, pelo mesmo motivo.</param>
+public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "");
 
 /// <summary>Convidado → host: posso ir até você?</summary>
 public sealed record VisitNote : CoopNote;

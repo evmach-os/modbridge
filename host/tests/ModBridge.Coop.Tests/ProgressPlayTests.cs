@@ -124,6 +124,30 @@ public sealed partial class PlayTests
         }
     }
 
+    [Fact]
+    public void Book_AcceptsAMarkFromAnUnloadedArea_OnlyWhenTheGameSaysSo()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        CoopProgressInfo boss = new("chefe", CoopProgressKinds.Milestone, "Chefe", 0, 1);
+        ProgressMark door = new("porta-longe", 1, "a", CoopProgressKinds.World, "Porta\nlonge");
+        foreach (var open in new[] { false, true })
+        {
+            var book = new ProgressBook();
+            book.Learn([boss], _ => true, open);
+            book.Meet(door.Key, door.Kind, door.Name);
+            book.Meet("sem-tipo", "outro", "x");
+            Assert.Null(book.KindOf("sem-tipo"));
+            Assert.Equal(open, book.Arrived(door, true, now));
+            Assert.False(book.Arrived(door with { State = 2 }, true, now));
+        }
+
+        var mine = new ProgressBook();
+        mine.Learn([boss], _ => true, open: true);
+        mine.Meet(door.Key, door.Kind, door.Name);
+        Assert.Equal(door with { Who = "eu", Name = "Portalonge" }, mine.Happened(door.Key, 1, "eu", true, now));
+        Assert.Equal("Portalonge", Assert.Single(mine.Since(0)).Name);
+    }
+
     private sealed partial class Game : ICoopSaves
     {
         private static readonly (string Key, string Kind, uint Max)[] s_marks =

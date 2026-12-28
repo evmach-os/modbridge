@@ -36,6 +36,10 @@ pub const CAPABILITIES: &[&str] = &[
     names::EVENTS_ENTITY,
     names::EVENTS_QUEST,
     names::EVENTS_LOCATION,
+    names::COOP_POSE,
+    names::COOP_PUPPET,
+    names::COOP_COMBAT,
+    names::COOP_PROGRESS,
 ];
 
 /// Adaptador de Dark Souls III.

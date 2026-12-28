@@ -63,7 +63,7 @@ public sealed partial class CoopPlay
         }
 
         var catalog = CoopProgressCatalog.Read(await DoAsync(new CoopRequest { ProgressWatch = new CoopProgressWatch { Enabled = true } }, ct).ConfigureAwait(false));
-        _progress.Learn(catalog.Marks, Shares);
+        _progress.Learn(catalog.Marks, Shares, catalog.Open);
         _saveSource = catalog.Saves.Length > 0 ? new CoopSaveSource(catalog.Saves, catalog.SavePattern.Length > 0 ? catalog.SavePattern : "*") : null;
         if (_progress.Ready && _held.Count > 0)
         {
@@ -102,6 +102,7 @@ public sealed partial class CoopPlay
     private async Task ProgressHappenedAsync(GameEvent e, CancellationToken ct)
     {
         var key = Text(e.Data, "key");
+        _progress.Meet(key, Text(e.Data, "kind"), Text(e.Data, "name"));
         if (_progress.KindOf(key) is not { } kind || !await SameSaveAsync(ct).ConfigureAwait(false))
         {
             return;
@@ -134,6 +135,7 @@ public sealed partial class CoopPlay
         }
 
         var marks = note.Marks.OfType<ProgressMark>().Select(m => m with { Who = IsHost ? NameOf(note.From) : Clean(m.Who) }).ToList();
+        marks.ForEach(m => _progress.Meet(m.Key, m.Kind, m.Name));
         var news = marks.Where(m => _progress.Arrived(m, Shares(_progress.KindOf(m.Key)), Now)).ToList();
         if (news.Count == 0)
         {

@@ -252,6 +252,7 @@ message CoopExperience {
 // Protocolo 1.15: o progresso do mundo e da história (§26.8). Enquanto ligado, cada mudança que acontece jogando vira o evento
 // coop.progress; o que já estava no save, não. Repetir é seguro e devolve o estado de agora. Responde em data:
 //  - marks: lista de mapas { key, kind ("world" ou "milestone"), name, state, max }: TUDO que este jogo aceita dividir;
+//  - open (opcional): aceita também marcas fora da lista, as de uma área que ainda não carregou (sempre com max 1);
 //  - saves e save_files (opcionais): a pasta dos saves e o padrão dos arquivos ("*.sl2"), para a cópia de segurança.
 message CoopProgressWatch {
   bool enabled = 1;

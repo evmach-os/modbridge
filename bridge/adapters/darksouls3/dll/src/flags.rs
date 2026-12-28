@@ -94,7 +94,6 @@ impl<'a, M: Memory> Flags<'a, M> {
 ///
 /// # Safety
 /// `spot` acabou de vir de [`Flags::find`], neste processo, com a mesma partida aberta.
-#[cfg(any(test, debug_assertions))]
 pub unsafe fn set(spot: Spot, on: bool) {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     let at = std::ptr::with_exposed_provenance_mut::<u32>(spot.at as usize);
