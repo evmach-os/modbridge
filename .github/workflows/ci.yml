@@ -229,8 +229,8 @@ jobs:
       - name: dotnet build
         run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
 
+      # A unidade também: os testes de Lua e TypeScript usam o mb_script.dll.
       - name: Esperar o bridge
-        if: matrix.parte != 'unidade'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
