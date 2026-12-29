@@ -17,6 +17,8 @@ const SHELL: &str = "chainsaw.GrenadeShell";
 const THROWER: &str = "chainsaw.ThrowingGrenadeGenerator";
 /// O jogo solta a granada no meio da animação de arremesso, um pouco depois de a mão se abrir.
 const WAIT: Duration = Duration::from_millis(2500);
+/// Sem granada até aqui, o jogo não vai soltá-la: a pressa acaba.
+const HURRIES: Duration = Duration::from_millis(800);
 /// A velocidade que o jogo dá. Fora disto, o campo não é o que se pensa, e nada é trocado.
 const SANE: std::ops::Range<f32> = 1.0..80.0;
 
@@ -72,6 +74,11 @@ pub fn thrown(from: Vec3, speed: Vec3) {
         speed: launch(speed),
     };
     *GOING.lock().unwrap_or_else(PoisonError::into_inner) = Some(going);
+}
+
+/// A mão já se abriu e a granada ainda não saiu? Enquanto isso, a animação do arremesso corre depressa.
+pub fn is_waiting() -> bool {
+    going().is_some_and(|g| g.at.elapsed() < HURRIES)
 }
 
 fn going() -> Option<Going> {

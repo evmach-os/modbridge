@@ -19,6 +19,7 @@ use mb_vr_hands::deflect::Meets;
 use mb_vr_hands::moves::{Around, Moves, Off};
 use mb_vr_hands::pad::{Gamepad, SQUEEZE_OFF, button};
 use mb_vr_hands::reload::{Gun, Kind, Layout, Load, Shown};
+use mb_vr_hands::seized::{Free, Freed};
 use mb_vr_hands::signs::Signs;
 use mb_vr_hands::throw::{Let, Throw};
 use mb_vr_hands::{Gesture, Item, Spot};
@@ -40,6 +41,8 @@ const THROW: [Duration; 3] = [
     Duration::from_millis(500),
 ];
 const STRIKE: Duration = Duration::from_millis(150);
+/// A cravada de quem está agarrado vale por este tempo.
+const STAB: Duration = Duration::from_millis(1500);
 /// Mais velho que isto, o que os gestos pediram não vale: a pessoa saiu do mundo.
 const FRESH: Duration = Duration::from_millis(300);
 
@@ -159,6 +162,8 @@ pub struct Did {
     pub pulled: Vec3,
     /// Para onde a granada vai.
     pub thrown: Option<Quat>,
+    /// A faca golpeou agora.
+    pub swung: bool,
 }
 
 #[derive(Default)]
@@ -172,12 +177,21 @@ struct State {
     going: Option<(Instant, Quat)>,
 }
 
+/// Quem está agarrado.
+#[derive(Default)]
+struct Caught {
+    signs: Signs,
+    free: Free,
+    /// Quando a pessoa cravou a faca.
+    stab: Option<Instant>,
+}
+
 pub struct Acts {
     bag: Bag,
     offers: Offers,
     state: Mutex<Option<State>>,
     /// Os movimentos de quem está agarrado: o jogo mostra a cena de fora, e os outros gestos não valem.
-    caught: Mutex<Option<Signs>>,
+    caught: Mutex<Option<Caught>>,
 }
 
 impl Acts {
@@ -190,17 +204,38 @@ impl Acts {
         }
     }
 
-    /// Fora do mundo, uma vez por quadro: agarrada, a pessoa se solta sacudindo as mãos.
-    pub fn caught(&self, player: &Player) {
-        let mut signs = self.caught.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Fora do mundo, uma vez por quadro: agarrada, a pessoa se solta sacudindo as mãos ou com a faca. `held` = a vista já é a de quem
+    /// está agarrado. O jogo só o diz até um segundo depois: a cravada feita antes espera por ele.
+    pub fn caught(&self, player: &Player, held: bool) {
+        let mut caught = self.caught.lock().unwrap_or_else(PoisonError::into_inner);
         let known = SLOT.read().zip(mb_vr::hands::HANDS.read());
         let offered = self.offers.now(player);
-        let Some((head, input)) = known.filter(|_| offered.grappled) else {
-            *signs = None;
+        let Some((head, input)) = known.filter(|_| held || offered.grappled) else {
+            *caught = None;
             return;
         };
-        let signs = signs.get_or_insert_default();
-        let seen = signs.step(Instant::now(), head, 0.0, &input, 0);
+        let caught = caught.get_or_insert_default();
+        let now = Instant::now();
+        let armed = usize::from(!left_handed());
+        let holds = carry::holding() == Holding::Knife;
+        if let Some(did) = (caught.free).step(now, head, &input.hands[armed], holds) {
+            let stabbed = did == Freed::Stabbed;
+            feel_in(armed, if stabbed { 1.0 } else { 0.5 });
+            if stabbed {
+                caught.stab = Some(now);
+            }
+            #[cfg(debug_assertions)]
+            carry::note(format!("agarrado, a faca: {did:?}"));
+        }
+        let seen = (caught.signs).step(now, head, 0.0, &input, 0);
+        if !offered.grappled {
+            return;
+        }
+        // O jogo aceita a faca só numa parte do agarrão: ela insiste um pouco.
+        caught.stab = caught.stab.filter(|t| now - *t < STAB);
+        if caught.stab.is_some() {
+            pad::stab();
+        }
         (self.offers).apply(offered, &seen, [false; 2], &mut Before::default());
     }
 
@@ -385,6 +420,7 @@ impl Acts {
             shown: arm.map(|_| out.shown),
             pulled: arm.map_or(Vec3::ZERO, |a| arms::pulled(a, out.shown)),
             thrown: state.going.map(|(_, way)| way),
+            swung: asks.strike == Some(now),
         }
     }
 }

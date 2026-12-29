@@ -1,5 +1,5 @@
 {
-  "sobre": "Os 20 pedidos fixos de \"Criar mod\" (PLANO-EVOLUCAO-MULTIPLAYER.md, seção 8). Não mude o texto entre uma medição e outra: o número só compara modelos se o pedido for o mesmo. Rodar: host/tools/ModBridge.ModEval. \"confere\" é o que olhar no jogo para marcar se funcionou.",
+  "sobre": "Os 20 pedidos fixos de \"Criar mod\". Não mude o texto entre uma medição e outra: o número só compara modelos se o pedido for o mesmo. Rodar: host/tools/ModBridge.ModEval. \"confere\" é o que olhar no jogo para marcar se funcionou.",
   "respostaPadrao": "Decida você o que for mais simples.",
   "pedidos": [
     { "id": "s01", "nivel": "simples", "jogo": "minecraft", "pedido": "Quando anoitecer, escreva no chat \"Cuidado, já é noite\".", "confere": ["A mensagem aparece uma vez por noite", "Não repete durante a mesma noite"] },

@@ -830,7 +830,13 @@ impl Room {
             if back == 0 {
                 (g.right, g.hit_ms) = (s.health[0], now);
             }
-            let amount = if free { 0.0 } else { f64::from(lost) * g.scale };
+            // Caiu com um golpe daqui: a vida daqui é arredondada, e na conta exata sobraria lá um restinho de quem já morreu aqui.
+            let round = f64::from(u8::from(!s.alive()));
+            let amount = if free {
+                0.0
+            } else {
+                (f64::from(lost) + round) * g.scale
+            };
             hits.push(Hit {
                 id: s.id,
                 back,
@@ -1723,12 +1729,29 @@ mod tests {
         // Um golpe que mata: a cópia daqui já caiu.
         who.health[0] = 0;
         let hits = r.hits(&[who.clone()], 5_100);
-        assert_eq!((hits[0].back, hits[0].amount), (0, 100.0));
+        assert_eq!((hits[0].back, hits[0].amount), (0, 104.0));
         assert!(r.hits(&[who.clone()], 5_110).is_empty());
         assert_eq!(r.impose(&who, 160.0, 400.0, false, 5_200), None);
         who.health[0] = 9;
         r.guard(5, false, None);
         assert_eq!(r.impose(&who, 0.0, 400.0, true, 5_300), Some(0));
+    }
+
+    #[test]
+    fn a_boss_that_falls_here_falls_there_whatever_the_rounding() {
+        // Medido no Resident Evil 4: 17904 de vida lá são 224 aqui, e o golpe final deixava 38.
+        for health in [17_904.0, 18_024.0, 13.0, 26_000.0] {
+            let mut r = open();
+            r.attack_ms = Some(i64::MAX / 2);
+            let mut who = someone(5, 0.0, 326);
+            r.guard(5, true, Some(&who));
+            who.health[0] = r.impose(&who, health, 26_000.0, false, 0).unwrap_or(326);
+            assert!(r.hits(&[who.clone()], 10).is_empty());
+            assert!(r.hits(&[who.clone()], 20).is_empty());
+            who.health[0] = 0;
+            let blow = r.hits(&[who.clone()], 1_000)[0].amount;
+            assert!(blow >= health, "{blow} de {health}");
+        }
     }
 
     #[test]

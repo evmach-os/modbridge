@@ -41,6 +41,8 @@ pub mod screen;
 mod ahead;
 mod aim;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod beam;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod begin;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod board;

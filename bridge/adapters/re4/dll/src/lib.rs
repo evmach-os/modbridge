@@ -12,6 +12,7 @@ mod blade;
 mod camera;
 mod carry;
 mod coop;
+mod dummies;
 mod effects;
 mod gaze;
 mod grenade;

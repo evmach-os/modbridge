@@ -24,7 +24,9 @@
 //! | [`ready`] | a arma pronta quando a pessoa quer atirar |
 //! | [`reload`] | a recarga por partes, em cada tipo de arma, e o que falta em cada uma |
 //! | [`deflect`] | aparar um golpe com a faca, e a cravada |
+//! | [`slash`] | o golpe da lâmina que o jogo só conta depois de a mão passar |
 //! | [`touch`] | tocar uma tela do mundo com o dedo |
+//! | [`pointer`] | o laser dos menus como o ponteiro do jogo, junto com o analógico |
 //! | [`reach`] | que coisa a mão quer; responder um diálogo apontando |
 //! | [`threat`] | ameaçar com a arma |
 //! | [`stance`] | a postura de mãos vazias, que vale também com arma |
@@ -48,6 +50,7 @@ pub mod mount;
 pub mod moves;
 pub mod pad;
 pub mod person;
+pub mod pointer;
 pub mod rack;
 pub mod reach;
 pub mod ready;
@@ -55,6 +58,7 @@ pub mod reload;
 pub mod seized;
 pub mod signs;
 pub mod skeleton;
+pub mod slash;
 pub mod stance;
 pub mod stroll;
 pub mod threat;

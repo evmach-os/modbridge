@@ -25,6 +25,7 @@ use windows::core::Interface;
 
 use crate::ahead::{Ahead, Maker};
 use crate::aim;
+use crate::beam::{self, BEAM};
 use crate::capture::{Capture, Counters, Picture};
 use crate::color::{InputColor, input_color};
 use crate::comfort::Motion;
@@ -656,6 +657,63 @@ impl Board {
     }
 }
 
+/// O laser dos menus.
+#[derive(Default)]
+struct Line {
+    surface: Option<Surface>,
+    failed: bool,
+}
+
+/// Azul, verde e vermelho.
+const LINE: [u8; 4] = [235, 190, 90, 255];
+
+impl Line {
+    /// `screen` = a tela parada, se é ela que a pessoa vê.
+    fn layer(
+        &mut self,
+        shared: &Shared,
+        vr: &mut VrSession,
+        (device, queue): (&ID3D12Device, &ID3D12CommandQueue),
+        painter: &mut Painter,
+        old: &mut Vec<QuadId>,
+        (screen, input, head): (Option<&Layer>, &InputState, Option<Pose>),
+    ) -> Option<Layer> {
+        let line = BEAM.step(screen, input)?;
+        if self.failed {
+            return None;
+        }
+        if self.surface.is_none() {
+            let drawn = sheet::plain(device, queue, LINE)
+                .map_err(graphics)
+                .and_then(|texture| {
+                    paint(vr, &mut self.surface, old, (4, 4), |target, size| {
+                        painter.draw(
+                            (&texture, Part::Whole, None),
+                            &Over::default(),
+                            InputColor::Linear,
+                            WHITE_NITS,
+                            target,
+                            size,
+                        )
+                    })
+                });
+            if drawn.is_err() {
+                shared.log.line("sem o laser dos menus nesta sessão");
+                self.failed = true;
+                return None;
+            }
+        }
+        let (pose, size) = beam::strip(line, head?.position)?;
+        Some(Layer::Quad {
+            quad: self.surface.as_ref()?.quad,
+            pose,
+            size,
+            space: QuadSpace::World,
+            alpha: Alpha::Opaque,
+        })
+    }
+}
+
 /// A última imagem do jogo, emprestada enquanto outra não chega.
 struct Held {
     picture: Picture,
@@ -823,6 +881,7 @@ fn show(
     let mut poses = Poses::default();
     let mut motion = Motion::default();
     let mut board = Board::default();
+    let mut laser = Line::default();
     let (mut glance, mut poke) = (Glance::default(), Poke::default());
     // O que o jogo disse do HUD na última imagem.
     let mut hud: Option<&'static wrist::Layout> = None;
@@ -1210,11 +1269,23 @@ fn show(
                 }
                 around = !is_flat;
             }
+            let still = layer.filter(|l| !matches!(l, Layer::Eyes { .. }));
             layers.extend(layer);
             // Por cima do jogo, e nunca sozinho: sem a imagem dele a pessoa não sabe onde está.
             if !layers.is_empty() {
                 let tools = (device, &queue);
                 layers.extend(board.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
+                // Com o painel do ModBridge aberto, a mão é dele.
+                let screen = still.filter(|_| board.drawn.is_none());
+                let at = (screen.as_ref(), &hands, frame.head);
+                layers.extend(laser.layer(
+                    shared,
+                    &mut vr,
+                    tools,
+                    &mut painter,
+                    &mut canvas.old,
+                    at,
+                ));
             }
         }
         vr.end_frame(&layers)?;

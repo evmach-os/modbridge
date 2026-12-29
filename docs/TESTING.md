@@ -68,9 +68,11 @@ Os testes sobem o executável apontado por `MODBRIDGE_BRIDGE_EXE` com o adaptado
 (`--mock`, `--no-prompt`, portas livres) e esperam a linha `MODBRIDGE_READY ...` no stdout antes
 de começar. No CI, o job `ponte` compila o executável, e as partes do host o baixam e definem a variável.
 
-**No CI, todos os builds juntos levam no máximo 10 minutos.** Os testes rodam divididos entre máquinas ao mesmo tempo, e a parte que passa do limite dela falha:
+**No CI, um pull request leva no máximo 5 minutos ao todo**, e roda só o que os arquivos alterados podem afetar. A main não repete os testes: só guarda a
+compilação das dependências, que os PRs reaproveitam. A tag de uma versão roda tudo.
 
-- Rust: a lista `matrix` em [ci.yml](../.github/workflows/ci.yml). A parte `resto` é o workspace menos as outras, então um crate novo já entra.
+- [partes-ci.py](../tools/partes-ci.py) decide as partes e divide o Rust entre máquinas. Na dúvida, roda: um arquivo que ele não conhece roda tudo, e um crate
+  novo entra na parte `resto`. `python tools/partes-ci.py --conferir` testa a escolha.
 - Host: [testes-host.ps1](../tools/testes-host.ps1) (`-Listar` mostra o que cada parte roda). A parte `resto` funciona do mesmo jeito.
 - Os testes que desenham na placa por software, ou que param as threads do processo, rodam um de cada vez dentro do conjunto deles.
 

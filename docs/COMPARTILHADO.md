@@ -43,7 +43,7 @@
 | Um corpo que o jogo termina de criar depois do prazo não vai para o pedido seguinte: serve a quem o pediu de novo, ou sai do jogo | `mb-coop`, sozinho |
 | Item que o jogo só entrega uma vez: um para cada jogador da sala, sem repetir. O adaptador lê quais já foram recebidos e entrega os que `Coop::items` devolve | `mb-coop` (`progress`) |
 | Quem entra recebe o progresso que o host já tinha, sem perder o próprio: o jogo declara `host_base`. As portas de uma área que o jogo do host só carrega depois também chegam | `CoopPlay.Progress` (host) |
-| Dano de quem entrou na sala: aparece na hora no jogo dele, vale de perto e de longe, e só volta se quem hospeda não o contar | `mb-coop` (`hits`, `impose`), `HitRules` (host) |
+| Dano de quem entrou na sala: aparece na hora no jogo dele, vale de perto e de longe, e só volta se quem hospeda não o contar. Quem cai no jogo dele cai no de quem hospeda, sem sobrar um resto de vida pelo arredondamento | `mb-coop` (`hits`, `impose`), `HitRules` (host) |
 | O que vale derrotar um inimigo, uma vez para cada um que lutou: o adaptador segura o que o jogo daria (`earned`) e entrega `Out::rewards` | `mb-coop` (`bounty`) |
 | O mesmo, num jogo que não diz por quem pagou: a sala acha quem acabou de cair e valia aquilo | `mb-coop` (`earned_by_the_fallen`) |
 | Quem morre espera e assiste um amigo por uma câmera atrás dele; volta quando um vivo descansa, ou quando todos morrem, onde o host nascer. O adaptador só segura a volta, move a câmera, diz onde a pessoa descansou e a faz nascer num lugar (`hold`, `watch`, `resting`, `release`), e declara `respawn` | `mb-coop` (`fallen`), `CoopPlay.Respawn` e `RespawnRules` (host) |
@@ -102,13 +102,15 @@
 | Gestos, coldres (sacar segurando, guardar ao soltar ou ao levar de volta), dedos, andar pela cabeça ou pela mão | `mb-vr-hands` |
 | Braço, tronco fora do rosto, seguir a arma, canhoto, mira pela mão, arma pronta, ameaçar | `mb-vr-hands` |
 | O cotovelo de quem segura algo à frente: para baixo e para fora, e não onde a animação o deixou; o jogo informa os dois ombros e a vertical | `mb-vr-hands` (`limb::reach_toward`, `limb::hanging`) |
-| Quem é agarrado continua nos próprios olhos: a vista acompanha devagar o corpo empurrado, e gira uma vez para quem agarrou fora da vista; o jogo informa os pés, o rumo do corpo e se está agarrado | `mb-vr-hands` (`seized`) |
+| Quem é agarrado continua nos próprios olhos: a vista acompanha devagar o corpo empurrado, e gira uma vez para quem agarrou fora da vista; o jogo informa onde os olhos ficam no tronco, o rumo do corpo e se está agarrado | `mb-vr-hands` (`seized`) |
+| Quem é agarrado se solta com a faca: a mão a pega no corpo da pessoa, ou já a tinha, e a crava para a frente; o jogo informa se ela está na mão | `mb-vr-hands` (`seized::Free`) |
 | Um aparelho de mão com lugar no corpo, como uma lanterna: qualquer mão vazia o pega, o gatilho dela liga e desliga sem chegar ao jogo, e guardado ele continua como estava; o jogo informa o lugar, as mãos, se cada uma está vazia e se ele o ligaria ali | `mb-vr-hands` (`gadget`) |
 | O personagem acompanha quem anda pela sala: passou de 25 cm, ele anda até a pessoa, e para se uma parede o segura; a vista segue a cabeça e não vai com ele, nem quando ele desliza ou troca o pé; o jogo informa onde estão a cabeça e o corpo, e anda com o que recebe | `mb-vr-hands` (`stroll`) |
 | No jogo que só atira mirando, quem ergue a arma é o braço: pela altura da mão e a inclinação do cano, e nunca ao correr | `mb-vr-hands` (`ready::Lift`) |
 | O corpo da pessoa (tronco, cotovelos e pernas), pelo headset ou por rastreadores, completado pelas nossas contas | `mb-vr` (`body`), `mb-vr-hands` (`person`) |
 | Recarregar com as mãos em cada tipo de arma: carregador e ferrolho, espingarda de telha, semiautomática ou que quebra, ferrolho aberto, revólver, um tiro só. As outras se montam em três escolhas (`Mechanism`): por onde a bala entra, que peça a põe na câmara e quando ela é precisa. O jogo diz onde ficam as peças; a resposta traz quantas balas pôr, o quanto mostrar cada peça aberta e quando vibrar | `mb-vr-hands` (`reload`, `moves::Out`) |
 | Aparar um golpe com o movimento da faca (perfeito ou defesa comum), com folga de tempo, dizer se o movimento defende ou golpeia quem já começou a atacar, e reconhecer a cravada para a frente ou para baixo | `mb-vr-hands` (`deflect`), que usa o descanso do `mb-third-person` (`parry`) |
+| Golpe de lâmina num jogo que só liga o acerto no meio da animação, quando a mão já passou: na conta do jogo a lâmina refaz o caminho da mão, e a que se vê continua na mão | `mb-vr-hands` (`slash`) |
 | Em que lugar do corpo fica cada arma, sem dois na mesma: faca no peito, uma mão no quadril, duas mãos nas costas e a sobra na lombar; a mão só pega onde há algo, com uma vibração por lugar | `mb-vr-hands` (`holster::Piece`, `holster::stow`, `moves::Moves::seen`) |
 | O que a pessoa escolheu levar em cada lugar do corpo, tocando no painel: troca, tira e põe sem mexer na mão, e lembra num arquivo nosso, por save | `mb-vr-hands` (`rack`) |
 | Vibração ao entrar num lugar do corpo, mais fraca se estiver vazio: guia a mão com o equipamento escondido | `mb-vr-hands` (`feel`, `moves::Moves::stock`) |
@@ -116,12 +118,14 @@
 | Canhoto num jogo que só tem animações de destro | `mb-vr-hands` (`mirror`) |
 | Movimentos simples que o jogo entende por botões: empurrar, sacudir para se soltar, abaixar de verdade, chamar e afastar quem acompanha, fechar a mão para pegar | `mb-vr-hands` (`signs`) |
 | O corpo do personagem recua para o pescoço não tampar a vista, e abaixar não desce a vista duas vezes | `mb-vr-hands` (`torso::Room`, `torso::Height`) |
+| A vista não balança com o passo nem com o entulho em que o corpo pisa: a altura do chão muda aos poucos, e de uma vez só em queda ou teleporte | `mb-vr-hands` (`torso::Level`) |
 | Se ainda assim a arma está subindo, o tiro espera até 450 ms; passou disso é descartado, e o jogo pode registrar o motivo | `mb-vr-hands` (`pad::Raise`) |
 | Sacudir as mãos vira muitos toques de um botão, sem se emendarem num só | `mb-vr-hands` (`pad::Mash`) |
 | Os dedos na arma: a mão que a apoia a abraça, e o indicador fora do gatilho fica ao longo dela | `mb-vr-hands` (`hand::Hand::hug` e `trigger_along`) |
 | Lançar com o movimento da mão, com a força dela, ou soltar de leve para guardar | `mb-vr-hands` (`throw`, `throw::launch`) |
 | Tocar telas com o dedo | `mb-vr-hands` (`touch`) |
 | Escolher o que a mão quer e responder diálogos apontando | `mb-vr-hands` (`reach`) |
+| Laser nos menus: sai do controle até a tela grande, move o ponteiro do jogo, e o gatilho escolhe. O analógico continua valendo, e quem usa por último manda. O jogo precisa aceitar mouse nos menus; o mouse da pessoa não se mexe | `mb-vr-d3d12` (`beam`), `mb-vr-hands` (`pointer`), `mb-loader` (`mouse`) |
 | O VR na API `vr.*` dos mods | `mb-vr-api` |
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |

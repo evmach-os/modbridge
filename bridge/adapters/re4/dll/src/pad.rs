@@ -7,11 +7,14 @@ use std::time::{Duration, Instant};
 
 use mb_loader::filelog::FileLog;
 use mb_loader::hooks::InlineHook;
+use mb_loader::mouse;
 use mb_vr::hands::{HANDS, RUMBLE, WORLD};
 use mb_vr::head::SLOT;
 
 use mb_vr::math::Vec3;
+use mb_vr_d3d12::beam::BEAM;
 use mb_vr_hands::pad::{Gamepad, Keys, Mapper, Mash, Raise, Requests, Snap, State, button, merge};
+use mb_vr_hands::pointer::Pointer;
 use mb_vr_hands::ready::Lift;
 use mb_vr_hands::walk::Walk;
 use windows_sys::Win32::Foundation::{ERROR_DEVICE_NOT_CONNECTED, HWND};
@@ -52,6 +55,7 @@ static MINE: Mutex<Mine> = Mutex::new(Mine {
     snap: Snap::new(KEYS),
     raise: Raise::new(),
     lift: Lift::new(),
+    pointer: Pointer::new(),
     last: Gamepad {
         buttons: 0,
         left_trigger: 0,
@@ -76,6 +80,7 @@ struct Mine {
     snap: Snap,
     raise: Raise,
     lift: Lift,
+    pointer: Pointer,
     last: Gamepad,
 }
 
@@ -91,6 +96,10 @@ pub fn start(log: &FileLog) {
         Ok(()) => "controles do headset: prontos".to_string(),
         Err(e) => format!("controles do headset: {e}"),
     });
+    match mouse::install() {
+        Ok(()) => BEAM.want(true),
+        Err(e) => log.line(format!("sem o laser nos menus: {e}")),
+    }
 }
 
 /// Graus por toque do analógico; 0 = giro suave. E os toques que ainda não viraram giro.
@@ -125,6 +134,24 @@ static TAPS: Mutex<Vec<(u16, Instant)>> = Mutex::new(Vec::new());
 pub fn press(buttons: u16) {
     let mut taps = TAPS.lock().unwrap_or_else(PoisonError::into_inner);
     taps.push((buttons, Instant::now() + TAP));
+}
+
+static STAB: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
+
+/// Agarrada, a pessoa crava a faca: toques no botão do golpe, enquanto isto for chamado.
+pub fn stab() {
+    let mut stab = STAB.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Instant::now();
+    let since = stab.map_or(now, |(since, _)| since);
+    *stab = Some((since, now + TAP));
+}
+
+/// O botão da cravada: `None` = ninguém crava.
+fn stabs() -> Option<bool> {
+    let mut stab = STAB.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Instant::now();
+    *stab = stab.filter(|(_, until)| now < *until);
+    stab.map(|(since, _)| ((now - since).as_millis() / TAP.as_millis()).is_multiple_of(2))
 }
 
 static ESCAPES: Mutex<Mash> = Mutex::new(Mash::new());
@@ -326,6 +353,7 @@ fn joined(real: State) -> State {
                 }
                 acts::apply(&mut pad);
             }
+            point(&mut mine.pointer, &mut pad);
             pad
         }
         None => {
@@ -335,6 +363,9 @@ fn joined(real: State) -> State {
     };
     let mut pad = merge(real.pad, vr);
     pad.buttons |= pressed();
+    if let Some(down) = stabs() {
+        (pad.left_trigger, pad.right_trigger) = (0, if down { u8::MAX } else { 0 });
+    }
     if pad.right[0].unsigned_abs() > TURN {
         *TURNED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     }
@@ -345,6 +376,32 @@ fn joined(real: State) -> State {
     State {
         packet: real.packet.wrapping_add(PACKET.load(Relaxed)),
         pad,
+    }
+}
+
+/// Nos menus, a mão aponta para a tela e o gatilho escolhe: para o jogo, é o mouse.
+fn point(pointer: &mut Pointer, pad: &mut Gamepad) {
+    let window = window();
+    let seen = BEAM
+        .read()
+        .filter(|_| !camera::in_world() && !window.is_null());
+    let sticks = [pad.left, pad.right].concat();
+    let busy = pad.buttons != 0 || sticks.iter().any(|v| v.unsigned_abs() > WALKS);
+    let shows = pointer.step(Instant::now(), seen.map(|p| (p.at, p.pulled)), busy);
+    if shows.rules {
+        (pad.left_trigger, pad.right_trigger) = (0, 0);
+        mouse::show(window as usize, shows.at, shows.down);
+    } else {
+        mouse::hide(window as usize);
+    }
+    #[cfg(debug_assertions)]
+    {
+        static WAS: Mutex<(bool, bool)> = Mutex::new((false, false));
+        let mut was = WAS.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = (shows.rules, shows.down);
+        if std::mem::replace(&mut *was, now) != now {
+            carry::note(format!("laser [vale, aperta]: {now:?} em {seen:?}"));
+        }
     }
 }
 
@@ -397,18 +454,22 @@ unsafe extern "system" fn shake(user: u32, how: *mut [u16; 2]) -> u32 {
 /// O jogo só ouve os botões com a janela dele na frente. Com o headset na cabeça, outra janela no monitor não pode tirá-los.
 unsafe extern "system" fn front() -> HWND {
     if present() {
-        let mut window = WINDOW.load(Acquire);
-        if window == 0 {
-            // SAFETY: `look` tem a assinatura pedida.
-            unsafe { EnumWindows(Some(look), 0) };
-            window = WINDOW.load(Acquire);
-        }
-        if window != 0 {
-            return window as HWND;
+        let window = window();
+        if !window.is_null() {
+            return window;
         }
     }
     // SAFETY: o original foi guardado antes do gancho, com esta assinatura.
     unsafe { std::mem::transmute::<usize, Front>(REAL_FRONT.load(Acquire))() }
+}
+
+/// A janela do jogo. Nula = ainda não existe.
+fn window() -> HWND {
+    if WINDOW.load(Acquire) == 0 {
+        // SAFETY: `look` tem a assinatura pedida.
+        unsafe { EnumWindows(Some(look), 0) };
+    }
+    WINDOW.load(Acquire) as HWND
 }
 
 /// Guarda a janela deste processo que tem título.

@@ -15,6 +15,7 @@
 //! - [`hooks`]: gancho inline e de tabela virtual (Windows, 32 e 64 bits);
 //! - [`imports`]: troca de uma função que o jogo importa;
 //! - [`memory`]: leitura da memória do jogo que nunca o derruba;
+//! - [`mouse`]: um mouse que só o jogo vê;
 //! - [`offline`]: o jogo só fala com o próprio computador;
 //! - [`saves`]: com o mod, os saves ficam numa pasta nossa;
 //! - [`steam_saves`]: o mesmo, para o jogo que grava pela nuvem da Steam;
@@ -43,6 +44,8 @@ pub mod hooks;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub mod imports;
 pub mod memory;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
+pub mod mouse;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub mod offline;
 pub mod pattern_scan;
