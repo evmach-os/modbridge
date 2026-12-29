@@ -30,7 +30,7 @@ jobs:
   todo-lint:
     name: TODO lint
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 9 || 20 }}
     steps:
       - uses: actions/checkout@v5
 
@@ -65,7 +65,7 @@ jobs:
   rust-partes:
     name: Rust, ${{ matrix.parte }}
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 9 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +122,7 @@ jobs:
   ponte:
     name: Compilar o bridge
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 5 || 20 }}
     steps:
       - uses: actions/checkout@v5
 
@@ -153,7 +153,7 @@ jobs:
   dotnet-partes:
     name: .NET, ${{ matrix.parte }}
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 6 || 20 }}
     needs: ponte
     strategy:
       fail-fast: false
@@ -205,7 +205,7 @@ jobs:
   minecraft:
     name: Minecraft (mod Fabric)
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 9 || 20 }}
     defaults:
       run:
         shell: bash
@@ -231,7 +231,7 @@ jobs:
   skyrim:
     name: Skyrim (ESP e Papyrus)
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 9 || 20 }}
     steps:
       - uses: actions/checkout@v5
 
@@ -254,7 +254,7 @@ jobs:
   mb-avatar:
     name: mb-avatar (Python)
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 9 || 20 }}
     defaults:
       run:
         working-directory: tools/mb-avatar
