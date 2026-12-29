@@ -465,6 +465,7 @@ mod tests {
 
     #[test]
     fn every_format_gets_the_right_color_and_the_rest_stays() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         let size = [1280, 720];
         let eight = |shift| (shift, 255u32);
@@ -559,6 +560,7 @@ mod tests {
 
     #[test]
     fn a_strange_format_is_told_and_leaves_the_image_alone() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         let (size, format) = ([64, 64], DXGI_FORMAT_R32_UINT);
         let made = image(&mut gpu, size, format, &[7; 64 * 64]);
@@ -581,6 +583,7 @@ mod tests {
     #[ignore = "gera fotos e mede"]
     fn photos_and_cost() {
         let folder = std::path::PathBuf::from(std::env::var("MB_AVISOS").unwrap());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         println!("DX12: {}", gpu.nome);
         let format = DXGI_FORMAT_B8G8R8A8_UNORM;

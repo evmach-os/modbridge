@@ -66,7 +66,13 @@ dotnet test --solution host/ModBridge.sln
 
 Os testes sobem o executável apontado por `MODBRIDGE_BRIDGE_EXE` com o adaptador mock
 (`--mock`, `--no-prompt`, portas livres) e esperam a linha `MODBRIDGE_READY ...` no stdout antes
-de começar. No CI, o job `dotnet` baixa o executável gerado no job `rust` e define a variável.
+de começar. No CI, o job `ponte` compila o executável, e as partes do host o baixam e definem a variável.
+
+**No CI, todos os builds juntos levam no máximo 10 minutos.** Os testes rodam divididos entre máquinas ao mesmo tempo, e a parte que passa do limite dela falha:
+
+- Rust: a lista `matrix` em [ci.yml](../.github/workflows/ci.yml). A parte `resto` é o workspace menos as outras, então um crate novo já entra.
+- Host: [testes-host.ps1](../tools/testes-host.ps1) (`-Listar` mostra o que cada parte roda). A parte `resto` funciona do mesmo jeito.
+- Os testes que desenham na placa por software, ou que param as threads do processo, rodam um de cada vez dentro do conjunto deles.
 
 O que precisa estar coberto:
 

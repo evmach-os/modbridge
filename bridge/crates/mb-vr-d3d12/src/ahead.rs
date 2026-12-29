@@ -909,6 +909,7 @@ pub(crate) mod tests {
     fn de_uma_gravacao() {
         let pasta = std::path::PathBuf::from(std::env::var_os("MB_VR_FITA").unwrap());
         let fita = std::fs::read_to_string(pasta.join("fita.csv")).unwrap();
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let mut ahead = Ahead::new(&gpu.device, &gpu.queue).unwrap();
         // Com um olho em cada metade, a câmera gravada é a que cobre os dois: aqui vem a lente do esquerdo, em graus.
@@ -1038,6 +1039,7 @@ pub(crate) mod tests {
     fn cost_at_headset_size() {
         const COLOR: (u32, u32) = (4128, 2208);
         const DEPTH: (u32, u32) = (2394, 1281);
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let mut ahead = Ahead::new(&gpu.device, &gpu.queue).unwrap();
         let start = Instant::now();
@@ -1105,6 +1107,7 @@ pub(crate) mod tests {
     /// `aside`: na fila de cálculo, ou na de desenho.
     fn a_cabeca_inverte(aside: bool) {
         let depurar = std::env::var_os("MB_VR_DEPURAR").is_some();
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, depurar).unwrap();
         let mut ahead = Ahead::new(&gpu.device, &gpu.queue).unwrap();
         assert!(ahead.aside.is_some());

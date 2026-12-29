@@ -342,10 +342,6 @@ mod tests {
     use crate::gpu_de_teste::{Gpu, transicao};
 
     const ALVO: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    /// Defeito do WARP (`d3d10warp.dll` 10.0.26100.10248), e não nosso: dois desenhos enviados ao mesmo tempo, com um shader
-    /// mais longo, derrubam uma thread interna dele. Acontece sem nada deste crate (49 de 300; um por vez, 0 de 300). Na placa,
-    /// nunca.
-    static UM_POR_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Uma textura em `COMMON`, com uma cor em cima e outra embaixo.
     fn faixas(gpu: &mut Gpu, (w, h): (u32, u32), cores: [[f32; 4]; 2]) -> ID3D12Resource {
@@ -409,7 +405,7 @@ mod tests {
 
     #[test]
     fn cada_olho_le_a_sua_metade_da_camada() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         println!("placa: {}", gpu.nome.trim_end_matches('\0'));
         let fundo = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
@@ -455,7 +451,7 @@ mod tests {
     #[test]
     #[ignore = "precisa das Ferramentas de Gráficos do Windows"]
     fn a_camada_de_depuracao_ve_os_erros() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, true).unwrap();
         let formato = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
         let fonte = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
@@ -513,7 +509,7 @@ mod tests {
 
     #[test]
     fn um_marcador_na_beira_nao_vira_risco() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let azul = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
         // 8 de 256 pontos, encostado no alto do painel.
@@ -546,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_janela_do_pulso_vai_ate_o_fim_do_que_mostra() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let fundo = faixas(&mut gpu, (64, 64), [[1.0; 4]; 2]);
         let (vermelho, nada) = ([1.0, 0.0, 0.0, 1.0], [0.0; 4]);
@@ -606,7 +602,7 @@ mod tests {
     /// A folha nossa só aparece no lugar dela, e não depende do que há na camada do jogo.
     #[test]
     fn a_folha_nossa_aparece_no_lugar_dela_do_mostrador() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let fundo = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 0.0, 1.0]; 2]);
         let camada = faixas(&mut gpu, (64, 64), [[0.0; 4]; 2]);
@@ -660,7 +656,7 @@ mod tests {
     /// As letras do holograma aparecem de dia e de noite. Com `MB_VR_PNG`, grava as duas vistas.
     #[test]
     fn as_armas_do_holograma_se_leem_no_claro_e_no_escuro() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let arma = |name: &str, mark| {
             Some(crate::wrist::Slot {
@@ -740,7 +736,7 @@ mod tests {
 
     #[test]
     fn um_aviso_na_camada_e_visto_no_lugar_dele() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         avisos_vistos(&mut Gpu::nova(None, false).unwrap());
     }
 
@@ -780,7 +776,7 @@ mod tests {
 
     #[test]
     fn a_luneta_amplia_so_dentro_do_vidro_e_o_ponto_mirado_fica_parado() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let (vermelho, azul) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
         // Um quadrado de 20 pontos no ponto mirado, um pouco ao lado do meio do vidro.
@@ -825,7 +821,7 @@ mod tests {
 
     #[test]
     fn o_ponto_da_mira_aparece_sem_luneta() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let azul = [0.0, 0.0, 1.0, 1.0];
         let tamanho = (200, 200);
@@ -856,7 +852,7 @@ mod tests {
     #[test]
     #[ignore = "mede a placa"]
     fn custo_da_camada_no_tamanho_do_headset() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let fundo = faixas(&mut gpu, (2560, 1440), [[0.2, 0.3, 0.4, 1.0]; 2]);
         let camada = faixas(&mut gpu, (2560, 2880), [[0.1, 0.1, 0.1, 0.3]; 2]);

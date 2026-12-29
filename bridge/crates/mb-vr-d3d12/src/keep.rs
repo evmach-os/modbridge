@@ -327,6 +327,7 @@ mod tests {
 
     #[test]
     fn guarda_as_ultimas_pelo_nome_do_quadro() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let estado = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
             | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -367,6 +368,7 @@ mod tests {
 
     #[test]
     fn numa_travada_nenhum_quadro_recebe_a_copia_de_outro() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let estado = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
             | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -409,6 +411,7 @@ mod tests {
     /// O jogo grava a cópia, para de repente, e o modo é trocado antes de ele mandar a lista.
     #[test]
     fn a_lista_ainda_nao_enviada_segura_a_copia() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let estado = D3D12_RESOURCE_STATE_COMMON;
         let marcas = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -438,6 +441,7 @@ mod tests {
 
     #[test]
     fn guarda_a_cor_de_um_hud() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let hud = |formato| {
             let marcas = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -470,6 +474,7 @@ mod tests {
 
     #[test]
     fn os_dois_olhos_do_hud_ficam_um_embaixo_do_outro() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let marcas = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         let estado = D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -517,6 +522,7 @@ mod tests {
     #[test]
     #[ignore = "mede a placa"]
     fn custo_da_copia_do_hud() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let estado = D3D12_RESOURCE_STATE_COMMON;
         // Sem repetição: a placa comprime o que é liso, e a cópia sairia mais barata do que é.

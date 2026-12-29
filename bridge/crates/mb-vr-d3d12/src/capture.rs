@@ -1746,6 +1746,7 @@ mod tests {
 
     #[test]
     fn a_profundidade_vai_junto_com_a_cor() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         for formato in [DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT] {
             let image = Image {

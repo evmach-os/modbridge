@@ -720,6 +720,7 @@ mod tests {
     fn the_middle_matches_the_real_one() {
         let folder = std::env::var("MB_DLSS_PASTA").unwrap();
         mb_dlss::service::configure(vec![folder.into()], |_| ());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let mut maker = Halfway::new(&gpu.device, &gpu.queue).unwrap();
         let start = Instant::now();
@@ -786,6 +787,7 @@ mod tests {
     fn what_comes_out_after_a_cut() {
         let folder = std::env::var("MB_DLSS_PASTA").unwrap();
         mb_dlss::service::configure(vec![folder.into()], |_| ());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let mut maker = Halfway::new(&gpu.device, &gpu.queue).unwrap();
         let (start, step) = (Instant::now(), 1.0 / 60.0);

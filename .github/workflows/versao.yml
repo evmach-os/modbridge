@@ -49,7 +49,7 @@ jobs:
     name: Pacote
     needs: numero
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 9
     env:
       MODBRIDGE_VERSAO: ${{ needs.numero.outputs.versao }}
       DOTNET_NOLOGO: "true"

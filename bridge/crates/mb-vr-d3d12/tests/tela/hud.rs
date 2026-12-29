@@ -30,10 +30,13 @@ fn o_nosso_hud_chega_ao_headset() {
             life,
             ..Numeros::default()
         });
-        std::thread::sleep(Duration::from_millis(300));
-        ate("a folha", || {
+        // O desenho é refeito em outra thread: só vale a foto da folha nova, demore o que demorar.
+        let antes = mesa.camada.lock().unwrap().clone().map(|c| c.texture);
+        ate("a folha nova", || {
             jogo.andar(1);
-            FOLHA.overlay(&LUGARES).is_some()
+            FOLHA
+                .overlay(&LUGARES)
+                .is_some_and(|c| Some(c.texture) != antes)
         });
         *mesa.camada.lock().unwrap() = FOLHA.overlay(&LUGARES);
         for _ in 0..10 {

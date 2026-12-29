@@ -3,6 +3,7 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_loader::hooks::{HookError, InlineHook, Reach, VtableHook};
@@ -12,6 +13,13 @@ use windows_sys::Win32::System::Memory::{
 };
 
 type F = extern "system" fn(u64) -> u64;
+
+/// Um teste por vez: instalar um gancho para todas as threads do processo, e dois testes juntos param um ao outro. Com 4 núcleos,
+/// isso levava 16 minutos.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Põe código de máquina em memória executável, com o resto da página em `int3`.
 fn code(bytes: &[u8]) -> usize {
@@ -89,6 +97,7 @@ macro_rules! detour {
 
 #[test]
 fn installs_calls_the_original_and_restores_everything() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     for reach in [Reach::Auto, Reach::Far] {
         // O salto absoluto precisa de 14 bytes: aqui, `int3` depois do `ret`.
@@ -124,6 +133,7 @@ fn installs_calls_the_original_and_restores_everything() {
 
 #[test]
 fn dropping_the_hook_removes_it() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     let target = code(&ADD_ONE);
     {
@@ -138,6 +148,7 @@ fn dropping_the_hook_removes_it() {
 
 #[test]
 fn hooks_a_windows_function() {
+    let _alone = alone();
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
     type Tick = extern "system" fn() -> u64;
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
@@ -166,7 +177,7 @@ fn hooks_a_windows_function() {
     unsafe { hook.uninstall() }.unwrap();
 }
 
-/// O teste do marco L1: 1.000 vezes, com 8 threads chamando a função sem parar.
+/// O teste do marco L1: 1.000 vezes, com até 8 threads chamando a função sem parar. Um núcleo fica livre para quem instala.
 fn thousand_times(reach: Reach, original: &'static AtomicUsize, detour: F) {
     let target = code(&ADD_ONE);
     let before = bytes_at(target, 32);
@@ -175,11 +186,13 @@ fn thousand_times(reach: Reach, original: &'static AtomicUsize, detour: F) {
         unsafe { InlineHook::with_reach(target, detour as *const () as usize, reach) }.unwrap();
     original.store(first.trampoline(), SeqCst);
 
+    let threads = std::thread::available_parallelism().map_or(3, |n| n.get() as u64 - 1);
+    let threads = threads.clamp(2, 8);
     let stop = AtomicBool::new(false);
     let (plain, hooked, wrong) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
     let start = Instant::now();
     std::thread::scope(|s| {
-        for seed in 0..8u64 {
+        for seed in 0..threads {
             let (stop, plain, hooked, wrong) = (&stop, &plain, &hooked, &wrong);
             s.spawn(move || {
                 let mut x = seed;
@@ -214,7 +227,7 @@ fn thousand_times(reach: Reach, original: &'static AtomicUsize, detour: F) {
     });
     let (plain, hooked, wrong) = (plain.into_inner(), hooked.into_inner(), wrong.into_inner());
     println!(
-        "{reach:?}: 1000 instalações e 1000 remoções em {:.2?}; 8 threads: {plain} chamadas diretas, {hooked} \
+        "{reach:?}: 1000 instalações e 1000 remoções em {:.2?}; {threads} threads: {plain} chamadas diretas, {hooked} \
          desviadas, {wrong} erradas",
         start.elapsed()
     );
@@ -226,12 +239,14 @@ fn thousand_times(reach: Reach, original: &'static AtomicUsize, detour: F) {
 
 #[test]
 fn thousand_times_with_threads_near() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     thousand_times(Reach::Auto, &ORIGINAL, detour);
 }
 
 #[test]
 fn thousand_times_with_threads_far() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     thousand_times(Reach::Far, &ORIGINAL, detour);
 }
@@ -239,6 +254,7 @@ fn thousand_times_with_threads_far() {
 /// Uma thread presa num laço dentro do trecho trocado tem de ser levada para a cópia, e não só esperada.
 #[test]
 fn moves_a_thread_that_is_inside_the_replaced_bytes() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     static FLAG: AtomicU64 = AtomicU64::new(0);
     // nop ; (laço) mov rax, [rcx] ; test eax, eax ; jz laço ; ret
@@ -282,6 +298,7 @@ fn moves_a_thread_that_is_inside_the_replaced_bytes() {
 /// Uma thread que voltaria para o meio do trecho trocado impede a troca, e nada é escrito.
 #[test]
 fn refuses_while_a_thread_would_return_into_the_replaced_bytes() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     static INSIDE: AtomicBool = AtomicBool::new(false);
     static RELEASE: AtomicBool = AtomicBool::new(false);
@@ -320,6 +337,7 @@ fn refuses_while_a_thread_would_return_into_the_replaced_bytes() {
 
 #[test]
 fn refused_functions_are_left_untouched() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 0);
     ORIGINAL.store(0, SeqCst);
     let cases: [&[u8]; 3] = [
@@ -347,6 +365,7 @@ fn refused_functions_are_left_untouched() {
 
 #[test]
 fn hooks_of_others_are_respected() {
+    let _alone = alone();
     detour!(first, FIRST, 100);
     detour!(second, SECOND, 1000);
     let target = code(&ADD_ONE);
@@ -375,6 +394,7 @@ fn hooks_of_others_are_respected() {
 
 #[test]
 fn vtable_hook_thousand_times() {
+    let _alone = alone();
     detour!(detour, ORIGINAL, 1000);
     // Tabela só de leitura, como a de uma classe C++.
     let method = code(&ADD_ONE);

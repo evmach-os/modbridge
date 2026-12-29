@@ -25,6 +25,15 @@
 #[allow(dead_code)]
 mod gpu_de_teste;
 
+/// Um teste da placa por vez. Defeito da placa por software do Windows (`d3d10warp.dll` 10.0.26100.10248), e não nosso: dois
+/// desenhos enviados ao mesmo tempo, com um shader mais longo, derrubam uma thread interna dela. Acontece sem nada deste crate
+/// (49 de 300; um por vez, 0 de 300). Numa placa de verdade, nunca.
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+pub(crate) fn um_por_vez() -> std::sync::MutexGuard<'static, ()> {
+    static UM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    UM.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub mod config;
 pub mod screen;
 
