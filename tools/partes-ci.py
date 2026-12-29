@@ -124,7 +124,7 @@ def escolher(arquivos, tudo=False):
     return {
         "rust": rust,
         "dotnet": dotnet,
-        "ponte": "integracao" in sim,
+        "ponte": bool(dotnet),  # a unidade também usa o motor de scripts
         "minecraft": "minecraft" in sim,
         "skyrim": "skyrim" in sim,
         "avatar": "avatar" in sim,
@@ -148,7 +148,7 @@ def conferir():
     assert {"imagem", "headset", "jogos"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
     assert escolher(["bridge/crates/mb-proto/build.rs"])["ponte"]
     so_docs = escolher(["docs/TESTING.md"])
-    assert so_docs["dotnet"] == ["unidade"] and not so_docs["rust"] and not so_docs["ponte"]
+    assert so_docs["dotnet"] == ["unidade"] and not so_docs["rust"] and so_docs["ponte"]
     assert escolher(["games/minecraft/build.gradle"]) == {**nada, "minecraft": True}
     print("ok")
 
