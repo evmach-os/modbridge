@@ -12,10 +12,15 @@ name = "modbridge_cyberpunk"
 crate-type = ["cdylib"]
 doctest = false
 
+[features]
+# Só para teste: nada chega à conta da Steam.
+trava-conquistas = ["dep:mb-steam", "mb-steam/trava-conquistas"]
+
 [target.'cfg(windows)'.dependencies]
 mb-cyberpunk-rtti.workspace = true
 mb-loader.workspace = true
 mb-shim.workspace = true
+mb-steam = { workspace = true, optional = true }
 mb-cyberpunk-act.workspace = true
 mb-cyberpunk-call.workspace = true
 mb-cyberpunk-camera.workspace = true

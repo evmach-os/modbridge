@@ -7,11 +7,18 @@
 //! próprios.
 //!
 //! - [`pattern_scan`]: busca por assinaturas;
+//! - [`choices`]: as escolhas do jogo na tela Jogar;
 //! - [`classes`]: classes e objetos únicos de um jogo em C++, pelo nome;
-//! - [`hooks`]: gancho inline e de tabela virtual (Windows x86-64);
+//! - [`cost`]: quanto tempo do jogo cada gancho nosso gasta por quadro;
+//! - [`crash`]: só nos testes, um despejo mínimo no lugar do relator de erros do jogo;
+//! - [`hang`]: se o jogo parar de fazer quadros, anota onde cada thread parou;
+//! - [`hooks`]: gancho inline e de tabela virtual (Windows, 32 e 64 bits);
+//! - [`imports`]: troca de uma função que o jogo importa;
 //! - [`memory`]: leitura da memória do jogo que nunca o derruba;
 //! - [`offline`]: o jogo só fala com o próprio computador;
 //! - [`saves`]: com o mod, os saves ficam numa pasta nossa;
+//! - [`steam_saves`]: o mesmo, para o jogo que grava pela nuvem da Steam;
+//! - [`steam_saves_16`]: o mesmo, para a versão da nuvem dos jogos mais novos, que não esperam a gravação;
 //! - [`reloc`]: cópia do começo de uma função para outro endereço;
 //! - [`pe`]: exports, imports e versão de um executável ou DLL;
 //! - [`proxy`]: dados da proxy DLL e aviso de proxies de outros mods;
@@ -19,21 +26,36 @@
 //!
 //! Nada aqui conhece um jogo específico.
 
+pub mod choices;
 pub mod classes;
+mod cloud_files;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
+pub mod confine;
+pub mod cost;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod crash;
 #[cfg(windows)]
 pub mod filelog;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod hang;
 pub mod home;
 pub mod hooks;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
+pub mod imports;
 pub mod memory;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub mod offline;
 pub mod pattern_scan;
 pub mod pe;
 pub mod proxy;
 pub mod reloc;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub mod saves;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
+pub mod steam_saves;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod steam_saves_16;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 mod win;
 
 pub use pattern_scan::{Pattern, PatternError, ScanError};

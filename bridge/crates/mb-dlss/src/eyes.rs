@@ -44,12 +44,19 @@ pub struct Eyes<A: Api + 'static> {
 impl<A: Api + 'static> Eyes<A> {
     /// O `runtime` fica até o processo fechar, como a biblioteca.
     pub fn new(runtime: Runtime<A>) -> Self {
-        Self {
-            runtime: Box::leak(Box::new(runtime)),
+        let [one] = Self::several(runtime);
+        one
+    }
+
+    /// Vários com a mesma biblioteca, cada um com os seus históricos.
+    pub fn several<const N: usize>(runtime: Runtime<A>) -> [Self; N] {
+        let runtime = &*Box::leak(Box::new(runtime));
+        std::array::from_fn(|_| Self {
+            runtime,
             ready: Vec::new(),
             whole: None,
             old: Vec::new(),
-        }
+        })
     }
 
     /// Amplia as imagens lado a lado, uma para cada vista. `setup` e `frame` falam da imagem inteira.

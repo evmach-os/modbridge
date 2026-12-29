@@ -98,7 +98,7 @@ public sealed class CyberpunkCoopTests
         bag = await b.UntilAsync("o aviso do baú de missão", w => w.Notices.Any(n => n.StartsWith("Isto é de uma missão", StringComparison.Ordinal)));
         Assert.Equal((2, 2), (bag.Bag[Medicine], bag.Chests[QuestChest].Left));
         Assert.Contains("Ana", bag.Marks);
-        await a.UntilAsync("a Ana soube da Bia", w => w.Notices.Contains("Bia está na sala."));
+        await a.UntilAsync("a Ana soube da Bia", w => w.Notices.Contains("Bia está na partida."));
 
         // O alvo da missão: no jogo da Bia o dela não é tocado, e o da Ana não morre pela mão da Bia.
         var doubled = await b.UntilAsync("a cópia do alvo", w => w.Npcs.Any(n => n is { Ours: true, Immortal: true } && n.Name != "Ana"));

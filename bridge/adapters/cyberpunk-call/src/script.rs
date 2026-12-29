@@ -12,6 +12,7 @@
 //! novo(Vector4, X: 1.0, Y: 2.0)            uma estrutura
 //! objeto(AIMoveToCommand, ignoreNavigation: nao)   um objeto novo, com propriedades
 //! lista(CRUID, 1, 2)                       um vetor
+//! saida($a)                                um parâmetro de saída que já entra com o valor
 //! variante($a)                             um `Variant` com o valor
 //! ? NPCPuppet attitude                     funções da classe que têm isto no nome
 //! ?                                        todas as funções do jogo (leva alguns segundos)
@@ -111,6 +112,8 @@ enum Value {
     Object(u64),
     /// O valor de volta e os parâmetros de saída.
     Held(Rc<Vec<Held>>),
+    /// O valor com que um parâmetro de saída entra.
+    Filled(Rc<Vec<Held>>),
 }
 
 impl Value {
@@ -124,6 +127,7 @@ impl Value {
             Value::Text(t) => Arg::Text(t),
             Value::Object(o) => Arg::Object(*o),
             Value::Held(h) => Arg::Held(&h[0]),
+            Value::Filled(h) => Arg::Filled(&h[0]),
         }
     }
 
@@ -369,6 +373,13 @@ impl Parser<'_> {
                     }
                     let items: Vec<_> = items.iter().map(Value::arg).collect();
                     Value::Held(vec![self.inside.list(&inner, &items)?].into())
+                }
+                "saida" => {
+                    let args = self.list()?;
+                    let [(_, Value::Held(h))] = &args[..] else {
+                        return Err("saida(um valor do jogo)".into());
+                    };
+                    Value::Filled(h.clone())
                 }
                 "variante" => {
                     let args = self.list()?;

@@ -928,6 +928,7 @@ capacidade. `GetPerception` exige `perception.vision` **ou** `perception.hearing
 | `vr.gesture` | shim | source = jogador; target = para quem, se o jogo souber | `gesture` (`point`, `wave`, `beckon`, `stop`, `offer`, `grab`), `hand` (`left`, `right`), `position` e `direction` (vec3, se o jogo souber) (1.13) | — |
 | `vr.rule` | shim | source = jogador | `rule`, `hand` (`left`, `right`), `owner` (int, o dono da regra), `position` e `direction` (vec3, se o jogo souber) (1.14) | — |
 | `coop.progress` | shim | source = jogador | `key`, `kind` (`world` ou `milestone`), `name`, `state` (int, só cresce); só com a sala aberta (1.15) | — |
+| `coop.fell`, `coop.rested`, `coop.returned` | shim | source = jogador | `place` nos dois primeiros; só com a sala aberta e `respawn` em `coop.combat` ([§26.9](CONTRACTS.md#269-quem-morre-espera)) (1.15) | — |
 
 - `timestamp_ms` é Unix epoch em ms.
 - Eventos do shim viajam em `TickSnapshot.events`; o bridge completa o encaminhamento para os

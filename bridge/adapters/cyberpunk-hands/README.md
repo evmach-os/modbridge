@@ -10,7 +10,11 @@ As mãos do headset no Cyberpunk 2077. Liga e desliga junto com o VR.
 | `fingers`, `hand` | De mãos vazias, os braços seguem os controles e os dedos, o toque e a pressão | A mesma pose |
 | `body`, `holster`, `moves` | Coldres, golpes, bloqueio, recarga, granada, injetor, scanner e implantes | Viram botões do jogo |
 | `rules` | Regras de gestos dos projetos (`vr.rules`): desligam, trocam ou criam gestos | Antes dos botões e dos movimentos, na mesma leitura |
-| `game` | A arma na mão, as dos coldres e a troca delas | Funções do próprio jogo (`mb-cyberpunk-call`) |
+| `weapons` | O tipo de recarga de cada modelo de arma e em que lugar do corpo ela cabe | Tabela, pelo nome do modelo |
+| `worn`, `stowed`, `loose` | Os equipamentos à vista no corpo, só com a opção ligada | Objetos soltos, sem item, pela fábrica do jogo; a cada quadro vão para o osso deles |
+| `loose` | Em estudo: o objeto de uma arma no mundo, sem item no inventário nem no save | A fábrica de objetos do jogo, a que as cenas usam |
+| `places` | O lugar de cada uma das três armas, escolhido no painel da palma | Arquivo nosso, `lugares.txt` |
+| `game` | A arma na mão e as balas dela, as dos coldres, a troca delas e encher o carregador | Funções do próprio jogo (`mb-cyberpunk-call`) |
 
 Cada parte é independente: se uma não ligar, as outras ligam e o log diz o motivo. Antes de ligar, o SHA-256 de cada função
 usada é conferido; numa versão desconhecida do jogo, nada é trocado.
@@ -25,7 +29,8 @@ usada é conferido; numa versão desconhecida do jogo, nada é trocado.
 - `choose(baixo)`: passa para a próxima resposta de um diálogo;
 - `driving(Some(tipo))`: as mãos seguram o volante ou o guidão;
 - `act::set_fit(...)`: altura, largura e modo canhoto;
-- `act::set_turn_step(graus)`: giro em passos; 0 = suave.
+- `act::set_turn_step(graus)`: giro em passos; 0 = suave;
+- `act::set_manual_reload(sim)`: cada arma se recarrega pelos passos do modelo dela (`mb_vr_hands::reload`, `src/weapons.rs`); senão, com o gesto simples.
 
 Todas podem ser chamadas da thread do jogo.
 

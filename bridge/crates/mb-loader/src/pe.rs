@@ -42,6 +42,7 @@ struct Section {
 
 /// Arquivo aberto.
 pub struct Pe<'a> {
+    stamp: (u32, u32),
     bytes: &'a [u8],
     sections: Vec<Section>,
     directories: usize,
@@ -81,9 +82,12 @@ impl<'a> Pe<'a> {
         }
         let count = u16_at(bytes, pe + 6)? as usize;
         let optional = pe + 24;
-        if u16_at(bytes, optional)? != 0x20B {
-            return None;
-        }
+        // O cabeçalho de 32 bits é 16 bytes menor.
+        let directories = match u16_at(bytes, optional)? {
+            0x20B => optional + 112,
+            0x10B => optional + 96,
+            _ => return None,
+        };
         let table = optional + u16_at(bytes, pe + 20)? as usize;
         let sections = (0..count)
             .map(|i| {
@@ -98,8 +102,12 @@ impl<'a> Pe<'a> {
         Some(Self {
             bytes,
             sections,
-            directories: optional + 112,
-            directory_count: u32_at(bytes, optional + 108)?,
+            stamp: (
+                u32_at(bytes, pe + 8)? as u32,
+                u32_at(bytes, optional + 56)? as u32,
+            ),
+            directories,
+            directory_count: u32_at(bytes, directories - 4)?,
         })
     }
 
@@ -124,6 +132,11 @@ impl<'a> Pe<'a> {
         let rest = self.bytes.get(self.offset(rva)?..)?;
         let end = rest.iter().take(4096).position(|&b| b == 0)?;
         Some(String::from_utf8_lossy(&rest[..end]).into_owned())
+    }
+
+    /// Data da compilação e tamanho na memória: juntos, dizem qual é a versão de um executável que não a informa direito.
+    pub fn stamp(&self) -> (u32, u32) {
+        self.stamp
     }
 
     /// Funções exportadas, por número.
@@ -268,8 +281,15 @@ mod tests {
     #[test]
     fn reads_a_system_dll_and_survives_truncation() {
         let root = std::env::var("SystemRoot").unwrap();
-        let bytes = std::fs::read(format!("{root}\\System32\\hid.dll")).unwrap();
-        let pe = Pe::parse(&bytes).unwrap();
+        // Os de 32 bits ficam em `SysWOW64`.
+        for folder in ["System32", "SysWOW64"] {
+            reads(&std::fs::read(format!("{root}\\{folder}\\hid.dll")).unwrap());
+        }
+    }
+
+    #[cfg(windows)]
+    fn reads(bytes: &[u8]) {
+        let pe = Pe::parse(bytes).unwrap();
         let exports = pe.exports();
         assert!(
             exports

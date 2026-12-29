@@ -56,7 +56,22 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         CapabilityNames.NpcFollow, CapabilityNames.NpcAttack, CapabilityNames.NpcLookAt, CapabilityNames.NpcAnimation,
         CapabilityNames.NpcSay, CapabilityNames.WorldQuery, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
         CapabilityNames.EventsQuest, CapabilityNames.EventsLocation, CapabilityNames.CoopPose, CapabilityNames.CoopPuppet,
-        CapabilityNames.CoopCombat, CapabilityNames.CoopProgress,
+        CapabilityNames.CoopCombat, CapabilityNames.CoopProgress, CapabilityNames.CoopInvite,
+    ];
+
+    private static readonly string[] s_re42005 =
+    [
+        CapabilityNames.PlayerQuery, CapabilityNames.PlayerInventory, CapabilityNames.PlayerEquip, CapabilityNames.PlayerTeleport,
+        CapabilityNames.NpcQuery, CapabilityNames.WorldQuery, CapabilityNames.WorldSpawn, CapabilityNames.WorldDespawn,
+        CapabilityNames.EntityParameters, CapabilityNames.EventsEntity, CapabilityNames.EventsLocation,
+    ];
+
+    // Missões e mudanças de área ficam de fora até serem vistas no jogo (no de 2005, só as missões).
+    private static readonly string[] s_re4 =
+    [
+        CapabilityNames.PlayerQuery, CapabilityNames.PlayerInventory, CapabilityNames.PlayerEquip, CapabilityNames.PlayerTeleport,
+        CapabilityNames.NpcQuery, CapabilityNames.NpcMoveTo, CapabilityNames.NpcAttack, CapabilityNames.WorldQuery,
+        CapabilityNames.WorldSpawn, CapabilityNames.WorldDespawn, CapabilityNames.EntityParameters, CapabilityNames.EventsEntity,
     ];
 
     private static readonly string[] s_vrchat =
@@ -108,6 +123,7 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         [CapabilityNames.CoopPuppet] = "criar os bonecos dos outros jogadores (co-op)",
         [CapabilityNames.CoopCombat] = "dividir combate e loot entre os jogadores (co-op)",
         [CapabilityNames.CoopProgress] = "dividir portas, atalhos e chefes derrotados no save de cada um (co-op)",
+        [CapabilityNames.CoopInvite] = "convidar um amigo da loja do jogo para a sala (co-op)",
         [CapabilityNames.VrStatus] = "saber se o jogador está em VR",
         [CapabilityNames.VrPose] = "saber onde estão a cabeça e as mãos do jogador (VR)",
         [CapabilityNames.VrInput] = "ler os botões dos controles (VR)",
@@ -144,6 +160,8 @@ public sealed record GameAbilities(string Game, string Title, IReadOnlySet<strin
         Fixed("witcher3", "The Witcher 3", []),
         Fixed("cyberpunk", "Cyberpunk 2077", s_cyberpunk),
         Fixed("darksouls3", "Dark Souls III", s_darkSouls3),
+        Fixed("re4-2005", "Resident Evil 4 (2005)", s_re42005),
+        Fixed("re4", "Resident Evil 4 (remake)", s_re4),
     }.ToDictionary(g => g.Game, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>O jogo conhece esta capacidade? As do bridge (teclado, tela, clipes) não dependem do jogo.</summary>

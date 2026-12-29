@@ -1,0 +1,8 @@
+[package]
+name = "mb-third-person"
+description = "ModBridge: câmera sobre o ombro e andar em relação a ela, sem conhecer nenhum jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true

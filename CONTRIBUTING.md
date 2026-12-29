@@ -27,6 +27,8 @@ A estratégia de testes está em [docs/TESTING.md](docs/TESTING.md).
 - `proto/motorllm/v1/motorllm.proto` é cópia do [motor-llm](https://github.com/evmach-os/motor-llm): mude lá primeiro.
 - Textos, comentários e documentação em português do Brasil.
 
+Vai trazer um jogo novo? Siga [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md) e as regras de [AGENTS.md](AGENTS.md).
+
 ## Pull request
 
 Um assunto por pull request, com o motivo e o que foi testado. Aceite o [acordo de contribuição](CLA.md) e siga o

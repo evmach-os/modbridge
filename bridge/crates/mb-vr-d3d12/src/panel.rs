@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{ComfortConfig, Dlss, Hud, Latency, StereoMode, Walk};
+use crate::config::{
+    ComfortConfig, Dlss, HoldWeapon, Hud, Latency, Palm, Reload, StereoMode, Walk,
+};
 use crate::hotkeys::Command;
 use crate::pace::Choice;
 
@@ -55,6 +57,8 @@ pub struct Facts {
     /// Na tela grande, sem 3D.
     pub flat: bool,
     pub stereo: StereoMode,
+    /// O jogo tem o "Desempenho".
+    pub depth_mode: bool,
     pub comfort: ComfortConfig,
     pub frames: Choice,
     /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
@@ -63,6 +67,10 @@ pub struct Facts {
     pub sharpness: f32,
     /// `None` = o jogo ainda não o usa.
     pub latency: Option<Latency>,
+    /// O jogo sabe mostrar um ponto onde a arma aponta.
+    pub laser: bool,
+    /// O jogo sabe mostrar no corpo as armas guardadas.
+    pub body_items: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,8 +186,10 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
             all
         }
         Page::Picture => {
-            let mut all = vec![
-                row(
+            let mut all = Vec::new();
+            // Com um modo só não há o que escolher.
+            if facts.depth_mode || facts.stereo == StereoMode::Mono {
+                all.push(row(
                     Act::Change(Command::Stereo),
                     "Modo",
                     match facts.stereo {
@@ -187,22 +197,22 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                         StereoMode::Full => "Qualidade",
                         StereoMode::Depth => "Desempenho",
                     },
-                ),
-                row(
-                    Act::Change(Command::Frames),
-                    "Quadros gerados",
-                    &match facts.frames {
-                        Choice::Off => "desligados".to_string(),
-                        Choice::Auto => "Reprojeção automática".to_string(),
-                        Choice::Nvidia => "NVIDIA, 1 para cada 1".to_string(),
-                        Choice::Game => "os do jogo".to_string(),
-                        Choice::Fixed(r) => {
-                            let (made, real) = r.counts();
-                            format!("Reprojeção, {made} para cada {real}")
-                        }
-                    },
-                ),
-            ];
+                ));
+            }
+            all.push(row(
+                Act::Change(Command::Frames),
+                "Quadros gerados",
+                &match facts.frames {
+                    Choice::Off => "desligados".to_string(),
+                    Choice::Auto => "Reprojeção automática".to_string(),
+                    Choice::Nvidia => "NVIDIA, 1 para cada 1".to_string(),
+                    Choice::Game => "os do jogo".to_string(),
+                    Choice::Fixed(r) => {
+                        let (made, real) = r.counts();
+                        format!("Reprojeção, {made} para cada {real}")
+                    }
+                },
+            ));
             if let Some((own, mode)) = facts.dlss {
                 let whose = if own { "do ModBridge" } else { "do jogo" };
                 all.push(row(Act::Change(Command::DlssFrom), "DLSS", whose));
@@ -235,7 +245,37 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
             all.push(row(Act::Open(Page::Main), "Voltar", ""));
             all
         }
-        Page::Comfort => vec![
+        Page::Comfort => [
+            facts.laser.then(|| {
+                row(
+                    Act::Change(Command::Laser),
+                    "Laser na arma",
+                    if c.laser { "ligado" } else { "desligado" },
+                )
+            }),
+            facts.body_items.then(|| {
+                row(
+                    Act::Change(Command::BodyItems),
+                    "Mostrar equipamentos no corpo",
+                    if c.body_items == Some(true) {
+                        "sim"
+                    } else {
+                        "não"
+                    },
+                )
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .chain([
+            row(
+                Act::Change(Command::Hold),
+                "Segurar a arma",
+                match c.hold_weapon {
+                    HoldWeapon::Grip => "enquanto aperto",
+                    HoldWeapon::Keep => "até eu guardar",
+                },
+            ),
             row(
                 Act::Change(Command::TurnStep),
                 "Giro",
@@ -254,6 +294,14 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 },
             ),
             row(
+                Act::Change(Command::Reload),
+                "Recarga das armas",
+                match c.reload {
+                    Reload::Manual => "manual",
+                    Reload::Simple => "gesto simples",
+                },
+            ),
+            row(
                 Act::Change(Command::Body),
                 "Acompanhar seu corpo",
                 if c.body_tracking { "sim" } else { "não" },
@@ -266,6 +314,14 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                     Hud::Hologram => "na mão, holograma",
                     Hud::Watch => "na mão, relógio",
                     Hud::Screen => "na tela",
+                },
+            ),
+            row(
+                Act::Change(Command::Palm),
+                "Abrir o painel da palma",
+                match c.palm {
+                    Palm::Button => "com o botão",
+                    Palm::Look => "só olhar",
                 },
             ),
             row(
@@ -283,7 +339,8 @@ fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
                 if c.seated { "sentado" } else { "em pé" },
             ),
             row(Act::Open(Page::Main), "Voltar", ""),
-        ],
+        ])
+        .collect(),
     }
 }
 
@@ -585,11 +642,15 @@ mod tests {
     const FACTS: Facts = Facts {
         flat: false,
         stereo: StereoMode::Full,
+        depth_mode: true,
         comfort: ComfortConfig {
             turn_step: 0.0,
             weapon_hand: mb_vr::Eye::Right,
             walk: Walk::Head,
+            reload: Reload::Manual,
             hud: Hud::Wrist,
+            palm: Palm::Button,
+            hold_weapon: HoldWeapon::Grip,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -597,11 +658,15 @@ mod tests {
             vignette: 0.0,
             drop_weapon: false,
             body_tracking: true,
+            laser: false,
+            body_items: None,
         },
         frames: Choice::Off,
         dlss: Some((true, None)),
         sharpness: 0.0,
         latency: Some(Latency::On),
+        laser: false,
+        body_items: false,
     };
 
     struct Test {
@@ -775,6 +840,11 @@ mod tests {
         // O que o jogo não usa não aparece.
         (t.facts.dlss, t.facts.latency) = (None, None);
         assert_eq!(values(&t.facts).len(), 3);
+        t.facts.depth_mode = false;
+        assert_eq!(values(&t.facts).len(), 2);
+        assert_eq!(values(&t.facts)[0], "Reprojeção, 2 para cada 3");
+        t.facts.stereo = StereoMode::Mono;
+        assert_eq!(values(&t.facts)[0], "sem 3D");
     }
 
     #[test]
@@ -785,13 +855,17 @@ mod tests {
             t.tap(down());
         }
         assert_eq!(t.tap(a()), None);
+        assert_eq!(t.selected(), Some("Segurar a arma"));
+        assert_eq!(t.tap(a()), Some(Command::Hold));
+        t.tap(down());
         assert_eq!(t.selected(), Some("Giro"));
         assert_eq!(t.tap(a()), Some(Command::TurnStep));
         t.facts.comfort.turn_step = next(&TURNS, 0.0);
         let View::Rows { rows, .. } = t.panel.view(t.now, &t.facts, None).unwrap().0 else {
             panic!()
         };
-        assert_eq!(rows[0].value, "30° por toque");
+        assert_eq!(rows[0].value, "enquanto aperto");
+        assert_eq!(rows[1].value, "30° por toque");
         t.tap(b());
         assert_eq!(t.selected(), Some("Centralizar"));
         t.tap(b());

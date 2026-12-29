@@ -13,15 +13,20 @@ use mb_vr::math::{Pose, Quat, Vec3};
 
 use crate::act::{self, Spot};
 use crate::body::Place;
-use crate::holster::{Size, arrange};
+use crate::holster::Piece;
 use crate::moves::{Action, Item};
+use crate::pad::button;
+use crate::places::{self, Places};
+use crate::stowed::{self, From, Stowed, Want};
+use crate::weapons::{self, FISTS, Way};
 use crate::wheel::Wheel;
+use crate::worn::Kind;
 use mb_vr_hands::ready::{Gun, Ready, Step};
+use mb_vr_hands::reload::{self, Layout, Load};
 use mb_vr_hands::threat::{NEAR, Notice, Threat, raised};
 
 /// `gamedataItemType`.
 const FIRST_WEAPON: i64 = 76;
-const FISTS: i64 = 79;
 /// `EquipmentManipulationAction`.
 const LAST_WEAPON: i64 = 7;
 const ARMS: i64 = 1;
@@ -44,9 +49,11 @@ static THREATS: AtomicU32 = AtomicU32::new(0);
 static KEPT: AtomicU32 = AtomicU32::new(0);
 static RAISED: AtomicU32 = AtomicU32::new(0);
 static WHEELS: AtomicU32 = AtomicU32::new(0);
+/// Recargas pelas mãos, e as que o botão do jogo teve de terminar.
+static FILLED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static ERRORS: AtomicU32 = AtomicU32::new(0);
 /// O que há nos espaços de arma, para o log.
-static SLOTS: Mutex<[Option<Size>; 3]> = Mutex::new([None; 3]);
+static SLOTS: Mutex<Slots> = Mutex::new([None; 3]);
 static ERROR: Mutex<String> = Mutex::new(String::new());
 
 pub fn turn_on() -> Result<(), String> {
@@ -66,12 +73,14 @@ pub fn turn_off() {
     act::set_spot(Spot::Unknown);
     act::set_looking(false);
     act::take_turns();
+    act::set_gun(None);
+    act::set_by_parts(false);
 }
 
 pub fn summary() -> String {
     let error = ERROR.lock().unwrap_or_else(PoisonError::into_inner);
     format!(
-        "esquema de controle {:?}, coldres: {:?}, na mão {:?}, armas {:?}, {} pedidos, {} giros, {} ameaças, {} vezes mantida pronta e {} erguida, {} solturas da roda, {} erros{}{error}",
+        "esquema de controle {:?}, coldres: {:?}, na mão {:?}, armas {:?}, {} pedidos, {} giros, {} ameaças, {} vezes mantida pronta e {} erguida, {} solturas da roda, {} recargas pelas mãos ({} com o botão), {}, {} erros{}{error}",
         act::scheme(),
         act::spot(),
         act::item(),
@@ -82,6 +91,9 @@ pub fn summary() -> String {
         KEPT.load(Relaxed),
         RAISED.load(Relaxed),
         WHEELS.load(Relaxed),
+        FILLED[0].load(Relaxed),
+        FILLED[1].load(Relaxed),
+        stowed::summary(),
         ERRORS.load(Relaxed),
         if error.is_empty() { "" } else { ": " }
     )
@@ -91,8 +103,8 @@ pub fn summary() -> String {
 struct Watch {
     looked: Option<Instant>,
     listed: Option<Instant>,
-    slots: [Option<Size>; 3],
-    kinds: Kinds,
+    slots: Slots,
+    models: Models,
     threat: Threat,
     people: Vec<(u64, Vec3)>,
     counted: Option<Instant>,
@@ -100,6 +112,12 @@ struct Watch {
     /// O giro pedido e ainda não feito.
     turning: Option<(Instant, i32)>,
     wheel: Wheel,
+    /// O estado de tiro que havia antes de segurarmos a recarga do jogo.
+    held: Option<i64>,
+    /// A recarga pedida: quando, e a arma como estava.
+    filling: Option<(Instant, reload::Gun)>,
+    places: Places,
+    stowed: Stowed,
 }
 
 impl Watch {
@@ -111,6 +129,12 @@ impl Watch {
             {
                 note(force_ready(inside, player, false));
             }
+            if self.held.is_some()
+                && let Some(player) = inside.player()
+            {
+                note(self.hold_reload(inside, player, false));
+            }
+            self.undress(inside);
             return;
         }
         let now = Instant::now();
@@ -119,15 +143,23 @@ impl Watch {
             // Outra partida: o jogador novo começa sem o que pedimos ao antigo.
             self.ready.stop();
             self.turning = None;
+            (self.held, self.filling) = (None, None);
+            self.stowed.forget();
+            act::set_seen(Default::default());
+            act::set_gun(None);
             act::set_item(Item::Unknown);
             act::set_spot(Spot::Unknown);
             act::set_looking(false);
             return;
         };
-        if due(self.looked, LOOK_EVERY) {
+        let looks = due(self.looked, LOOK_EVERY);
+        if looks {
             self.looked = Some(now);
-            act::set_item(note(in_hand(inside, player, &mut self.kinds)).unwrap_or_default());
-            let (spot, busy, scene, gun) = note(spot(inside, player)).unwrap_or_default();
+            let (item, gun) = note(in_hand(inside, player, &mut self.models)).unwrap_or_default();
+            act::set_item(item);
+            act::set_gun(gun);
+            let held = gun.map(|(gun, _)| gun);
+            let (spot, busy, scene, state) = note(spot(inside, player)).unwrap_or_default();
             act::set_spot(spot);
             act::set_busy(busy);
             let seat = spot
@@ -135,14 +167,28 @@ impl Watch {
                 .then(|| note(seat(inside, player)).flatten());
             act::set_seat(seat.flatten());
             act::set_looking(spot.in_vehicle() && !scene);
-            let gun = if act::item() == Item::Gun && !scene {
-                gun
+            let empty = held.is_some_and(|gun| gun.rounds == Some(0));
+            let hold = empty && spot == Spot::OnFoot && act::holds_reload();
+            note(self.hold_reload(inside, player, hold));
+            if let Some((asked, before)) = self.filling
+                && now - asked >= FILLS
+            {
+                self.filling = None;
+                // O carregador não encheu: o botão do jogo termina.
+                if held.is_some_and(|gun| gun.id == before.id && gun.rounds == before.rounds) {
+                    act::allow_reload();
+                    act::tap(button::X);
+                    FILLED[1].fetch_add(1, Relaxed);
+                }
+            }
+            let state = if act::item() == Item::Gun && !scene {
+                state
             } else {
                 0
             };
             // Num veículo o gatilho acelera.
             let on_trigger = spot == Spot::OnFoot && !busy && on_trigger();
-            match self.ready.step(now, state_of(gun), on_trigger) {
+            match self.ready.step(now, state_of(state), on_trigger) {
                 Some(Step::Keep) if note(keep_ready(inside, player)).is_some() => {
                     KEPT.fetch_add(1, Relaxed);
                 }
@@ -159,6 +205,18 @@ impl Watch {
                 _ => {}
             }
         }
+        let shows = stowed::shows().filter(|_| act::dressed());
+        if shows.is_none() {
+            self.undress(inside);
+        } else {
+            if looks {
+                let hands = [HOLDER, OTHER_HOLDER]
+                    .map(|s| note(in_slot(inside, player, s)).unwrap_or_default());
+                note(self.stowed.hide(inside, hands));
+            }
+            let left = act::fit().left_handed;
+            act::set_seen(note(self.stowed.place(inside, player, left)).unwrap_or_default());
+        }
         let open = || note(wheel_open(inside)).unwrap_or_default();
         let [held, pointing] = act::wheel();
         if let Some(button) = self.wheel.step(now, held, pointing, open) {
@@ -174,14 +232,25 @@ impl Watch {
         if let Some(notice) = self.threat.step(now, gun(), &self.people) {
             note(tell(inside, player, notice));
         }
-        if due(self.listed, SLOTS_EVERY) {
+        if due(self.listed, SLOTS_EVERY) || places::waiting() {
             self.listed = Some(now);
             if let Some(index) = note(scheme(inside)) {
                 act::set_scheme(index);
             }
-            if let Some(slots) = note(slots(inside, player, &self.kinds)) {
-                self.slots = slots;
-                *SLOTS.lock().unwrap_or_else(PoisonError::into_inner) = slots;
+            if let Some(carried) = note(slots(inside, player)) {
+                self.slots = carried.each_ref().map(|c| c.as_ref().map(|c| c.piece));
+                *SLOTS.lock().unwrap_or_else(PoisonError::into_inner) = self.slots;
+                let keys = carried
+                    .each_ref()
+                    .map(|c| c.as_ref().map(|c| (c.piece, c.key)));
+                let hand = note(in_slot(inside, player, HOLDER)).filter(|key| *key != 0);
+                note(self.places.see(keys, hand));
+                let mut wants = weapons_worn(carried, self.places.at);
+                wants.extend(note(others_worn(inside, player)).unwrap_or_default());
+                act::set_stock(wants.iter().map(|w| w.place));
+                if let Some(shows) = shows {
+                    note(self.stowed.dress(shows, inside, player, wants));
+                }
             }
         }
         let turns = act::take_turns();
@@ -198,6 +267,11 @@ impl Watch {
         }
         if let Some(action) = act::take() {
             REQUESTS.fetch_add(1, Relaxed);
+            if let Action::Load(load) = action {
+                let before = note(self.load(inside, player, load)).flatten();
+                self.filling = before.map(|gun| (now, gun));
+                return;
+            }
             note(match self.request(action) {
                 Some(what) => ask(inside, player, what),
                 None => drop_weapon(inside, player),
@@ -205,28 +279,80 @@ impl Watch {
         }
     }
 
+    fn undress(&mut self, inside: &Inside) {
+        act::set_seen(Default::default());
+        note(self.stowed.clear(inside));
+    }
+
     /// O número do pedido ao sistema de equipamento. `None` = largar, que é outra ação.
     fn request(&self, action: Action) -> Option<i64> {
         Some(match action {
             Action::Draw(place) => {
-                let at = [
-                    Place::Shoulder,
-                    Place::OtherShoulder,
-                    Place::Hip,
-                    Place::OtherHip,
-                ]
-                .iter()
-                .position(|p| *p == place);
+                let at = self.places.at.iter().position(|p| *p == Some(place));
                 // Coldre vazio: a última arma usada.
-                at.and_then(|p| arrange(self.slots)[p])
-                    .map_or(LAST_WEAPON, |slot| SLOT_1 + slot as i64)
+                at.map_or(LAST_WEAPON, |slot| SLOT_1 + slot as i64)
             }
             Action::DrawLast => LAST_WEAPON,
             Action::Holster => UNEQUIP,
             Action::Arms => ARMS,
             Action::Launcher => LAUNCHER,
-            Action::Drop => return None,
+            Action::Drop | Action::Load(_) => return None,
         })
+    }
+
+    /// Põe na arma o que a mão trouxe. Devolve a arma como estava, se o botão do jogo tiver de terminar caso nada mude.
+    fn load(
+        &mut self,
+        inside: &Inside,
+        player: u64,
+        load: Load,
+    ) -> Result<Option<reload::Gun>, String> {
+        let weapon = right_hand(inside, player)?;
+        let Some(object) = weapon.object() else {
+            return Ok(None);
+        };
+        let id = inside.call(object, "GetItemID", &[])?.value()?;
+        let way = model(inside, object, &id, &mut self.models)?.way;
+        let (gun, layout) = magazine(inside, object, &id, &way)?;
+        let (now, room) = (gun.rounds.unwrap_or(0), layout.room.unwrap_or(0));
+        let fits = room.saturating_sub(now).min(layout.spares.unwrap_or(0));
+        if fits == 0 {
+            return Ok(None);
+        }
+        FILLED[0].fetch_add(1, Relaxed);
+        if let Load::Rounds(n) = load {
+            put(inside, object, now + n.min(fits))?;
+            return Ok(None);
+        }
+        note(fill(inside, object));
+        Ok(Some(gun))
+    }
+
+    /// Com o carregador vazio o jogo recarrega sozinho depois de 0,3 s (`NoAmmoDecisions.ToReload`), menos num estado de tiro
+    /// em que as duas armas atiram juntas. Enquanto as mãos cuidam da recarga, o quadro diz esse estado.
+    fn hold_reload(&mut self, inside: &Inside, player: u64, on: bool) -> Result<(), String> {
+        if !on && self.held.is_none() {
+            return Ok(());
+        }
+        let (fields, state) = player_state(inside, player)?;
+        const MISSING: &str = "sem os quadros do jogo";
+        let id = inside.get(fields.object().ok_or(MISSING)?, "ShootState")?;
+        let state = state.object().ok_or(MISSING)?;
+        let now = inside.call(state, "GetInt", &[Arg::Held(&id)])?;
+        let write = match (now.value()?.int(), on) {
+            // Estado do jogo, ou o nosso que continua.
+            (BOTH_SHOOT..=6, true) => return Ok(()),
+            (now, true) => {
+                self.held = Some(now);
+                BOTH_SHOOT
+            }
+            (now, false) => match self.held.take() {
+                Some(before) if now == BOTH_SHOOT => before,
+                _ => return Ok(()),
+            },
+        };
+        inside.call(state, "SetInt", &[Arg::Held(&id), Arg::Int(write)])?;
+        Ok(())
     }
 }
 
@@ -245,6 +371,7 @@ fn spot(inside: &Inside, player: u64) -> Result<(Spot, bool, bool, i64), String>
     let fields = inside.get(all, "UI_System")?;
     let ui = inside.call(boards, "Get", &[Arg::Held(&fields)])?.value()?;
     if read(&ui, &fields, "GetBool", "IsInMenu")?.is_true() {
+        act::set_dressed(false);
         return Ok((Spot::Menu, true, false, 0));
     }
     let fields = inside.get(all, "PlayerStateMachine")?;
@@ -258,7 +385,8 @@ fn spot(inside: &Inside, player: u64) -> Result<(Spot, bool, bool, i64), String>
     let scene = vehicle == VEHICLE_SCENE || number("SceneTier")? > 2;
     // No ar, numa escada ou nadando, as pernas são da animação.
     let walks = number("LocomotionDetailed")?;
-    act::set_grounded(!scene && WALKING.contains(&walks) && number("Swimming")? == 0);
+    let swims = number("Swimming")? != 0;
+    act::set_grounded(!scene && WALKING.contains(&walks) && !swims);
     let mut busy = scene || carrying > 0 || vehicle == VEHICLE_CHANGES;
     for (name, theirs) in HANDS_TAKEN {
         busy = busy || theirs(number(name)?);
@@ -276,7 +404,126 @@ fn spot(inside: &Inside, player: u64) -> Result<(Spot, bool, bool, i64), String>
             }
         }
     };
+    // Num menu, num veículo, numa cena e na água o corpo fica como o do jogo.
+    act::set_dressed(!scene && !swims && matches!(spot, Spot::OnFoot | Spot::Carrying));
     Ok((spot, busy, scene, gun))
+}
+
+/// `PlayerStateMachine.ShootState`: o primeiro dos três em que o jogo não recarrega.
+const BOTH_SHOOT: i64 = 4;
+/// Quanto esperar as balas de [`fill`].
+const FILLS: Duration = Duration::from_millis(500);
+
+/// Os campos do quadro `PlayerStateMachine`, e o do jogador.
+fn player_state(inside: &Inside, player: u64) -> Result<(Held, Held), String> {
+    let all = inside.call_global("GetAllBlackboardDefs", &[])?.value()?;
+    let all = all.object().ok_or("sem os quadros do jogo")?;
+    let fields = inside.get(all, "PlayerStateMachine")?;
+    let boards = inside.system("gameBlackboardSystem")?;
+    let id = inside.call(player, "GetEntityID", &[])?.value()?;
+    let whose = [Arg::Held(&id), Arg::Held(&fields)];
+    let state = inside.call(boards, "GetLocalInstanced", &whose)?.value()?;
+    Ok((fields, state))
+}
+
+/// Onde o jogo prende o que V tem nas mãos: a direita e a esquerda.
+const HOLDER: &str = "AttachmentSlots.WeaponRight";
+const OTHER_HOLDER: &str = "AttachmentSlots.WeaponLeft";
+
+/// O que há na mão direita de V.
+fn right_hand(inside: &Inside, player: u64) -> Result<Held, String> {
+    held_in(inside, player, HOLDER)
+}
+
+/// O número do que está ali. 0 = nada.
+fn in_slot(inside: &Inside, player: u64, slot: &str) -> Result<u64, String> {
+    match held_in(inside, player, slot)?.object() {
+        Some(object) => {
+            let id = inside.call(object, "GetItemID", &[])?.value()?;
+            item_key(inside, &id)
+        }
+        None => Ok(0),
+    }
+}
+
+fn held_in(inside: &Inside, player: u64, slot: &str) -> Result<Held, String> {
+    let items = inside.system("gameTransactionSystem")?;
+    let slot = Arg::Id(tweak_id(slot));
+    let held = inside.call(items, "GetItemInSlot", &[Arg::Object(player), slot])?;
+    held.value()
+}
+
+/// A arma, com as balas dela e o mecanismo. `item` é o número dela no inventário: duas iguais têm sementes diferentes.
+fn magazine(
+    inside: &Inside,
+    weapon: u64,
+    item: &Held,
+    way: &Way,
+) -> Result<(reload::Gun, Layout), String> {
+    const MISSING: &str = "arma sem o quadro de munição";
+    let all = inside.call_global("GetAllBlackboardDefs", &[])?.value()?;
+    let fields = inside.get(all.object().ok_or(MISSING)?, "Weapon")?;
+    let fields = fields.object().ok_or(MISSING)?;
+    let board = inside.call(weapon, "GetSharedData", &[])?.value()?;
+    let board = board.object().ok_or(MISSING)?;
+    let read = |name: &str| -> Result<i64, String> {
+        let id = inside.get(fields, name)?;
+        let value = inside.call(board, "GetUint", &[Arg::Held(&id)])?.value()?;
+        Ok(value.int())
+    };
+    let (rounds, room) = (read("MagazineAmmoCount")?, read("MagazineAmmoCapacity")?);
+    let all = inside.call(weapon, "GetTotalAmmoCount", &[])?.value()?;
+    let gun = reload::Gun {
+        id: item_key(inside, item)?,
+        kind: way.kind,
+        rounds: u32::try_from(rounds).ok(),
+        spare: all.int() > rounds,
+    };
+    let room = u32::try_from(room).unwrap_or(0);
+    let layout = Layout {
+        mechanism: way.how,
+        points: way.points,
+        room: Some(room),
+        // O total do jogo conta as que estão na arma.
+        spares: u32::try_from(all.int() - rounds).ok(),
+        each: if way.whole { room } else { 1 },
+    };
+    Ok((gun, layout))
+}
+
+/// O número de um item no inventário (`ItemID`).
+fn item_key(inside: &Inside, item: &Held) -> Result<u64, String> {
+    let seed = inside.field(item, "rngSeed")?.int() as u64;
+    Ok(gun_id(inside.field(item, "id")?.id(), seed))
+}
+
+/// Nunca 0, que é "nenhuma arma".
+fn gun_id(record: u64, seed: u64) -> u64 {
+    (record.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ seed).max(1)
+}
+
+/// O carregador inteiro: começar e terminar a recarga na mesma hora, sem a animação, como o jogo faz ao guardar uma arma com o
+/// recarregador automático (`HandleWeaponUnequip`).
+fn fill(inside: &Inside, weapon: u64) -> Result<(), String> {
+    inside.call(weapon, "StartReload", &[])?;
+    inside.call(weapon, "StopReload", &[])?;
+    Ok(())
+}
+
+/// Só algumas balas, pelo aviso com que as vantagens do jogo as devolvem. A reserva é o total menos as da arma: nada é criado.
+fn put(inside: &Inside, weapon: u64, rounds: u32) -> Result<(), String> {
+    let record = inside.call(weapon, "GetWeaponRecord", &[])?.value()?;
+    let record = record.object().ok_or("arma sem registro")?;
+    let ammo = inside.call(record, "Ammo", &[])?.value()?;
+    let ammo = ammo.object().ok_or("arma sem munição")?;
+    let ammo = inside.call(ammo, "GetID", &[])?.value()?;
+    let ammo = inside.call_static("gameItemID", "CreateQuery", &[Arg::Held(&ammo)])?;
+    let event = inside.create("gameweaponeventsSetAmmoCountEvent")?;
+    let object = event.object().ok_or("sem o aviso de balas")?;
+    inside.set(object, "ammoTypeID", &Arg::Held(&ammo.value()?))?;
+    inside.set(object, "count", &Arg::Int(rounds.into()))?;
+    inside.call(weapon, "QueueEvent", &[Arg::Held(&event)])?;
+    Ok(())
 }
 
 /// O dedo da mão da arma está no gatilho.
@@ -391,12 +638,7 @@ const WALKING: [i64; 4] = [1, 2, 3, 4];
 /// lugar lido já passou. Ali não giramos.
 fn may_turn(inside: &Inside, player: u64) -> Result<bool, String> {
     const MISSING: &str = "sem os quadros do jogo";
-    let all = inside.call_global("GetAllBlackboardDefs", &[])?.value()?;
-    let fields = inside.get(all.object().ok_or(MISSING)?, "PlayerStateMachine")?;
-    let boards = inside.system("gameBlackboardSystem")?;
-    let id = inside.call(player, "GetEntityID", &[])?.value()?;
-    let whose = [Arg::Held(&id), Arg::Held(&fields)];
-    let state = inside.call(boards, "GetLocalInstanced", &whose)?.value()?;
+    let (fields, state) = player_state(inside, player)?;
     let read = |how: &str, name: &str| {
         let id = inside.get(fields.object().ok_or(MISSING)?, name)?;
         let state = state.object().ok_or(MISSING)?;
@@ -538,9 +780,7 @@ fn tell(inside: &Inside, player: u64, notice: Notice) -> Result<(), String> {
 /// Larga a arma da mão como o "largar" do inventário: ela fica no chão e pode ser pega de volta. As icônicas e as de missão, nunca.
 fn drop_weapon(inside: &Inside, player: u64) -> Result<(), String> {
     let items = inside.system("gameTransactionSystem")?;
-    let slot = Arg::Id(tweak_id("AttachmentSlots.WeaponRight"));
-    let held = inside.call(items, "GetItemInSlot", &[Arg::Object(player), slot])?;
-    let held = held.value()?;
+    let held = right_hand(inside, player)?;
     let Some(weapon) = held.object() else {
         return Ok(());
     };
@@ -581,33 +821,53 @@ fn note<T>(result: Result<T, String>) -> Option<T> {
         .ok()
 }
 
-/// O tipo de cada arma que já esteve na mão, pelo registro dela.
-type Kinds = HashMap<u64, i64>;
+/// O que há nos espaços de arma.
+type Slots = [Option<Piece>; 3];
 
-fn in_hand(inside: &Inside, player: u64, kinds: &mut Kinds) -> Result<Item, String> {
-    let items = inside.system("gameTransactionSystem")?;
-    let slot = Arg::Id(tweak_id("AttachmentSlots.WeaponRight"));
-    let held = inside
-        .call(items, "GetItemInSlot", &[Arg::Object(player), slot])?
-        .value()?;
+/// Uma arma que já esteve na mão.
+#[derive(Debug, Clone, Copy)]
+struct Model {
+    /// `gamedataItemType`.
+    kind: i64,
+    way: Way,
+}
+
+/// Pelo registro dela.
+type Models = HashMap<u64, Model>;
+
+/// O que há na mão e, se for uma arma de fogo, as balas e o mecanismo dela.
+type InHand = (Item, Option<(reload::Gun, Layout)>);
+
+fn in_hand(inside: &Inside, player: u64, models: &mut Models) -> Result<InHand, String> {
+    let held = right_hand(inside, player)?;
     let Some(object) = held.object() else {
-        return Ok(Item::Empty);
+        return Ok((Item::Empty, None));
     };
     if inside.class_name(object).as_deref() != Some("gameweaponObject") {
-        return Ok(Item::Unknown);
+        return Ok((Item::Unknown, None));
     }
-    let id = inside.call(object, "GetItemID", &[])?.value()?;
-    let id = inside.field(&id, "id")?.id();
-    if let Some(kind) = kinds.get(&id) {
-        return Ok(item(*kind));
+    let whole = inside.call(object, "GetItemID", &[])?.value()?;
+    let model = model(inside, object, &whole, models)?;
+    let item = item(model.kind);
+    let gun = (item == Item::Gun).then(|| note(magazine(inside, object, &whole, &model.way)));
+    Ok((item, gun.flatten()))
+}
+
+fn model(inside: &Inside, weapon: u64, item: &Held, models: &mut Models) -> Result<Model, String> {
+    let id = inside.field(item, "id")?.id();
+    if let Some(model) = models.get(&id) {
+        return Ok(*model);
     }
-    let record = inside.call(object, "GetWeaponRecord", &[])?.value()?;
+    let record = inside.call(weapon, "GetWeaponRecord", &[])?.value()?;
     let record = record.object().ok_or("arma sem registro")?;
     let of = inside.call(record, "ItemType", &[])?.value()?;
     let of = of.object().ok_or("arma sem tipo")?;
     let kind = inside.call(of, "Type", &[])?.value()?.int();
-    kinds.insert(id, kind);
-    Ok(item(kind))
+    let name = inside.call(record, "FriendlyName", &[])?.value()?;
+    let way = weapons::of(&name.text().unwrap_or_default(), kind);
+    let model = Model { kind, way };
+    models.insert(id, model);
+    Ok(model)
 }
 
 fn item(kind: i64) -> Item {
@@ -620,45 +880,138 @@ fn item(kind: i64) -> Item {
     }
 }
 
-fn size(kind: i64) -> Option<Size> {
-    match kind {
-        // Fuzis, escopetas, rifles, metralhadoras e lança-granadas.
-        76 | 80 | 83 | 86 | 91 | 93 | 95..=97 => Some(Size::Long),
-        FIRST_WEAPON..=100 => Some(Size::Short),
-        _ => None,
-    }
+/// Uma arma num dos três espaços.
+struct Carried {
+    piece: Piece,
+    key: u64,
+    data: Held,
 }
 
-/// O que há nos espaços de arma.
-fn slots(inside: &Inside, player: u64, kinds: &Kinds) -> Result<[Option<Size>; 3], String> {
+fn slots(inside: &Inside, player: u64) -> Result<[Option<Carried>; 3], String> {
     let equipment = equipment(inside)?;
     let system = equipment.object().ok_or("sem o sistema de equipamento")?;
-    let mut out = [None; 3];
+    let items = inside.system("gameTransactionSystem")?;
+    let mut out = [None, None, None];
     for (i, out) in out.iter_mut().enumerate() {
         let at = [Arg::Object(player), Arg::Int(WEAPONS), Arg::Int(i as i64)];
         let item = inside.call(system, "GetItemInEquipSlot", &at)?.value()?;
-        let id = inside.field(&item, "id")?.id();
-        if id == 0 {
+        if inside.field(&item, "id")?.id() == 0 {
             continue;
         }
-        *out = match kinds.get(&id) {
-            Some(kind) => size(*kind),
-            None => Some(size_by_tags(inside, player, &item)?),
+        let ask = [Arg::Object(player), Arg::Held(&item)];
+        let data = inside.call(items, "GetItemData", &ask)?.value()?;
+        let Some(object) = data.object() else {
+            continue;
         };
+        let kind = inside.call(object, "GetItemType", &[])?.value()?.int();
+        let tag = [
+            Arg::Object(player),
+            Arg::Text("OneHandedRangedWeapon"),
+            Arg::Held(&item),
+        ];
+        let one_handed = inside.call(items, "HasTag", &tag)?.value()?.is_true();
+        *out = weapons::piece(kind, one_handed)
+            .map(|piece| {
+                Ok::<_, String>(Carried {
+                    piece,
+                    key: item_key(inside, &item)?,
+                    data,
+                })
+            })
+            .transpose()?;
     }
     Ok(out)
 }
 
-/// O jogo marca as armas brancas e as de fogo de uma mão; o resto é longo.
-fn size_by_tags(inside: &Inside, player: u64, item: &Held) -> Result<Size, String> {
+fn weapons_worn(carried: [Option<Carried>; 3], places: [Option<Place>; 3]) -> Vec<Want> {
+    let both = carried.into_iter().zip(places);
+    both.filter_map(|(weapon, place)| {
+        let weapon = weapon?;
+        Some(Want {
+            place: place?,
+            kind: Kind::Weapon(weapon.piece),
+            key: weapon.key,
+            from: From::Data(weapon.data),
+        })
+    })
+    .collect()
+}
+
+/// Os dados das armas equipadas, só para ler.
+pub fn weapons_data(inside: &Inside, player: u64) -> Result<Vec<Held>, String> {
+    let carried = slots(inside, player)?;
+    Ok(carried.into_iter().flatten().map(|c| c.data).collect())
+}
+
+/// `EHotkey`: o consumível e a granada escolhidos nos atalhos.
+const CONSUMABLE: i64 = 1;
+const GADGET: i64 = 4;
+
+/// A granada, o injetor e a munição da arma na mão, se V os tem.
+fn others_worn(inside: &Inside, player: u64) -> Result<Vec<Want>, String> {
+    let equipment = equipment(inside)?;
+    let system = equipment.object().ok_or("sem o sistema de equipamento")?;
     let items = inside.system("gameTransactionSystem")?;
-    for tag in ["MeleeWeapon", "OneHandedRangedWeapon"] {
-        let ask = [Arg::Object(player), Arg::Text(tag), Arg::Held(item)];
-        if inside.call(items, "HasTag", &ask)?.value()?.is_true() {
-            return Ok(Size::Short);
+    let chosen = |hotkey: i64| -> Result<Option<(Held, Held)>, String> {
+        let ask = [Arg::Object(player), Arg::Int(hotkey)];
+        let item = inside.call(system, "GetItemIDFromHotkey", &ask)?.value()?;
+        if inside.field(&item, "id")?.id() == 0 {
+            return Ok(None);
         }
+        let ask = [Arg::Object(player), Arg::Held(&item)];
+        let data = inside.call(items, "GetItemData", &ask)?.value()?;
+        Ok(data.object().is_some().then_some((item, data)))
+    };
+    let mut wants = Vec::new();
+    if let Some((item, data)) = chosen(GADGET)? {
+        wants.push(Want {
+            place: Place::Chest,
+            kind: Kind::Grenade,
+            key: item_key(inside, &item)?,
+            from: From::Data(data),
+        });
     }
-    Ok(Size::Long)
+    if let Some((item, data)) = chosen(CONSUMABLE)? {
+        wants.push(Want {
+            place: Place::Arm,
+            kind: Kind::Injector,
+            key: item_key(inside, &item)?,
+            from: From::Data(data),
+        });
+    }
+    if let Some(item) = magazine_part(inside, player)? {
+        wants.push(Want {
+            place: Place::Belly,
+            kind: Kind::Ammo,
+            key: item_key(inside, &item)?,
+            from: From::Part(item),
+        });
+    }
+    Ok(wants)
+}
+
+/// A peça de carregador da arma na mão.
+fn magazine_part(inside: &Inside, player: u64) -> Result<Option<Held>, String> {
+    let weapon = right_hand(inside, player)?;
+    let Some(weapon) = weapon.object() else {
+        return Ok(None);
+    };
+    let data = inside.call(weapon, "GetItemData", &[])?.value()?;
+    let Some(data) = data.object() else {
+        return Ok(None);
+    };
+    let slot = [Arg::Id(tweak_id("AttachmentSlots.Magazine"))];
+    if !inside
+        .call(data, "HasPartInSlot", &slot)?
+        .value()?
+        .is_true()
+    {
+        return Ok(None);
+    }
+    let found = inside.call(data, "GetItemPart", &slot)?;
+    let part = found.outs.first().ok_or("sem a peça da arma")?;
+    let id = inside.call_static("gameInnerItemData", "GetItemID", &[Arg::Held(part)])?;
+    Ok(Some(id.value()?))
 }
 
 fn equipment(inside: &Inside) -> Result<Held, String> {
@@ -686,24 +1039,25 @@ mod tests {
 
     #[test]
     fn each_weapon_moves_like_what_it_is() {
-        for (kind, moves, holster) in [
-            (82, Item::Gun, Some(Size::Short)),
-            (97, Item::Gun, Some(Size::Long)),
-            (98, Item::Gun, Some(Size::Short)),
-            (84, Item::Blade, Some(Size::Short)),
-            (100, Item::Blade, Some(Size::Short)),
-            (16, Item::Arms, None),
-            (17, Item::Arms, None),
-            (3, Item::Unknown, None),
+        for (kind, moves) in [
+            (82, Item::Gun),
+            (97, Item::Gun),
+            (84, Item::Blade),
+            (100, Item::Blade),
+            (16, Item::Arms),
+            (3, Item::Unknown),
         ] {
-            assert_eq!((item(kind), size(kind)), (moves, holster), "{kind}");
+            assert_eq!(item(kind), moves, "{kind}");
         }
     }
 
     #[test]
     fn a_holster_asks_for_its_weapon() {
         let watch = Watch {
-            slots: [Some(Size::Short), Some(Size::Long), None],
+            places: Places {
+                at: [Place::Hip, Place::Shoulder, Place::OtherChest].map(Some),
+                ..Places::default()
+            },
             ..Watch::default()
         };
         assert_eq!(watch.request(Action::Draw(Place::Hip)), Some(28));
@@ -712,7 +1066,15 @@ mod tests {
             watch.request(Action::Draw(Place::OtherHip)),
             Some(LAST_WEAPON)
         );
+        assert_eq!(watch.request(Action::Draw(Place::OtherChest)), Some(30));
         assert_eq!(watch.request(Action::Holster), Some(UNEQUIP));
         assert_eq!(watch.request(Action::Drop), None);
+    }
+
+    #[test]
+    fn two_equal_pistols_are_not_the_same_gun() {
+        assert_ne!(gun_id(5, 1), gun_id(5, 2));
+        assert_ne!(gun_id(5, 1), gun_id(6, 1));
+        assert_eq!(gun_id(0, 0), 1);
     }
 }

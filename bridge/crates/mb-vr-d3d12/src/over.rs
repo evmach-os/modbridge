@@ -11,10 +11,11 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{Error, HRESULT, Interface, Result};
 
+use crate::board::Board;
 use crate::capture::Image;
 use crate::color::Source as Color;
 use crate::layer::{self, Layer};
-use crate::{gpu, hooks};
+use crate::{gpu, hooks, notice};
 
 const BUFFERS: usize = 3;
 const WAIT_MS: u32 = 1000;
@@ -81,6 +82,9 @@ pub struct Over {
     /// Só a partir da primeira imagem.
     place: Option<Attached>,
     layer: Option<Layer>,
+    /// Os avisos por cima de cada imagem nossa, também das geradas.
+    board: Board,
+    hdr: bool,
     frames: Vec<Frame>,
     fence: ID3D12Fence,
     sent: u64,
@@ -97,6 +101,11 @@ fn plain(format: DXGI_FORMAT) -> DXGI_FORMAT {
         DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => DXGI_FORMAT_B8G8R8A8_UNORM,
         other => other,
     }
+}
+
+/// Ver [`crate::flat::paints`].
+pub(crate) fn paints(format: DXGI_FORMAT) -> bool {
+    layer::blended(plain(format)).is_some()
 }
 
 impl Over {
@@ -150,6 +159,8 @@ impl Over {
                 layer: layer::blended(plain(image.format))
                     .map(|format| Layer::new(device, format, BUFFERS))
                     .transpose()?,
+                board: Board::new(device),
+                hdr: color.declared == Some(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020),
                 frames,
                 sent: 0,
                 window,
@@ -205,6 +216,9 @@ impl Over {
             gpu::transition(list, texture, from, rest);
             list.Close()?;
             self.queue.ExecuteCommandLists(&[Some(frame.list.cast()?)]);
+            if notice::any() {
+                self.board.draw(&self.queue, &buffer, self.image, self.hdr);
+            }
             #[cfg(debug_assertions)]
             {
                 LIVE.store(true, Relaxed);

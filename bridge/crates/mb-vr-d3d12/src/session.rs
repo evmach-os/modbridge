@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_vr::body::BODY;
-use mb_vr::hands::{HANDS, RUMBLE, RumbleOut};
+use mb_vr::hands::{FULL, HANDS, PALM, RUMBLE, RumbleOut};
 use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
 use mb_vr::math::{Fov, Pose, Vec3};
 use mb_vr::openxr::{LEAKED, OpenXrRuntime};
@@ -35,11 +35,11 @@ use crate::news::{Found, WHOLE};
 use crate::pace::{self, Choice, PACE};
 use crate::painter::{self, Glow, Over, Painter};
 use crate::panel::{self, Offer, Panel as Menu};
-use crate::scope::{ImageScope, Scope};
+use crate::scope::{self, ImageScope, ImageSpot, Scope};
 use crate::settle::Settle;
 use crate::sheet;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
-use crate::wrist::{self, Dial, Glance, Look as HudLook, Notices, Poke};
+use crate::wrist::{self, Dial, Glance, Look as HudLook, Notices, Poke, Wish};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
 
 /// Falhas seguidas, sem nenhum quadro no headset entre elas, até desistir.
@@ -52,6 +52,10 @@ const SHAKE: Duration = Duration::from_millis(60);
 /// Sem efeito numa imagem comum; o desenho pede.
 const WHITE_NITS: f32 = 200.0;
 const REPORT: Duration = Duration::from_secs(60);
+/// Ao trocar o modo dos quadros, o que já foi medido sai na linha do modo de antes, se durou pelo menos isto.
+const WORTH: Duration = Duration::from_secs(10);
+/// Mais que isto sem imagem nova é uma tela carregando, e não o andamento do jogo.
+const LOADING: Duration = Duration::from_secs(1);
 
 /// O que o controle e a thread de VR dividem.
 pub struct Shared {
@@ -75,9 +79,13 @@ pub struct Shared {
     pub aim: Mutex<Option<Vec3>>,
     pub ground: Ground,
     pub scope: ImageScope,
+    pub spot: ImageSpot,
     pub more_frames: MoreFrames,
     pub dlss: bool,
     pub latency: bool,
+    pub laser: bool,
+    pub body_items: bool,
+    pub depth_mode: bool,
     pub capture: Arc<Capture>,
     pub log: Log,
     pub connect: Connect,
@@ -144,11 +152,14 @@ impl Shared {
         panel::Facts {
             flat: self.flat.load(Acquire),
             stereo: self.stereo(),
+            depth_mode: self.depth_mode,
             comfort: config.comfort,
             frames: config.frames,
             dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
             sharpness: config.sharpness,
             latency: self.latency.then_some(config.latency),
+            laser: self.laser,
+            body_items: self.body_items,
         }
     }
 }
@@ -254,7 +265,9 @@ fn attempt(shared: &Shared, shown: &mut u64) -> Result<Next, Problem> {
     let Some(device) = wait_for_game(shared)? else {
         return Ok(Next::Stop);
     };
+    let pace = hooks::OwnPace::start();
     let end = show(shared, &mut runtime, &device, shown);
+    drop(pace);
     if shared.capture.is_lost() {
         return Ok(Next::Again);
     }
@@ -340,12 +353,18 @@ struct Look {
     vignette: f32,
     marks: [Option<Vec3>; 2],
     scope: Option<Scope>,
+    /// Onde o tiro cai.
+    spot: Option<Vec3>,
     /// Sem painel = [`Place::Image`].
     overlay: Option<(ID3D12Resource, Option<Panel>)>,
     /// Os pedaços do HUD que estão no pulso, e o mostrador, quando a pessoa olha para ele.
     wrist: Vec<wrist::Patch>,
     dial: Option<Dial>,
     used: [f32; 2],
+    /// Os pedaços apagados: ver `wrist::buttons`.
+    dim: u32,
+    /// Ver [`Over::hidden`].
+    hidden: u32,
 }
 
 /// Onde a camada fica, no espaço da sessão.
@@ -438,6 +457,7 @@ impl Look {
                 .map_or([0.0; 3], |[x, y]| [x, y, 1.0])
         });
         let scope = self.scope.and_then(|s| s.seen_by(seen.pose));
+        let scope = scope.or_else(|| scope::spot(seen.pose, self.spot?));
         Over {
             lens: aim::tangents(fov, self.size),
             target,
@@ -452,6 +472,7 @@ impl Look {
             dial: self.dial_seen(seen.pose),
             patches: wrist::packed(&self.wrist),
             used: self.used,
+            hidden: self.hidden,
             root: self.dial.map_or([0.0; 2], |d| d.root()),
             ..scope.unwrap_or_default()
         }
@@ -463,7 +484,7 @@ impl Look {
         }
         let mut rows = self.dial.map(|d| d.seen_by(eye)).unwrap_or_default();
         rows[1][3] = 1.0;
-        rows[2][3] = wrist::flush(&self.wrist);
+        rows[2][3] = wrist::flush(&self.wrist) + (16 * self.dim) as f32;
         rows
     }
 }
@@ -664,11 +685,14 @@ impl Drop for Paced {
     }
 }
 
+type Making = Option<Option<[Box<dyn Maker>; 2]>>;
+
 /// Os quadros entre os do jogo.
 #[derive(Default)]
 struct Between {
     /// A nossa conta e a geração da NVIDIA. `Some(None)` = esta placa não consegue.
-    makers: [Option<Option<Box<dyn Maker>>>; 2],
+    /// Uma de cada para cada imagem do par: só a primeira trabalha quando a imagem serve aos dois olhos.
+    makers: [Making; 2],
     /// Quadros do headset com uma imagem diferente da anterior.
     distinct: u64,
 }
@@ -683,10 +707,6 @@ impl Between {
         eyes: [Vec3; 2],
         now: Instant,
     ) -> Option<Picture> {
-        // As texturas são uma por vez: um par de imagens separadas não cabe.
-        if picture.right.is_some() {
-            return None;
-        }
         // Sem a da NVIDIA, vale a nossa.
         for which in (0..=usize::from(nvidia)).rev() {
             let failed = |e: windows::core::Error| {
@@ -696,15 +716,31 @@ impl Between {
                 });
             };
             let maker = self.makers[which].get_or_insert_with(|| {
-                let made: windows::core::Result<Box<dyn Maker>> = match which {
-                    0 => Ahead::new(device, queue).map(|m| Box::new(m) as _),
-                    _ => Halfway::new(device, queue).map(|m| Box::new(m) as _),
+                let one = || -> windows::core::Result<Box<dyn Maker>> {
+                    Ok(match which {
+                        0 => Box::new(Ahead::new(device, queue)?),
+                        _ => Box::new(Halfway::new(device, queue)?),
+                    })
                 };
-                made.map_err(failed).ok()
+                let both = one().and_then(|a| Ok([a, one()?]));
+                both.map_err(failed).ok()
             });
-            let Some(working) = maker else { continue };
-            match working.step(&picture.left, eyes, now) {
-                Ok(left) => return left.map(|left| Picture { left, right: None }),
+            let Some([first, second]) = maker else {
+                continue;
+            };
+            let made = first.step(&picture.left, eyes, now).and_then(|left| {
+                let right = (picture.right.as_ref()).map(|r| second.step(r, eyes, now));
+                Ok((left, right.transpose()?))
+            });
+            match made {
+                Ok((Some(left), None)) => return Some(Picture { left, right: None }),
+                Ok((Some(left), Some(Some(right)))) => {
+                    return Some(Picture {
+                        left,
+                        right: Some(right),
+                    });
+                }
+                Ok(_) => return None,
                 Err(e) => {
                     failed(e);
                     *maker = None;
@@ -715,7 +751,7 @@ impl Between {
     }
 
     fn spent(&mut self) -> Option<f64> {
-        let makers = self.makers.iter_mut().flatten().flatten();
+        let makers = self.makers.iter_mut().flatten().flatten().flatten();
         makers.filter_map(|m| m.spent()).reduce(|a, b| a + b)
     }
 }
@@ -754,6 +790,7 @@ fn show(
     };
     let mut vr = VrSession::open(runtime, config)?;
     let info = vr.info().clone();
+    screen::asked(info.recommended_size, info.max_size);
     shared.log.line(format!(
         "sessão aberta: {}, {}; tela curva: {}; corpo da pessoa: {}",
         info.runtime,
@@ -790,6 +827,7 @@ fn show(
     // O que o jogo disse do HUD na última imagem.
     let mut hud: Option<&'static wrist::Layout> = None;
     let mut notices = Notices::default();
+    let mut strip = None;
     // O celular ou uma loja por cima de tudo: o HUD inteiro fica na tela, para eles não saírem aos pedaços.
     let mut covered = false;
     // O que a camada tem em cada pedaço.
@@ -880,6 +918,29 @@ fn show(
         // Antes de o jogo ver os botões.
         let seen = frame.should_render && *shown > 0;
         board.step(shared, &mut frame.input, frame.head, seen);
+        // O pulso é o da mão que não segura a arma.
+        let (wrist_side, wrist_owner) = match config.comfort.weapon_hand {
+            Eye::Left => (Eye::Right, Hand::Right),
+            Eye::Right => (Eye::Left, Hand::Left),
+        };
+        let look = hud.and_then(|h| config.comfort.hud.look(h.look));
+        let wish = Wish {
+            hand: wrist_side,
+            look,
+            scale: config.hud_scale,
+            open: config.comfort.palm,
+            busy: FULL.has(wrist_owner),
+        };
+        // Sem o HUD do jogo na mão, não há o que mostrar nem tocar. Também antes de o jogo ver os botões.
+        let glimpse = glance.step(Instant::now(), frame.head, &frame.input, wish);
+        PALM.store(glimpse.takes_button, Release);
+        if glimpse.takes_button {
+            frame.input.hands[wrist_owner.index()].secondary = false;
+        }
+        if glimpse.opened {
+            RUMBLE.pulse(wrist_owner, 0.5, Duration::from_millis(40));
+        }
+        let dial = glimpse.dial;
         head.follow_body = config.comfort.body_tracking;
         let gaze = head.update(&vr, &frame);
         if let Some(source) = head.body_changed() {
@@ -889,49 +950,49 @@ fn show(
         poses.push(Instant::now(), gaze);
         let regular = clock.tick(Instant::now(), frame.display_time_ns);
         shared.capture.set_want(frame.should_render);
-        // O pulso é o da mão que não segura a arma.
-        let wrist_side = match config.comfort.weapon_hand {
-            Eye::Left => Eye::Right,
-            Eye::Right => Eye::Left,
-        };
-        let wrist_hand = hands.hands[usize::from(wrist_side == Eye::Right)];
-        let look = hud.and_then(|h| config.comfort.hud.look(h.look));
-        let style = (look.unwrap_or_default(), config.hud_scale);
-        // Sem o HUD do jogo na mão, não há o que mostrar nem tocar.
-        let head_seen = frame.head.filter(|_| look.is_some());
-        let dial = glance.step(Instant::now(), head_seen, &hands, wrist_side, style);
+        let wrist_hand = hands.hands[wrist_owner.index()];
         let (finger, at) = wrist::other(wrist_side);
         let ahead = config.comfort.finger_ahead;
-        let poked = poke.step(dial.as_ref(), &hands.hands[at], ahead);
+        // Só a mão vazia toca, e só um instante depois de ficar vazia: guardar a arma não acerta um botão.
+        let full = FULL.has(finger);
+        let poked = poke.step(
+            dial.as_ref().filter(|_| glimpse.on),
+            &hands.hands[at],
+            ahead,
+            full,
+        );
         // Sem a mão à vista, o HUD fica todo na tela.
         let on_wrist = look.is_some() && wrist_hand.grip.is_some();
         let pieces = hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
-            wrist::arranged(h.patches, &config.hud_places)
+            // A folha pode estar ocupada neste instante: vale a de antes.
+            strip = h.strip.and_then(|s| s.sheet().or(strip.take()));
+            let mut all = wrist::arranged(h.patches, &config.hud_places);
+            all.retain(|p| !wrist::ours(p) || strip.is_some());
+            all
         });
+        painter.strip.clone_from(&strip);
+        let read = |p: &&wrist::Patch| !wrist::ours(p);
         let whole = pieces.first().map(|_| WHOLE);
         painter.news.watch(
             whole
                 .into_iter()
-                .chain(pieces.iter().map(|p| p.from))
+                .chain(pieces.iter().filter(read).map(|p| p.from))
                 .collect(),
         );
         let seen = painter.news.take().and_then(|seen| {
             covered = seen.first().is_some_and(|all| all.covered);
             found = pieces
                 .iter()
+                .filter(read)
                 .map(|p| p.name)
                 .zip(seen.into_iter().skip(1))
                 .collect();
-            let there = pieces.iter().zip(&found);
+            let there = pieces.iter().filter(read).zip(&found);
             let there = there.filter(|(p, (_, f))| !p.over.is_empty() && f.notice);
             (!covered).then(|| there.map(|(p, _)| p.name).collect::<Vec<_>>())
         });
         if notices.step(Instant::now(), seen.as_deref()) {
-            let hand = match wrist_side {
-                Eye::Left => Hand::Left,
-                Eye::Right => Hand::Right,
-            };
-            RUMBLE.pulse(hand, 0.8, Duration::from_millis(90));
+            RUMBLE.pulse(wrist_owner, 0.8, Duration::from_millis(90));
         }
         let patches = match covered && on_wrist {
             true => Vec::new(),
@@ -1070,6 +1131,12 @@ fn show(
                             let look = Look {
                                 wrist: hud.map_or(Vec::new(), |_| patches.clone()),
                                 used: wrist::used(&patches, &found),
+                                dim: if full { wrist::buttons(&patches) } else { 0 },
+                                // Uma tela cheia do jogo aparece inteira.
+                                hidden: hud
+                                    .filter(|_| !covered)
+                                    .and_then(|h| (h.hidden)())
+                                    .map_or(0, wrist::pack),
                                 dial,
                                 color,
                                 white_nits: config.image.white_nits,
@@ -1078,6 +1145,9 @@ fn show(
                                 marks: shared.marks(|p| head.in_session(p)),
                                 scope: (shared.scope)(picture.left.at)
                                     .map(|s| s.moved(|p| head.in_session(p))),
+                                spot: (shared.spot)(picture.left.at).map(|p| {
+                                    head.in_session(Pose::new(p, Default::default())).position
+                                }),
                                 overlay: overlay.map(|o| {
                                     (o.texture.clone(), Panel::new(o, picture, eyes.seen))
                                 }),
@@ -1160,9 +1230,10 @@ fn show(
         } else if !frame.should_render {
             shared.set_status(Status::Asleep);
         }
-        if let Some(mut line) = report.tick(shared.capture.counters(), *shown) {
+        let mode = config.frames;
+        if let Some((mut line, seconds)) = report.tick(shared.capture.counters(), *shown, mode) {
             if let Some(ms) = between.spent() {
-                let rate = between.distinct as f64 / REPORT.as_secs_f64();
+                let rate = between.distinct as f64 / seconds;
                 line += &format!(
                     ", {rate:.0} imagens diferentes por segundo, quadros intermediários em {ms:.2} ms de GPU"
                 );
@@ -1279,11 +1350,23 @@ fn pace_line() -> String {
     )
 }
 
+/// Quantas imagens novas do jogo cada olho recebe por segundo: a média, e o ritmo no 1% de esperas mais longas.
+fn per_eye(waits: &mut [f32]) -> Option<(f32, f32)> {
+    waits.sort_by(|a, b| b.total_cmp(a));
+    let rate = |all: &[f32]| all.len() as f32 / all.iter().sum::<f32>().max(1e-6);
+    let worst = waits.len().div_ceil(100);
+    (!waits.is_empty()).then(|| (rate(waits), rate(&waits[..worst])))
+}
+
 /// Uma linha por minuto no log, para medir sem ferramenta nenhuma.
 struct Report {
     since: Instant,
     counters: Counters,
     shown: u64,
+    mode: Choice,
+    /// A última imagem nova nos dois olhos, e a espera por cada uma, em segundos.
+    last: Option<(u64, Instant)>,
+    waits: Vec<f32>,
 }
 
 impl Report {
@@ -1292,17 +1375,39 @@ impl Report {
             since: Instant::now(),
             counters,
             shown: 0,
+            mode: Choice::Off,
+            last: None,
+            waits: Vec::new(),
         }
     }
 
-    fn tick(&mut self, now: Counters, shown: u64) -> Option<String> {
+    /// A linha, e quantos segundos ela cobre.
+    fn tick(&mut self, now: Counters, shown: u64, mode: Choice) -> Option<(String, f64)> {
         let elapsed = self.since.elapsed();
-        if elapsed < REPORT {
+        if self.last.is_none_or(|(pairs, _)| pairs != now.pairs) {
+            let wait = self.last.map(|(_, at)| at.elapsed());
+            let wait = wait.filter(|w| *w < LOADING);
+            self.waits.extend(wait.map(|w| w.as_secs_f32()));
+            self.last = Some((now.pairs, Instant::now()));
+        }
+        let changed = mode != self.mode;
+        if elapsed < if changed { WORTH } else { REPORT } {
+            if changed {
+                *self = Self {
+                    shown,
+                    mode,
+                    ..Self::new(now)
+                };
+            }
             return None;
         }
         let rate = |a: u64, b: u64| (a - b) as f64 / elapsed.as_secs_f64();
         let mut line = format!(
-            "último minuto: jogo {:.0} fps, headset {:.0} fps, {} quadros do jogo pulados",
+            "{}: jogo {:.0} fps, headset {:.0} fps, {} quadros do jogo pulados",
+            match elapsed < REPORT {
+                true => format!("últimos {} s", elapsed.as_secs()),
+                false => "último minuto".into(),
+            },
             rate(now.presents, self.counters.presents),
             rate(shown, self.shown),
             now.skipped - self.counters.skipped,
@@ -1312,16 +1417,22 @@ impl Report {
         if pairs + broken > 0 {
             line += &format!(", {pairs} pares de olhos, {broken} incompletos");
         }
+        if let Some((mean, worst)) = per_eye(&mut self.waits).filter(|_| pairs > 0) {
+            line += &format!(
+                ", {mean:.1} imagens novas por olho por segundo ({worst:.1} no pior 1%), quadros gerados: {}",
+                self.mode.name()
+            );
+        }
         let refused = now.refused - self.counters.refused;
         if refused > 0 {
             line += &format!(", {refused} recusados com partes de outro quadro");
         }
         *self = Self {
-            since: Instant::now(),
-            counters: now,
             shown,
+            mode,
+            ..Self::new(now)
         };
-        Some(line)
+        Some((line, elapsed.as_secs_f64()))
     }
 }
 
@@ -1329,6 +1440,16 @@ impl Report {
 mod tests {
     use super::*;
     use mb_vr::math::{Quat, Vec3};
+
+    #[test]
+    fn o_pior_um_por_cento_e_o_das_esperas_mais_longas() {
+        assert!(per_eye(&mut []).is_none());
+        let mut waits = vec![0.02; 198];
+        waits.extend([0.05, 0.05]);
+        let (mean, worst) = per_eye(&mut waits).unwrap();
+        assert!((mean - 200.0 / 4.06).abs() < 0.01, "{mean}");
+        assert!((worst - 20.0).abs() < 0.01, "{worst}");
+    }
 
     #[test]
     fn escolhe_a_pose_de_quando_a_imagem_foi_feita() {

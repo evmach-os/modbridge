@@ -133,14 +133,14 @@ internal sealed class DiagnosticsStudioService
             yield return ("cyberpunk.log", cyberpunk.GameLogFile);
         }
 
-        if (GameInstallers.Find(DarkSouls3Installer.Id) is DarkSouls3Installer souls)
+        foreach (var game in GameInstallers.All.OfType<DllGameInstaller>())
         {
-            if (souls.LastProxyLog() is { } proxy)
+            if (game.LastProxyLog() is { } proxy)
             {
-                yield return ("darksouls3-proxy.log", proxy);
+                yield return ($"{game.GameId}-proxy.log", proxy);
             }
 
-            yield return ("darksouls3.log", souls.GameLogFile);
+            yield return ($"{game.GameId}.log", game.GameLogFile);
         }
     }
 }

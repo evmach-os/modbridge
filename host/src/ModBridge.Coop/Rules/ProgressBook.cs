@@ -52,12 +52,15 @@ public sealed class ProgressBook
         /// <summary>O que houve aqui.</summary>
         public ProgressResult Result { get; internal set; }
 
+        /// <summary>Já era assim no mundo do host quando se entrou na sala.</summary>
+        public bool Old { get; internal set; }
+
         internal long Order { get; set; }
     }
 
     private const int MaxKey = 128;
     private const int MaxName = 80;
-    private const int MaxLearned = 1024;
+    private const int MaxLearned = 4096;
 
     private readonly Dictionary<string, CoopProgressInfo> _known = new(StringComparer.Ordinal);
     private readonly Dictionary<string, uint> _here = new(StringComparer.Ordinal);
@@ -97,15 +100,17 @@ public sealed class ProgressBook
 
     /// <summary>Uma marca que o jogo ainda não listou. Só vale com <see cref="Open"/>, só "feita" e com tipo e nome; quem confere o resto é
     /// o jogo, ao gravar.</summary>
-    public void Meet(string? key, string? kind, string? name)
+    public void Meet(string? key, string? kind, string? name, string? act = null, string? detail = null)
     {
-        if (Open && key is { Length: > 0 and <= MaxKey } && kind is CoopProgressKinds.World or CoopProgressKinds.Milestone
+        if (Open && key is { Length: > 0 and <= MaxKey } && kind is CoopProgressKinds.World or CoopProgressKinds.Milestone or CoopProgressKinds.Loot
             && !_known.ContainsKey(key) && _known.Count < MaxLearned)
         {
-            var shown = new string([.. (name ?? "").Where(c => !char.IsControl(c)).Take(MaxName)]).Trim();
-            _known[key] = new CoopProgressInfo(key, kind, shown.Length > 0 ? shown : key, 0, 1);
+            var shown = Clean(name);
+            _known[key] = new CoopProgressInfo(key, kind, shown.Length > 0 || name == "" ? shown : key, 0, 1) { Act = Clean(act), Detail = Clean(detail) };
         }
     }
+
+    private static string Clean(string? text) => new string([.. (text ?? "").Where(c => !char.IsControl(c)).Take(MaxName)]).Trim();
 
     /// <summary>O jogo daqui avisou. Devolve o que contar à sala; nulo = nada (a sala já sabia ou a pessoa não divide isto). O estado
     /// lido em <see cref="Learn"/> não conta: a leitura pode chegar antes do aviso, e o jogo só avisa o que mudou jogando.</summary>
@@ -130,7 +135,7 @@ public sealed class ProgressBook
         }
 
         Raise(info, state, self, ProgressResult.Sent, now);
-        return new ProgressMark(key, state, self, info.Kind, info.Name);
+        return new ProgressMark(key, state, self, info.Kind, info.Name, Act: info.Act, Detail: info.Detail);
     }
 
     /// <summary>Alguém da sala fez isto. Verdadeiro = é novidade (o host repassa).</summary>
@@ -143,7 +148,7 @@ public sealed class ProgressBook
             return false;
         }
 
-        Raise(info, mark.State, mark.Who ?? "", Here(mark.Key) >= mark.State ? ProgressResult.Already : wanted ? ProgressResult.Waiting : ProgressResult.Off, now);
+        Raise(info, mark.State, mark.Who ?? "", Here(mark.Key) >= mark.State ? ProgressResult.Already : wanted ? ProgressResult.Waiting : ProgressResult.Off, now, mark.Old);
         return true;
     }
 
@@ -169,6 +174,11 @@ public sealed class ProgressBook
         }
     }
 
+    /// <summary>O mundo daqui inteiro, para quem entra: portas, chefes e lugares de descanso já feitos. Os itens não: foram de quem jogava.</summary>
+    public IReadOnlyList<ProgressMark> World(string self) =>
+        [.. _known.Values.Where(k => k.Kind != CoopProgressKinds.Loot && Here(k.Key) > 0)
+            .Select(k => new ProgressMark(k.Key, Math.Min(Here(k.Key), k.Max), self, k.Kind, k.Name, true, k.Act, k.Detail))];
+
     /// <summary>O que mudou depois deste ponto.</summary>
     public IReadOnlyList<ProgressMark> Since(long order) => Marks(e => e.Order > order);
 
@@ -176,20 +186,20 @@ public sealed class ProgressBook
     public IReadOnlyList<ProgressMark> Mine() => Marks(e => e.Result == ProgressResult.Sent);
 
     private IReadOnlyList<ProgressMark> Marks(Func<Entry, bool> wanted) =>
-        [.. _room.Values.Where(wanted).OrderBy(e => e.Order).Select(e => new ProgressMark(e.Info.Key, e.State, e.Who, e.Info.Kind, e.Info.Name))];
+        [.. _room.Values.Where(wanted).OrderBy(e => e.Order).Select(e => new ProgressMark(e.Info.Key, e.State, e.Who, e.Info.Kind, e.Info.Name, e.Old, e.Info.Act, e.Info.Detail))];
 
     /// <summary>O tipo de uma marca; nulo = este jogo não a divide.</summary>
     public string? KindOf(string? key) => key is not null && _known.TryGetValue(key, out var info) ? info.Kind : null;
 
     private uint Here(string key) => _here.GetValueOrDefault(key);
 
-    private void Raise(CoopProgressInfo info, uint state, string who, ProgressResult result, DateTimeOffset now)
+    private void Raise(CoopProgressInfo info, uint state, string who, ProgressResult result, DateTimeOffset now, bool old = false)
     {
         if (!_room.TryGetValue(info.Key, out var entry))
         {
             _room[info.Key] = entry = new Entry(info);
         }
 
-        (entry.State, entry.Who, entry.Result, entry.At, entry.Order) = (state, who, result, now, ++Order);
+        (entry.State, entry.Who, entry.Result, entry.At, entry.Old, entry.Order) = (state, who, result, now, old, ++Order);
     }
 }

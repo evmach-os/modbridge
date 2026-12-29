@@ -253,9 +253,13 @@ internal sealed partial class StudioRpc
         _rpc.Handle<InstallResultDto>("cyberpunk/enterVr", ct => _runtime.EnterCyberpunkVrAsync(ct));
         _rpc.Handle<VrHeadsetDto>("cyberpunk/headset", ct => _runtime.FindHeadsetAsync(ct));
         _rpc.Handle<CyberpunkDirectoryParams, InstallResultDto>("cyberpunk/setDirectory", (p, ct) => _runtime.SetCyberpunkDirectoryAsync(p.Directory, ct));
-        _rpc.Handle<MonitorPlayParams, InstallResultDto>("darksouls3/setMonitorPlay", (p, ct) => _runtime.SetDarkSouls3MonitorPlayAsync(p, ct));
-        _rpc.Handle<DarkSouls3DirectoryParams, InstallResultDto>("darksouls3/setDirectory", (p, ct) => _runtime.SetDarkSouls3DirectoryAsync(p.Directory, ct));
-        _rpc.Handle<DarkSouls3DirectoryParams, InstallResultDto>("darksouls3/findNvidia", (p, ct) => _runtime.FindDarkSouls3NvidiaAsync(p.Directory, ct));
+        _rpc.Handle<DllGameVrParams, InstallResultDto>("dllGame/setVr", (p, ct) => _runtime.SetDllGameVrAsync(p, ct));
+        _rpc.Handle<DllGameVrPlayParams, InstallResultDto>("dllGame/setVrPlay", (p, ct) => _runtime.SetDllGameVrPlayAsync(p, ct));
+        _rpc.Handle<DllGameParams, InstallResultDto>("dllGame/enterVr", (p, ct) => _runtime.EnterDllGameVrAsync(p, ct));
+        _rpc.Handle<DllGameChoiceParams, InstallResultDto>("dllGame/setChoice", (p, ct) => _runtime.SetDllGameChoiceAsync(p, ct));
+        _rpc.Handle<DllGameMonitorParams, InstallResultDto>("dllGame/setMonitorPlay", (p, ct) => _runtime.SetDllGameMonitorPlayAsync(p, ct));
+        _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/setDirectory", (p, ct) => _runtime.SetDllGameDirectoryAsync(p, ct));
+        _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/findNvidia", (p, ct) => _runtime.FindDllGameNvidiaAsync(p, ct));
         _rpc.Handle<InstallResultDto>("cyberpunk/launch", ct => _runtime.LaunchCyberpunkAsync(ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
         _rpc.Handle<GamepadInstallResultDto>("gamepad/install", ct => _runtime.InstallGamepadDriverAsync(ct));
@@ -313,7 +317,7 @@ internal sealed partial class StudioRpc
     {
         // Página (re)carregada: o que estava aberto no editor volta ao texto do disco.
         _language.RevertAllOpen();
-        var version = typeof(StudioRpc).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
+        var version = ModBridge.Runtime.Updates.ReleaseVersion.Current.ToString();
         return Task.FromResult(new InitResult(
             version,
             _debug,

@@ -34,13 +34,19 @@ pub mod game;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hook;
 pub mod layout;
+pub mod loose;
 pub mod moves;
 pub mod pad;
 pub mod person;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod places;
 #[cfg(all(windows, debug_assertions))]
 pub mod record;
 pub mod rules;
+pub mod stowed;
+pub mod weapons;
 mod wheel;
+pub mod worn;
 
 pub use mb_vr_hands::{arm, body, fingers, hand, holster, torso};
 

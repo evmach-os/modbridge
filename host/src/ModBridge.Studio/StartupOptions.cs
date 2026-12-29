@@ -1,4 +1,5 @@
 using System.IO;
+using ModBridge.Coop.Meeting;
 using ModBridge.Studio.Settings;
 
 namespace ModBridge.Studio;
@@ -6,12 +7,21 @@ namespace ModBridge.Studio;
 /// <summary>
 /// Opções da linha de comando (CONTRACTS §8.4): <c>--tray</c> (inicia só na bandeja, sem abrir a janela) e
 /// <c>--project &lt;pasta&gt;</c> (abre o projeto no Studio), <c>--jogar</c> / <c>--studio</c> (o modo, um por atalho) e
-/// <c>--play &lt;jogo&gt;</c> (abre o jogo, sem janela).
+/// <c>--play &lt;jogo&gt;</c> (abre o jogo, sem janela). Um <c>modbridge://</c> vem de um site: sozinho manda na linha inteira, e só como convite.
 /// </summary>
-internal sealed record StartupOptions(bool Tray, string? ProjectDirectory, string? Mode = null, string? Play = null)
+internal sealed record StartupOptions(bool Tray, string? ProjectDirectory, string? Mode = null, string? Play = null, string? Invite = null)
 {
+    /// <summary>A linha veio de um link: nada mais nela vale.</summary>
+    public static bool IsLink(IReadOnlyList<string> args) =>
+        args.Any(a => (a ?? "").TrimStart().StartsWith(InviteLink.Scheme + ":", StringComparison.OrdinalIgnoreCase));
+
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
+        if (IsLink(args))
+        {
+            return new StartupOptions(false, null, Invite: args is [var link] && InviteLink.FromProtocol(link) is not null ? link : null);
+        }
+
         var tray = false;
         string? project = null, mode = null, play = null;
         for (var i = 0; i < args.Count; i++)
@@ -45,6 +55,11 @@ internal sealed record StartupOptions(bool Tray, string? ProjectDirectory, strin
     /// <summary>Argumentos normalizados (caminho absoluto) para repassar à instância que já está aberta.</summary>
     public string[] ToArgs()
     {
+        if (Invite is not null)
+        {
+            return [Invite];
+        }
+
         var list = new List<string>();
         if (Tray)
         {

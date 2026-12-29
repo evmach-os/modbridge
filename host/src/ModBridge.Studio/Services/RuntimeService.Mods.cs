@@ -56,12 +56,16 @@ internal sealed partial class RuntimeService
     /// <summary>Abre o jogo do jeito que o mod precisa (Skyrim pelo SKSE, os da Steam por ela).</summary>
     public async Task<InstallResultDto> LaunchGameAsync(string gameId, CancellationToken ct)
     {
-        switch (FindInstaller(gameId).GameId)
+        var found = FindInstaller(gameId);
+        if (found is DllGameInstaller dll)
+        {
+            return await LoggedAsync(await Task.Run(dll.Launch, ct));
+        }
+
+        switch (found.GameId)
         {
             case CyberpunkInstaller.Id:
                 return await LaunchCyberpunkAsync(ct);
-            case DarkSouls3Installer.Id:
-                return await LoggedAsync(await Task.Run(DarkSouls3.Launch, ct));
             case SkyrimInstaller.Id:
                 return await LaunchSkyrimAsync(ct);
             case MinecraftInstaller.Id:
@@ -83,10 +87,10 @@ internal sealed partial class RuntimeService
         var status = await Task.Run(() => SafeDetect(installer), ct);
         var card = installer is CyberpunkInstaller cyberpunk ? await Task.Run(() => SafeCyberpunkCard(cyberpunk), ct) : null;
         var stale = card is null ? status.State is InstallState.Outdated or InstallState.GameFound : card.Files != "complete";
-        if (installer is DarkSouls3Installer && status.State == InstallState.GameFound)
+        if (installer is DllGameInstaller { AsksBeforeInstall: true } && status.State == InstallState.GameFound)
         {
-            // Instalar tira o jogo do online: quem decide é a pessoa, na tela Jogar.
-            return new InstallResultDto(false, "O mod não está no Dark Souls III. Instale pela tela Jogar.", null);
+            // Instalar muda algo fora do mod, como perder o online: quem decide é a pessoa, na tela Jogar.
+            return new InstallResultDto(false, $"O mod não está em {installer.DisplayName}. Instale pela tela Jogar.", null);
         }
 
         if (stale && status.Targets.Count == 1 && SafeFindBundledMod(installer.GameId) is not null)

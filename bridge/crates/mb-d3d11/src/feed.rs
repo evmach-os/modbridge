@@ -31,10 +31,11 @@ use crate::notice::Board;
 use crate::targets::{self, Answer, Bound};
 use crate::{present, views};
 
-const SHADERS: [&[u8]; 3] = [
+const SHADERS: [&[u8]; 4] = [
     include_bytes!("../shaders/visto_cs.cso"),
     include_bytes!("../shaders/camada_cs.cso"),
     include_bytes!("../shaders/estica_cs.cso"),
+    include_bytes!("../shaders/sobra_cs.cso"),
 ];
 /// Uma sendo mostrada, uma pronta, uma a caminho e uma para o jogo.
 const SLOTS: usize = 4;
@@ -285,6 +286,8 @@ struct Making {
     grown: bool,
     /// O HUD está indo para a nossa imagem grande.
     redirected: bool,
+    /// Onde o jogo pensa que o desenha.
+    hud: Option<ID3D11Texture2D>,
     jitter: [f32; 2],
 }
 
@@ -295,6 +298,7 @@ struct Copies {
     depth: Option<Copy>,
     marks: Option<Copy>,
     shown: Option<Copy>,
+    hud: Option<Copy>,
 }
 
 struct Shared {
@@ -680,7 +684,14 @@ impl Work {
         about: About,
         back: &ID3D11Texture2D,
     ) -> Result<()> {
-        let ready = making.seen && about.scene.is_some();
+        // Uma saída que não sabe pôr o HUD por cima recebe a imagem inteira, já com ele.
+        let ready =
+            making.seen && about.scene.is_some() && mb_vr_d3d12::flat::paints(self.shown.format);
+        // Uma lista montada antes de o HUD começar ainda desenha na imagem do jogo, que a nossa cobre.
+        let left_over = match making.hud.as_ref().filter(|_| ready && making.redirected) {
+            Some(hud) => Copy::take(&mut copies.hud, &self.context, hud)? && self.fits(&copies.hud),
+            None => false,
+        };
         let slot = &self.slots[i];
         let view = |c: &Option<Copy>| c.as_ref().map(|c| c.view.clone());
         let grow = self.grow.as_ref().filter(|_| making.grown);
@@ -704,7 +715,15 @@ impl Work {
             let inputs = [None, None, with, without];
             let outputs = [None, None, slot.layer.clone()];
             // SAFETY: vistas do device do jogo, com o nosso estado no contexto.
-            self.aside(|_| unsafe { self.run(1, inputs, outputs, self.shown) });
+            self.aside(|_| unsafe {
+                if left_over {
+                    let rest = [None, None, view(&copies.hud), view(&copies.clean)];
+                    self.run(1, rest, outputs.clone(), self.shown);
+                    self.run(3, inputs, outputs, self.shown);
+                } else {
+                    self.run(1, inputs, outputs, self.shown);
+                }
+            });
         }
         let same = self.shown == self.image;
         let source = match (grow, &copies.clean) {
@@ -876,11 +895,13 @@ fn look(bound: &Bound) -> Option<Answer> {
         return None;
     }
     // Só com a nossa saída na tela: na do jogo, o HUD sumiria.
-    if !making.grown || !mb_vr_d3d12::flat::takes_layer() {
+    let covered = mb_vr_d3d12::flat::takes_layer() && !crate::full::is_exclusive();
+    if !making.grown || !covered {
         return None;
     }
     let answer = inner.work.as_ref()?.grow.as_ref()?.instead(bound)?;
     making.redirected = true;
+    making.hud = Some(target);
     Some(answer)
 }
 
@@ -923,9 +944,13 @@ fn on_present(swapchain: &IDXGISwapChain) {
     // SAFETY: idem.
     let back = unsafe { swapchain.GetBuffer::<ID3D11Texture2D>(0) };
     if let Some(device) = &inner.game {
-        let images = [back.as_ref().ok(), grow.map(Grow::canvas)];
+        // Com o HUD na nossa, a do jogo está coberta.
+        let theirs = back.as_ref().ok().filter(|_| !making.redirected);
+        let images = [theirs, grow.map(Grow::canvas)];
         // Um aviso que não sai não pode parar a imagem.
-        let _ = put_notices(&mut inner.boards, device, images);
+        if let Err(e) = put_notices(&mut inner.boards, device, images) {
+            crate::notice::cannot(e.message());
+        }
     }
     if !WANT.load(Relaxed) {
         inner.last = None;
@@ -1381,11 +1406,27 @@ mod tests {
 
                 // O HUD desenhado direto na grande, que o jogo deixa ligada até o fim.
                 if let Some(g) = &work.grow {
+                    let g_times = [
+                        100 * g.size()[0] as usize / size.width as usize,
+                        100 * g.size()[1] as usize / size.height as usize,
+                    ];
                     let target = g.target(size.format).unwrap();
                     let context: ID3D11DeviceContext1 = context.cast().unwrap();
                     context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
                     context.ClearView(target, &[0.0, 1.0, 0.0, 1.0], Some(&[corner]));
                     making.redirected = true;
+                    // E a parte que uma lista já montada pôs na do jogo.
+                    let late = windows::Win32::Foundation::RECT {
+                        left: 64,
+                        top: 32,
+                        right: 80,
+                        bottom: 48,
+                    };
+                    let theirs = texture(size.format, D3D11_BIND_RENDER_TARGET);
+                    paint(&theirs, [0.2, 0.4, 0.6, 1.0], None);
+                    paint(&theirs, [0.0, 0.0, 1.0, 1.0], Some(corner));
+                    paint(&theirs, [0.0, 0.0, 1.0, 1.0], Some(late));
+                    making.hud = Some(theirs);
                     let about = About {
                         at: now,
                         before: None,
@@ -1395,6 +1436,9 @@ mod tests {
                     work.give(2, &mut copies, &making, about, &back).unwrap();
                     assert_eq!(at(&work.slots[2].hud, 4, 4), [0, 255, 0, 255]);
                     assert_eq!(at(&work.slots[2].hud, 40, 20), [0; 4]);
+                    let [x, y] = [0, 1].map(|i| g_times[i]);
+                    let there = at(&work.slots[2].hud, 72 * x / 100, 40 * y / 100);
+                    assert_eq!(there, [0, 0, 255, 255]);
                 }
 
                 // No menu não há cena: a imagem inteira, do tamanho em que é mostrada.

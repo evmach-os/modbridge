@@ -24,16 +24,20 @@ public enum ModFilesState
 /// <param name="payload">DLL do ModBridge.</param>
 /// <param name="folder">Pasta das DLLs, relativa à do jogo e à do pacote.</param>
 /// <param name="move">Põe a cópia temporária no lugar (testes: queda no meio).</param>
-internal sealed class DllPackage(string proxy, string payload, string folder, Action<string, string>? move)
+/// <param name="programs">Outros programas nossos que vão junto. Sem um deles, o pacote não vale.</param>
+internal sealed class DllPackage(string proxy, string payload, string folder, Action<string, string>? move, IReadOnlyList<string>? programs = null)
 {
-    private readonly string[] _required = [payload, proxy];
+    /// <summary>O que a proxy escreve ao lado do executável.</summary>
+    public const string LogName = "modbridge.log";
+
+    private readonly string[] _required = [payload, .. programs ?? [], proxy];
 
     /// <summary>As DLLs não têm versão própria: vale a do ModBridge que as trouxe.</summary>
     public static string OwnVersion => typeof(DllPackage).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     private bool Required(string name) => _required.Contains(name, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>As DLLs do pacote, com a proxy por último. Vazio se faltar uma das duas nossas.</summary>
+    /// <summary>As DLLs do pacote, com a proxy por último. Vazio se faltar um dos nossos.</summary>
     public IReadOnlyList<(string Source, string Name)> Plan(string? package)
     {
         var from = package is null ? null : Path.Combine(package, folder);
@@ -42,7 +46,7 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
             return [];
         }
 
-        return [.. Directory.EnumerateFiles(from, "*.dll").Select(f => (Source: f, Name: Path.GetFileName(f)))
+        return [.. Directory.EnumerateFiles(from, "*.dll").Concat((programs ?? []).Select(p => Path.Combine(from, p))).Select(f => (Source: f, Name: Path.GetFileName(f)))
             .OrderBy(f => string.Equals(f.Name, proxy, StringComparison.OrdinalIgnoreCase)).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)];
     }
 
@@ -98,7 +102,7 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
         var plan = Directory.Exists(package) ? Plan(package) : [];
         if (plan.Count == 0)
         {
-            return $"Faltam {payload} e {proxy} em {package}.";
+            return $"Faltam {string.Join(" e ", _required)} em {package}.";
         }
 
         var before = DllManifest.Load(bin);
@@ -191,6 +195,11 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
         File.Delete(Path.Combine(bin, DllManifest.FileName + DllManifest.TempSuffix));
         File.Delete(Path.Combine(bin, DllManifest.FileName));
         File.Delete(Path.Combine(bin, DllManifest.DevFileName));
+        if (kept.Count == 0)
+        {
+            File.Delete(Path.Combine(bin, LogName));
+        }
+
         return kept;
     }
 

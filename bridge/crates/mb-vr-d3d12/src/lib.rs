@@ -34,12 +34,18 @@ mod aim;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod begin;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod board;
+#[cfg(windows)]
+mod canvas;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod capture;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod color;
 mod comfort;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod control;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod flat;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -59,6 +65,8 @@ pub mod lost;
 mod monitor;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod news;
+#[cfg(windows)]
+pub mod notice;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod one_eye;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -96,7 +104,7 @@ pub use window::Window;
 pub mod wrist;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub use config::Walk;
+pub use config::{HoldWeapon, Reload, Walk};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use control::{Options, Vr, start};
 #[cfg(all(windows, target_arch = "x86_64"))]

@@ -10,6 +10,8 @@
          Cyberpunk: hid.dll (mb_proxy.dll) e modbridge_cyberpunk.dll → mods/cyberpunk/bin/x64/. Vêm de bridge/target/release
          (compiladas na etapa 1) ou, se faltarem lá, de games/cyberpunk/dist. Sem as duas, o pacote sai sem elas, com um aviso.
          Dark Souls III: igual, com dinput8.dll e modbridge_darksouls3.dll → mods/darksouls3/Game/.
+         Resident Evil 4 (remake): dinput8.dll e modbridge_re4.dll → mods/re4/.
+         Resident Evil 4 de 2005: dinput8.dll e modbridge_re4_2005.dll (32 bits) e modbridge-imagem.exe → mods/re4-2005/Bin32/.
          Skyrim: fora por padrão, porque a licença do SKSE não autoriza expressamente redistribuir. Com -ComSkyrim (só
          para uso próprio; nunca falha): games/skyrim/dist/** (DLL, toml, pex, esp, avatares; gerado pelo build do
          plugin) → mods/skyrim/, e o SKSE compilado do código-fonte oficial (games/skyrim/plugin/.deps/skse-dist,
@@ -79,12 +81,18 @@ $CacheDir = Join-Path $PSScriptRoot '.cache'
 $SkyrimDist = Join-Path $RepoRoot 'games\skyrim\dist'
 $CyberpunkDist = Join-Path $RepoRoot 'games\cyberpunk\dist\bin\x64'
 $DarkSouls3Dist = Join-Path $RepoRoot 'games\darksouls3\dist\Game'
+$Re42005Dist = Join-Path $RepoRoot 'games\re4-2005\dist\Bin32'
+$Re4Dist = Join-Path $RepoRoot 'games\re4\dist'
+$Re4Files = 'dinput8.dll', 'modbridge_re4.dll'
+$Re42005Files = 'dinput8.dll', 'modbridge_re4_2005.dll', 'modbridge-imagem.exe'
 $SkyrimSkseDist = Join-Path $RepoRoot 'games\skyrim\plugin\.deps\skse-dist'
 
 $script:Timings = New-Object System.Collections.Generic.List[object]
 $script:ModJar = $null
 $script:CyberpunkFailed = $false
 $script:DarkSouls3Failed = $false
+$script:Re42005Failed = $false
+$script:Re4Failed = $false
 $TotalWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 # ---------------------------------------------------------------------------
@@ -287,6 +295,42 @@ Invoke-Step 'Bridge (cargo build --release)' {
             finally {
                 Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
             }
+            # Resident Evil 4 (remake): a proxy dele também se chama dinput8.dll; vai para games\re4\dist, longe das outras.
+            try {
+                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
+                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_re4.dll'
+                Invoke-Native 'cargo build --release -p mb-proxy -p mb-re4-dll' { & cargo build --release -p mb-proxy -p mb-re4-dll }
+                New-Item -ItemType Directory -Force -Path $Re4Dist | Out-Null
+                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'mb_proxy.dll') -Destination (Join-Path $Re4Dist 'dinput8.dll') -Force
+                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'modbridge_re4.dll') -Destination $Re4Dist -Force
+            }
+            catch {
+                Write-Warning "DLLs do Resident Evil 4 (remake): $_"
+                $script:Re4Failed = $true
+            }
+            finally {
+                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
+            }
+            # Resident Evil 4 de 2005: o jogo é de 32 bits, e o programa da imagem, de 64. Ficam juntos em games\re4-2005\dist.
+            try {
+                $target32 = 'i686-pc-windows-msvc'
+                if (Get-Command rustup -ErrorAction SilentlyContinue) { Invoke-Native "rustup target add $target32" { & rustup target add $target32 } }
+                Invoke-Native 'cargo build --release -p mb-image-host' { & cargo build --release -p mb-image-host }
+                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
+                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_re4_2005.dll'
+                Invoke-Native "cargo build --release --target $target32 -p mb-proxy -p mb-re4-2005-dll" { & cargo build --release --target $target32 -p mb-proxy -p mb-re4-2005-dll }
+                $release32 = Join-Path $BridgeDir "target\$target32\release"
+                New-Item -ItemType Directory -Force -Path $Re42005Dist | Out-Null
+                Copy-Item -LiteralPath (Join-Path $release32 'mb_proxy.dll') -Destination (Join-Path $Re42005Dist 'dinput8.dll') -Force
+                Copy-Item -LiteralPath (Join-Path $release32 'modbridge_re4_2005.dll'), (Join-Path $BridgeRelease 'modbridge-imagem.exe') -Destination $Re42005Dist -Force
+            }
+            catch {
+                Write-Warning "DLLs do Resident Evil 4 de 2005: $_"
+                $script:Re42005Failed = $true
+            }
+            finally {
+                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
+            }
             try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive } }
             catch {
                 Write-Warning "DLLs do Cyberpunk: $_"
@@ -415,6 +459,26 @@ Invoke-Step 'Montagem (bridge + mods)' {
         Write-Warning 'O pacote sai sem as DLLs do Dark Souls III.'
     }
 
+    # Resident Evil 4 (remake): as duas ou nenhuma.
+    if (-not $script:Re4Failed -and -not ($Re4Files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Re4Dist $_)) })) {
+        $bundleRemake = Join-Path $BundleDir 'mods\re4'
+        New-Item -ItemType Directory -Force -Path $bundleRemake | Out-Null
+        foreach ($name in $Re4Files) { Copy-Item -LiteralPath (Join-Path $Re4Dist $name) -Destination $bundleRemake -Force }
+    }
+    else {
+        Write-Warning 'O pacote sai sem as DLLs do Resident Evil 4 (remake).'
+    }
+
+    # Resident Evil 4 de 2005: os três ou nenhum.
+    if (-not $script:Re42005Failed -and -not ($Re42005Files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Re42005Dist $_)) })) {
+        $bundleRe4 = Join-Path $BundleDir 'mods\re4-2005\Bin32'
+        New-Item -ItemType Directory -Force -Path $bundleRe4 | Out-Null
+        foreach ($name in $Re42005Files) { Copy-Item -LiteralPath (Join-Path $Re42005Dist $name) -Destination $bundleRe4 -Force }
+    }
+    else {
+        Write-Warning 'O pacote sai sem as DLLs do Resident Evil 4 de 2005.'
+    }
+
     # Skyrim: só com -ComSkyrim. Entra o que já existir; nada aqui faz a publicação falhar.
     if (-not $ComSkyrim) {
         Write-Host '    Skyrim: fora do pacote (-ComSkyrim inclui, só para uso próprio)'
@@ -540,6 +604,8 @@ Invoke-Step 'Saída (ModBridge.exe + .sha256 + lançador portátil)' {
 
     # Lançador do modo portátil: dados e extração do pacote ao lado do .exe (pen drive, outra máquina).
     Copy-Item -LiteralPath $PortableCmd -Destination (Join-Path $Output 'ModBridge-portatil.cmd') -Force
+    # A lista do que é do pacote: é por ela que o ModBridge se atualiza sem mexer no que é da pessoa.
+    & (Join-Path $PSScriptRoot 'pacote.ps1') $Output $Version -Arquivos 'ModBridge.exe', 'ModBridge-portatil.cmd'
 }
 
 # ---------------------------------------------------------------------------
@@ -573,6 +639,13 @@ else {
         # O GEM-X, opcional: outro programa, com as licenças dele dentro do próprio .zip. O motor só o instala depois do aceite.
         $gemx = Join-Path $MotorDir 'movimento.zip'
         if (Test-Path -LiteralPath $gemx) { $files['movimento.zip'] = $gemx } else { Write-Warning "Sem o GEM-X no pacote: não achei $gemx." }
+        # Na lista vai só o que também existe no pacote comum: o motor-llm tem as próprias versões, e a atualização do ModBridge não o toca.
+        $listDir = Join-Path $WorkDir 'lista'
+        if (Test-Path -LiteralPath $listDir) { Remove-Item -LiteralPath $listDir -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $listDir | Out-Null
+        foreach ($name in 'ModBridge.exe', 'LICENSE', 'LICENCA.md', 'AVISOS-DE-TERCEIROS.md', 'LICENCAS-DEPENDENCIAS.txt') { Copy-Item -LiteralPath $files[$name] -Destination (Join-Path $listDir $name) }
+        & (Join-Path $PSScriptRoot 'pacote.ps1') $listDir $Version
+        $files['PACOTE.txt'] = Join-Path $listDir 'PACOTE.txt'
         if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
         $archive = [System.IO.Compression.ZipFile]::Open($zip, 'Create')
         try {

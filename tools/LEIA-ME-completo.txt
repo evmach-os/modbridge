@@ -14,7 +14,7 @@ ModBridge + motor-llm
     C:\ProgramData\Evmach (recomendado) ou a pasta "dados", junto com o programa.
   Com a pasta "dados", para mudar de computador basta levar a pasta inteira.
   As chaves de provedores online precisam ser digitadas de novo no outro computador.
-- Para atualizar, feche os dois programas e troque só os .exe. Não apague a pasta dos dados.
+- O ModBridge avisa quando há versão nova e se atualiza. O motor-llm, não: feche e troque o .exe dele. Não apague a pasta dos dados.
 - Se você já usava o ModBridge, ele oferece trazer as configurações na primeira vez.
 
 Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da Evmach Tecnologia Ltda). O que é de outros autores está em

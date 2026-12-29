@@ -22,6 +22,7 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 .small { font-size: 12px; }
 .ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .error-text { color: var(--error); white-space: pre-wrap; }
+.warning-text { color: var(--warning); }
 .empty { padding: 16px; color: var(--fg-muted); }
 
 ::-webkit-scrollbar { width: 12px; height: 12px; }

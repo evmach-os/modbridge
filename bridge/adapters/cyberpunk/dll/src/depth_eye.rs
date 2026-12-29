@@ -4,8 +4,10 @@
 //! A câmera de cada imagem vem do que o jogo contou ao Streamline sobre aquele quadro.
 
 use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::{Mutex, PoisonError};
 
 use mb_cyberpunk_camera as head_camera;
+use mb_cyberpunk_hands::places;
 use mb_cyberpunk_hud as hud;
 use mb_cyberpunk_stereo::{depth, wide};
 use mb_vr::head::FOLLOWING;
@@ -15,7 +17,7 @@ use mb_vr::math::Fov;
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::one_eye::{self, Made, OneEye};
 use mb_vr_d3d12::stereo::{Depth, Overlay, Place, Shot};
-use mb_vr_d3d12::wrist::{Layout, Look, Patch, Tap};
+use mb_vr_d3d12::wrist::{Layout, Look, Patch, Slate, Slot, Tap};
 
 use crate::{buffers, hud_layer, menu, scope};
 
@@ -202,6 +204,14 @@ const fn all(does: &'static str) -> Tap {
     }
 }
 
+/// O lugar de uma das três armas equipadas.
+const fn third(i: usize) -> Tap {
+    Tap {
+        area: [i as f32 / 3.0, 0.0, 1.0 / 3.0, 1.0],
+        does: places::TAPS[i],
+    }
+}
+
 /// O que vai para o pulso. O resto (mira, marcadores, legendas, avisos e dicas de botões) continua na tela.
 /// Medido em 2560 x 1440 e em 4128 x 2208, onde o jogo o põe quase nos mesmos lugares.
 /// "Atender" fica à esquerda, e "recusar", à direita.
@@ -216,7 +226,7 @@ const CALL: &[Tap] = &[
     },
 ];
 
-static WRIST: [Patch; 7] = [
+static WRIST: [Patch; 8] = [
     // Vida e reflexos.
     Patch {
         name: "life",
@@ -242,7 +252,8 @@ static WRIST: [Patch; 7] = [
         to: [0.555, 0.165, 0.407, 0.121],
         flush: false,
         over: &[],
-        taps: &[all("weapon.next")],
+        // Tocar numa arma nunca muda o que está na mão.
+        taps: &[],
     },
     // Telefone, veículo, itens rápidos.
     Patch {
@@ -275,10 +286,19 @@ static WRIST: [Patch; 7] = [
     Patch {
         name: "mission",
         from: [0.720, 0.319, 0.250, 0.130],
-        to: [0.037, 0.685, 0.925, 0.257],
+        to: [0.037, 0.68, 0.72, 0.2],
         flush: true,
         over: &[],
         taps: &[],
+    },
+    // As três armas equipadas e onde cada uma está no corpo. O jogo não as mostra juntas: a folha é nossa.
+    Patch {
+        name: "body",
+        from: [0.0; 4],
+        to: [0.037, 0.89, 0.925, 0.1],
+        flush: false,
+        over: &[],
+        taps: &[third(0), third(1), third(2)],
     },
     // Chamada.
     Patch {
@@ -295,7 +315,7 @@ static WRIST: [Patch; 7] = [
         from: [0.02, 0.435, 0.25, 0.25],
         to: [0.037, 0.675, 0.58, 0.31],
         flush: false,
-        over: &["mission"],
+        over: &["mission", "body"],
         taps: &[all("notice.open")],
     },
 ];
@@ -304,7 +324,46 @@ static ON_HAND: Layout = Layout {
     patches: &WRIST,
     look: Look::Hologram,
     tapped,
+    strip: Some(&BODY),
+    hidden: hints,
 };
+
+/// A pé, as dicas do canto ("Sacar arma", "Agachar") falam de botões que no VR são gestos, e ficam no meio da vista. Ao volante e nos
+/// outros lugares elas continuam.
+fn hints() -> Option<[f32; 4]> {
+    mb_cyberpunk_hands::act::on_foot().then_some([0.80, 0.66, 0.20, 0.18])
+}
+
+static BODY: Slate = Slate::new();
+
+/// Uma vez. Desenha as armas do corpo no painel da palma.
+pub fn start_body(log: Log) -> std::io::Result<()> {
+    BODY.start(log)
+}
+
+/// A cada quadro: só faz algo quando uma arma, a mão ou um lugar muda.
+fn show_body() {
+    static LAST: Mutex<Option<[Option<places::Label>; 3]>> = Mutex::new(None);
+    let now = places::panel();
+    if LAST
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .replace(now)
+        == Some(now)
+    {
+        return;
+    }
+    let slot = |l: places::Label| Slot {
+        name: l.name.into(),
+        count: None,
+        on: l.in_hand,
+        mark: match l.place {
+            "" => "fora do corpo",
+            place => place,
+        },
+    };
+    BODY.write_cells(now.map(|l| l.map(slot)).into());
+}
 
 /// Na thread de VR: só anota.
 fn tapped(does: &'static str) {
@@ -314,6 +373,7 @@ fn tapped(does: &'static str) {
         "call.refuse" => answer(true),
         // Segurar o botão do telefone recusaria a chamada.
         "phone.open" if ringing() => answer(false),
+        _ if places::tapped(does) => {}
         _ => mb_cyberpunk_hands::hook::perform(does),
     }
 }
@@ -323,6 +383,7 @@ pub fn image_overlay() -> Option<Overlay> {
     if !LAYER.load(Acquire) {
         return None;
     }
+    show_body();
     if !showing() {
         if !mb_cyberpunk_stereo::drawing_both() {
             return None;
@@ -356,7 +417,8 @@ mod tests {
     #[test]
     fn every_tap_is_something_the_game_does() {
         for tap in WRIST.iter().flat_map(|p| p.taps) {
-            let ours = ["call.answer", "call.refuse"].contains(&tap.does);
+            let ours = ["call.answer", "call.refuse"].contains(&tap.does)
+                || places::TAPS.contains(&tap.does);
             assert!(ours || mb_cyberpunk_hands::rules::ACTIONS.contains(&tap.does));
         }
     }
@@ -366,6 +428,10 @@ mod tests {
         for (i, p) in WRIST.iter().enumerate() {
             for [x, y, w, h] in [p.from, p.to] {
                 assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.0 && y + h <= 1.0, "{i}");
+            }
+            // O que é nosso é desenhado na forma do lugar.
+            if p.from[2] == 0.0 {
+                continue;
             }
             let shape =
                 |[_, _, w, h]: [f32; 4], [width, height]: [f32; 2]| w * width / (h * height);

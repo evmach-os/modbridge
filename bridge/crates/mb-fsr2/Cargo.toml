@@ -1,0 +1,21 @@
+[package]
+name = "mb-fsr2"
+description = "ModBridge: lê, em Direct3D 12, o que um jogo entrega ao FSR 2 dele, sem conhecer nenhum jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+mb-dlss = { workspace = true }
+mb-loader = { workspace = true }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }

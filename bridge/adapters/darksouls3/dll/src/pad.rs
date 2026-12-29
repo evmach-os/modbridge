@@ -72,6 +72,15 @@ fn over(mut pad: Pad, all: &[Press], look: Option<[f32; 2]>) -> Pad {
     let to_stick = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0) as i16;
     for p in all {
         pad.buttons |= p.buttons;
+        // Nos testes, dois botões que o controle não tem valem os gatilhos.
+        if cfg!(debug_assertions) {
+            for (i, bit) in [0x0400, 0x0800].into_iter().enumerate() {
+                if p.buttons & bit != 0 {
+                    pad.triggers[i] = 255;
+                }
+            }
+            pad.buttons &= !0x0C00;
+        }
         if let Some(s) = p.sticks {
             pad.sticks = s.map(to_stick);
         }
@@ -88,6 +97,9 @@ unsafe extern "system" fn get_state(index: u32, out: *mut Pad) -> u32 {
     // SAFETY: gravado antes de o gancho existir; a estrutura é nossa.
     let result =
         unsafe { std::mem::transmute::<usize, GetState>(ORIGINAL.load(Acquire))(index, &mut pad) };
+    if index == 0 {
+        crate::fallen::pad(pad.buttons, [pad.sticks[2], pad.sticks[3]]);
+    }
     let mut all = presses();
     all.retain(|p| Instant::now() < p.until);
     let look = if index == 0 { camera::stick() } else { None };

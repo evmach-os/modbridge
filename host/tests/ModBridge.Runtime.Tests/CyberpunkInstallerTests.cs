@@ -684,6 +684,16 @@ public sealed class CyberpunkInstallerTests : IDisposable
         CyberpunkVrConfig.SetPlay(VrToml, null, null, null, followBody: false);
         Assert.False(New().VrPlay.FollowBody);
         Assert.Contains("[comfort]\nbody_tracking = false", File.ReadAllText(VrToml), StringComparison.Ordinal);
+        Assert.True(New().VrPlay.ManualReload);
+        await New().SetVrPlayAsync(null, null, null, manualReload: false, ct: TestUtil.Ct);
+        Assert.False(New().VrPlay.ManualReload);
+        Assert.Contains("reload = \"simple\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
+        await New().SetVrPlayAsync(null, null, null, manualReload: true, ct: TestUtil.Ct);
+        Assert.True(New().VrPlay.ManualReload);
+        var shown = New().VrPlay.BodyItems;
+        await New().SetVrPlayAsync(null, null, null, bodyItems: !shown, ct: TestUtil.Ct);
+        Assert.Equal(!shown, New().VrPlay.BodyItems);
+        Assert.Contains($"body_items = {(shown ? "false" : "true")}", File.ReadAllText(VrToml), StringComparison.Ordinal);
         CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "game");
         Assert.Equal("game", New().VrPlay.Latency);
         Assert.Contains("[latency]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);

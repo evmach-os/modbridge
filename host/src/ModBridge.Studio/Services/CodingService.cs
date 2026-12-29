@@ -52,6 +52,9 @@ internal sealed class CodingService : IAsyncDisposable
     /// <summary>Recusa (com exceção) uma aplicação pedida no painel; recebe a pasta do projeto.</summary>
     internal Action<string>? BeforeApply { get; set; }
 
+    /// <summary>A IA está escrevendo agora?</summary>
+    internal bool IsRunning => _running is not null;
+
     /// <summary>Para o pedido em andamento.</summary>
     internal void Stop() => _running?.Cancel();
 

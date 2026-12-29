@@ -18,6 +18,7 @@ modbridge/
 │   │   ├── mb-gamelink/       servidor TCP do Game Link (protobuf delimitado por varint)
 │   │   ├── mb-server/         servidor gRPC do Control API (named pipe + TCP)
 │   │   ├── mb-media/          input virtual (SendInput, ViGEmBus), captura de tela (WGC) e áudio (WASAPI)
+│   │   ├── mb-steam/          convite da sala pela Steam que o jogo já usa (§26.10)
 │   │   ├── mb-coop-pose/      cabeça e mãos do co-op: compactar, conferir e deslizar entre poses (1.13, §26.7); sem dependências
 │   │   ├── mb-gesture/        poses do VR no tempo → gestos (1.13, §27); sem dependências
 │   │   ├── mb-vr-rules/       regras de gestos por projeto: lugares do corpo, gatilhos, conflitos (1.14, §27.6)
@@ -192,6 +193,7 @@ O core rejeita com `UNIMPLEMENTED` um comando cuja capacidade a sessão não dec
 | `companion.voice` | A ação `voice` do ControlCompanion (1.10, §25) |
 | `coop.pose` · `coop.puppet` · `coop.combat` | Coop.Control: poses, bonecos e portas, vida e loot (1.11, §26) |
 | `coop.progress` | Coop.Control: `progress_watch` e `progress_apply`; evento coop.progress (1.15, §26.8) |
+| `coop.invite` | Coop.Control: `invite` (§26.10) |
 | `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | Vr.*: estado, cabeça e mãos, botões, vibração (1.13, §27) |
 | `vr.gesture` | evento vr.gesture (1.13, §27) |
 | `vr.rules` | Vr.SetRules, ClearRules e GetRules; evento vr.rule (1.14, §27.6). `params`: `actions` (lista) e `gestures` (mapa do gesto padrão para a ação dele) |
@@ -2154,7 +2156,7 @@ modo autônomo só abre um baú com `owned = false`.
 
 ## 26. Co-op entre computadores (protocolo 1.11)
 
-De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede ou por VPN. Só para jogo que
+De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede, por VPN ou por link (§26.12). Só para jogo que
 declare as três capacidades (hoje, o Skyrim, o Dark Souls III e, se o jogador ligar, o Cyberpunk) ou a do progresso (`coop.progress`, §26.8). Quem só
 tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
 
@@ -2162,12 +2164,12 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 
 | Caminho | Garantia | Passa por |
 | --- | --- | --- |
-| Poses, a cada 30 ms | nenhuma: perdeu, vale a próxima | jogo → bridge → bridge → jogo (`coop_poses`); o C# não as vê |
+| Poses, a cada 20 ms | nenhuma: perdeu, vale a próxima | jogo → bridge → bridge → jogo (`coop_poses`); o C# não as vê |
 | Mensagens da sala | chegam, em ordem | `Coop.Send`/`Coop.Watch`: JSON do `ModBridge.Coop` (`CoopMessages.cs`) e a voz |
 | Primitivas | resposta do jogo | `Coop.Control` → `Command.coop` |
 
 - **Porta** UDP 47810 (QUIC, criptografado), aberta só enquanto existir sala. Control API e Game Link seguem só em `127.0.0.1`.
-- **Tamanho**: o host escolhe 2, 4 (padrão) ou 8 ao abrir (`CoopRoomSizes`). Oito pedem uns 6 Mbit/s de envio do host
+- **Tamanho**: o host escolhe 2, 4 (padrão) ou 8 ao abrir (`CoopRoomSizes`). Oito pedem uns 8 Mbit/s de envio do host
   ([medição](benchmarks/2026-12-26-coop-8-pessoas.md)).
 - **Convite**: endereço, porta, segredo e identidade do host; vale para uma sala. O host ainda aprova cada entrada (60 s).
 - **Antes de entrar**: `Coop.Peek` mostra, só a quem tem o convite, quem abriu, quantos estão, quantos cabem, o jogo, as versões e as
@@ -2176,7 +2178,7 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 - **Convite para `127.0.0.1`** (testes): os dois lados abrem a porta só neste computador.
 - **Entrada**: jogo, versões do jogo, do ModBridge e do protocolo, e a lista de plugins na ordem (`Hello.extra["plugins"]`)
   precisam ser iguais; a recusa diz o que difere.
-- **Queda**: a vaga espera 10 s. O host saiu ou o jogo fechou (`session.closed`): a sala acaba.
+- **Queda**: a vaga espera 10 s. O host saiu da sala: ela acaba. O jogo fechar não acaba com ela (§26.11).
 - O bridge do host só aceita de um convidado poses das chaves dele e descarta salto impossível, salvo
   outro mundo ou `TELEPORTED`, no máximo a cada 2 s. Insistindo 1 s no lugar novo, vale: o aviso pode ter se perdido.
 - **Salto impossível**: mais de 60 m/s, mais 8 m de folga. O jogo do host troca os 60 pelo parâmetro `max_speed_mps` da capacidade
@@ -2197,17 +2199,23 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 | `puppet_spawn` | Cria um boneco sem IA, fora do save, que não causa dano. Base de item = objeto parado no chão. Responde `data.entity_id`, em até 8 s |
 | `puppet_bind` | Uma entidade daqui passa a seguir as poses da chave, sem IA e sem causar dano |
 | `puppet_remove` | O criado some; o ligado volta a ser do jogo |
-| `puppet_equip` · `puppet_action` | Equipamento visível inteiro; um gesto |
+| `puppet_equip` · `puppet_action` | Equipamento visível inteiro, ou só `body` (corpo e roupa do amigo mudaram); um gesto. `hand` pode trazer o golpe, como o jogo o conhece |
 | `door` | Abre ou fecha, sem atravessar nem destrancar, sem gerar `coop.door` |
 | `life` | Impõe vida e morte (`max_health` 0 = mantém), ou tira `damage`. Vida em entidade caída = ela se levanta; `dead` no jogador caído = ele morre pelo caminho normal do jogo |
-| `guard` | Golpe local nesta entidade não tira vida: vira `coop.hit` |
+| `guard` | Golpe local nesta entidade vira `coop.hit`, e quem hospeda decide a vida. O jogo pode mostrar a perda na hora, e devolvê-la se não for confirmada |
 | `loot_read` | Responde `data.items`: lista de mapas `id`, `name`, `count`, `quest`, `money`. Não muda nada |
 | `loot_take` | Dá os itens ao jogador. `quest` = move o item verdadeiro do corpo, não cria outro. `effect` diz o que sai do corpo ou baú |
 | `loot_lock` | Ativar vira `coop.loot_requested`, sem menu; a companheira também não mexe nele |
 | `loot_remove` | Tira estes itens do corpo ou baú deste jogo, sem dar a ninguém: outro jogador ficou com eles |
 | `experience` | Dá ao jogador `amount` de experiência por um inimigo derrotado (`entity_id`; vazio = ele não está neste jogo). Ver §26.5 |
 | `progress_watch` · `progress_apply` | O progresso no save de cada um (1.15): §26.8 |
+| `respawn` | Quem morre espera a sala: §26.9 |
 | `reset` | Fim da sala: para o `progress_watch`; poses, bonecos, `guard`, travas e jogador caído voltam ao normal. Sempre seguro repetir |
+
+**Inimigos**: valem como estão no mundo de quem hospeda. `COOP_POSE_FLAG_CALM` = ele ainda não viu ninguém lá, e no dos outros segue o de lá em
+vez de atacar. Se viu alguém no jogo dessa pessoa, a pose dela diz qual em `CoopPose.seen_by`, e o de lá passa a vê-la também. No jogo que os espelha (`Rules::mirrored`, no `mb-coop`), a cópia
+também anda por onde o de lá anda e repete cada golpe dele (`CoopPose.blow` e `blows`), até 60 m de quem hospeda; além disso, decide o
+jogo de quem está perto.
 
 Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro mundo ficam escondidos. Sem pose nova por 1 s, param.
 
@@ -2216,15 +2224,18 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 | Evento | source | target | data |
 | --- | --- | --- | --- |
 | `coop.message` | — | — | só dentro de projetos, criado pelo host: `name`, `value`, `peer`, `player`. Mensagem de `ctx.Coop.SendAsync` do mesmo projeto no computador de um amigo (tópico `mod:<projeto>`, até 16 KiB e 20 por segundo) |
-| `coop.hit` | quem levou (com `guard`) | quem bateu | `amount` (antes da armadura de quem levou, se for boneco de jogador), `cause` (`attack`, `bash`, `projectile`, `magic`), `power_attack`, `sneak_attack`, `blocked` |
+| `coop.hit` | quem levou (com `guard`) | quem bateu | `amount` (antes da armadura de quem levou, se for boneco de jogador), `cause` (`attack`, `bash`, `projectile`, `magic`; `hit` = o jogo já tirou a vida, e quem hospeda não confere o alcance), `power_attack`, `sneak_attack`, `blocked` |
 | `coop.loot_requested` | quem ativou | o objeto travado | – (só se ele abriria: destrancado) |
 | `coop.item_dropped` | o jogador | o item no chão, que já nasce travado | `id`, `name`, `count`, `money`, `position` (Vec3) |
 | `coop.equipment` | entidade compartilhada (jogador ou companheira) | – | `worn` (lista de formas), `main_hand`, `off_hand`; no `share` e a cada troca |
+| `coop.body` | o jogador | – | `body`: o corpo criado pela pessoa e a roupa dele, num texto que só o mesmo jogo entende (até 4096 letras, algarismos e `+/=-_.:,`); no `share` e a cada troca. Volta em `CoopPuppetSpawn.body` e `CoopPuppetEquip.body` no jogo dos amigos |
 | `coop.action` | entidade compartilhada | – | `action`, `hand` (os nomes de `CoopPuppetAction`) |
+| `coop.quality` | – | – | a cada 30 s, por amigo que anda pelo jogo: `key`, `apart_p95` (m), `jitter_ms`, `jumps`, `why`. O bridge junta ping e perda e escreve uma linha no log, só se algo mudou |
 | `coop.door` | a porta | quem usou | `open`; só porta que não carrega outra área |
 | `coop.downed` | o jogador | – | – (a vida chegaria a 0: fica caído, com `DOWNED` na pose) |
 | `coop.goto_requested` | o jogador | – | – (atalho no jogo) |
-| `coop.progress` | o jogador | – | `key`, `kind` (`world` ou `milestone`), `name`, `state` (§26.8) |
+| `coop.fell` · `coop.rested` · `coop.returned` | o jogador | – | `place` nos dois primeiros (§26.9) |
+| `coop.progress` | o jogador | – | `key`, `kind` (`world` ou `milestone`), `name`, `state` e, se o jogo disser, `act` e `detail` (§26.8) |
 
 ### 26.5 O que o jogo informa
 
@@ -2247,14 +2258,21 @@ não vale volta ao padrão. Todos são booleanos.
 | Parâmetro | Sem ele | Quer dizer |
 | --- | --- | --- |
 | `loot_remove` | falso | Sabe fazer `loot_remove`: libera `First` e `Raffle` |
-| `experience` | falso | Informa `extra["experience"]` e sabe fazer `experience`: libera `xp` |
+| `experience` | falso | Informa `extra["experience"]` e sabe fazer `experience`: libera `xp`. Quem faz os dois sem declarar divide sempre com todos que lutaram |
 | `guest_quest_items` | verdadeiro | O convidado recebe da sala os itens de missão do próprio save. Falso: a história é só a do host, e o item de missão do convidado fica no corpo ou baú dele |
+| `whole_map` | falso | A região do host é o mapa inteiro em que ele está. Falso: só até 60 m dele |
+
+**Parâmetro `looks` da capacidade `coop.puppet`**: as aparências que o jogo oferece, uma lista de mapas `id` e `name` (até 64 letras cada,
+até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`. Sem ele, ninguém troca de aparência.
 
 ### 26.6 As regras (`ModBridge.Coop`)
 
 - **Golpe**: o convidado calcula; o host confere quem bateu, o alcance (7 m corpo a corpo, 90 m à distância), até 20 golpes por
-  segundo e 10 000 por golpe, e tira a vida no jogo dele. Vida e morte novas vão a todos em até 100 ms.
+  segundo e 10 000 por golpe, e tira a vida no jogo dele. Com `cause` = `hit`, o alcance não é conferido (§26.4). Vida e morte novas vão a todos em até 100 ms.
 - **Dano em convidado**: o inimigo do host acerta o boneco; o host manda o dano e o jogo do convidado aplica a armadura.
+- **Aparência**, em jogo que oferece `looks`: a do herói fica com o host, e as outras com quem chega, na ordem da lista, sem repetir
+  enquanto houver uma livre. Cada um pode pedir outra. O host conta a todos (`LooksNote`), e cada jogo mostra a mesma: no boneco,
+  `CoopPuppetSpawn.appearance`; em quem joga, `CoopShare.appearance`.
 - **Fogo amigo**: desligado por padrão, e vale também para as companheiras.
 - **Queda**: 60 s para um amigo ativar o caído e ficar 4 s ao lado; volta com 30% da vida. Todos caídos, ou o tempo acabou: morre.
 - **Loot**: o host anota o conteúdo na morte ou na primeira abertura. Cada jogador (código aleatório por computador) recebe a sua
@@ -2277,7 +2295,9 @@ não vale volta ao padrão. Todos são booleanos.
 - **Hora e clima** do host, conferidos a cada 1 s (tolerância de 1 minuto do jogo).
 - **Ir até o host**: recusado, com o motivo, em combate, caído ou carregando, dos dois lados. Tela, atalho ou `!host` no chat.
 - **Conversa** pela tela ou `!sala texto` no chat do jogo.
-- **Ritmo**: jogadores, companheiras e inimigos em combate ou a até 20 m de alguém a cada 30 ms; os outros a cada 90 ms; até 40.
+- **Ritmo**: jogadores, companheiras e inimigos em combate ou a até 20 m de alguém a cada 20 ms; os outros a cada 80 ms (`every = 4`); até 40. A hora de
+  cada quadro é marcada (`mb-coop-pose::Beat`): o atraso de um não empurra o seguinte. Um jogo a 30 quadros por segundo só tem um lugar novo a
+  cada 33 ms, e manda um por quadro.
 
 - **Mãos**: cada um diz se está em VR (`vr.status` ativo), e a tela de todos mostra. Nada depende disso: sem VR, vai só o corpo.
 
@@ -2296,27 +2316,34 @@ Opcional: só quem tem mãos (VR) manda. Ausente, o boneco usa as animações no
   entre as poses, corpo e mãos juntos, com os mesmos 75 ms. Faltou um quadro: o corpo segue por até 150 ms e as mãos esperam.
 
 Limites: um inimigo que nasce só no jogo do convidado fica só nele; o inimigo comum pode ter outra aparência em cada jogo; quem
-carrega um save anterior não recebe de novo o loot que já retirou; NPCs pacíficos, missões e diálogos não são compartilhados.
+carrega um save anterior não recebe de novo o loot que já retirou; NPCs pacíficos e diálogos não são compartilhados.
+**Visuais guardados**: a pessoa pode guardar o corpo que o jogo dela contou (`coop.body`) e aparecer com ele depois, com qualquer personagem
+do mesmo jogo. Os amigos recebem o visual no lugar do corpo dela; ela continua se vendo como é.
 
 ### 26.8 Progresso dividido (protocolo 1.15)
 
 Cada um no próprio mundo e save. O que alguém faz **com a sala aberta** passa a valer no save de todos: o **mundo** (`world`: portas,
 atalhos, alavancas) e os **marcos** (`milestone`: chefe derrotado, lugar de descanso). O save inteiro nunca é comparado nem enviado.
-Loot segue individual (§26.6); missões ficam de fora. Tudo vai direto entre os jogadores, nunca pelos servidores do jogo.
+Loot segue individual (§26.6). As missões entram só no jogo cujo conector sabe lê-las: elas vão como `world`, sem nome, e valem a partir
+do próximo carregamento. O que vai e volta, como um elevador, não é progresso: vai por `coop.door` a quem está no mesmo mundo. Tudo vai direto entre os jogadores, nunca pelos servidores do jogo.
 
 **O que o jogo cumpre** (capacidade `coop.progress`; também precisa de `player.query` e `world.query`):
 
 | | |
 | --- | --- |
-| `progress_watch { enabled }` | Liga ou desliga o evento. Responde sempre `data.marks`: lista de mapas `key`, `kind`, `name`, `state` e `max`, com **tudo** que ele aceita dividir, como está agora. Opcionais: `data.saves` (pasta dos saves) e `data.save_files` (padrão, como `*.sl2`; vale nas subpastas); `data.open` verdadeiro = ele aceita também marcas fora da lista, as de uma área que ainda não carregou: a sala as aprende pelo evento, sempre com `max` 1, e o jogo confere cada uma ao gravar |
-| `progress_apply { marks }` | Leva cada chave ao estado, no save daqui. Responde `data.applied` (inclui a que já estava lá) e `data.refused` (não divide). Em nenhuma das duas, ou erro: é pedida de novo a cada 1 s |
+| `progress_watch { enabled }` | Liga ou desliga o evento. Responde sempre `data.marks`: lista de mapas `key`, `kind`, `name`, `state` e `max`, com **tudo** que ele aceita dividir, como está agora. Para o aviso dizer a ação, cada mapa pode ter `act` (`door`, `cell`, `wall`, `lever`, `ladder`, `bridge`, `boss`, `woke`, `rest`, `death` ou `key`, um item-chave) e `detail`, o nome de quem ou do lugar; sem eles, o aviso usa só `name`. Opcionais: `data.saves` (pasta dos saves) e `data.save_files` (padrão, como `*.sl2`; vale nas subpastas); `data.open` verdadeiro = ele aceita também marcas fora da lista, as de uma área que ainda não carregou: a sala as aprende pelo evento, sempre com `max` 1, e o jogo confere cada uma ao gravar |
+| `progress_apply { marks }` | Leva cada chave ao estado, no save daqui. Responde `data.applied` (inclui a que já estava lá) e `data.refused` (não divide). Opcional: `data.later`, as de `applied` que só acontecem quando a pessoa chegar lá. Em nenhuma das duas, ou erro: é pedida de novo a cada 1 s |
 | `coop.progress` | Só ligado, só quando o jogador (ou o mundo dele) muda algo jogando. Carregar um save não gera evento, nem o `progress_apply` |
 
 - **Chave**: até 128 bytes, a mesma em todos os computadores com a mesma versão do jogo e em toda partida (o número da marca no save,
   não um endereço). A lista é do jogo: só entra o que é seguro gravar fora de ordem.
+- **Item de entrega única** (`kind` = `loot`): vem só no evento, nunca em `data.marks`. Cada jogador da sala recebe um, no próprio jogo; quem já
+  o tem não ganha outro. Enquanto o jogo não o entregou, a chave não vem em `applied` nem em `refused`. Quem não estava jogando não recebe.
+- **`host_base`** (parâmetro booleano de `coop.progress`): quem entra recebe também o que o host já tinha feito, com `old` verdadeiro na
+  marca: o jogo a grava, mas não paga de novo por ela. Vale o maior estado: ninguém perde o que já tinha. Sem o parâmetro, só o novo.
 - **Estado**: 0 = como o jogo começa; 1 = feito; acima disso, etapas até `max`. **Só cresce.** Porta que abre e fecha não entra aqui: é
   `coop.door`.
-- `progress_apply` faz o mesmo que o jogo faria ao acontecer (marca, porta no mundo carregado), sem dar item nem experiência.
+- `progress_apply` faz o mesmo que o jogo faria ao acontecer (marca, porta no mundo carregado), sem dar item nem experiência (fora o item de entrega única).
 - O jogo não grava enquanto carrega ou está no menu: responde com erro.
 - `WorldState.save_id` diz qual personagem está carregado e não muda ao recarregar um save anterior dele. Sem ele, a troca de personagem
   no meio da sala não é percebida.
@@ -2339,6 +2366,93 @@ Loot segue individual (§26.6); missões ficam de fora. Tudo vai direto entre os
   de novo em até 15 s; o que a própria pessoa fez, não.
 
 Para testar sem jogo: o simulado (`--mock`) tem quatro marcas e `/mb progress <chave> [estado]`.
+
+### 26.9 Quem morre espera
+
+Só no jogo que declara `respawn` = verdadeiro em `coop.combat`. Sem isso, cada um volta como sempre.
+
+- `respawn { hold }`: ligado, quem morre não volta sozinho. O jogo mostra a morte como sempre (almas e o que mais ficar no chão são dele) e,
+  uns segundos depois, uma câmera em terceira pessoa acompanha um amigo vivo. Um botão troca de amigo. Desligar, `reset` ou a queda da
+  ligação soltam quem estiver esperando.
+- `respawn { release, place }`: solta agora. `place` é um lugar de descanso, no texto que o mesmo jogo deu num evento; o jogo confere, e, se não
+  o conhecer (ou vier vazio), a pessoa volta onde o jogo quiser.
+- `respawn { fallen }`: as chaves dos amigos mortos. O corpo deles cai, não dá recompensa, e ninguém os assiste.
+- Eventos: `coop.fell` (`place` = onde o jogo faria a pessoa nascer), `coop.rested` (`place` = onde ela descansou) e `coop.returned`.
+
+**As regras** (`RespawnRules`, só o host decide): alguém vivo descansou, e todos os que esperam voltam ali; todos morreram, e voltam onde o host
+nascer. Quem sai da sala deixa de contar; quem perde a ligação conta como vivo por 10 s, e quem está carregando ou no menu, por 60 s. O convidado
+que fica 10 s sem o host volta como no jogo.
+
+### 26.10 Convite pela loja do jogo
+
+Só no jogo que declara `coop.invite`. A loja (hoje, a Steam) leva apenas o texto do convite de sempre (§26.1); a sala, a aprovação de quem
+hospeda e o mundo continuam pelo ModBridge.
+
+- `invite { send }` com o convite: abre dentro do jogo a janela da loja em que a pessoa escolhe quem chamar. A resposta diz que a janela foi
+  pedida, e não que alguém foi convidado. Erro (`UNAVAILABLE`, com a frase para a tela): a loja não está ligada ao jogo, ou a sobreposição
+  dela está desligada.
+- `invite {}`: entrega em `data.invite` o convite que a pessoa daqui aceitou, uma vez só. Sem `invite` na resposta = nenhum.
+- Quem responde é o `mb-shim` (`invite::serve`), sem esperar o jogo: vale no menu, carregando e sem sala.
+- **Com o jogo aberto**, a loja avisa o jogo. **Com ele fechado**, ela o abre com `-modbridge-convite <convite>` na linha de comando.
+- **Com o ModBridge fechado**, passados 10 s sem ninguém buscar o convite, o jogo o abre. O caminho está em `modbridge-programa.txt`, na pasta
+  de dados, escrito pelo ModBridge a cada vez que abre.
+- **No host C#** (`InviteDesk`): pergunta a cada 2 s e tenta entrar uma vez, sem esperar o personagem carregar. Numa sala, o convite não é usado.
+  Depois de 30 min, é esquecido.
+- O convite tem o endereço de quem hospeda: só vai a quem a pessoa escolhe na janela, e nunca fica no perfil dela (`connect` do *rich
+  presence*). O jogo não lê, guarda nem registra nome ou número de amigos.
+
+### 26.11 A sala não depende do jogo aberto
+
+`CoopHostRequest.session` e `CoopJoinRequest.session` podem vir vazias: a sala existe com o jogo fechado. `Coop.Attach(session, requirements)`
+liga a ela o jogo que abriu (ou, com `session` vazia, diz que fechou). `session.closed` só solta o jogo.
+
+- **`CoopLobby`** (host C#) é a sala do começo ao fim. Cada `CoopPlay` é uma partida dentro dela: começa quando o personagem daqui e o do host
+  estão no mundo, em qualquer ordem, e acaba quando um dos dois sai. Fechar o jogo, voltar ao menu ou trocar de save só acaba com a partida.
+- **Onde cada um está** (`CoopStage`): `Closed`, `Menu`, `Loading`, `World`. O convidado conta ao host (`StageNote`); o host conta a todos
+  (`LobbyNote`), com o número da partida.
+- **O que precisa ser igual** é conferido assim que se sabe: o ModBridge, ao entrar; o jogo e os plugins, quando ele abre. Diferença não tira ninguém
+  da sala: só não deixa entrar na partida, e a tela diz o quê. Com o jogo fechado, a exigência vai marcada como incompleta.
+- A cópia dos saves (§26.8) continua antes de cada partida.
+- O jogo entra na lista da tela se o instalador dele disser `HasCoop`.
+
+### 26.12 Convite por link
+
+Um serviço na internet apresenta as duas casas. **Não precisa de conta**, e o jogo não passa por ele: só a lista da sala e os sinais.
+O endereço é o ajuste **Servidor de convites** (`CoopSettings.Server`), só `https`, com um de fábrica. Sem ele, desligado ou fora do ar, a tela explica
+e o convite por código continua. Uma instância de teste começa sem endereço: ela nunca chama o serviço de verdade.
+
+| Peça | Onde |
+| --- | --- |
+| Falar com o serviço | `MeetingClient` |
+| Levar sinais, pedidos de entrada e o bilhete do relé; sobreviver ao serviço reiniciar | `MeetingRoom` |
+| Fazer as duas salas parecerem uma só | `MeetingLink` (um `ICoopLink`) |
+| Ler e escrever o link | `InviteLink` |
+| Achar o caminho e trocar de caminho | `mb-peer` (`reach`, `switch`, `stun`, `relay`) |
+
+- **O link**: `https://{serviço}/jogo#c.{código}.{chave}.v{versão}.j{jogo}.k{versão do jogo}`. O que vem depois do `#` não vai ao servidor. As três últimas
+  partes podem faltar e só servem para avisar antes: a versão do ModBridge (`N.N.N` ou `N.N.N-beta.N`), o jogo (`[a-z0-9-]`) e a versão dele. A página abre
+  `modbridge://convite/{código}/{chave}/v…/j…/k…`.
+- **`modbridge://` vem de qualquer site**: só esse formato exato passa, e ele nunca vira outro comando (`StartupOptions`). A tela mostra a sala e
+  espera um clique; quem hospeda ainda aprova. O registro fica em `HKCU\Software\Classes\modbridge` (`LinkProtocol`), acompanha a pasta do programa
+  e sai inteiro ao desligar a opção.
+- **Outra versão**: a tela diz qual é a da sala e oferece trocar, ou a página onde baixar.
+- **Quem entra**: `Coop.Identify` dá um certificado novo por entrada. O serviço só leva a impressão dele; depois da aprovação, o host
+  chama `Coop.Expect(vaga, impressão)`, e só esse certificado entra por essa vaga.
+- **Sinais**: `CoopUpdate.signal` sai do bridge e `Coop.Signal` entra. Vão cifrados com a chave do link, que o serviço não tem. Só num convite
+  sem a chave no link, para um amigo da conta, a chave passa pelo serviço, que então teria como abri-los.
+- **Caminho** (`CoopPeer.path`): `DIRECT` por IPv4 ou IPv6, `RELAY` ou, pelo código de sempre, `INVITE`. O relé é um servidor de passagem UDP e só vê
+  QUIC cifrado. Parado o direto por 2 s, a sala passa ao relé e volta quando der. Sem relé, a tela avisa que só a ligação direta serve.
+- **`relay_only`**: não mostra o endereço desta casa aos amigos.
+- **Nunca em log nem na tela**: endereços, nomes, certificados, chaves, o acesso à sala, o bilhete do relé e o texto da retomada.
+- **Diagnóstico** (`coop/diagnosis`, `LinkDiary`): caminho em uso (direto IPv4, direto IPv6 ou servidor de passagem), ping, perda e os últimos passos, para a pessoa
+  copiar. O que tiver jeito de endereço, código ou chave sai antes de entrar; os participantes aparecem pelo número.
+- **Perda** (`CoopPeer.loss`): dos últimos 200 pacotes ou mais, e não da ligação inteira. Negativa = ainda não há pacotes bastantes, e a tela não a mostra.
+- **Sem caminho**: a entrada desiste em 25 s. A tela diz o motivo em uma frase, e o que fazer quando não há servidor de passagem
+  (`MeetingErrors.NotLinked`); a parte técnica fica no diagnóstico. Dá para tentar de novo.
+- **Recusa passageira** (`UNAVAILABLE`, o jogo ainda carregando): sai da tela assim que o mesmo pedido dá certo. As outras ficam 30 s, para dar tempo de ler.
+- **A janela não some com uma sala aberta** (`OnGameConnected`), e o pedido para entrar também aparece no jogo do host.
+- **Serviço fora do ar**: quem já está ligado continua. O host reabre a mesma sala sozinho.
+- **Só em compilação de desenvolvimento**, `MODBRIDGE_PING_DE_TESTE=75` atrasa o que cada lado manda, sem trocar a ordem. O teste com dois bridges é o `CoopMeetingTests`.
 
 ## 27. Realidade virtual (protocolo 1.13)
 

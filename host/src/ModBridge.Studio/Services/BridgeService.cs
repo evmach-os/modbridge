@@ -63,6 +63,9 @@ internal sealed class BridgeService : IAsyncDisposable
     /// <summary>O cliente foi descartado (bridge caiu ou o usuário desconectou). Argumento: motivo.</summary>
     public event Action<string>? ClientDropped;
 
+    /// <summary>A ligação com o bridge ficou pronta ou caiu.</summary>
+    public event Action? StateChanged;
+
     /// <summary>A sessão escolhida mudou (nula = nenhuma).</summary>
     public event Action<GameSession?>? SessionChanged;
 
@@ -799,6 +802,7 @@ internal sealed class BridgeService : IAsyncDisposable
         }
 
         NotifyStatus();
+        StateChanged?.Invoke();
     }
 
     private void NotifyStatus()

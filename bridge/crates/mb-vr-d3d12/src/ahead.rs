@@ -453,6 +453,13 @@ impl Ahead {
                 if side.is_some() {
                     device.CreateUnorderedAccessView(output, None, None, place(3 + n));
                 } else {
+                    // A assinatura pede as duas vistas preenchidas, mesmo sem uso no desenho.
+                    let empty = D3D12_UNORDERED_ACCESS_VIEW_DESC {
+                        Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                        ViewDimension: D3D12_UAV_DIMENSION_TEXTURE2D,
+                        ..Default::default()
+                    };
+                    device.CreateUnorderedAccessView(None, None, Some(&empty), place(3 + n));
                     device.CreateRenderTargetView(output, None, target);
                 }
             }

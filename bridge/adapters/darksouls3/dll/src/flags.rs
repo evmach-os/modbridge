@@ -136,6 +136,13 @@ pub const BOSSES: [(u32, u32); 25] = [
     (15_110_800, 906_200), // Gael, o Cavaleiro Escravo
 ];
 
+/// É do modelo deste chefe quem tem este tipo? O código do nome traz o número do modelo: 902240 é o c2240, de tipo 224000.
+pub fn is_boss(flag: u32, kind: u32) -> bool {
+    let boss = BOSSES.iter().find(|(id, _)| *id == flag);
+    let model = boss.and_then(|(_, name)| name.checked_sub(900_000));
+    model.is_some_and(|n| n / 10 == kind / 1000)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -205,5 +212,12 @@ pub mod tests {
             set(Spot { at, bit: 3 }, false);
         }
         assert_eq!(word, 0b0011);
+    }
+
+    #[test]
+    fn a_boss_is_known_by_its_model() {
+        assert!(is_boss(13_000_800, 224_000) && is_boss(14_000_800, 511_000));
+        assert!(!is_boss(13_000_800, 511_000) && !is_boss(1, 224_000));
+        assert!(!is_boss(15_100_800, 0), "a Meialuz não tem modelo próprio");
     }
 }

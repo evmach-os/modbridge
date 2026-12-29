@@ -118,6 +118,9 @@ public interface IGameModInstaller
     /// <summary>Nome do jogo para mostrar.</summary>
     string DisplayName { get; }
 
+    /// <summary>O mod sabe jogar com amigos: a sala pode abrir com o jogo ainda fechado.</summary>
+    bool HasCoop => false;
+
     /// <summary>Procura o jogo (na pasta informada ou na padrão), o loader e o mod já instalado.</summary>
     GameInstallStatus Detect(string? gameDirectory = null);
 

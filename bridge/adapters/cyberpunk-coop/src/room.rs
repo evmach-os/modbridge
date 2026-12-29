@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use mb_coop_pose::{Body, Clock, Pose, Track};
+use mb_coop_pose::{Beat, Body, Clock, PERIOD_MS, Pose, Track};
 use mb_cyberpunk_rtti::space::distance;
 use mb_shim::v1::{CoopPoseFrame, CoopPuppetSpawn, Vec3};
 
@@ -12,7 +12,6 @@ use crate::motion::{self, AIRBORNE, At, Kind, Orders, Step, TELEPORTED, WEAPON};
 pub const WORLD: &str = "night_city";
 /// Atraso de quem recebe, se a sala não disser.
 const DELAY_MS: u32 = 75;
-const PERIOD_MS: i64 = 30;
 /// Sem ser lido por este tempo, saiu de perto.
 const GONE_MS: i64 = 1_000;
 /// Menos que isto da vida é regeneração ou arredondamento.
@@ -128,7 +127,7 @@ pub struct Room {
     seen: HashMap<u64, Seen>,
     streaming: Option<i64>,
     delay_ms: u32,
-    sent_ms: i64,
+    beat: Beat,
     seq: u32,
     shares: HashMap<u32, Share>,
     clocks: HashMap<u32, Clock>,
@@ -220,7 +219,7 @@ impl Room {
         body: impl FnOnce(f32) -> Option<Body>,
     ) -> Option<CoopPoseFrame> {
         let period = self.streaming?;
-        if now_ms - self.sent_ms < period {
+        if !self.beat.due(now_ms, period) {
             return None;
         }
         let mut poses = Vec::new();
@@ -250,7 +249,6 @@ impl Room {
             };
             poses.push(motion::to_wire(*key, &pose));
         }
-        self.sent_ms = now_ms;
         self.seq = self.seq.wrapping_add(1);
         (!poses.is_empty()).then(|| CoopPoseFrame {
             peer: 0,

@@ -40,6 +40,12 @@ message CoopPose {
   uint32 flags = 10;
   // Cabeça e mãos de quem as tem (VR). Ausente = só o corpo, com as animações do jogo.
   CoopBody body = 11;
+  // Só na pose de um jogador: a chave do inimigo que o viu no jogo dele, e que ainda está tranquilo no de quem hospeda. 0 = nenhum.
+  uint32 seen_by = 12;
+  // Só na pose de um inimigo: o último golpe que ele deu no jogo de quem hospeda, no número que o mesmo jogo entende, e quantos já deu.
+  // Quem recebe repete o golpe quando a conta muda. `blows` 0 = nenhum.
+  uint32 blow = 13;
+  uint32 blows = 14;
 }
 
 // Relativo ao corpo: a partir de (x, y, z) da pose, girado só pelo yaw dela. X para a direita, Y para cima e -Z para a
@@ -76,6 +82,8 @@ enum CoopPoseFlag {
   COOP_POSE_FLAG_DOWNED = 128;
   // Não interpolar até aqui: porta, teleporte, viagem.
   COOP_POSE_FLAG_TELEPORTED = 256;
+  // Só de um inimigo do host: ele ainda não viu ninguém. O mesmo inimigo, nos outros jogos, também não ataca.
+  COOP_POSE_FLAG_CALM = 512;
 }
 
 message CoopPoseFrame {
@@ -92,7 +100,26 @@ message CoopPoseFrame {
 
 // ---- 3. Primitivas no jogo ----------------------------------------------
 // Capacidades: "coop.pose" (stream, share, unshare), "coop.puppet" (puppet_*), "coop.combat" (life, guard, loot_*) e
-// "coop.progress" (progress_*, protocolo 1.15). O reset vale com qualquer uma delas.
+// "coop.progress" (progress_*, protocolo 1.15) e "coop.invite" (invite). O reset vale com qualquer uma delas.
+
+// Quem morre espera pela sala. Eventos: coop.fell (place), coop.rested (place) e coop.returned.
+message CoopRespawn {
+  // Ligado, quem morre daqui em diante não volta sozinho e assiste um amigo. Desligar solta quem estiver esperando.
+  bool hold = 1;
+  // Quem está esperando pode voltar agora.
+  bool release = 2;
+  // O lugar de descanso onde voltar, no nome que o mesmo jogo deu num dos eventos. Vazio = onde o jogo quiser.
+  string place = 3;
+  // As chaves dos amigos que estão mortos: o corpo deles cai aqui, e ninguém os assiste.
+  repeated uint32 fallen = 4;
+}
+
+// Convites da sala pela loja em que o jogo está (§26.10; capacidade "coop.invite"). Vale também no menu do jogo e sem sala.
+message CoopInvite {
+  // O convite da sala: abre no jogo a janela em que a pessoa escolhe quem chamar. Vazio = busca o convite que a pessoa daqui aceitou, em
+  // data.invite (ausente = nenhum). Cada um é entregue uma vez.
+  string send = 1;
+}
 
 message CoopRequest {
   string session = 1;
@@ -116,6 +143,8 @@ message CoopRequest {
     CoopExperience experience = 18;
     CoopProgressWatch progress_watch = 19;
     CoopProgressApply progress_apply = 20;
+    CoopRespawn respawn = 21;
+    CoopInvite invite = 22;
   }
 }
 
@@ -136,6 +165,8 @@ message CoopShare {
   string entity_id = 2;
   // A cada quantos quadros de pose ela vai (0 ou 1 = todos; 3 = a cada 90 ms).
   uint32 every = 3;
+  // Só do jogador: a aparência com que os amigos o veem, para o jogo daqui mostrar a mesma (vazio = a do jogo).
+  string appearance = 4;
 }
 
 message CoopUnshare {
@@ -153,6 +184,8 @@ message CoopPuppetSpawn {
   string appearance = 4;
   Vec3 position = 5;
   Rotation rotation = 6;
+  // O corpo que o próprio jogo do amigo descreveu no evento "coop.body" (rosto, corpo e roupa). Só o mesmo jogo entende.
+  string body = 7;
 }
 
 // Uma entidade que JÁ existe neste jogo passa a seguir as poses desta chave (a IA dela fica suspensa).
@@ -172,6 +205,8 @@ message CoopPuppetEquip {
   repeated string worn = 2;
   string main_hand = 3;
   string off_hand = 4;
+  // Preenchido = só o corpo mudou, como em CoopPuppetSpawn.body; o resto deste pedido não vale.
+  string body = 5;
 }
 
 // Um gesto que não cabe na pose ("attack", "power_attack", "bash", "bow", "cast", "stagger", "jump", "activate").
@@ -263,6 +298,8 @@ message CoopProgressWatch {
 message CoopProgressMark {
   string key = 1;
   uint32 state = 2;
+  // Já era assim no mundo do host quando a pessoa entrou na sala: o jogo não paga de novo por isso.
+  bool old = 3;
 }
 
 // Leva estas marcas ao estado pedido, no save daqui, sem gerar coop.progress de volta. Nunca baixa um estado. Responde em
@@ -295,6 +332,7 @@ enum CoopRole {
 }
 
 message CoopHostRequest {
+  // Vazia, e com a chave "incompleto" nas exigências = o jogo ainda está fechado: a sala abre assim mesmo, e o Attach diz quando ele abrir.
   string session = 1;
   // Como você aparece para os outros.
   string player_name = 2;
@@ -305,14 +343,81 @@ message CoopHostRequest {
   // De 2 a 8, contando o host (0 = 4). A tela oferece 2, 4 e 8.
   uint32 max_players = 5;
   // O que precisa ser igual nos dois lados (versões, plugins). Diferente → entrada recusada com a lista.
+  // Com a chave "incompleto" (o jogo está fechado, e ainda não se sabe tudo), só conta o que os dois lados informaram.
   map<string, string> requirements = 6;
 }
 
+// O jogo desta sala abriu (ou abriu de novo), fechou, ou mudou de versão. A sala continua; a sessão vazia = o jogo está fechado.
+message CoopAttachRequest {
+  string session = 1;
+  map<string, string> requirements = 2;
+}
+
 message CoopJoinRequest {
+  // Vazia = como no CoopHostRequest.
   string session = 1;
   string player_name = 2;
   string invite = 3;
   map<string, string> requirements = 4;
+  // No lugar do convite, quando os dois estão em redes diferentes. Peça antes o Identify.
+  CoopMeeting meeting = 5;
+}
+
+// Achar o outro computador sem VPN nem porta aberta: cada lado descobre como é visto de fora (STUN) e conta ao outro por um SINAL,
+// que o bridge cifra com a chave da sala e o host C# leva por um serviço qualquer. Quando o caminho direto não abre, vai pelo relé.
+message CoopReach {
+  // Servidores STUN, "endereço:porta".
+  repeated string stun = 1;
+  CoopRelay relay = 2;
+  // Nunca direto: os outros não veem o endereço deste computador.
+  bool relay_only = 3;
+}
+
+// O bilhete é uma credencial: não vai para log nem para tela.
+message CoopRelay {
+  // "endereço:porta" em UDP.
+  repeated string addresses = 1;
+  // 16 bytes.
+  bytes ticket = 2;
+  // 32 bytes.
+  bytes key = 3;
+}
+
+message CoopMeeting {
+  // A vaga daqui no serviço, de 2 a 8 (a do host é a 1).
+  uint32 slot = 1;
+  // CoopRoom.key do host.
+  bytes key = 2;
+  CoopReach reach = 3;
+}
+
+message CoopIdentity {
+  // SHA-256 do certificado com que este computador vai entrar, em 64 letras hexadecimais.
+  string fingerprint = 1;
+}
+
+// Host: alguém já aprovado no serviço, que entra sem perguntar de novo se mostrar este certificado (vazio = não é mais esperado).
+message CoopExpect {
+  uint32 slot = 1;
+  string fingerprint = 2;
+}
+
+message CoopSignal {
+  // De quem veio ou para quem vai.
+  uint32 slot = 1;
+  // Já cifrado, até 1 KiB.
+  bytes data = 2;
+}
+
+// O bilhete do relé foi trocado por outro: peça um novo e chame Reach.
+message CoopRelayLost {}
+
+enum CoopPath {
+  COOP_PATH_UNSPECIFIED = 0;
+  // Pelo endereço do convite: rede local, VPN ou porta aberta.
+  COOP_PATH_INVITE = 1;
+  COOP_PATH_DIRECT = 2;
+  COOP_PATH_RELAY = 3;
 }
 
 message CoopApproveRequest {
@@ -358,7 +463,14 @@ message CoopPeer {
   // Conectado e aprovado. Falso = esperando a aprovação ou caiu e pode voltar.
   bool ready = 4;
   uint32 rtt_ms = 5;
+  // De 0 a 1, nos últimos pacotes. Negativo = ainda não há pacotes bastantes para dizer.
   double loss = 6;
+  // Só de quem fala direto com este computador.
+  CoopPath path = 7;
+  // Só no host: a vaga no serviço de quem entrou pelo sinal (0 = pelo convite).
+  uint32 slot = 8;
+  // `path` direto por IPv6.
+  bool ipv6 = 9;
 }
 
 message CoopRoom {
@@ -372,6 +484,11 @@ message CoopRoom {
   uint32 self_peer = 6;
   // Quantos cabem, contando o host.
   uint32 max_players = 7;
+  // A sessão do jogo desta sala (vazia = o jogo está fechado).
+  string session = 8;
+  // Só no host: o certificado da sala (como em CoopIdentity) e a chave que quem entra precisa ter. A chave é um segredo.
+  string fingerprint = 9;
+  bytes key = 10;
 }
 
 message CoopSendRequest {
@@ -406,6 +523,8 @@ message CoopUpdate {
     CoopJoinAsked join_asked = 3;
     // A sala acabou para este computador.
     CoopClosed closed = 4;
+    CoopSignal signal = 5;
+    CoopRelayLost relay_lost = 6;
   }
 }
 
@@ -414,7 +533,14 @@ message CoopClosed {
 }
 
 service Coop {
+  // Só com a sala aberta, ou entrando numa.
+  rpc Attach(CoopAttachRequest) returns (CoopRoom);
   rpc Host(CoopHostRequest) returns (CoopRoom);
+  // Pessoas em outras redes: ver CoopReach. Identify antes de cada Join com `meeting`; o resto com a sala aberta ou entrando numa.
+  rpc Identify(CoopRoomRequest) returns (CoopIdentity);
+  rpc Reach(CoopReach) returns (CoopRoom);
+  rpc Expect(CoopExpect) returns (CoopRoom);
+  rpc Signal(CoopSignal) returns (CoopRoom);
   // Volta quando o host aprovar ou recusar (até 60 s).
   rpc Join(CoopJoinRequest) returns (CoopRoom);
   // Olha uma sala pelo convite, sem entrar e sem incomodar o host.

@@ -24,3 +24,12 @@ windows-sys = { workspace = true, features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
+
+# DLL só dos testes.
+[[example]]
+name = "steam_falsa"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "steam_falsa_16"
+crate-type = ["cdylib"]

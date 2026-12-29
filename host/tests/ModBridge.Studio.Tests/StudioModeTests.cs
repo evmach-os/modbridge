@@ -49,4 +49,18 @@ public sealed class StudioModeTests
         Assert.Equal(Folder("geral"), GameMods.Wanted(Settings(), ["minecraft", "cyberpunk"], "minecraft"));
         Assert.Equal(Folder("geral"), GameMods.Wanted(Settings(), [], null));
     }
+
+    [Fact]
+    public void Um_link_so_traz_convite()
+    {
+        const string invite = "modbridge://convite/abcdefghijklmnopqrstuv0123/AAAAAAAAAAAAAAAAAAAAAA/v0.8.0";
+        var parsed = StartupOptions.Parse([invite]);
+        Assert.Equal(new StartupOptions(false, null, Invite: invite), parsed);
+        Assert.Equal(parsed, StartupOptions.Parse(parsed.ToArgs()));
+        foreach (string[] args in new[] { [invite, "--play", "skyrim"], ["--project", "C:\\x", invite], ["modbridge://outra-coisa"], new[] { "MODBRIDGE://convite/x --play skyrim" } })
+        {
+            Assert.True(StartupOptions.IsLink(args));
+            Assert.Equal(new StartupOptions(false, null), StartupOptions.Parse(args));
+        }
+    }
 }

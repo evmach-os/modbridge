@@ -235,6 +235,26 @@ impl Walk {
     }
 }
 
+/// Como a pistola é recarregada com as mãos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Reload {
+    /// Tirar o carregador, pôr outro e puxar o ferrolho.
+    #[default]
+    Manual,
+    /// Levar a mão do quadril à arma.
+    Simple,
+}
+
+impl Reload {
+    /// Como no `vr.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Manual => "manual",
+            Self::Simple => "simple",
+        }
+    }
+}
+
 /// O HUD do jogo: na mão sem arma, ou na tela.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Hud {
@@ -274,6 +294,44 @@ impl Hud {
     }
 }
 
+/// Como abre o holograma na palma da mão.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Palm {
+    /// Olhar para a palma com o botão de cima da mesma mão seguro. Soltou, fecha.
+    #[default]
+    Button,
+    /// Só olhar, com a mão parada e perto do rosto.
+    Look,
+}
+
+impl Palm {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Button => "button",
+            Self::Look => "look",
+        }
+    }
+}
+
+/// Quando a arma na mão volta para o lugar dela no corpo. A regra é [`mb_vr_hands::hold`](../../mb-vr-hands/src/hold.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HoldWeapon {
+    /// Ao soltar o lateral, de qualquer ponto. O padrão de todo jogo.
+    #[default]
+    Grip,
+    /// Só ao ser levada ao lugar dela.
+    Keep,
+}
+
+impl HoldWeapon {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Grip => "grip",
+            Self::Keep => "keep",
+        }
+    }
+}
+
 /// O corpo e as preferências de quem joga. O jogo recebe por `Options::on_comfort`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ComfortConfig {
@@ -281,8 +339,11 @@ pub struct ComfortConfig {
     pub turn_step: f32,
     pub weapon_hand: Eye,
     pub walk: Walk,
+    pub reload: Reload,
     /// Onde ficam vida, minimapa, munição e atalhos.
     pub hud: Hud,
+    pub palm: Palm,
+    pub hold_weapon: HoldWeapon,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
     pub body_height: f32,
@@ -295,6 +356,11 @@ pub struct ComfortConfig {
     pub drop_weapon: bool,
     /// Usar o corpo que o headset ou rastreadores veem, quando houver um.
     pub body_tracking: bool,
+    /// Um ponto onde a arma aponta. Desligado, a mira é a do modelo: alça e massa.
+    pub laser: bool,
+    /// O que está guardado (armas, faca, granadas, munição) aparece no corpo. Escondido, a mão pega do mesmo jeito.
+    /// `None` = o padrão do jogo ([`crate::Options::body_items`]); quem recebe por `on_comfort` já o recebe resolvido.
+    pub body_items: Option<bool>,
 }
 
 impl Default for ComfortConfig {
@@ -303,7 +369,10 @@ impl Default for ComfortConfig {
             turn_step: 0.0,
             weapon_hand: Eye::Right,
             walk: Walk::Head,
+            reload: Reload::Manual,
             hud: Hud::Wrist,
+            palm: Palm::Button,
+            hold_weapon: HoldWeapon::Grip,
             seated: false,
             body_height: 1.0,
             body_width: 1.0,
@@ -311,6 +380,8 @@ impl Default for ComfortConfig {
             vignette: 0.0,
             drop_weapon: false,
             body_tracking: true,
+            laser: false,
+            body_items: None,
         }
     }
 }
@@ -814,12 +885,36 @@ impl VrConfig {
                             .find(|w| w.name() == name)
                     })
                     .unwrap_or(comfort.walk),
+                reload: r
+                    .get(("comfort", "reload"), |v| {
+                        let name = v.as_str()?;
+                        [Reload::Manual, Reload::Simple]
+                            .into_iter()
+                            .find(|r| r.name() == name)
+                    })
+                    .unwrap_or(comfort.reload),
                 hud: r
                     .get(("comfort", "hud"), |v| {
                         let name = v.as_str()?;
                         Hud::ALL.into_iter().find(|h| h.name() == name)
                     })
                     .unwrap_or(comfort.hud),
+                palm: r
+                    .get(("comfort", "palm"), |v| {
+                        let name = v.as_str()?;
+                        [Palm::Button, Palm::Look]
+                            .into_iter()
+                            .find(|p| p.name() == name)
+                    })
+                    .unwrap_or(comfort.palm),
+                hold_weapon: r
+                    .get(("comfort", "hold_weapon"), |v| {
+                        let name = v.as_str()?;
+                        [HoldWeapon::Grip, HoldWeapon::Keep]
+                            .into_iter()
+                            .find(|h| h.name() == name)
+                    })
+                    .unwrap_or(comfort.hold_weapon),
                 seated: r
                     .get(("comfort", "posture"), |v| match v.as_str()? {
                         "standing" => Some(false),
@@ -842,6 +937,12 @@ impl VrConfig {
                 body_tracking: r
                     .get(("comfort", "body_tracking"), Value::as_bool)
                     .unwrap_or(comfort.body_tracking),
+                laser: r
+                    .get(("comfort", "laser"), Value::as_bool)
+                    .unwrap_or(comfort.laser),
+                body_items: r
+                    .get(("comfort", "body_items"), Value::as_bool)
+                    .or(comfort.body_items),
             },
         };
         Ok((config, r.warnings))
@@ -1006,7 +1107,10 @@ mod tests {
             turn_step: 45.0,
             weapon_hand: Eye::Left,
             walk: Walk::Hand,
+            reload: Reload::Simple,
             hud: Hud::Screen,
+            palm: Palm::Look,
+            hold_weapon: HoldWeapon::Keep,
             seated: true,
             body_height: 0.9,
             body_width: 1.2,
@@ -1014,17 +1118,19 @@ mod tests {
             vignette: 0.6,
             drop_weapon: true,
             body_tracking: false,
+            laser: true,
+            body_items: Some(true),
         };
-        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nhud = \"screen\"\nposture = \"seated\"\n\
+        let texto = "[comfort]\nturn_step = 45\nweapon_hand = \"left\"\nwalk = \"hand\"\nreload = \"simple\"\nhud = \"screen\"\npalm = \"look\"\nhold_weapon = \"keep\"\nposture = \"seated\"\n\
                      body_height = 0.9\nbody_width = 1.2\nfinger_ahead = -0.02\nvignette = 0.6\n\
-                     drop_weapon = true\nbody_tracking = false\n";
+                     drop_weapon = true\nbody_tracking = false\nlaser = true\nbody_items = true\n";
         assert_eq!(ler(texto), (c, 0));
-        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nhud = 2\nposture = 1\nbody_tracking = \"sim\"\n";
+        let ruim = "[comfort]\nturn_step = 200\nweapon_hand = \"both\"\nwalk = \"feet\"\nreload = 1\nhud = 2\npalm = \"nada\"\nhold_weapon = 1\nposture = 1\nbody_tracking = \"sim\"\n";
         let limite = ComfortConfig {
             turn_step: 90.0,
             ..Default::default()
         };
-        assert_eq!(ler(ruim), (limite, 6));
+        assert_eq!(ler(ruim), (limite, 9));
     }
 
     #[test]
@@ -1076,12 +1182,17 @@ mod tests {
             "turn_step",
             "weapon_hand",
             "walk",
+            "reload",
             "hud",
+            "palm",
+            "hold_weapon",
             "posture",
             "body_height",
             "body_width",
             "drop_weapon",
             "body_tracking",
+            "laser",
+            "body_items",
             "finger_ahead",
         ] {
             assert!(exemplo.contains(&format!("{chave} = ")), "falta {chave}");

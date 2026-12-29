@@ -1,5 +1,6 @@
 using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
 
 namespace ModBridge.Coop;
 
@@ -7,6 +8,9 @@ namespace ModBridge.Coop;
 public sealed partial class CoopPlay
 {
     private const int MaxEnemies = 40;
+
+    /// <summary>Com o mapa inteiro na região. O quadro das poses leva até 128.</summary>
+    private const int MaxEnemiesInMap = 110;
 
     /// <summary>Um inimigo a até esta distância de alguém vai no ritmo dos jogadores.</summary>
     private const double CloseM = 20;
@@ -101,6 +105,20 @@ public sealed partial class CoopPlay
 
     // ------------------------------------------------------------ inimigos: identidade, ritmo, vida
 
+    /// <summary>Falso = ele saiu de perto depois da lista; os outros continuam.</summary>
+    private async Task<bool> ShareEnemyAsync(uint key, string id, uint every, CancellationToken ct)
+    {
+        try
+        {
+            await DoAsync(new CoopRequest { Share = new CoopShare { Key = key, EntityId = id, Every = every } }, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (ModBridgeNotFoundException)
+        {
+            return false;
+        }
+    }
+
     private async Task EnemiesAsync(CancellationToken ct)
     {
         var npcs = await _game.NpcsAsync(ct).ConfigureAwait(false);
@@ -112,30 +130,45 @@ public sealed partial class CoopPlay
         List<EnemyInfo> added = [];
         List<LifeInfo> lives = [];
         var now = Now;
-        foreach (var (n, near) in npcs.Where(n => n.Position is not null && (_enemies.ContainsKey(n.Id) || (n.IsHostile && n.Alive && !n.IsCompanion && !_keys.ContainsKey(n.Id))))
-                     .Select(n => (n, Nearest(n))).OrderBy(x => x.Item2))
+        foreach (var (n, near) in npcs.Where(n => n.Position is not null && (_enemies.ContainsKey(n.Id) || (n.IsHostile && (n.Alive || IsOldDead(n)) && !n.IsCompanion && !_keys.ContainsKey(n.Id))))
+                     .Select(n => (n, Nearest(n))).OrderBy(x => !x.n.Alive).ThenBy(x => x.Item2))
         {
             var every = near <= CloseM || Flag(n.Extra, "in_combat") == true ? 1 : FarEvery;
             if (!_enemies.TryGetValue(n.Id, out var enemy))
             {
-                if (_enemies.Count >= MaxEnemies)
+                // Pode ser o corpo de um amigo, que acaba de surgir: quando a resposta chegar, já se sabe.
+                if (_birth != 0 && Flag(n.Extra, "dynamic") == true)
                 {
                     continue;
                 }
 
+                if (_enemies.Count >= (_game.About.Support.WholeMap ? MaxEnemiesInMap : MaxEnemies))
+                {
+                    continue;
+                }
+
+                // De quem já estava morto não há pose a mandar: só o aviso, para ele cair também no jogo de quem chega.
                 var key = CoopKeys.Enemy(_lastEnemy++);
-                await DoAsync(new CoopRequest { Share = new CoopShare { Key = key, EntityId = n.Id, Every = every } }, ct).ConfigureAwait(false);
+                if (n.Alive && !await ShareEnemyAsync(key, n.Id, every, ct).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 Map(key, n.Id);
-                enemy = new Enemy { Key = key, Id = n.Id, Info = InfoOf(key, n), Every = every };
+                enemy = new Enemy { Key = key, Id = n.Id, Info = InfoOf(key, n), Every = n.Alive ? every : 0 };
                 _enemies[n.Id] = enemy;
                 added.Add(enemy.Info);
             }
 
             enemy.Seen = now;
-            if (enemy.Every != every && !enemy.Info.Dead)
+            if (enemy.Every != every && (!enemy.Info.Dead || (enemy.Every == 0 && n.Alive)))
             {
+                if (!await ShareEnemyAsync(enemy.Key, n.Id, every, ct).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 enemy.Every = every;
-                await DoAsync(new CoopRequest { Share = new CoopShare { Key = enemy.Key, EntityId = n.Id, Every = every } }, ct).ConfigureAwait(false);
             }
 
             enemy.Xp = Number(n.Extra, "experience") is var xp && double.IsFinite(xp) && xp > 0 ? Math.Min(xp, MaxXp) : enemy.Xp;
@@ -180,7 +213,7 @@ public sealed partial class CoopPlay
         }
     }
 
-    private bool WithHost(uint peer) => peer == Self || RegionRules.Inside(_where.GetValueOrDefault(Self), _where.GetValueOrDefault(peer), true);
+    private bool WithHost(uint peer) => peer == Self || RegionRules.Inside(_where.GetValueOrDefault(Self), _where.GetValueOrDefault(peer), true, _game.About.Support.WholeMap);
 
     private async Task RewardAsync(CancellationToken ct)
     {
@@ -200,6 +233,9 @@ public sealed partial class CoopPlay
     }
 
     // Em alguns jogos o tipo é só a classe; aí a forma que cria outro igual vem em `record`.
+    // Morto antes de a sala o conhecer. Só os do mapa: quem nasceu na partida e morreu não existe no jogo dos outros.
+    private static bool IsOldDead(EntityState n) => !n.Alive && n.MaxHealth > 0 && Flag(n.Extra, "dynamic") != true;
+
     private static EnemyInfo InfoOf(uint key, EntityState n) => new(
         key, n.Id, Text(n.Extra, "record") is { Length: > 0 } record ? record : n.Type, n.Name, Flag(n.Extra, "dynamic") == true, n.World, n.Position.X, n.Position.Y, n.Position.Z, n.Health, n.MaxHealth, !n.Alive);
 
@@ -250,7 +286,7 @@ public sealed partial class CoopPlay
 
         _tokens[n.From] = token;
         await SyncAsync(n.From, ct).ConfigureAwait(false);
-        await SayAsync($"{NameOf(n.From)} está na sala.", ct).ConfigureAwait(false);
+        await SayAsync($"{NameOf(n.From)} está na partida.", ct).ConfigureAwait(false);
     }
 
     /// <summary>Tudo que um convidado precisa saber agora.</summary>
@@ -262,8 +298,14 @@ public sealed partial class CoopPlay
             await ToPeerAsync(peer, note, ct).ConfigureAwait(false);
         }
 
+        if (_looks.Count > 0)
+        {
+            await ToPeerAsync(peer, new LooksNote(_looks) { From = Self }, ct).ConfigureAwait(false);
+        }
+
         await SendEnemiesAsync(peer, [.. _enemies.Values.Select(e => e.Info)], ct).ConfigureAwait(false);
         await ToPeerAsync(peer, new DownedNote(_downs.Seconds(Now)), ct).ConfigureAwait(false);
+        await ToPeerAsync(peer, new DeadNote([.. _respawn.Fallen]), ct).ConfigureAwait(false);
         foreach (var drop in _dropped.Values.ToList())
         {
             await ToPeerAsync(peer, drop, ct).ConfigureAwait(false);
@@ -276,6 +318,8 @@ public sealed partial class CoopPlay
     private async Task HostForgetAsync(uint peer, CancellationToken ct)
     {
         _downs.Forget(peer);
+        _respawn.Forget(peer);
+        await TellDeadAsync(ct).ConfigureAwait(false);
         _tokens.Remove(peer);
         _visitAsks.Remove(peer);
         var left = _dropped.Values.Where(d => d.Owner == peer).Select(d => d.Key).ToList();
@@ -326,7 +370,10 @@ public sealed partial class CoopPlay
             return;
         }
 
-        var amount = _hits.Judge(n.By, n.Amount, n.Cause ?? "", PlaceOf(n.By), _positions.GetValueOrDefault(id), _options.PlayerDamage, Now);
+        // Longe do host, quem move o inimigo é o jogo de quem luta com ele: o lugar daqui não serve para conferir o alcance.
+        var there = _positions.GetValueOrDefault(id);
+        var far = _game.About.Support.WholeMap && there is not null && PlaceOf(CoopKeys.Player(Self)) is { } me && me.DistanceTo(there) > RegionRules.EnterM - 10;
+        var amount = _hits.Judge(n.By, n.Amount, n.Cause ?? "", PlaceOf(n.By), far ? PlaceOf(n.By) : there, _options.PlayerDamage, Now, enemy.Info.MaxHealth);
         if (amount > 0)
         {
             enemy.StruckBy(CoopKeys.PeerOf(n.By));

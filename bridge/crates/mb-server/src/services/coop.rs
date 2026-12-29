@@ -1,15 +1,20 @@
 //! `Coop`: a sala entre computadores (CONTRACTS §26) e as primitivas de co-op no jogo.
 
-use mb_peer::{HostOptions, JoinOptions, PeerError};
+use std::collections::HashMap;
+
+use mb_peer::{
+    AttachOptions, HostOptions, INCOMPLETE, JoinOptions, Meeting, PeerError, ReachOptions,
+    RelayTicket,
+};
 use mb_proto::v1::command::Op;
 use mb_proto::v1::coop_request::Action;
 use mb_proto::v1::coop_server::Coop;
 use mb_proto::v1::coop_update::Update;
 use mb_proto::v1::{
-    Capability, CommandReply, CoopApproveRequest, CoopDescribeRequest, CoopHostRequest,
-    CoopInviteInfo, CoopItem, CoopJoinRequest, CoopKickRequest, CoopLeaveRequest, CoopPeekRequest,
-    CoopRequest, CoopRoom, CoopRoomRequest, CoopSendRequest, CoopUpdate, CoopWatchRequest,
-    value::Kind,
+    Capability, CommandReply, CoopApproveRequest, CoopAttachRequest, CoopDescribeRequest,
+    CoopExpect, CoopHostRequest, CoopIdentity, CoopInviteInfo, CoopItem, CoopJoinRequest,
+    CoopKickRequest, CoopLeaveRequest, CoopPeekRequest, CoopReach, CoopRequest, CoopRoom,
+    CoopRoomRequest, CoopSendRequest, CoopSignal, CoopUpdate, CoopWatchRequest, value::Kind,
 };
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
@@ -29,6 +34,20 @@ pub struct CoopService {
 }
 
 impl CoopService {
+    /// A sessão da sala e a velocidade que o jogo informa; vazia = o jogo está fechado.
+    fn game(
+        &self,
+        requested: &str,
+        requirements: &HashMap<String, String>,
+    ) -> Result<(String, f32), Status> {
+        if without_game(requested, requirements) {
+            return Ok((String::new(), 0.0));
+        }
+        let session = self.session(requested)?;
+        let info = (self.ctx.core.session_info(&session)).map_err(status_from_core)?;
+        Ok((session, max_speed(&info.capabilities)))
+    }
+
     /// Cria o serviço.
     pub fn new(ctx: ControlContext) -> Self {
         Self { ctx }
@@ -58,6 +77,11 @@ impl CoopService {
     }
 }
 
+/// Pedido para uma sala com o jogo ainda fechado?
+fn without_game(session: &str, requirements: &HashMap<String, String>) -> bool {
+    session.is_empty() && requirements.contains_key(INCOMPLETE)
+}
+
 /// O que o jogo do host informa em `max_speed_mps` (0 = nada: vale o padrão da sala).
 fn max_speed(capabilities: &[Capability]) -> f32 {
     let pose = capabilities
@@ -73,6 +97,51 @@ fn max_speed(capabilities: &[Capability]) -> f32 {
     }
 }
 
+/// Um sinal tem uns 300 bytes.
+const MAX_SIGNAL: usize = 2048;
+
+fn wrong(field: &str) -> Status {
+    Status::invalid_argument(format!("{field} inválido"))
+}
+
+fn slot(value: u32) -> Result<u8, Status> {
+    u8::try_from(value).map_err(|_| wrong("`slot`"))
+}
+
+fn fingerprint(hex: &str) -> Option<[u8; 32]> {
+    let mut out = [0u8; 32];
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+fn reach(r: CoopReach) -> Result<ReachOptions, Status> {
+    let relay = r.relay.map(|t| {
+        Ok::<_, Status>(RelayTicket {
+            addresses: t.addresses,
+            ticket: t.ticket.try_into().map_err(|_| wrong("`ticket`"))?,
+            key: t.key.try_into().map_err(|_| wrong("`key`"))?,
+        })
+    });
+    Ok(ReachOptions {
+        stun: r.stun,
+        relay: relay.transpose()?,
+        relay_only: r.relay_only,
+    })
+}
+
+fn meeting(m: mb_proto::v1::CoopMeeting) -> Result<Meeting, Status> {
+    Ok(Meeting {
+        slot: slot(m.slot)?,
+        secret: m.key.try_into().map_err(|_| wrong("`key`"))?,
+        reach: reach(m.reach.unwrap_or_default())?,
+    })
+}
+
 fn status(e: PeerError) -> Status {
     let text = e.to_string();
     match e {
@@ -82,9 +151,10 @@ fn status(e: PeerError) -> Status {
         }
         PeerError::UnknownPeer(_) => Status::not_found(text),
         PeerError::Refused(_) => Status::permission_denied(text),
-        PeerError::Port(..) | PeerError::Unreachable(_) | PeerError::Lost(_) => {
-            Status::unavailable(text)
-        }
+        PeerError::Port(..)
+        | PeerError::Unreachable
+        | PeerError::NoPath(_)
+        | PeerError::Lost(_) => Status::unavailable(text),
         PeerError::Internal(_) => Status::internal(text),
     }
 }
@@ -95,14 +165,9 @@ impl Coop for CoopService {
         let r = request.into_inner();
         let port = u16::try_from(r.port)
             .map_err(|_| Status::invalid_argument("`port` vai de 0 a 65535"))?;
-        let session = self.session(&r.session)?;
-        let info = self
-            .ctx
-            .core
-            .session_info(&session)
-            .map_err(status_from_core)?;
+        let (session, max_speed) = self.game(&r.session, &r.requirements)?;
         let options = HostOptions {
-            max_speed: max_speed(&info.capabilities),
+            max_speed,
             session,
             name: r.player_name,
             port,
@@ -121,15 +186,68 @@ impl Coop for CoopService {
     async fn join(&self, request: Request<CoopJoinRequest>) -> Result<Response<CoopRoom>, Status> {
         let r = request.into_inner();
         let options = JoinOptions {
-            session: self.session(&r.session)?,
+            session: self.game(&r.session, &r.requirements)?.0,
             name: r.player_name,
             invite: r.invite,
             requirements: r.requirements,
+            meeting: r.meeting.map(meeting).transpose()?,
         };
         self.ctx
             .peers
             .join(options)
             .await
+            .map(Response::new)
+            .map_err(status)
+    }
+
+    async fn identify(
+        &self,
+        _request: Request<CoopRoomRequest>,
+    ) -> Result<Response<CoopIdentity>, Status> {
+        let fingerprint = self.ctx.peers.identify().map_err(status)?;
+        Ok(Response::new(CoopIdentity { fingerprint }))
+    }
+
+    async fn reach(&self, request: Request<CoopReach>) -> Result<Response<CoopRoom>, Status> {
+        let options = reach(request.into_inner())?;
+        let room = self.ctx.peers.reach(options).await;
+        room.map(Response::new).map_err(status)
+    }
+
+    async fn expect(&self, request: Request<CoopExpect>) -> Result<Response<CoopRoom>, Status> {
+        let r = request.into_inner();
+        let print = match r.fingerprint.as_str() {
+            "" => None,
+            hex => Some(fingerprint(hex).ok_or_else(|| wrong("`fingerprint`"))?),
+        };
+        let room = self.ctx.peers.expect(slot(r.slot)?, print);
+        room.map(Response::new).map_err(status)
+    }
+
+    async fn signal(&self, request: Request<CoopSignal>) -> Result<Response<CoopRoom>, Status> {
+        let r = request.into_inner();
+        if r.data.len() > MAX_SIGNAL {
+            return Err(status(PeerError::TooBig));
+        }
+        let done = self.ctx.peers.signal(slot(r.slot)?, &r.data);
+        done.map_err(status)?;
+        Ok(Response::new(CoopRoom::default()))
+    }
+
+    async fn attach(
+        &self,
+        request: Request<CoopAttachRequest>,
+    ) -> Result<Response<CoopRoom>, Status> {
+        let r = request.into_inner();
+        let (session, max_speed) = self.game(&r.session, &r.requirements)?;
+        let options = AttachOptions {
+            session,
+            requirements: r.requirements,
+            max_speed,
+        };
+        self.ctx
+            .peers
+            .attach(options)
             .map(Response::new)
             .map_err(status)
     }
@@ -259,6 +377,7 @@ impl Coop for CoopService {
 /// Marcas de progresso por pedido, e o tamanho da chave.
 const MAX_MARKS: usize = 256;
 const MAX_KEY: usize = 128;
+const MAX_INVITE: usize = 255;
 
 const ITEMS: &str = "cada item exige `id` e `count` > 0";
 
@@ -305,6 +424,10 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
         Some(Action::Experience(a)) if !(a.amount.is_finite() && a.amount > 0.0) => {
             Some("`amount` é um número finito > 0")
         }
+        Some(Action::Respawn(a)) if a.place.len() > MAX_KEY || a.fallen.len() > MAX_MARKS => {
+            Some("`place` tem até 128 bytes, e `fallen`, até 256 chaves")
+        }
+        Some(Action::Invite(a)) if a.send.len() > MAX_INVITE => Some("`send` tem até 255 bytes"),
         Some(Action::ProgressApply(a)) if a.marks.is_empty() || a.marks.len() > MAX_MARKS => {
             Some("`marks` leva de 1 a 256 marcas")
         }
@@ -352,6 +475,7 @@ mod tests {
                 .map(|(key, state)| mb_proto::v1::CoopProgressMark {
                     key: key.into(),
                     state,
+                    old: false,
                 })
                 .collect();
             validate(&CoopRequest {

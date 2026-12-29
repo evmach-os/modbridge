@@ -27,5 +27,5 @@ pub mod tick;
 pub mod value;
 
 pub use inside::{Arg, Inside, Reply};
-pub use tick::{every_frame, run, turn_on};
+pub use tick::{every_frame, here, run, summary, turn_on};
 pub use value::Held;

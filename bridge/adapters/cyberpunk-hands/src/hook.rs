@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use mb_cyberpunk_rtti::memory::{ProcessMemory, module_base};
 use mb_loader::hooks::{HookError, InlineHook, VtableHook};
 use mb_vr::body::BODY;
-use mb_vr::hands::{HANDS, RUMBLE, WORLD};
+use mb_vr::hands::{FULL, HANDS, RUMBLE, WORLD};
 use mb_vr::head::{FOLLOWING, SLOT};
 use mb_vr::{Hand, InputState};
 use mb_vr_hands::walk::Walk;
@@ -443,16 +443,24 @@ fn moved(now: Instant, input: &InputState, mut rules: Seen) -> Option<Out> {
     {
         *free = Some(action as usize);
     }
+    let (gun, layout) = act::gun();
     let around = Around {
         item: act::item(),
         spot: act::spot(),
         fit: act::fit(),
         claimed: [0, 1].map(|h| REQUESTS.claimed(h) || rules.busy[h]),
+        gun,
     };
     let mut moves = MOVES.lock().unwrap_or_else(PoisonError::into_inner);
     let moves = moves.as_mut()?;
     moves.rules = rules;
     moves.scheme = act::scheme();
+    moves.see_keep(act::keep_weapon());
+    moves.see_gun(layout);
+    moves.see_body(act::seen());
+    if let Some(stock) = act::stock() {
+        moves.see_stock(stock);
+    }
     moves.see_torso(BODY.read().and_then(|b| b.yaw()));
     let mut out = moves.step(now, head, input, &around);
     for (rule, hand) in out.told.into_iter().flatten() {
@@ -518,6 +526,10 @@ fn joined(real: State) -> State {
                 .map(|out| (out.body, out.carrying))
                 .unwrap_or_default();
             act::set_hints(body, carrying);
+            let [left, right] = crate::holding();
+            let busy = act::busy();
+            FULL.mark([left || carrying[0] || busy, right || carrying[1] || busy]);
+            act::set_by_parts(moved.is_some_and(|out| out.by_parts));
             let mut vr = moved.map_or(mapped, |out| out.apply(mapped));
             vr.buttons |= pad.mapper.asked();
             let wheel = vr.buttons & button::Y != 0;
@@ -533,6 +545,11 @@ fn joined(real: State) -> State {
                 vr.left = walked(&mut pad.walk, &input, vr.left);
             }
             vr.buttons |= act::tapped();
+            // O botão de recarregar vale como sempre. Com o scanner aberto, ele é outra coisa.
+            let buttons = vr.buttons | real.pad.buttons;
+            if buttons & button::X != 0 && buttons & button::LB == 0 {
+                act::allow_reload();
+            }
             let turns = on_foot && !wheel;
             snapped(&mut pad.snap, vr, turns)
         }
@@ -540,6 +557,7 @@ fn joined(real: State) -> State {
             pad.mapper = Mapper::new(KEYS);
             pad.pulls = Pulls::new();
             rules::player(rules::Player::lost);
+            act::set_by_parts(false);
             REQUESTS.forget_presses();
             Gamepad {
                 buttons: act::tapped(),

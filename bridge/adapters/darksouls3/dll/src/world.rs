@@ -22,7 +22,7 @@ const MANY: u32 = 1000;
 
 // O mundo (`WorldChrManImp`).
 const WORLD_BLOCKS: u64 = 0x20;
-const WORLD_PLAYER: u64 = 0x80;
+pub const WORLD_PLAYER: u64 = 0x80;
 /// Os personagens criados a pedido.
 const WORLD_MADE: u64 = 0x68;
 /// A área onde a pessoa está, e o código do mapa nela.
@@ -38,16 +38,31 @@ pub const CHR_HANDLE: u64 = 0x08;
 /// Quem decide o movimento dele, e que tipo de personagem ele é.
 const CHR_MOVER: u64 = 0x58;
 const MOVER_MIND: u64 = 0x320;
+/// Quem a inteligência procura, e em que ponto está: 0 = não viu ninguém, 3 = em combate.
+const MIND_TARGETS: u64 = 0x7AB8;
+const TARGETS_STATE: u64 = 0xCC;
+const IN_BATTLE: u32 = 3;
 const CHR_KIND: u64 = 0x68;
+/// O lugar do personagem no mapa: desligado por um evento, e se já está pronto.
+const CHR_SEAT: u64 = 0x18;
+const SEAT_STATE: u64 = 0x10;
+const SEAT_READY: u32 = 4;
+const SEAT_OFF: u64 = 0x20;
+/// De um inimigo: a linha dele nas tabelas do jogo, e nela quantas almas ele vale.
+const CHR_LINE: u64 = 0x1FB0;
+const LINE_ROW: u64 = 0x08;
+const ROW_SOULS: u64 = 0x28;
 const CHR_TEAM: u64 = 0x74;
 const CHR_MODULES: u64 = 0x1F90;
 /// Os times que lutam contra a pessoa: inimigos, chefes, personagens que se zangaram e invasores.
 const HOSTILE: [u32; 6] = [6, 7, 9, 16, 27, 29];
 const PLAYER_PROGRESS: u64 = 0x1FA0;
-/// O que o corpo está fazendo, e a animação que uma cena pediu.
+/// O que o corpo está fazendo, e a animação que uma cena pediu. Antes do que ele faz agora há um rodízio com as dez últimas animações, que
+/// mistura as camadas do corpo: lido ali, um golpe some quando outra camada toca junto.
 const MODULE_ACTION: u64 = 0x10;
-const ACTION_NOW: u64 = 0x90;
+const ACTION_NOW: u64 = 0xD0;
 const MODULE_EVENT: u64 = 0x58;
+const MODULE_ASKS: u64 = 0x80;
 const EVENT_ANIMATION: u64 = 0x20;
 const MODULE_DATA: u64 = 0x18;
 const MODULE_PHYSICS: u64 = 0x68;
@@ -97,6 +112,11 @@ const SEAT: u32 = 1000;
 /// Tempo de jogo em milissegundos, no `GameDataMan`.
 const GAME_TIME: u64 = 0xA4;
 
+/// A ficha da pessoa que joga: rosto, corpo e o que veste.
+pub fn sheet(player: &Being) -> Option<u64> {
+    Some(player.progress.as_ref()?.at)
+}
+
 /// Um personagem lido, com os endereços do que se pode mudar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Being {
@@ -119,15 +139,23 @@ pub struct Being {
     pub mover: Option<u64>,
     /// A inteligência do jogo está ligada nele. Os corpos do cenário também são personagens, sem ela.
     pub thinks: bool,
+    /// Já viu alguém e luta; `None` = não tem inteligência.
+    pub alert: Option<bool>,
+    /// Quem a inteligência procura.
+    pub targets: Option<u64>,
     pub team: u32,
     /// Criado a pedido: não vem do mapa.
     pub made: bool,
+    /// As almas que ele vale.
+    pub worth: i32,
     /// Deu ou levou um golpe há pouco, posto por quem compara as leituras.
     pub fighting: bool,
     /// O mapa onde a pessoa está, igual para todos à volta dela.
     pub place: String,
     chr: u64,
     event: Option<u64>,
+    /// Onde o jogo guarda o que ele pede ao corpo.
+    pub asks: Option<u64>,
     data: u64,
     body: u64,
     progress: Option<Progress>,
@@ -160,8 +188,10 @@ fn pair(block: &[u8], at: usize) -> Option<[i32; 2]> {
 }
 
 impl Being {
+    /// Quem criamos aqui não tem a inteligência do jogo, e um inimigo de quem hospeda é inimigo mesmo assim: sem isto, ele não repetiria os
+    /// golpes de lá.
     pub fn hostile(&self) -> bool {
-        self.thinks && HOSTILE.contains(&self.team)
+        (self.thinks || self.made) && HOSTILE.contains(&self.team)
     }
 }
 
@@ -178,6 +208,9 @@ pub fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
     let yaw = f32_at(&b, BODY_YAW)?;
     let health = pair(&d, DATA_HEALTH)?;
     let sane = position.iter().all(|v| v.is_finite()) && yaw.is_finite() && health[1] > 0;
+    let targets = (m.ptr(chr + CHR_MOVER))
+        .and_then(|at| m.ptr(at + MOVER_MIND))
+        .and_then(|mind| m.ptr(mind + MIND_TARGETS));
     sane.then(|| Being {
         handle,
         model: text(&d[DATA_MODEL..])
@@ -198,16 +231,31 @@ pub fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
             .map_or(-1, |a| a as i32),
         mover: m.ptr(chr + CHR_MOVER),
         thinks: (m.ptr(chr + CHR_MOVER)).is_some_and(|at| m.ptr(at + MOVER_MIND).is_some()),
+        targets,
+        alert: targets
+            .and_then(|t| m.u32(t + TARGETS_STATE))
+            .map(|state| state == IN_BATTLE),
         team: m.u32(chr + CHR_TEAM).unwrap_or(0),
         made: false,
+        worth: 0,
         fighting: false,
         place: String::new(),
         chr,
         event: m.ptr(modules + MODULE_EVENT),
+        asks: m.ptr(modules + MODULE_ASKS),
         data,
         body,
         progress: None,
     })
+}
+
+/// Quantas almas este inimigo vale nas tabelas do jogo.
+pub fn worth<M: Memory>(m: &M, b: &Being) -> i32 {
+    let row = (m.ptr(b.chr + CHR_LINE)).and_then(|line| m.ptr(line + LINE_ROW));
+    row.and_then(|row| m.u32(row + ROW_SOULS))
+        .and_then(|souls| i32::try_from(souls).ok())
+        .filter(|souls| *souls < 10_000_000)
+        .unwrap_or(0)
 }
 
 fn progress<M: Memory>(m: &M, chr: u64) -> Option<Progress> {
@@ -252,6 +300,39 @@ pub fn made<M: Memory>(m: &M, world: u64, handle: u32) -> Option<u64> {
         .find(|chr| m.u32(chr + CHR_HANDLE) == Some(handle))
 }
 
+/// Os corpos que nós criamos: os amigos.
+pub fn friends<M: Memory>(m: &M, world: u64) -> Vec<u64> {
+    seated(m, world + WORLD_MADE)
+}
+
+/// Os vivos do mapa que o jogo tem prontos agora, que `near` aceita: os desligados por um evento ficam de fora.
+pub fn present<M: Memory>(m: &M, world: u64, mut near: impl FnMut(u64) -> bool) -> Vec<u64> {
+    let blocks = m.u32(world + WORLD_BLOCKS).filter(|n| *n <= MANY);
+    let Some(first) = m.ptr(world + WORLD_BLOCKS + 8) else {
+        return Vec::new();
+    };
+    let rooms = (0..u64::from(blocks.unwrap_or(0))).map(|i| first + i * BLOCK_SIZE + BLOCK_ROOM);
+    let ready = |chr: &u64| {
+        let seat = m.ptr(chr + CHR_SEAT)?;
+        let [off] = m.array::<1>(seat + SEAT_OFF)?;
+        let data = m.ptr(m.ptr(chr + CHR_MODULES)? + MODULE_DATA)?;
+        let alive = m.u32(data + DATA_HEALTH as u64)? > 0;
+        Some(off & 1 == 0 && m.u32(seat + SEAT_STATE)? == SEAT_READY && alive)
+    };
+    rooms
+        .flat_map(|room| seated(m, room))
+        // O lugar primeiro: quase todos estão longe.
+        .filter(|chr| near(*chr) && ready(chr) == Some(true))
+        .collect()
+}
+
+pub fn where_is<M: Memory>(m: &M, chr: u64) -> Option<[f32; 3]> {
+    let body = m.ptr(m.ptr(chr + CHR_MODULES)? + MODULE_PHYSICS)?;
+    let at = m.array::<12>(body + BODY_POSITION as u64)?;
+    let n = |i: usize| f32::from_le_bytes([at[i], at[i + 1], at[i + 2], at[i + 3]]);
+    Some([n(0), n(4), n(8)])
+}
+
 /// Quem joga vem primeiro, depois os outros, do mais perto ao mais longe. Vazio = no menu ou carregando.
 pub fn read<M: Memory>(m: &M, world: u64) -> Vec<Being> {
     let me = m.ptr(world + WORLD_PLAYER);
@@ -283,7 +364,14 @@ pub fn read<M: Memory>(m: &M, world: u64) -> Vec<Being> {
         })
     }));
     let far = |b: &Being| distance(b.position, player.position);
-    others.retain(|b| far(b) <= RADIUS_M);
+    // Em volta de um amigo também: é lá que ele luta.
+    let friends: Vec<_> = others
+        .iter()
+        .filter(|b| b.made)
+        .map(|b| b.position)
+        .collect();
+    let by_a_friend = |b: &Being| (friends.iter()).any(|f| distance(*f, b.position) <= RADIUS_M);
+    others.retain(|b| b.made || far(b) <= RADIUS_M || by_a_friend(b));
     others.sort_by(|a, b| far(a).total_cmp(&far(b)));
     others.dedup_by_key(|b| b.handle);
     others.truncate(LIMIT);
@@ -335,6 +423,9 @@ pub fn state(b: &Being) -> EntityState {
         extra.insert("dynamic".into(), yes(b.made));
         let record = format!("{}:{}", b.model, b.kind);
         extra.insert("record".into(), string_value(&record));
+        if b.hostile() && b.worth > 0 {
+            extra.insert("experience".into(), integer(b.worth));
+        }
     }
     extra.insert("in_combat".into(), yes(b.fighting));
     let [x, y, z] = b.position.map(f64::from);
@@ -482,6 +573,11 @@ pub fn place_of<M: Memory>(m: &M, world: Option<u64>, texts: Option<u64>) -> Pla
     }
 }
 
+/// O personagem da pessoa: o nome e a classe com que ele começou.
+pub fn save_of(player: &Being) -> Option<String> {
+    (player.progress.as_ref()).map(|p| format!("{}#{}", p.name, p.class))
+}
+
 /// O jogo não tem relógio de dia e noite: só o tempo jogado.
 pub fn about<M: Memory>(
     m: &M,
@@ -494,7 +590,7 @@ pub fn about<M: Memory>(
     let time = game.and_then(|g| m.block(g + GAME_TIME, 4));
     let name = player.progress.as_ref().map(|p| p.name.clone());
     // O nome e a classe não mudam na vida do personagem: carregar um save anterior dele dá o mesmo.
-    let save = (player.progress.as_ref()).map(|p| format!("{}#{}", p.name, p.class));
+    let save = save_of(player);
     WorldState {
         world: place.id,
         save_id: save.unwrap_or_default(),
@@ -562,10 +658,31 @@ pub fn face(b: &Being, yaw: f32) -> Write {
     (b.body + BODY_YAW as u64, yaw.to_le_bytes().to_vec())
 }
 
+/// O giro do corpo neste instante, em radianos do jogo.
+pub fn yaw_now<M: Memory>(m: &M, chr: u64) -> Option<f32> {
+    let body = m.ptr(m.ptr(chr + CHR_MODULES)? + MODULE_PHYSICS)?;
+    let yaw = f32::from_le_bytes(m.array(body + BODY_YAW as u64)?);
+    yaw.is_finite().then_some(yaw)
+}
+
+/// Um inimigo dando um golpe: os dele vão de 3000 a 3999, e um corpo com variações põe milhões na frente.
+pub fn is_enemy_strike(doing: i32) -> bool {
+    doing > 0 && (3_000..4_000).contains(&(doing % 1_000_000))
+}
+
 /// Faz o corpo tocar uma animação dele, pelo número.
 pub fn animate(b: &Being, animation: i32) -> Option<Write> {
     let at = b.event? + EVENT_ANIMATION;
     Some((at, animation.to_le_bytes().to_vec()))
+}
+
+/// O lugar dele agora, mais isto. Lido na hora: a última leitura já tem uns quadros.
+pub fn shifted<M: Memory>(m: &M, b: &Being, by: [f32; 3]) -> Option<Write> {
+    let at = b.body + BODY_POSITION as u64;
+    let now = m.array::<12>(at)?;
+    let now = now.as_chunks::<4>().0;
+    let to = (0..3).flat_map(|i| (f32::from_le_bytes(now[i]) + by[i]).to_le_bytes());
+    Some((at, to.collect()))
 }
 
 /// Leva o personagem a outro lugar. `yaw` em graus do contrato.
@@ -681,7 +798,7 @@ pub mod tests {
         assert_eq!(made(&m, WORLD, 10), None);
         let find = |m: &Fake| read(m, WORLD).into_iter().find(|b| b.handle == 0x77);
         let b = find(&m).unwrap();
-        assert!(b.made && !b.hostile(), "sem inteligência não é inimigo");
+        assert!(b.made && b.hostile(), "inimigo até virar amigo");
         assert_eq!(state(&b).extra["record"], string_value("c1100:0"));
         assert!(
             Being {
@@ -694,7 +811,35 @@ pub mod tests {
         assert_eq!(find(&m).unwrap().team, 2);
         put(&m, health(&b, 999));
         assert_eq!(health_now(&m, &b), Some(100));
+        assert!(is_enemy_strike(3_005) && !is_enemy_strike(0) && !is_enemy_strike(8_000));
         assert!(is_strike(23_030_000) && !is_strike(23_000_000) && !is_strike(-1));
+    }
+
+    #[test]
+    fn an_enemy_made_here_is_one_even_without_a_mind() {
+        let mut b = someone_at([0.0; 3]);
+        (b.team, b.thinks) = (6, false);
+        assert!(!b.hostile(), "um corpo do cenário");
+        b.made = true;
+        assert!(b.hostile(), "o inimigo de quem hospeda, criado aqui");
+        b.team = 2;
+        assert!(!b.hostile(), "o corpo de um amigo");
+    }
+
+    #[test]
+    fn an_enemy_says_what_it_is_worth() {
+        let m = game();
+        let mut b = read(&m, WORLD).remove(1);
+        assert_eq!(worth(&m, &b), 0);
+        let (line, row) = (BASE + 0x4000, BASE + 0x4100);
+        m.pointer(b.chr + CHR_LINE, line);
+        m.pointer(line + LINE_ROW, row);
+        m.number(row + ROW_SOULS, 400);
+        b.worth = worth(&m, &b);
+        (b.thinks, b.team) = (true, 6);
+        assert_eq!(state(&b).extra["experience"], integer(400));
+        b.team = 2;
+        assert!(!state(&b).extra.contains_key("experience"));
     }
 
     #[test]

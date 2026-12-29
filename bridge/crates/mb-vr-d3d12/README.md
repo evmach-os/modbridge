@@ -118,9 +118,18 @@ turn_step = 0
 weapon_hand = "right"
 # Para onde é "em frente" no analógico de andar: "head" (para onde você olha) ou "hand" (para onde aponta a mão do analógico).
 walk = "head"
+# A pistola: "manual" (tirar o carregador, pôr outro e, se ela estava vazia, puxar o ferrolho) ou "simple" (levar a mão do
+# quadril à arma). Só nos jogos que têm a recarga manual.
+reload = "manual"
 # Vida, minimapa, missão, munição e atalhos: "wrist" (na mão sem arma), "screen" (sempre na tela) ou, para escolher a
-# aparência na mão, "hologram" (vire a palma para você e olhe para ela) ou "watch" (relógio, nas costas da mão). "wrist" usa a que combina com o jogo.
+# aparência na mão, "hologram" (vire a palma para você e olhe para ela) ou "watch" (relógio, nas costas da mão vazia, parada e olhada por um instante). "wrist" usa a que combina com o jogo.
 hud = "wrist"
+# Como abre o holograma na palma: "button" (vire a palma, olhe para ela e segure o botão de cima da mesma mão, Y ou B; ao
+# soltar, ele fecha) ou "look" (só olhar, com a mão parada e perto do rosto).
+palm = "button"
+# "Segurar a arma": "grip" (enquanto aperta o lateral; ao soltar, ela volta para o lugar dela no corpo) ou "keep" (fica na mão até
+# ser levada ao lugar dela). Nos dois, nada cai no chão, e a mão de apoio solta à vontade.
+hold_weapon = "grip"
 # "standing" (em pé) ou "seated" (sentado): sobe os coldres do quadril.
 posture = "standing"
 # Medidas do corpo em relação às comuns. Mude se a mão não achar os coldres.
@@ -135,6 +144,11 @@ drop_weapon = false
 # Tronco, cotovelos e pernas da pessoa no personagem, quando o headset (Virtual Desktop) ou rastreadores (SteamVR) os veem.
 # O que ninguém vê sai das contas do ModBridge. false = sempre as contas.
 body_tracking = true
+# Um ponto vermelho onde a arma aponta, nos jogos que sabem mostrar. false = a mira é a da própria arma, alça e massa.
+laser = false
+# Mostrar equipamentos no corpo: armas, faca, granadas e munição, nos jogos que sabem. false = nada aparece, e a mão pega nos mesmos
+# lugares, guiada pela vibração. Sem a chave, o padrão do jogo: ligado no Resident Evil 4, desligado no Cyberpunk 2077.
+# body_items = true
 
 [image]
 # Largura máxima da imagem enviada ao headset, em pixels. Acima disso ela é reduzida.
@@ -184,6 +198,7 @@ window = "game"
 | `comfort.turn_step` | 0 a 90 |
 | `comfort.weapon_hand` | `left` ou `right` |
 | `comfort.walk` | `head` ou `hand` |
+| `comfort.reload` | `manual` ou `simple` |
 | `comfort.hud` | `wrist`, `hologram`, `watch` ou `screen` |
 | `hud.size` | 0,6 a 1,6: o tamanho do HUD na mão |
 | `hud.places` | muda o layout do HUD na mão. Uma linha por pedaço: `mapa = [x, y, largura]`, de 0 a 1 no quadro, ou `= false` para ele ficar na tela. Os nomes são do jogo |
@@ -193,6 +208,10 @@ window = "game"
 | `comfort.vignette` | 0 a 1 |
 | `comfort.drop_weapon` | `true` ou `false` |
 | `comfort.body_tracking` | `true` ou `false`. Vale na hora; não muda nada se o headset não vê o corpo |
+| `comfort.laser` | `true` ou `false` |
+| `comfort.palm` | `button` ou `look` |
+| `comfort.hold_weapon` | `grip` ou `keep`. Vale na hora |
+| `comfort.body_items` | `true` ou `false`. Vale na hora. Sem a chave, o padrão do jogo |
 | `image.max_width` | 640 a 7680 (o runtime também tem um limite) |
 | `image.hdr` | `auto`, `sdr`, `hdr10`, `scrgb` |
 | `image.white_nits` | 80 a 1000 |
@@ -241,6 +260,8 @@ O que o jogo liga:
 - `EYES` traz os olhos como o headset informa. A correção do olhar de `SLOT` não entra.
 - Quem transforma a captura no que cada olho recebe é uma `Stage` (`src/stereo.rs`), escolhida pelo modo.
 - `Options::default_stereo` é o modo de quem não escreveu `stereo.mode`.
+- `Options::depth_mode = false` num jogo sem o modo `depth`: o painel e o atalho não o oferecem, e quem o pediu no arquivo recebe
+  `default_stereo`.
 
 **O modo `depth`** (`src/rebuild.rs`, `shaders/olho.hlsl`). O jogo desenha uma imagem, da posição do olho principal e com
 uma lente que cobre os dois. O outro olho sai dela:
@@ -296,6 +317,10 @@ imagem, do jogo ou gerada, é levada ao horário em que vai aparecer. Nunca há 
 jogo; se ele não alcança a taxa, os quadros que faltam são preenchidos, e uns segundos depois da escolha a tela diz quantos
 faltam. O automático só troca de proporção quando ela dura: cair em menos de um minuto dobra a espera até tentar de novo. Quem segura é
 `pace::PACE.wait()`, chamado pelo jogo logo antes de ler a cabeça.
+
+Com uma imagem por olho, cada uma tem o seu gerador, e as duas do par contam como feitas no mesmo instante. Os vetores de movimento
+precisam falar da imagem anterior **do mesmo olho**: `mb_fsr2::between` faz essa conta. Sem `nvngx_dlssg.dll`, ou se a da NVIDIA falha,
+vale a Reprojeção, e o log diz isso uma vez.
 
 Quem gera é um `ahead::Maker`. O nosso (`Ahead`) é uma conta, não uma IA; outro pode entrar no lugar. Ela roda na fila de cálculo
 da placa, junto com o desenho do jogo: na de desenho, cada meio milissegundo nosso custava uns dois ao jogo, que ficava em 40 imagens

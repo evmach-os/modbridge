@@ -19,7 +19,7 @@ use mb_vr_hands::arm::{Body, How, both_hold, follow, follow_free, on_foot};
 use mb_vr_hands::gait::{Gait, Ground, Under, step_to};
 use mb_vr_hands::limb::{Bone, Limb, mix, model, put};
 use mb_vr_hands::person::{Person, swivel};
-use mb_vr_hands::skeleton::{Skeleton, TOUCHED};
+use mb_vr_hands::skeleton::{Skeleton, TOUCHED, name};
 use mb_vr_hands::stance::Kept;
 
 use crate::fingers::{Context, Live, Thing};
@@ -27,6 +27,7 @@ use crate::hand::Hand;
 use crate::layout::{self, Layout};
 use crate::moves::Item;
 use crate::torso::{self, Torso};
+use crate::worn::{BONES as CARRIERS, Bone as Carrier};
 use crate::{act, aim_hook, person};
 
 type Apply = extern "system-unwind" fn(*mut u8, *mut u8, *mut u8, u32) -> usize;
@@ -71,6 +72,8 @@ struct Known {
     torso: Option<Torso>,
     /// Esquerda e direita. `None` = sem dedos ou sem pose de repouso: de mãos vazias, os braços são os da animação.
     hands: Option<[Hand; 2]>,
+    /// Os ossos das armas à vista, para destros e canhotos.
+    carriers: Option<[[usize; CARRIERS]; 2]>,
 }
 
 /// Até onde um braço livre chegou, no mundo do jogo.
@@ -375,6 +378,7 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
         skeleton,
         torso,
         hands,
+        carriers,
         ..
     } = player(rig, names, parents)?;
     let torso = torso.filter(|_| TORSO.load(Relaxed));
@@ -605,7 +609,15 @@ fn arms(graph: *mut u8, pose: *mut u8) -> Option<Undo> {
                 swivel(pose, parents, skeleton.arms[h], elbow.value, sure)?;
             }
         }
-        turn_all(pose)
+        let of = carriers.map(|c| c[usize::from(fit.left_handed)]);
+        let chest = of.and_then(|of| model(pose, parents, of[0]));
+        let chest = chest.map(|c| body.outside(c.position));
+        turn_all(pose)?;
+        if let (Some(of), Some(chest)) = (of, chest) {
+            let [a, b, c] = of.map(|bone| model(pose, parents, bone));
+            crate::stowed::see([a?, b?, c?], chest);
+        }
+        Some(())
     };
     if move_all().is_none() {
         REFUSED.fetch_add(1, Relaxed);
@@ -680,11 +692,17 @@ fn player(rig: *const u8, names: &[u64], parents: &[i16]) -> Option<Known> {
         let digits = &skeleton.digits()?[h];
         Hand::find(rest, parents, skeleton.arms[h][2], digits, h == 1)
     };
+    let find = |bone: &str| names.iter().position(|n| *n == name(bone));
+    let carriers = |left: bool| {
+        let [a, b, c] = [Carrier::Chest, Carrier::Hips, Carrier::Arm].map(|b| find(b.name(left)));
+        Some([a?, b?, c?])
+    };
     let known = Known {
         mark,
         skeleton,
         torso: Torso::find(names, parents, &skeleton.arms),
         hands: hand(0).zip(hand(1)).map(|(l, r)| [l, r]),
+        carriers: carriers(false).zip(carriers(true)).map(|(r, l)| [r, l]),
     };
     // A única alocação, uma vez por esqueleto do jogador; o limite evita encher a memória se algo der errado.
     if FOUND.fetch_add(1, Relaxed) < 64 {
@@ -698,7 +716,6 @@ mod tests {
     use mb_vr::body;
     use mb_vr::head::SLOT;
     use mb_vr::runtime::Grip;
-    use mb_vr_hands::skeleton::name;
 
     use super::*;
 

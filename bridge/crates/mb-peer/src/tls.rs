@@ -7,7 +7,8 @@ use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
-use rustls::{DigitallySignedStruct, SignatureScheme};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::{DigitallySignedStruct, DistinguishedName, SignatureScheme};
 
 use crate::PeerError;
 
@@ -21,7 +22,8 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn transport() -> Arc<quinn::TransportConfig> {
+/// `fixed` = o caminho pode mudar no meio, para um em que só cabem os 1200 bytes.
+fn transport(fixed: bool) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(Duration::from_secs(1)));
     t.max_idle_timeout(Some(quinn::VarInt::from_u32(6_000).into()));
@@ -33,6 +35,9 @@ fn transport() -> Arc<quinn::TransportConfig> {
     t.max_concurrent_bidi_streams(1u8.into());
     // 1200 bytes é o mínimo do QUIC e passa nas VPNs; ele descobre sozinho se cabe mais.
     t.initial_mtu(1200);
+    if fixed {
+        t.mtu_discovery_config(None);
+    }
     Arc::new(t)
 }
 
@@ -43,28 +48,68 @@ pub fn fingerprint(cert: &[u8]) -> [u8; 32] {
     out
 }
 
-pub fn server() -> Result<(quinn::ServerConfig, [u8; 32]), PeerError> {
+/// O certificado de um lado, novo a cada sala.
+#[derive(Clone)]
+pub struct Identity {
+    cert: CertificateDer<'static>,
+    key: Vec<u8>,
+    pub print: [u8; 32],
+}
+
+impl Identity {
+    pub fn new() -> Result<Self, PeerError> {
+        let made = rcgen::generate_simple_self_signed(vec![SERVER_NAME.to_string()])
+            .map_err(|e| PeerError::Internal(e.to_string()))?;
+        let cert = made.cert.der().clone();
+        Ok(Self {
+            print: fingerprint(&cert),
+            cert,
+            key: made.key_pair.serialize_der(),
+        })
+    }
+
+    fn key(&self) -> PrivatePkcs8KeyDer<'static> {
+        PrivatePkcs8KeyDer::from(self.key.clone())
+    }
+}
+
+/// A impressão do certificado que o outro lado mostrou.
+pub fn shown(connection: &quinn::Connection) -> Option<[u8; 32]> {
+    let certs = connection.peer_identity()?;
+    let certs = certs.downcast::<Vec<CertificateDer<'static>>>().ok()?;
+    certs.first().map(|c| fingerprint(c))
+}
+
+/// Os ajustes do QUIC da sala.
+pub fn endpoint() -> quinn::EndpointConfig {
+    let mut config = quinn::EndpointConfig::default();
+    // Com o bit fixo sempre ligado, dá para separar os pacotes do QUIC dos da sala (reach.rs).
+    config.grease_quic_bit(false);
+    config
+}
+
+pub fn server(me: &Identity, fixed: bool) -> Result<quinn::ServerConfig, PeerError> {
     let internal = |e: &dyn std::fmt::Display| PeerError::Internal(e.to_string());
-    let made = rcgen::generate_simple_self_signed(vec![SERVER_NAME.to_string()])
-        .map_err(|e| internal(&e))?;
-    let cert = made.cert.der().clone();
-    let print = fingerprint(&cert);
-    let key = PrivatePkcs8KeyDer::from(made.key_pair.serialize_der());
-    let mut tls = rustls::ServerConfig::builder_with_provider(provider())
+    let provider = provider();
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| internal(&e))?
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key.into())
+        .with_client_cert_verifier(Arc::new(AnyGuest { provider }))
+        .with_single_cert(vec![me.cert.clone()], me.key().into())
         .map_err(|e| internal(&e))?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(
         QuicServerConfig::try_from(tls).map_err(|e| internal(&e))?,
     ));
-    config.transport_config(transport());
-    Ok((config, print))
+    config.transport_config(transport(fixed));
+    Ok(config)
 }
 
-pub fn client(fingerprint: [u8; 32]) -> Result<quinn::ClientConfig, PeerError> {
+pub fn client(
+    fingerprint: [u8; 32],
+    me: &Identity,
+    fixed: bool,
+) -> Result<quinn::ClientConfig, PeerError> {
     let internal = |e: &dyn std::fmt::Display| PeerError::Internal(e.to_string());
     let provider = provider();
     let mut tls = rustls::ClientConfig::builder_with_provider(provider.clone())
@@ -75,12 +120,13 @@ pub fn client(fingerprint: [u8; 32]) -> Result<quinn::ClientConfig, PeerError> {
             fingerprint,
             provider,
         }))
-        .with_no_client_auth();
+        .with_client_auth_cert(vec![me.cert.clone()], me.key().into())
+        .map_err(|e| internal(&e))?;
     tls.alpn_protocols = vec![ALPN.to_vec()];
     let mut config = quinn::ClientConfig::new(Arc::new(
         QuicClientConfig::try_from(tls).map_err(|e| internal(&e))?,
     ));
-    config.transport_config(transport());
+    config.transport_config(transport(fixed));
     Ok(config)
 }
 
@@ -133,6 +179,57 @@ impl ServerCertVerifier for Pinned {
             dss,
             &self.provider.signature_verification_algorithms,
         )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// Pede um certificado a quem entra, mas não exige nem julga: a sala compara a impressão dele quando sabe qual esperar.
+#[derive(Debug)]
+struct AnyGuest {
+    provider: Arc<CryptoProvider>,
+}
+
+impl ClientCertVerifier for AnyGuest {
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        &[]
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        false
+    }
+
+    fn verify_client_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> Result<ClientCertVerified, rustls::Error> {
+        Ok(ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let known = &self.provider.signature_verification_algorithms;
+        verify_tls12_signature(message, cert, dss, known)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let known = &self.provider.signature_verification_algorithms;
+        verify_tls13_signature(message, cert, dss, known)
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {

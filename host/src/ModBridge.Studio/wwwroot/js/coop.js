@@ -1,11 +1,12 @@
 // "Jogar com amigos": abrir uma sala, entrar com um convite, jogadores, regras, conversa, loot e "Ir até o host".
 
 import * as rpc from './rpc.js';
-import { SIZES, sizeHint, choicesFor, chosen, describeProgress, describeRules, describeRoom, dividesCombat } from './coop-rules.js';
-import { confirmDialog, toast } from './dialogs.js';
+import { SIZES, sizeHint, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, dividesCombat } from './coop-rules.js';
+import { confirmDialog, promptDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { select, setRow, tabs, toggleRow } from './ui.js';
 import { go } from './pages.js';
+import { goToVersion } from './updates.js';
 
 let open = false;
 let state = null;
@@ -27,6 +28,37 @@ rpc.on('coop/changed', (next) => {
   state = next;
   if (open) render(before);
 });
+
+// O botão "Abrir o jogo" da sala.
+async function launch() {
+  try {
+    const result = await rpc.request('games/launch', { gameId: state.game });
+    toast(result.message, result.success ? 'info' : 'warning', 9000);
+  } catch (error) {
+    toast(errorMessage(error), 'error', 9000);
+  }
+}
+
+const thisGame = () => state.games.find((g) => g.id === state.game);
+
+// Um link aberto fora daqui (navegador) só preenche o convite: entrar é um clique da pessoa.
+async function takeLink() {
+  const { invite } = await rpc.request('coop/opened');
+  if (!invite) return;
+  if (state.room || state.busy) {
+    toast('Você abriu um convite, mas já está numa sala. Saia dela e abra o link de novo.', 'warning', 12000);
+    return;
+  }
+
+  mode = 'guest';
+  choice.set(mode);
+  look(invite);
+  rebuild();
+}
+
+rpc.on('coop/linkOpened', () => { if (open && body) takeLink().catch(() => {}); });
+
+rpc.on('coop/invited', ({ text }) => toast(text, 'info', 12000));
 
 async function call(method, params = {}) {
   try {
@@ -52,6 +84,7 @@ export async function openCoopPage(page) {
     state = await rpc.request('coop/state');
     if (state.busy === 'joining') mode = 'guest';
     render(null);
+    takeLink().catch(() => {});
     rpc.request('coop/addresses').then((r) => {
       addresses = r.addresses;
       if (open && !state.room) rebuild();
@@ -73,7 +106,7 @@ export async function openCoopPage(page) {
 }
 
 function render(before) {
-  const kind = (s) => (s ? `${s.room ? (s.room.isHost ? 'host' : 'guest') : 'none'}|${s.busy || ''}|${s.unavailable || ''}|${s.ended || ''}|${JSON.stringify(s.support)}` : '');
+  const kind = (s) => (s ? `${s.room ? (s.room.isHost ? 'host' : 'guest') : 'none'}|${s.busy || ''}|${s.unavailable || ''}|${s.ended || ''}|${s.game}|${JSON.stringify(s.support)}` : '');
   if (!parts || kind(before) !== kind(state)) rebuild();
   else if (parts.update) parts.update();
 }
@@ -97,9 +130,14 @@ function saveSettings(patch) {
 function progressFields() {
   if (!state.support || !state.support.progress) return [];
   const s = state.settings;
+  const base = state.support.hostBase;
+  const s0 = base ? 'O que um abre vale para todos, e o item que um pega, cada um recebe. Quem entra recebe o que o host já abriu'
+    : 'O que você abre vale no mundo dos amigos, e o que eles abrem vale no seu';
+  const s1 = base ? 'Quem entra recebe também o que o host já fez, sem perder o próprio progresso'
+    : 'Só o que acontecer com a sala aberta. Itens e experiência continuam de cada um';
   return [
-    toggleRow('Dividir portas, atalhos e alavancas', 'O que você abre vale no mundo dos amigos, e o que eles abrem vale no seu', s.shareWorld, (on) => saveSettings({ shareWorld: on })),
-    toggleRow('Dividir chefes e lugares de descanso', 'Só o que acontecer com a sala aberta. Itens e experiência continuam de cada um', s.shareMilestones, (on) => saveSettings({ shareMilestones: on })),
+    toggleRow('Dividir portas, atalhos e alavancas', s0, s.shareWorld, (on) => saveSettings({ shareWorld: on })),
+    toggleRow('Dividir chefes e lugares de descanso', s1, s.shareMilestones, (on) => saveSettings({ shareMilestones: on })),
   ];
 }
 
@@ -131,27 +169,76 @@ function saveCopies() {
   return box;
 }
 
+const LOOK_HINT = 'Os amigos veem você assim. Se alguém já estiver com ela, você recebe outra';
+const hasLooks = () => Boolean(state.looks && state.looks.length);
+
+// Só nos jogos que oferecem aparências. A escolha é guardada por jogo e vale na hora, também com a sala aberta.
+function lookPicker() {
+  if (!hasLooks()) return null;
+  const chosen = state.settings.looks || {};
+  const el = select({
+    options: [['', 'Escolher sozinho'], ...state.looks.map((l) => [l.id, l.name])], value: chosen[state.game] || '', label: 'Sua aparência',
+    onChange: (v) => saveSettings({ looks: { ...state.settings.looks, [state.game]: v } }),
+  });
+  if (el.selectedIndex < 0) el.value = '';
+  return el;
+}
+
+// Um visual guardado de outro personagem seu. Só nos jogos em que o corpo do amigo é o que ele criou.
+const mySkins = () => (state.settings.skins || []).filter((s) => s.game === state.game).map((s) => s.name);
+
+function skinRow() {
+  const row = h('div', { class: 'coop-row' });
+  let sig = '';
+  const update = () => {
+    const names = mySkins();
+    const now = (state.settings.skin || {})[state.game] || '';
+    // O jogo que já oferece aparências tem a escolha dele: as duas juntas confundem.
+    row.hidden = hasLooks() || (!names.length && !state.canKeepSkin);
+    if (sig === (sig = JSON.stringify([names, now, state.canKeepSkin, state.game]))) return;
+    const wear = (name) => saveSettings({ skin: { ...state.settings.skin, [state.game]: name } });
+    const pick = select({ options: [['', 'Meu personagem'], ...names.map((n) => [n, n])], value: names.includes(now) ? now : '', label: 'Aparecer como', onChange: wear });
+    const keep = button('Guardar o visual de agora', async () => {
+      const name = await promptDialog({ title: 'Guardar visual', label: 'Nome', okLabel: 'Guardar' });
+      if (name && await call('coop/keepSkin', { name })) toast('Visual guardado. Ele pode ser usado com qualquer personagem deste jogo.', 'info');
+      update();
+    });
+    keep.disabled = !state.canKeepSkin;
+    row.replaceChildren(h('span', { class: 'coop-grow', text: 'Aparecer para os amigos como' }), pick, keep,
+      now && names.includes(now) ? button('Apagar', async () => { await call('coop/dropSkin', { name: now }); update(); }) : '');
+  };
+  update();
+  return { row, update };
+}
+
 function startView() {
   const s = state.settings;
   const blocked = Boolean(state.unavailable || state.busy);
   const name = h('input', { type: 'text', class: 'input', value: s.name, attrs: { maxlength: 32, placeholder: 'Jogador' }, onchange: () => saveSettings({ name: name.value }) });
-  const avatar = h('input', { type: 'text', class: 'input', value: s.avatar, attrs: { maxlength: 64, placeholder: 'Corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
+  const avatar = lookPicker() || h('input', { type: 'text', class: 'input', value: s.avatar, attrs: { maxlength: 64, placeholder: 'Corpo padrão' }, onchange: () => saveSettings({ avatar: avatar.value }) });
   const pick = toggleRow('Escolher item por item ao abrir um baú', 'A lista aparece aqui na janela', !s.takeAll, (on) => saveSettings({ takeAll: !on }));
   const copy = toggleRow('Copiar os 3 saves mais novos antes', 'Nada é apagado. O que você ganha e perde na sala fica no seu save: prefira um só para jogar junto', s.copySaves, (on) => saveSettings({ copySaves: on }));
   const card = h('div', { attrs: { 'aria-live': 'polite' } });
   const combat = dividesCombat(state.support);
 
   body.append(
-    h('p', { class: 'page-intro', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo, na mesma rede ou por Radmin VPN ou Hamachi.' }));
+    h('p', { class: 'page-intro', text: 'De 2 a 8 pessoas, cada uma com o próprio jogo: por um link, na mesma rede, ou por Radmin VPN ou Hamachi.' }));
   if (state.unavailable) {
     body.append(h('div', { class: 'banner inset' }, h('span', { text: state.unavailable }), h('button', { type: 'button', class: 'btn', text: 'Abrir a tela Jogar', onclick: () => go('jogar') })));
   }
 
+  const running = state.games.find((g) => g.open);
+  const game = select({
+    options: running ? [[running.id, `${running.name} (aberto)`]] : [['', 'Escolha o jogo'], ...state.games.map((g) => [g.id, g.name])],
+    value: state.game, label: 'Jogo da sala', onChange: async (v) => { if (await saveSettings({ game: v })) rebuild(); },
+  });
+  game.disabled = Boolean(running);
+
   if (state.ended) body.append(h('p', { class: 'muted', text: `A última sala acabou: ${state.ended}` }));
   body.append(h('div', { class: 'two' },
     h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu nome' }), name),
-    h('label', { class: 'field' }, h('span', { class: 'field-label', text: 'Seu avatar' }), avatar,
-      h('span', { class: 'field-hint', text: 'O nome de um avatar do ModBridge instalado em todos os computadores' }))));
+    h('label', { class: 'field' }, h('span', { class: 'field-label', text: hasLooks() ? 'Sua aparência' : 'Seu avatar' }), avatar,
+      h('span', { class: 'field-hint', text: hasLooks() ? LOOK_HINT : 'O nome de um avatar do ModBridge instalado em todos os computadores' }))));
 
   if (mode === 'host') {
     const hint = h('span', { text: sizeHint(s.maxPlayers) });
@@ -165,27 +252,59 @@ function startView() {
     const address = select({ options: [['', 'Escolher sozinho'], ...addresses.map((a) => [a.slice(a.lastIndexOf(': ') + 2), a])], value: s.address, label: 'Rede dos amigos', onChange: (v) => saveSettings({ address: v }) });
     if (address.value !== s.address) address.value = '';
     const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
-    open.disabled = blocked;
-    body.append(h('div', { class: 'sec' }, setRow('Tamanho da sala', hint, size), ...progressFields(), combat ? pick : '', copy),
+    open.disabled = blocked || !state.game;
+    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), ...progressFields(), combat ? pick : '', copy),
       more('Regras e rede', [h('p', { class: 'muted', text: `Quem abre a sala é o host${combat ? ': o jogo dele decide combate, itens, hora e clima' : ''}. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.` }),
-        ...ruleFields(), setRow('Rede dos amigos', '', address)]),
+        ...ruleFields(), setRow('Rede dos amigos', '', address), ...linkFields()]),
       saveCopies(),
       h('div', { class: 'acts end sec' }, open));
     return {};
   }
 
   const invite = h('input', { type: 'text', class: 'input', value: pasted.text, attrs: { placeholder: 'Cole o convite aqui', autocomplete: 'off', spellcheck: 'false' }, oninput: () => look(invite.value) });
-  const join = button(state.busy === 'joining' ? 'Esperando o host aceitar…' : 'Entrar na sala', () => {
+  const join = button(state.busy === 'joining' ? 'Esperando o host e a ligação…' : 'Entrar na sala', () => {
     if (!invite.value.trim()) toast('Cole o convite que o host mandou.', 'warning');
-    else call('coop/join', { invite: invite.value });
+    else enter(invite.value);
   }, 'primary');
   join.disabled = blocked;
-  body.append(h('label', { class: 'field sec' }, h('span', { class: 'field-label', text: 'Convite' }), invite), card,
+  body.append(h('label', { class: 'field sec' }, h('span', { class: 'field-label', text: 'Convite ou link' }), invite), card,
     h('div', { class: 'sec' }, ...progressFields(), combat ? pick : '', copy),
     h('p', { class: 'muted', text: 'Todos precisam da mesma versão do jogo, do ModBridge e dos mods. Se algo for diferente, a tela diz o quê.' }),
+    more('Convites por link', linkFields()),
+    diagnosis(),
     saveCopies(),
-    h('div', { class: 'acts end sec' }, join));
+    h('div', { class: 'acts end sec' }, state.busy === 'joining' ? button('Desistir', () => call('coop/leave')) : '', join));
   return { update: () => showInvite(card) };
+}
+
+// O que vale para os convites por link, para quem convida e para quem entra.
+function linkFields() {
+  const s = state.settings;
+  const server = h('input', { type: 'text', class: 'input', value: s.server || '', attrs: { maxlength: 200, placeholder: 'https://', 'aria-label': 'Servidor de convites', spellcheck: 'false' }, onchange: async () => {
+    const typed = server.value.trim();
+    await saveSettings({ server: typed });
+    server.value = state.settings.server;
+    if (typed && !server.value) toast('Esse endereço não serve: ele precisa começar com https://', 'warning');
+  } });
+  return [setRow('Servidor de convites', 'Apresenta as duas casas. Vazio, os convites são só por rede local ou VPN', server),
+    toggleRow('Não mostrar meu endereço de internet aos amigos', 'Tudo passa pelo servidor de passagem, com um pouco mais de atraso', s.relayOnly, (on) => saveSettings({ relayOnly: on })),
+    toggleRow('Abrir neste ModBridge os links de convite', 'O navegador pergunta antes, e você ainda confirma aqui', s.openLinks, (on) => saveSettings({ openLinks: on }))];
+}
+
+// Para mandar a quem ajuda: o .NET já tira nomes, endereços e convites.
+function diagnosis() {
+  const text = h('pre', { class: 'coop-diagnosis', attrs: { tabindex: '0', 'aria-label': 'Diagnóstico da ligação' } });
+  const load = async () => { text.textContent = (await rpc.request('coop/diagnosis')).text; };
+  const box = more('Diagnóstico da ligação', [
+    h('p', { class: 'muted', text: 'Mostra por onde os computadores se falam e onde parou. Sem nomes, endereços nem o convite.' }), text,
+    h('div', { class: 'coop-row' }, button('Copiar', async () => {
+      await load();
+      await navigator.clipboard.writeText(text.textContent);
+      toast('Diagnóstico copiado.', 'info');
+    }), button('Atualizar', () => load().catch(() => {})))]);
+  load().catch(() => {});
+  box.addEventListener('toggle', () => { if (box.open) load().catch(() => {}); });
+  return box;
 }
 
 let lookTimer = 0;
@@ -208,8 +327,24 @@ function look(text) {
   }, 400);
 }
 
+// O motivo de não ter entrado fica na tela, e não só num aviso que some.
+async function enter(invite) {
+  const mine = pasted;
+  mine.failed = '';
+  try {
+    const before = state;
+    state = await rpc.request('coop/join', { invite, game: mine.room ? mine.room.gameId : null });
+    if (open) render(before);
+  } catch (error) {
+    mine.failed = errorMessage(error);
+    if (open && !state.room) rebuild();
+    else toast(mine.failed, 'error', 9000);
+  }
+}
+
 function showInvite(card) {
   clear(card);
+  if (pasted.failed) card.append(h('p', { class: 'coop-lag', attrs: { role: 'alert' }, text: pasted.failed }));
   if (pasted.busy) {
     card.append(h('p', { class: 'muted', text: 'Olhando a sala…' }));
   } else if (pasted.error) {
@@ -220,6 +355,7 @@ function showInvite(card) {
       h('strong', { text: room.title }),
       h('p', { text: room.facts.join(', ') }),
       ...room.warnings.map((text) => h('p', { class: 'coop-lag', text })),
+      pasted.room.roomVersion ? h('p', {}, button(`Usar o ModBridge ${pasted.room.roomVersion}`, () => goToVersion(pasted.room.roomVersion, { reason: 'coop', invite: pasted.room.link }))) : '',
       h('ul', { class: 'muted' }, ...room.rules.map((text) => h('li', { text })))));
   }
 }
@@ -248,23 +384,41 @@ function roomView() {
   });
 
   if (isHost) {
+    const about = h('p', { class: 'muted', attrs: { 'aria-live': 'polite' }, text: 'Para quem está em outra casa. Não precisa de conta: a pessoa clica, e você aprova.' });
+    const copy = button('Copiar link do convite', async () => {
+      copy.disabled = true;
+      const problem = await copyLink();
+      copy.disabled = false;
+      if (!problem) return;
+      about.className = 'coop-lag';
+      about.textContent = `${problem} O convite por código, logo abaixo, funciona sem esse servidor.`;
+    }, 'primary');
+    body.append(h('h2', { text: 'Convite por link' }), h('div', { class: 'coop-row' }, copy), about);
+
     const invite = h('input', { type: 'text', class: 'input', value: state.room.invite, attrs: { readonly: 'readonly', 'aria-label': 'Convite' } });
-    body.append(h('h2', { text: 'Convite' }),
+    body.append(h('h2', { text: 'Convite por código (rede local ou VPN)' }),
       h('div', { class: 'coop-row' }, invite, button('Copiar', async () => {
         invite.select();
         await navigator.clipboard.writeText(state.room.invite);
         toast('Convite copiado: mande só para quem vai jogar.', 'info');
-      }, 'primary')),
+      }), state.canInvite ? button('Convidar pela Steam', async () => {
+        if (await call('coop/invite')) toast('A lista de amigos da Steam abriu dentro do jogo. Volte a ele e escolha quem chamar.', 'info', 12000);
+      }) : ''),
       h('p', { class: 'muted', text: `Vale só para esta sala (porta ${state.room.port}). Você ainda aprova cada um que entrar.` }));
   }
 
   const shared = h('ul', { class: 'coop-list', attrs: { 'aria-live': 'polite' } });
   const sharedNote = h('p', { class: 'muted' });
-  body.append(asks, h('h2', { text: 'Jogadores' }), people, status, loot,
+  const missing = h('span', {});
+  const start = button('Abrir o jogo', launch, 'primary');
+  const waiting = h('div', { class: 'banner inset', attrs: { 'aria-live': 'polite' } }, missing, start);
+  const linkNote = h('p', { class: 'coop-lag', attrs: { 'aria-live': 'polite' } });
+  const skins = skinRow();
+  body.append(linkNote, waiting, asks, h('h2', { text: 'Jogadores' }), people, status, hasLooks() ? setRow('Sua aparência', LOOK_HINT, lookPicker()) : '', skins.row, loot,
     ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), ...progressFields(), shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
-  body.append(isHost ? more('Regras da sala', ruleFields()) : rules);
+  body.append(isHost ? more('Regras da sala', ruleFields()) : rules, diagnosis());
   body.append(h('div', { class: 'coop-row' }, isHost ? '' : visit, button(isHost ? 'Encerrar a sala' : 'Sair da sala', async () => {
     const sure = !isHost || state.room.players.length < 2
       || await confirmDialog({ title: 'Encerrar a sala', message: 'A sala acaba para todos.', okLabel: 'Encerrar', danger: true });
@@ -282,6 +436,13 @@ function roomView() {
   return {
     update() {
       const room = state.room;
+      const me = room.players.find((p) => p.self);
+      linkNote.hidden = !state.links.problem;
+      linkNote.textContent = state.links.problem || '';
+      skins.update();
+      waiting.hidden = !room.missing;
+      missing.textContent = room.missing || '';
+      start.hidden = !me || me.stage !== 'Closed' || !(thisGame() && thisGame().launch);
       if (changed('people', room.players)) {
         clear(people);
         people.append(...room.players.map((p) => player(p, isHost)));
@@ -320,15 +481,27 @@ function roomView() {
         chat.scrollTop = chat.scrollHeight;
       }
 
-      visit.disabled = Boolean(room.visitRefused);
+      visit.disabled = !room.playing || Boolean(room.visitRefused);
       visit.title = room.visitRefused || 'Leva você e a sua companheira para perto do host';
       status.textContent = [
-        isHost || !dividesCombat(state.support) ? '' : room.inRegion ? 'Você está na região do host: combate e loot divididos.' : 'Fora da região do host: aqui você joga sozinho.',
-        isHost || !room.visitRefused ? '' : `Ir até o host: ${room.visitRefused}`,
-        room.problem ? `O jogo recusou: ${room.problem}` : '',
+        isHost || !room.playing || !dividesCombat(state.support) ? '' : room.inRegion ? 'Você está na região do host: combate e loot divididos.' : 'Fora da região do host: aqui você joga sozinho.',
+        isHost || !room.playing || !room.visitRefused ? '' : `Ir até o host: ${room.visitRefused}`,
+        room.problem ? `${room.playing ? 'O jogo recusou' : 'Ainda não deu para entrar na partida'}: ${room.problem}` : '',
       ].filter(Boolean).join(' ');
     },
   };
+}
+
+// Devolve o que deu errado, em uma frase.
+async function copyLink() {
+  try {
+    const { url } = await rpc.request('coop/link');
+    await navigator.clipboard.writeText(url);
+    toast('Link copiado: mande só para quem vai jogar.', 'info');
+    return '';
+  } catch (error) {
+    return errorMessage(error);
+  }
 }
 
 function ask(text, method, peer) {
@@ -338,9 +511,8 @@ function ask(text, method, peer) {
 
 function player(p, isHost) {
   const lag = p.self ? '' : !p.connected ? 'sem resposta' : `${p.rttMs} ms${p.loss > 0.02 ? `, ${Math.round(p.loss * 100)}% de perda` : ''}`;
-  const notes = [p.host ? 'host' : '', p.companion ? `com ${p.companion}` : '', p.downed ? 'caído' : `${Math.round(p.health * 100)}% de vida`, p.near ? '' : 'longe do host'];
   return h('li', {}, h('strong', { text: p.self ? `${p.name} (você)` : p.name }),
-    h('span', { class: 'coop-grow muted', text: notes.filter(Boolean).join(', ') }),
+    h('span', { class: `coop-grow ${p.problem ? 'coop-lag' : 'muted'}`, text: p.problem || describePlayer(p) }),
     h('span', { class: !p.connected ? 'coop-bad' : p.rttMs > 150 ? 'coop-lag' : 'muted', text: lag }),
     isHost && !p.self ? button('Tirar', async () => {
       if (await confirmDialog({ title: 'Tirar da sala', message: `Tirar ${p.name} da sala?`, okLabel: 'Tirar', danger: true })) call('coop/kick', { peer: p.id });

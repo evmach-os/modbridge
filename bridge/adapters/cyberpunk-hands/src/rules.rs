@@ -419,6 +419,7 @@ mod tests {
                 spot: self.spot,
                 fit,
                 claimed: [0, 1].map(|h| self.requests.claimed(h) || seen.busy[h]),
+                gun: Default::default(),
             };
             self.moves.rules = seen;
             let out = self.moves.step(self.now, HEAD, &input, &around);

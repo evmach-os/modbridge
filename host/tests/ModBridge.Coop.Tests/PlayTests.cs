@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Google.Protobuf;
+using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
 using ModBridge.Sdk;
 using Xunit;
@@ -72,7 +73,7 @@ public sealed partial class PlayTests
         }
 
         await party.Until(() => party[2].Did(r => r.LootLock is { EntityId: "arca", Enabled: true }), "a arca travada na Bia");
-        await party.Until(() => party[2].Notices.Any(t => t == "J1 está na sala."), "quem está na sala");
+        await party.Until(() => party[2].Notices.Any(t => t == "J1 está na partida."), "quem está na sala");
         party[2].Open("arca");
         await party.Until(() => party[2].Notices.Any(t => t.StartsWith("Isto é de uma missão", StringComparison.Ordinal)), "o aviso");
         Assert.Equal(0, party[2].Got("rifle"));
@@ -105,6 +106,43 @@ public sealed partial class PlayTests
         await party.Until(() => party[3].Notices.Any(t => t.StartsWith("Sorteio em Arca", StringComparison.Ordinal)), "o aviso do sorteio");
     }
 
+    [Fact]
+    public async Task Enemy_OneThatLeftDoesNotStopTheOthers()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party[1].Gone = "sumiu";
+        party.Enemy("sumiu", experience: 0);
+        party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o que ficou é dividido");
+        Assert.False(party[2].Did(r => r.PuppetBind?.EntityId == "sumiu"));
+        Assert.Null(party.Plays[0].View.Problem);
+    }
+
+    [Fact]
+    public async Task Enemy_AlreadyDeadAtTheHost_FallsHereToo_AndNeverGetsANewBody()
+    {
+        await using var party = await Party.OpenAsync(new());
+        // O host já o derrotou; no jogo de quem entrou ele ainda está vivo.
+        party.Enemy("morto", experience: 50, set: (e, host) => (e.Alive, e.Health) = host ? (false, 0) : (true, 100));
+        // Este já morreu nos dois.
+        party.Enemy("dois", experience: 50, set: (e, _) => (e.Alive, e.Health) = (false, 0));
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "morto") && party[2].Did(r => r.Life is { Dead: true }), "a morte do host na Bia");
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetSpawn?.Name == "Lobo"));
+        Assert.False(party[2].Did(r => r.Experience is not null));
+        Assert.False(party[1].Did(r => r.Share?.EntityId == "morto"));
+    }
+
+    [Fact]
+    public async Task Enemy_ThatComesBackAfterARest_IsSharedAgain()
+    {
+        await using var party = await Party.OpenAsync(new());
+        var enemy = party.Enemy("lobo", experience: 0, set: (e, host) => (e.Alive, e.Health) = host ? (false, 0) : (true, 100));
+        await party.Until(() => party[2].Did(r => r.Life is { Dead: true }), "a morte do host na Bia");
+        (enemy.Alive, enemy.Health) = (true, 100);
+        await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "a pose dele volta a sair");
+    }
+
     [Theory]
     [InlineData(XpShare.Fighters)]
     [InlineData(XpShare.Killer)]
@@ -127,6 +165,97 @@ public sealed partial class PlayTests
         Assert.False(party[3].Did(r => r.Experience is not null));
         Assert.Equal(1, party[2].Requests.Count(r => r.Experience is not null));
         Assert.Equal("lobo", party[2].Requests.First(r => r.Experience is not null).Experience.EntityId);
+    }
+
+    [Fact]
+    public async Task Xp_WithoutAChoice_StillGoesToWhoFought()
+    {
+        // O jogo divide a experiência, mas não deixa escolher: a regra do host volta ao padrão, e cada um que lutou recebe uma vez.
+        await using var party = await Party.OpenAsync(new() { Xp = XpShare.Killer }, new(Experience: false));
+        var enemy = party.Enemy("lobo", experience: 400);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o inimigo ligado na Bia");
+        party[1].Emit(EventTypes.EntityDamaged, "lobo", "jogador");
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        party[2].Emit(EventTypes.CoopHit, "lobo", "jogador", ("amount", 25.0), ("cause", "attack"));
+        await party.Until(() => party[1].Did(r => r.Life?.EntityId == "lobo" && r.Life.Damage > 0), "o golpe da Bia no host");
+        (enemy.Alive, enemy.Health) = (false, 0);
+
+        await party.Until(() => party[1].Did(r => r.Experience?.Amount == 400) && party[2].Did(r => r.Experience?.Amount == 400), "os dois recebem");
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Equal((1, 1, 0), (party[1].Requests.Count(r => r.Experience is not null), party[2].Requests.Count(r => r.Experience is not null), party[3].Requests.Count(r => r.Experience is not null)));
+    }
+
+    [Fact]
+    public async Task Hits_AndLives_DoNotWaitForABodyBeingMade()
+    {
+        await using var party = await Party.OpenAsync(new());
+        var wolf = party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o inimigo ligado na Bia");
+
+        await party.Until(() => party[2].Requests.Count(r => r.Guard?.EntityId.StartsWith("boneco-", StringComparison.Ordinal) == true) == 2, "os corpos dos amigos");
+
+        // O jogo da Bia demora a criar o que ela não tem, e no fim nem consegue.
+        party[2].SlowBirth = new TaskCompletionSource();
+        party.Enemy("urso", experience: 0, guests: false, set: (e, _) => e.Extra["record"] = Value.From("0x02"));
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Base == "0x02"), "o pedido do corpo");
+        party[2].Emit(EventTypes.CoopHit, "lobo", "jogador", ("amount", 25.0), ("cause", "hit"));
+        await party.Until(() => party[1].Did(r => r.Life?.EntityId == "lobo" && r.Life.Damage > 0), "o golpe da Bia no host");
+        wolf.Health = 75;
+        await party.Until(() => party[2].Did(r => r.Life is { Health: 75 }), "a vida nova na Bia");
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetSpawn?.Base == "0x02"));
+
+        // Nasceu depois de o inimigo sair da lista do host: some.
+        Assert.False(party[2].Did(r => r.PuppetRemove is not null));
+        party[1].Away = "urso";
+        await Task.Delay(4000, TestContext.Current.CancellationToken);
+        party[2].SlowBirth.SetResult();
+        await party.Until(() => party[2].Did(r => r.PuppetRemove is not null), "o corpo que já não serve");
+    }
+
+    [Fact]
+    public async Task AProblem_LeavesTheScreen_30SecondsAfterItsLastTime()
+    {
+        await using var party = await Party.OpenAsync(new());
+        string? Shown() => party.Plays[1].View.Problem;
+        int Tries() => party[2].Requests.Count(r => r.PuppetSpawn?.Base == "0x02");
+        party[2].SlowBirth = new TaskCompletionSource();
+        party[2].SlowBirth!.SetException(new ModBridgeException("o jogo está ocupado"));
+        party.Enemy("urso", experience: 0, guests: false, set: (e, _) => e.Extra["record"] = Value.From("0x02"));
+        await party.Until(() => Shown()?.Contains("ocupado", StringComparison.Ordinal) == true, "o aviso");
+
+        // Continua acontecendo: continua na tela, por mais tempo que passe.
+        var before = Tries();
+        party.Time.Advance(TimeSpan.FromSeconds(31));
+        await party.Until(() => Tries() > before && Shown() is not null, "o aviso, que ainda vale");
+
+        // Passou: fica mais um pouco, para dar tempo de ler, e sai sozinho.
+        party[2].SlowBirth = null;
+        before = Tries();
+        party.Time.Advance(TimeSpan.FromSeconds(4));
+        await party.Until(() => Tries() > before, "o corpo, enfim criado");
+        party.Time.Advance(TimeSpan.FromSeconds(15));
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        Assert.Contains("ocupado", Shown(), StringComparison.Ordinal);
+        party.Time.Advance(TimeSpan.FromSeconds(16));
+        await party.Until(() => Shown() is null, "a tela sem o aviso");
+    }
+
+    [Fact]
+    public async Task EnemiesThisGameCannotMake_DoNotKeepTheOthersFromBeingBorn()
+    {
+        await using var party = await Party.OpenAsync(new());
+
+        // Cada tentativa leva mais do que o descanso das que falharam: a primeira já poderia ir de novo.
+        party[2].Impossible = "0x02";
+        party[2].Failed = () => party.Time.Advance(TimeSpan.FromSeconds(4));
+        foreach (var name in new[] { "chefe", "barco", "corvo" })
+        {
+            party.Enemy(name, experience: 0, guests: false, set: (e, _) => e.Extra["record"] = Value.From("0x02"));
+        }
+
+        await party.Until(() => party[2].Requests.Count(r => r.PuppetSpawn?.Base == "0x02") >= 3, "as tentativas");
+        party.Enemy("lobo", experience: 0, guests: false, set: (e, _) => e.Extra["record"] = Value.From("0x01"));
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Base == "0x01"), "a vez do lobo");
     }
 
     [Theory]
@@ -200,6 +329,16 @@ public sealed partial class PlayTests
         Assert.Equal(spawned, party[1].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Player(2)));
     }
 
+    /// <summary>A hora de verdade, que o teste pode adiantar.</summary>
+    private sealed class Clock : TimeProvider
+    {
+        private long _ahead;
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _ahead));
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ahead, by.Ticks);
+    }
+
     private sealed class Party : IAsyncDisposable
     {
         private readonly List<Channel<CoopUpdate>> _inbox = [];
@@ -214,6 +353,8 @@ public sealed partial class PlayTests
         public Game this[uint peer] => Games[(int)peer - 1];
 
         public CoopOptions Options { get; private init; } = new();
+
+        public Clock Time { get; } = new();
 
         /// <summary>O convidado cai: o host o esquece, e o ModBridge dele fecha.</summary>
         public async Task DropAsync(uint peer)
@@ -237,19 +378,23 @@ public sealed partial class PlayTests
         }
 
         private CoopPlay Play(uint peer) => new(
-            this[peer], new Link(this, peer), Room(peer), new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" }, Options, saves: this[peer]);
+            this[peer], new Link(this, peer), Room(peer), new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" }, Options, clock: Time, saves: this[peer]);
 
-        public static async Task<Party> OpenAsync(CoopOptions options, CoopSupport? support = null)
+        public static Task<Party> OpenAsync(CoopOptions options, CoopSupport? support = null, params CoopLook[] looks) => OpenAsync(options, support, null, looks);
+
+        /// <param name="before">O que já havia em cada jogo antes de a sala abrir.</param>
+        public static async Task<Party> OpenAsync(CoopOptions options, CoopSupport? support, Action<Party>? before, params CoopLook[] looks)
         {
             var party = new Party { Options = options };
             for (uint peer = 1; peer <= 3; peer++)
             {
-                party.Games.Add(new Game { About = new("jogo", "2.5", "1.2.3", support ?? new(true, true)) });
+                party.Games.Add(new Game { About = new("jogo", "2.5", "1.2.3", support ?? new(true, true)), Looks = looks });
                 party._inbox.Add(Channel.CreateUnbounded<CoopUpdate>());
                 party.Plays.Add(party.Play(peer));
                 party._inbox[^1].Writer.TryWrite(new CoopUpdate { Room = Room(peer) });
             }
 
+            before?.Invoke(party);
             party.Plays.ForEach(p => p.Start());
             await party.Until(() => party.Plays.All(p => p.View.InRegion || p.IsHost), "todos na região do host");
             return party;
@@ -361,11 +506,19 @@ public sealed partial class PlayTests
     {
         public required CoopAbout About { get; init; }
 
+        public IReadOnlyList<CoopLook> Looks { get; init; } = [];
+
         private readonly Channel<GameEvent> _events = Channel.CreateUnbounded<GameEvent>();
 
         public ConcurrentQueue<CoopRequest> Requests { get; } = [];
 
         public ConcurrentQueue<string> Notices { get; } = [];
+
+        /// <summary>Está na lista, mas já saiu de perto quando a sala o pede.</summary>
+        public string Gone { get; set; } = "";
+
+        /// <summary>Já não está na lista.</summary>
+        public string Away { get; set; } = "";
 
         public ConcurrentBag<EntityState> Npcs { get; } = [];
 
@@ -394,12 +547,32 @@ public sealed partial class PlayTests
             _events.Writer.TryWrite(new GameEvent(e));
         }
 
-        public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct)
+        /// <summary>O jogo só termina de criar um corpo quando isto acabar.</summary>
+        public TaskCompletionSource? SlowBirth { get; set; }
+
+        /// <summary>O registro que este jogo não sabe criar, e o que acontece a cada vez que tenta.</summary>
+        public string? Impossible { get; set; }
+
+        public Action? Failed { get; set; }
+
+        public async Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct)
         {
             Requests.Enqueue(request.Clone());
+            if (request.Share is { EntityId.Length: > 0 } share && share.EntityId == Gone)
+            {
+                throw new ModBridgeNotFoundException("essa entidade não está por perto");
+            }
+
             var reply = new CommandReply();
             if (request.PuppetSpawn is { } spawn)
             {
+                await (SlowBirth?.Task.WaitAsync(ct) ?? Task.CompletedTask);
+                if (spawn.Base.Length > 0 && spawn.Base == Impossible)
+                {
+                    Failed?.Invoke();
+                    throw new ModBridgeException("não sei criar esse personagem");
+                }
+
                 reply.Data["entity_id"] = Value.From($"boneco-{spawn.Key}");
             }
             else if (request.LootRead is { } read)
@@ -420,7 +593,7 @@ public sealed partial class PlayTests
             }
 
             Progress(request, reply);
-            return Task.FromResult(reply);
+            return reply;
         }
 
         public Task<EntityState> PlayerAsync(CancellationToken ct) => Task.FromResult(new EntityState
@@ -428,7 +601,8 @@ public sealed partial class PlayTests
             Ref = new EntityRef { Id = "jogador" }, Position = new Vec3(0, 0, 0), World = "mapa", Health = 100, MaxHealth = 100, Alive = true,
         });
 
-        public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([.. Npcs]);
+        // Uma cópia, como no jogo de verdade: o que muda depois da leitura só aparece na próxima.
+        public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([.. Npcs.Where(e => e.Ref.Id != Away).Select(e => e.Clone())]);
 
         public Task<IReadOnlyList<EntityState>> CompanionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([]);
 

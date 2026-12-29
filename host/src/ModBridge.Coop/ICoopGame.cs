@@ -1,3 +1,4 @@
+using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
 using ModBridge.Sdk;
 
@@ -8,6 +9,9 @@ public interface ICoopGame
 {
     /// <summary>O jogo, as versões e as regras que valem nele.</summary>
     CoopAbout About { get; }
+
+    /// <summary>As aparências que o jogo oferece aos jogadores; a primeira é a de quem conta a história. Vazio = não troca.</summary>
+    IReadOnlyList<CoopLook> Looks => [];
 
     /// <summary>Uma primitiva (§26.3).</summary>
     Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct);
@@ -72,6 +76,12 @@ public interface ICoopLink
 
     /// <summary>Sai ou encerra.</summary>
     Task LeaveAsync(CancellationToken ct);
+
+    /// <summary>O jogo daqui abriu, fechou (sessão vazia) ou mudou.</summary>
+    Task AttachAsync(string session, IReadOnlyDictionary<string, string> needs, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>O aviso de que alguém deixou a partida.</summary>
+    string Gone(uint peer, string name) => $"{name} saiu da sala.";
 }
 
 /// <summary>Onde o jogo diz que grava.</summary>
@@ -97,6 +107,21 @@ public sealed class SessionGame(GameSession session, string modBridgeVersion = "
 
     /// <inheritdoc/>
     public CoopAbout About => new(session.Game, session.Info.GameVersion, modBridgeVersion, CoopSupport.Of(session.Capabilities));
+
+    /// <inheritdoc/>
+    public IReadOnlyList<CoopLook> Looks { get; } = Offered(session.Capabilities);
+
+    // Vem do jogo (e dos mods dele): só texto curto, sem repetir.
+    internal static IReadOnlyList<CoopLook> Offered(CapabilitySet capabilities) =>
+        [.. (capabilities.GetParam(CapabilityNames.CoopPuppet, "looks")?.ListValue?.Values ?? [])
+            .Select(v => v.MapValue?.Fields)
+            .Select(f => new CoopLook(Text(f, "id"), Text(f, "name")))
+            .Where(l => l.Id.Length is > 0 and <= 64 && l.Name.Length is > 0 and <= 64)
+            .DistinctBy(l => l.Id)
+            .Take(LookRules.Max)];
+
+    private static string Text(IDictionary<string, Value>? fields, string key) =>
+        fields is not null && fields.TryGetValue(key, out var v) ? v.StringValue : "";
 
     /// <inheritdoc/>
     public Task<CommandReply> ControlAsync(CoopRequest request, CancellationToken ct) => session.Coop.ControlAsync(request, ct);
@@ -187,4 +212,7 @@ public sealed class BridgeLink(ModBridgeClient client) : ICoopLink
 
     /// <inheritdoc/>
     public Task LeaveAsync(CancellationToken ct) => client.Coop.LeaveAsync(ct: ct);
+
+    /// <inheritdoc/>
+    public Task AttachAsync(string session, IReadOnlyDictionary<string, string> needs, CancellationToken ct) => client.Coop.AttachAsync(session, needs, ct);
 }

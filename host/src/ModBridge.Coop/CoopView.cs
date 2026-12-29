@@ -30,8 +30,24 @@ public sealed record CoopRoomCard(string HostName, uint Players, uint MaxPlayers
     private static string Short(string? text) => new([.. (text ?? "").Where(c => !char.IsControl(c)).Take(64)]);
 }
 
-/// <summary>Um jogador, para a tela. <paramref name="Hands"/> = joga em VR, então as mãos dele aparecem.</summary>
-public sealed record CoopPlayerView(uint Id, string Name, bool Self, bool Host, bool Connected, uint RttMs, double Loss, double Health, bool Downed, bool Near, string Place, string Companion, bool Hands);
+/// <summary>Um jogador, para a tela. <paramref name="Hands"/> = joga em VR, então as mãos dele aparecem. <paramref name="Look"/> = o nome da aparência dele (vazio = o jogo não troca).</summary>
+public sealed record CoopPlayerView(uint Id, string Name, bool Self, bool Host, bool Connected, uint RttMs, double Loss, double Health, bool Downed, bool Near, string Place, string Companion, bool Hands, string Look = "")
+{
+    /// <summary>Onde está o jogo dele.</summary>
+    public CoopStage Stage { get; init; } = CoopStage.World;
+
+    /// <summary>Está na partida do host.</summary>
+    public bool Playing { get; init; } = true;
+
+    /// <summary>Por que não pode entrar na partida; nulo = pode.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>Por onde chega: <c>Invite</c> (rede local, VPN ou porta), <c>Direct</c> ou <c>Relay</c>; vazio = não está ligado.</summary>
+    public string Path { get; init; } = "";
+
+    /// <summary>O caminho direto é por IPv6.</summary>
+    public bool Ipv6 { get; init; }
+}
 
 /// <summary>Alguém pedindo algo ao host.</summary>
 public sealed record CoopAskView(uint Peer, string Name, string Detail);
@@ -78,4 +94,11 @@ public sealed record CoopProgressView(bool World, bool Milestones, IReadOnlyList
 public sealed record CoopView(
     bool IsHost, string Invite, uint Port, IReadOnlyList<CoopPlayerView> Players, CoopOptions Options, IReadOnlyList<CoopAskView> JoinAsks,
     IReadOnlyList<CoopAskView> VisitAsks, IReadOnlyList<OfferNote> Offers, IReadOnlyList<CoopLineView> Lines, bool InRegion, string? VisitRefused, string? Problem, uint MaxPlayers,
-    CoopProgressView? Progress = null);
+    CoopProgressView? Progress = null)
+{
+    /// <summary>Há uma partida: o jogo daqui está ligado ao do host.</summary>
+    public bool Playing { get; init; } = true;
+
+    /// <summary>O que falta para jogar junto; nulo = nada.</summary>
+    public string? Missing { get; init; }
+}

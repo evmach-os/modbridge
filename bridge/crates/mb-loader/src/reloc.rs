@@ -1,4 +1,4 @@
-//! Leitura do começo de uma função e cópia dele para outro endereço (x86-64).
+//! Leitura do começo de uma função e cópia dele para outro endereço (x86-64 e x86).
 //!
 //! Só cálculo, sem tocar na memória do processo: dá para testar cada tipo de instrução com bytes soltos.
 
@@ -8,6 +8,9 @@ use iced_x86::{
     BlockEncoder, BlockEncoderOptions, Code, Decoder, DecoderOptions, FlowControl, Instruction,
     InstructionBlock, Mnemonic, OpKind,
 };
+
+/// Os bits do programa em que isto roda.
+pub const BITS: u32 = usize::BITS;
 
 /// Quanto do corpo é conferido quando o tamanho da função é desconhecido.
 const MAX_BODY_SCAN: usize = 4096;
@@ -61,6 +64,7 @@ impl std::error::Error for RelocError {}
 /// Instruções do começo da função que vão para o trampolim.
 #[derive(Debug, Clone)]
 pub struct Prologue {
+    bits: u32,
     ip: u64,
     instructions: Vec<Instruction>,
     len: usize,
@@ -86,23 +90,24 @@ fn ends_flow(i: &Instruction) -> bool {
 }
 
 fn near_target(i: &Instruction) -> Option<u64> {
-    matches!(i.op0_kind(), OpKind::NearBranch64).then(|| i.near_branch64())
+    matches!(i.op0_kind(), OpKind::NearBranch64 | OpKind::NearBranch32)
+        .then(|| i.near_branch_target())
 }
 
 fn unsupported(i: &Instruction) -> bool {
     // Desvios de 16 bits mudam de sentido entre Intel e AMD; xbegin guarda um endereço de retorno próprio.
     matches!(
         i.op0_kind(),
-        OpKind::NearBranch16 | OpKind::NearBranch32 | OpKind::FarBranch16 | OpKind::FarBranch32
+        OpKind::NearBranch16 | OpKind::FarBranch16 | OpKind::FarBranch32
     ) || matches!(i.code(), Code::Xbegin_rel16 | Code::Xbegin_rel32)
 }
 
 /// Só preenchimento entre funções (`int3` ou `nop`) de `from` até `to`?
-fn is_padding(code: &[u8], from: usize, to: usize) -> bool {
+fn is_padding(bits: u32, code: &[u8], from: usize, to: usize) -> bool {
     if to > code.len() {
         return false;
     }
-    let mut decoder = Decoder::new(64, &code[from..], DecoderOptions::NONE);
+    let mut decoder = Decoder::new(bits, &code[from..], DecoderOptions::NONE);
     while from + decoder.position() < to {
         if !matches!(decoder.decode().mnemonic(), Mnemonic::Nop | Mnemonic::Int3) {
             return false;
@@ -122,7 +127,18 @@ impl Prologue {
         needed: usize,
         function_len: Option<usize>,
     ) -> Result<Self, RelocError> {
-        let mut decoder = Decoder::with_ip(64, code, ip, DecoderOptions::NONE);
+        Self::analyze_for(BITS, code, ip, needed, function_len)
+    }
+
+    /// Como [`Prologue::analyze`], para um programa de `bits` (32 ou 64).
+    pub fn analyze_for(
+        bits: u32,
+        code: &[u8],
+        ip: u64,
+        needed: usize,
+        function_len: Option<usize>,
+    ) -> Result<Self, RelocError> {
+        let mut decoder = Decoder::with_ip(bits, code, ip, DecoderOptions::NONE);
         let mut instructions = Vec::new();
         let mut len = 0usize;
         while len < needed {
@@ -130,7 +146,7 @@ impl Prologue {
                 || function_len.is_some_and(|f| len >= f && len > 0);
             if ended {
                 // A função acabou. O salto ainda cabe se o resto for só preenchimento.
-                if is_padding(code, len, needed) {
+                if is_padding(bits, code, len, needed) {
                     break;
                 }
                 return Err(RelocError::TooShort {
@@ -155,6 +171,7 @@ impl Prologue {
             instructions.push(i);
         }
         let this = Self {
+            bits,
             ip,
             instructions,
             len,
@@ -189,6 +206,12 @@ impl Prologue {
                     to: (t - self.ip) as usize,
                 });
             }
+            // Em 32 bits, chamar a instrução seguinte é o jeito de um código saber onde está: na cópia a resposta mudaria.
+            if i.flow_control() == FlowControl::Call
+                && near_target(i).is_some_and(|t| t > self.ip && t <= end)
+            {
+                return Err(RelocError::ReferencesPrologue { offset: from });
+            }
             if i.is_ip_rel_memory_operand() && (self.ip..end).contains(&i.ip_rel_memory_address()) {
                 return Err(RelocError::ReferencesPrologue { offset: from });
             }
@@ -222,7 +245,12 @@ impl Prologue {
             return Ok(());
         }
         let start = self.ip + self.len as u64;
-        let mut decoder = Decoder::with_ip(64, &code[self.len..limit], start, DecoderOptions::NONE);
+        let mut decoder = Decoder::with_ip(
+            self.bits,
+            &code[self.len..limit],
+            start,
+            DecoderOptions::NONE,
+        );
         while decoder.can_decode() {
             let i = decoder.decode();
             if i.is_invalid() {
@@ -269,13 +297,18 @@ impl Prologue {
     pub fn relocate(&self, new_ip: u64) -> Result<Relocated, RelocError> {
         let mut block = self.instructions.clone();
         // O salto de volta leva IP 0 de propósito: com o IP real, o alvo dele seria ele mesmo (laço infinito).
-        let mut back = Instruction::with_branch(Code::Jmp_rel32_64, self.ip + self.len as u64)
+        let jump = if self.bits == 64 {
+            Code::Jmp_rel32_64
+        } else {
+            Code::Jmp_rel32_32
+        };
+        let mut back = Instruction::with_branch(jump, self.ip + self.len as u64)
             .map_err(|e| RelocError::OutOfReach(e.to_string()))?;
         back.set_ip(0);
         block.push(back);
 
         let out = BlockEncoder::encode(
-            64,
+            self.bits,
             InstructionBlock::new(&block, new_ip),
             BlockEncoderOptions::RETURN_NEW_INSTRUCTION_OFFSETS,
         )
@@ -283,7 +316,8 @@ impl Prologue {
 
         // O codificador não informa a posição das instruções que virou em outras: conta pelas geradas.
         let mut map = Vec::with_capacity(self.instructions.len());
-        let mut decoder = Decoder::with_ip(64, &out.code_buffer, new_ip, DecoderOptions::NONE);
+        let mut decoder =
+            Decoder::with_ip(self.bits, &out.code_buffer, new_ip, DecoderOptions::NONE);
         for (i, &known) in self.instructions.iter().zip(&out.new_instruction_offsets) {
             let at = decoder.position();
             let generated = if known == u32::MAX {
@@ -342,7 +376,7 @@ mod tests {
     }
 
     fn analyze(start: &[u8], needed: usize) -> Result<Prologue, RelocError> {
-        Prologue::analyze(&function(start), IP, needed, None)
+        Prologue::analyze_for(64, &function(start), IP, needed, None)
     }
 
     fn decode(copy: &Relocated, ip: u64) -> Vec<Instruction> {
@@ -507,7 +541,7 @@ mod tests {
         // xor eax, eax ; ret ; outra função logo depois.
         let code = [0x33, 0xC0, 0xC3, 0x48, 0x89, 0x5C, 0x24, 0x08];
         assert_eq!(
-            Prologue::analyze(&code, IP, 5, None).unwrap_err(),
+            Prologue::analyze_for(64, &code, IP, 5, None).unwrap_err(),
             RelocError::TooShort {
                 available: 3,
                 needed: 5
@@ -516,12 +550,12 @@ mod tests {
         // Idem com o tamanho vindo da .pdata, sem `ret` no fim.
         let code = [0x33, 0xC0, 0x53, 0x48, 0x89, 0x5C, 0x24, 0x08];
         assert!(matches!(
-            Prologue::analyze(&code, IP, 5, Some(3)),
+            Prologue::analyze_for(64, &code, IP, 5, Some(3)),
             Err(RelocError::TooShort { .. })
         ));
         // Memória acaba antes.
         assert!(matches!(
-            Prologue::analyze(&[0x90; 3], IP, 5, None),
+            Prologue::analyze_for(64, &[0x90; 3], IP, 5, None),
             Err(RelocError::TooShort { .. })
         ));
     }
@@ -567,6 +601,51 @@ mod tests {
         // lea rax, [rip-7]: aponta para a própria função.
         assert_eq!(
             analyze(&[0x48, 0x8D, 0x05, 0xF9, 0xFF, 0xFF, 0xFF], 5).unwrap_err(),
+            RelocError::ReferencesPrologue { offset: 0 }
+        );
+    }
+
+    const IP32: u64 = 0x0040_1000;
+    /// Do outro lado do limite de 2 GB: em 32 bits todo endereço está ao alcance.
+    const COPY32: u64 = 0xF000_0010;
+
+    fn analyze32(start: &[u8]) -> Result<Prologue, RelocError> {
+        Prologue::analyze_for(32, &function(start), IP32, 5, None)
+    }
+
+    #[test]
+    fn code_of_32_bits_is_copied_with_its_targets() {
+        // push ebp ; mov ebp, esp ; mov eax, [00C06F3Ch]: endereços absolutos não mudam.
+        let code = [0x55, 0x8B, 0xEC, 0xA1, 0x3C, 0x6F, 0xC0, 0x00];
+        let p = analyze32(&code).unwrap();
+        assert_eq!(p.len(), 8);
+        let copy = p.relocate(COPY32).unwrap();
+        assert_eq!(copy.bytes[..8], code);
+        assert_eq!(copy.map, [(0, 0), (1, 1), (3, 3)]);
+        // (bytes, alvo): jmp de um atalho, call, jz curto, jecxz.
+        let cases: [(&[u8], u64); 4] = [
+            (&[0xE9, 0x00, 0x10, 0x00, 0x00], IP32 + 0x1005),
+            (&[0xE8, 0x00, 0x10, 0x00, 0x00], IP32 + 0x1005),
+            (&[0x74, 0x40, 0x90, 0x90, 0x90], IP32 + 0x42),
+            (&[0xE3, 0x40, 0x90, 0x90, 0x90], IP32 + 0x42),
+        ];
+        for (code, target) in cases {
+            let p = analyze32(code).unwrap_or_else(|e| panic!("{code:02X?}: {e}"));
+            let copy = p.relocate(COPY32).unwrap();
+            let mut decoder = Decoder::with_ip(32, &copy.bytes, COPY32, DecoderOptions::NONE);
+            let targets: Vec<u64> = (decoder.iter())
+                .filter_map(|i| near_target(&i).map(|t| t & 0xFFFF_FFFF))
+                .collect();
+            assert!(targets.contains(&target), "{code:02X?}: {targets:X?}");
+            assert_eq!(targets.last(), Some(&(IP32 + p.len() as u64)));
+        }
+    }
+
+    #[test]
+    fn code_that_asks_where_it_is_stays_in_place() {
+        // call +0 ; pop eax
+        assert_eq!(
+            analyze32(&[0xE8, 0, 0, 0, 0, 0x58]).unwrap_err(),
             RelocError::ReferencesPrologue { offset: 0 }
         );
     }

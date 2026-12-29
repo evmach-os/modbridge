@@ -55,6 +55,9 @@ pub struct Given<'a> {
     pub guides: &'a [(Guide, Part<'a>)],
 }
 
+/// Quantas imagens seguidas podem ter cada uma o seu passado: ver [`draw_in`].
+pub const HISTORIES: usize = 2;
+
 /// As listas de comandos abertas antes da anotação já foram embora.
 const SETTLE: Duration = Duration::from_millis(500);
 
@@ -63,7 +66,7 @@ type Say = Box<dyn Fn(&str) + Send>;
 enum Ready {
     No,
     Opening,
-    Yes(Box<(Eyes<D3d12>, Layers, Finish)>),
+    Yes(Box<([Eyes<D3d12>; HISTORIES], Layers, Finish)>),
     /// Não insiste: a razão já foi dita.
     Never(String),
 }
@@ -163,7 +166,7 @@ fn open(device: ID3D12Device) -> Result<(), String> {
         let (ready, text) = match opened {
             Ok(r) => (
                 Ready::Yes(Box::new((
-                    Eyes::new(r),
+                    Eyes::several(r),
                     Layers::default(),
                     Finish::default(),
                 ))),
@@ -188,7 +191,16 @@ fn open(device: ID3D12Device) -> Result<(), String> {
 /// A lista e as texturas são do mesmo device, no estado descrito em [`Given`], e vivem até a placa terminar.
 pub unsafe fn draw(g: &Given<'_>) -> bool {
     // SAFETY: contrato desta função.
-    let done = unsafe { attempt(g) };
+    unsafe { draw_in(0, g) }
+}
+
+/// O mesmo, com o passado de número `history`: para um jogo que desenha um olho e depois o outro, cada um numa imagem inteira.
+///
+/// # Safety
+/// Ver [`draw`].
+pub unsafe fn draw_in(history: usize, g: &Given<'_>) -> bool {
+    // SAFETY: contrato desta função.
+    let done = unsafe { attempt(history.min(HISTORIES - 1), g) };
     let count = if done { &FRAMES } else { &LEFT };
     count.fetch_add(1, Relaxed);
     done
@@ -196,7 +208,7 @@ pub unsafe fn draw(g: &Given<'_>) -> bool {
 
 /// # Safety
 /// Ver [`draw`].
-unsafe fn attempt(g: &Given<'_>) -> bool {
+unsafe fn attempt(history: usize, g: &Given<'_>) -> bool {
     let Ok(mut ready) = READY.try_lock() else {
         return false;
     };
@@ -255,7 +267,7 @@ unsafe fn attempt(g: &Given<'_>) -> bool {
                 .chain(g.guides.iter().map(|(_, p)| p))
                 .collect();
             layers::ready(g.list, &inputs, &g.output, false);
-            let done = eyes.draw(g.list, setup, g.views, &own, &frame);
+            let done = eyes[history].draw(g.list, setup, g.views, &own, &frame);
             let strength = sharpness();
             if done.is_ok()
                 && strength > 0.0

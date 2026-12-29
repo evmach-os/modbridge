@@ -75,14 +75,14 @@ marcada demais, deixe só uma das duas.
 
 | Para | Faça |
 | --- | --- |
-| Sacar a arma | lateral no quadril ou atrás do ombro, com a mão da arma, e continue segurando |
-| Guardar a arma | solte o lateral, ou leve a arma de volta ao quadril ou ao ombro e pare ali |
-| Recarregar | a outra mão no quadril dela, lateral, e leve à arma |
+| Sacar a arma | lateral no [lugar dela no corpo](#onde-fica-cada-coisa-no-corpo), com a mão da arma, e continue segurando |
+| Guardar a arma | solte o lateral, ou leve a arma de volta ao lugar dela e pare ali |
+| Recarregar | a outra mão na barriga, lateral, e leve à arma. Veja [Recarga das armas](#recarga-das-armas) |
 | Firmar a arma | lateral da outra mão à frente da arma |
 | Bater | um golpe rápido; com a katana, de verdade |
 | Bloquear | arma branca atravessada à frente, parada |
-| Granada | lateral no peito, do lado oposto ao da arma, e abra a mão num arremesso. Abrir parado guarda |
-| Curar | lateral no peito, do lado da arma, e leve ao pescoço |
+| Granada | lateral no peito, do lado da arma, e abra a mão num arremesso. Abrir parado guarda |
+| Curar | com a outra mão, lateral por fora do braço da arma, e leve ao pescoço ou à boca |
 | Scanner | mão ao lado da cabeça |
 | Atender o telefone | mão no ouvido enquanto toca |
 | Abrir porta, pegar item | mão perto e lateral. O item precisa estar à vista |
@@ -102,18 +102,23 @@ onde a mão sem arma aponta.
 
 ## Vida, munição e mapa
 
-Ficam num holograma que sai do pulso da mão sem arma: vire a palma da mão para você e olhe para ela. Em **Jogar**, na linha
-**Vida, munição e mapa**, dá para trocar por um relógio, que aparece com as costas da mão, ou deixá-los sempre à vista.
+Ficam num holograma que sai do pulso da mão sem arma: vire a palma da mão para você, olhe para ela e segure o botão de cima da mesma mão
+(Y na esquerda, B na direita). Ao soltar, ele fecha. Com a mão ocupada, ele não abre. Prefere sem botão? Em **Jogar**, na linha **Abrir o painel da
+palma**, escolha **Só olhar**: a mão fica parada perto do rosto por um instante. Em **Jogar**, na linha
+**Vida, munição e mapa**, dá para trocar por um relógio, que aparece quando a mão vazia para com as costas para o rosto e você olha para ela por um instante, ou deixá-los sempre à vista.
 
-Com o indicador da outra mão, toque num item do holograma:
+Com o indicador da outra mão, toque num item do holograma. Só a mão vazia toca: com algo nela, o painel mostra tudo, apagado, e não responde.
 
 | Item | Faz |
 | --- | --- |
 | Mapa | abre o mapa |
-| Arma | troca de arma |
+| Uma das três armas de baixo | muda o lugar dela no corpo; depois do último lugar, sai do corpo, e o toque seguinte a põe de volta |
 | Telefone | abre os contatos; com alguém ligando, atende |
 | Veículo, rádio | o mesmo que o botão de cada um |
 | Cura | usa |
+
+As três armas são as que você equipou no inventário: o painel não muda quais são, nem o que está na sua mão. Se já houver outra no lugar, as duas
+trocam. A escolha fica num arquivo do ModBridge, e não no save.
 
 A granada não responde ao toque, para não ser lançada sem querer.
 
@@ -153,6 +158,51 @@ O personagem acompanha o seu corpo com o que o headset consegue ver. O resto o M
 Para saber o que está valendo, veja no `modbridge.log` as linhas `sessão aberta: … corpo da pessoa: …` (o que o headset oferece) e
 `corpo da pessoa: …` (o que ele está vendo).
 
+## Onde fica cada coisa no corpo
+
+Vale para destros; no modo canhoto tudo troca de lado. A mão vibra diferente em cada lugar.
+
+| Coisa | Lugar |
+| --- | --- |
+| Pistola, revólver e arma de fogo de uma mão | quadril direito; a segunda, no esquerdo se estiver livre |
+| Faca e lâmina curta | peito esquerdo |
+| Katana, machete e taco de uma mão | quadril esquerdo, puxada pela mão direita |
+| Arma de duas mãos | costas, uma por ombro; a que sobrar, na lombar |
+| Granada | peito direito |
+| Munição | barriga |
+| Injetor ou inalador | por fora do braço direito: a outra mão pega, sem largar a arma |
+
+A mão vibra curto quando entra num lugar que tem algo, e mais fraco quando ele está vazio.
+
+**Segurar a arma**, nos mesmos lugares, tem duas escolhas. **Enquanto aperto** (a de fábrica): ao soltar o botão lateral, a arma volta para o
+lugar dela, de onde a mão estiver. **Até eu guardar**: um aperto pega, e ela fica na mão até você levar ao lugar e apertar, ou parar ali.
+Nos dois, ela nunca cai no chão, e a mão de apoio solta à vontade. A arma sacada pela roda ou por um botão só segue a regra depois do
+primeiro aperto.
+
+**Mostrar equipamentos no corpo**, na tela Jogar ou em Conforto no painel do headset, desenha tudo isso no corpo de V. Vale na hora.
+Desligada, nada aparece até você pegar, e tudo funciona igual. No Cyberpunk ela nasce **desligada**: ainda falta provar que as armas à
+vista nunca entram no save.
+
+## Recarga das armas
+
+Cada arma se recarrega como o modelo dela pede. A outra mão faz tudo, e a munição sai da barriga.
+
+| Tipo | Armas | Passos |
+| --- | --- | --- |
+| Carregador e ferrolho | pistolas, rifles, submetralhadoras, metralhadoras, Crusher e Pozhar | tire o carregador (lateral nele e puxe), ponha outro; se estava vazia, puxe o ferrolho |
+| Só carregador | Zhuo, Senkoh, Achilles, Rasetsu, Hercules, Chao | tire e ponha outro |
+| Tambor inteiro | Nova, Quasar | o mesmo, pelo lado esquerdo da arma |
+| Revólver que abre | Overture, Burya | abra o tambor, ponha as balas de uma vez e feche |
+| Telha | Carnage, Tactician | cartucho a cartucho; puxe a telha a cada tiro |
+| Quebra o cano | Igla, Palica, Testera, Satara | abra, ponha os cartuchos e feche |
+| Ferrolho a cada tiro | Grad (com carregador), Ashura (um tiro só) | puxe o ferrolho depois de cada tiro |
+| Gesto simples | Slaughtomatic (descartável), metralhadora de suporte (não recarrega), Authority e armas de outros mods de tipo desconhecido (sem animação de recarga a imitar) | munição na barriga e leve à arma |
+
+- Cada passo vibra diferente. Sem carregador ou sem o último passo, o gatilho só dá um toque seco.
+- Vazia, a arma não se recarrega sozinha. O **X** ainda recarrega do jeito do jogo.
+- Guardada sem carregador, ela volta sem carregador. Nenhuma bala se perde.
+- Para usar o gesto simples em todas: a escolha da recarga, na tela Jogar ou em Conforto no painel do headset.
+
 ## Conforto
 
 O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as opções ficam em `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml` e valem na hora. A lista completa está no
@@ -163,10 +213,14 @@ O painel do headset muda o giro, as bordas escuras e jogar sentado. Todas as op�
 turn_step = 30         # gira em passos de 30 graus; 0 = suave
 vignette = 0.4         # escurece as bordas ao andar e girar; 0 = desligada
 walk = "hand"          # andar para onde a mão aponta; "head" = para onde você olha
+reload = "simple"      # gesto simples em todas; "manual" = os passos de cada arma
 weapon_hand = "left"   # canhoto
 hud = "screen"         # vida, munição e mapa sempre à vista; "wrist" = no pulso
 posture = "seated"     # jogar sentado
 body_height = 0.95     # se a mão não achar os coldres
+hold_weapon = "keep"   # a arma fica na mão até ser guardada; "grip" = só enquanto aperta o lateral
+body_items = true      # equipamentos à vista no corpo
+palm = "look"          # o painel da palma abre só com o olhar; "button" = segurando o botão de cima
 body_tracking = false  # não usar o corpo visto pelo headset ou por rastreadores
 ```
 

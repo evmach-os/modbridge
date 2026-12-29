@@ -263,7 +263,9 @@ pub(crate) unsafe fn barriers(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Dxgi::Common::*;
@@ -273,6 +275,13 @@ mod tests {
 
     const EYE: u32 = 256;
     const LINES: u32 = 4;
+
+    /// Um teste de cada vez: o Direct3D por software do Windows (`d3d10warp.dll`) às vezes derruba o processo quando vários fios
+    /// preparam e rodam programas nele. Numa placa de verdade isso não acontece.
+    pub(crate) fn alone() -> MutexGuard<'static, ()> {
+        static ONE: Mutex<()> = Mutex::new(());
+        ONE.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// No Direct3D por software: serve em qualquer máquina.
     fn device() -> ID3D12Device {
@@ -346,6 +355,7 @@ mod tests {
 
     #[test]
     fn each_eye_gets_only_its_half_and_the_copies_are_kept() {
+        let _alone = alone();
         let device = device();
         let bytes = |heap, size, state| {
             let kind = (

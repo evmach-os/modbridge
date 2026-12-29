@@ -143,6 +143,9 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     /// <inheritdoc />
     public string DisplayName => "Cyberpunk 2077";
 
+    /// <inheritdoc />
+    public bool HasCoop => true;
+
     /// <summary>Pasta escolhida à mão no Studio (nulo = procurar na Steam). Se o jogo sair dela, volta a valer a busca.</summary>
     public string? ChosenDirectory { get; set; }
 
@@ -408,8 +411,8 @@ public sealed class CyberpunkInstaller : IGameModInstaller
     public CyberpunkVrPlay VrPlay => CyberpunkVrConfig.GetPlay(VrConfigFile);
 
     /// <summary>Muda como se joga em VR; nulo = não muda. Vale na hora, mesmo com o jogo aberto.</summary>
-    public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, double? sharpness = null, CancellationToken ct = default) =>
-        WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency, followBody, sharpness), ct);
+    public Task<InstallResult> SetVrPlayAsync(bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, double? sharpness = null, bool? manualReload = null, bool? bodyItems = null, bool? palmByLook = null, bool? keepWeapon = null, CancellationToken ct = default) =>
+        WriteVrAsync(() => CyberpunkVrConfig.SetPlay(VrConfigFile, performance, walkByHand, hud, frames, dlss, ownDlss, latency, followBody, sharpness, manualReload, bodyItems, palmByLook, keepWeapon), ct);
 
     /// <summary>O que vale com o jogo no monitor.</summary>
     public MonitorPlay MonitorPlay => CyberpunkVrConfig.GetMonitor(VrConfigFile);

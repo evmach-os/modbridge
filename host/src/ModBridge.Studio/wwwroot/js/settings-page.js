@@ -9,12 +9,14 @@ import { toast } from './dialogs.js';
 import { sidebarStore } from './sidebar-store.js';
 import { LANGUAGES, preferredLanguage, setPreferredLanguage } from './language.js';
 import { go } from './pages.js';
+import { updateSettings } from './updates.js';
 
 export async function openSettingsPage(page, { focus = null } = {}) {
   const root = h('div', { class: 'settings' });
   const save = (patch) => commands.updateSettings(patch);
   const autoOpen = select({ options: [['', 'Nenhuma']], value: '', label: 'Ferramenta de IA ao abrir um projeto', onChange: (v) => save({ autoOpenAiTool: v }) });
 
+  const updates = updateSettings();
   const render = () => {
     const s = state.settings;
     const studio = state.mode === 'studio';
@@ -71,7 +73,7 @@ export async function openSettingsPage(page, { focus = null } = {}) {
         setRow('Abrir com cada projeto', 'Uma ferramenta de IA que abre junto. Cada projeto pode ter a sua', autoOpen)));
     }
 
-    root.append(section('Programa',
+    root.append(updates.root, section('Programa',
       setRow('Versão', state.version, h('button', { type: 'button', class: 'btn', text: 'Ver as novidades', onclick: () => rpc.request('app/openExternal', { url: 'https://github.com/evmach-os/modbridge/releases' }).catch((e) => toast(errorMessage(e), 'error')) })),
       setRow('Atalhos na área de trabalho', 'Um para jogar, outro para criar', h('button', { type: 'button', class: 'btn', text: 'Criar', onclick: () => commands.createShortcuts() })),
       setRow('Diagnóstico', 'Confere jogos, IA e conexão', h('button', { type: 'button', class: 'btn', text: 'Conferir', onclick: () => go('diagnostico') })),
@@ -100,4 +102,5 @@ export async function openSettingsPage(page, { focus = null } = {}) {
   };
   await page.show({ title: 'Ajustes', intro: 'As mudanças valem na hora.', body: root });
   off();
+  updates.stop();
 }

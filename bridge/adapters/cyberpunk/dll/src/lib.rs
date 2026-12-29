@@ -32,6 +32,8 @@ mod own_latency;
 mod pairing;
 mod save;
 mod scope;
+#[cfg(debug_assertions)]
+mod test_saves;
 mod vr_api;
 mod wish;
 
@@ -74,6 +76,9 @@ pub extern "system" fn modbridge_start() -> u32 {
 fn start() -> u32 {
     let Some(exe) = executable() else { return OFF };
     let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "cyberpunk");
+    // Antes de tudo, e em qualquer versão do jogo.
+    #[cfg(debug_assertions)]
+    test_saves::confine(&log, exe.parent().unwrap_or(Path::new(".")));
     match check(&exe, executable_version().as_ref()) {
         Ok(name) => {
             log.line(format!("Cyberpunk 2077 {name}: versão conhecida"));
@@ -81,8 +86,15 @@ fn start() -> u32 {
                 log.line("desligado: sem a pasta LOCALAPPDATA");
                 return OFF;
             };
+            #[cfg(feature = "trava-conquistas")]
+            {
+                let log = log.clone();
+                mb_steam::no_prizes::start(move |text| log.line(text));
+            }
             #[cfg(debug_assertions)]
-            crash::watch(&log);
+            {
+                crash::watch(&log);
+            }
             // Antes de tudo: só vale se for antes de o jogo criar o vídeo.
             both_eyes::prepare(&log, &dir.join("vr.toml"));
             let reading = read_game(&log, &dir);
@@ -226,9 +238,15 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     });
     options.in_world = Arc::new(begin::in_world);
     options.ready = Arc::new(begin::ready);
+    // Desligado até a prova de que nada disto vai para o save.
+    options.body_items = Some(false);
+    mb_cyberpunk_hands::places::set_file(dir.join("lugares.txt"));
     options.on_comfort = Arc::new(|c| {
         mb_cyberpunk_hands::act::set_turn_step(c.turn_step);
         mb_cyberpunk_hands::act::set_walk_by_hand(c.walk == mb_vr_d3d12::Walk::Hand);
+        mb_cyberpunk_hands::act::set_keep_weapon(c.hold_weapon == mb_vr_d3d12::HoldWeapon::Keep);
+        mb_cyberpunk_hands::act::set_manual_reload(c.reload == mb_vr_d3d12::Reload::Manual);
+        mb_cyberpunk_hands::stowed::set_on(c.body_items == Some(true));
         mb_cyberpunk_touch::set_finger_ahead(c.finger_ahead);
         mb_cyberpunk_hands::act::set_fit(mb_cyberpunk_hands::body::Fit {
             height: c.body_height * if c.seated { 0.85 } else { 1.0 },
@@ -269,6 +287,11 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.game_latency = true;
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
+    if let Err(e) = depth_eye::start_body(Log::clone(&options.log)) {
+        options
+            .log
+            .line(format!("sem as armas no painel da palma: {e}"));
+    }
     options.image_overlay = Arc::new(|| {
         if buffers::on_monitor() {
             return buffers::monitor_hud();

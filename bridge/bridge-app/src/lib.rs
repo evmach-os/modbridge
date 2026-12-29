@@ -87,6 +87,8 @@ pub fn default_registry() -> AdapterRegistry {
             mb_adapter_darksouls3::GAME_ID,
             mb_adapter_darksouls3::factory,
         )
+        .with(mb_adapter_re4::GAME_ID, mb_adapter_re4::factory)
+        .with(mb_adapter_re4_2005::GAME_ID, mb_adapter_re4_2005::factory)
         .with(mb_adapter_vrchat::GAME_ID, mb_adapter_vrchat::factory)
 }
 

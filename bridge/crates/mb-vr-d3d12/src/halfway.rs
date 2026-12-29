@@ -27,6 +27,7 @@ use crate::capture::{Image, Taken};
 use crate::gpu::{self, Clock};
 use crate::stereo::Shot;
 
+const FILE: &str = "nvngx_dlssg.dll";
 const IN_FLIGHT: usize = 3;
 /// Na fila de desenho, os 3 ms da geração custavam quase 6 ao jogo.
 const KIND: D3D12_COMMAND_LIST_TYPE = D3D12_COMMAND_LIST_TYPE_COMPUTE;
@@ -35,6 +36,8 @@ const WAIT_MS: u32 = 1000;
 const PREPARE_MS: u32 = 20_000;
 /// O do meio fica até esta parte do intervalo do jogo. Com duas imagens do headset por intervalo, é uma para cada.
 const UNTIL: f32 = 0.3;
+/// Quantas imagens seguidas a biblioteca precisa ter depois de um corte. Com uma só, a do meio sai quase igual à nova.
+const SETTLED: u32 = 2;
 /// Com menos quadros do headset que isto por imagem do jogo, a do meio tomaria o lugar da nova.
 const ROOM: f32 = 1.25;
 /// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
@@ -54,6 +57,11 @@ fn count(which: usize) {
 /// do headset.
 fn is_early(since: Duration, whole: Duration, tick: Duration) -> bool {
     whole > tick.mul_f32(ROOM) && since < whole.mul_f32(UNTIL)
+}
+
+/// Mais uma imagem: `follows` = ela continua a de antes.
+fn joined(before: u32, follows: bool) -> u32 {
+    if follows { before.saturating_add(1) } else { 0 }
 }
 
 type Made = std::result::Result<Vec<Generator<'static>>, String>;
@@ -94,6 +102,8 @@ pub struct Halfway {
     work: Option<Work>,
     /// A última imagem entregue: quando o jogo a começou e a câmera dela.
     last: Option<(Instant, Option<Pose>)>,
+    /// Quantas imagens seguidas a biblioteca já juntou à anterior.
+    joined: u32,
     /// Quando a última imagem apareceu pela primeira vez, e o quadro do headset anterior.
     arrived: Option<Instant>,
     stepped: Option<Instant>,
@@ -128,6 +138,10 @@ fn runtime(device: &ID3D12Device) -> std::result::Result<&'static Runtime<D3d12>
         return Ok(ready);
     }
     let folders = folders();
+    // Sem o arquivo, o driver oferece uma cópia dele que diz servir, mas recusa todo quadro.
+    if !folders.iter().any(|f| f.join(FILE).is_file()) {
+        return Err(format!("falta o arquivo {FILE}"));
+    }
     let folders: Vec<_> = folders.iter().map(PathBuf::as_path).collect();
     let ready: &'static _ = Box::leak(Box::new(Runtime::start(
         device,
@@ -264,7 +278,16 @@ fn between(old: Shot, new: Shot) -> Option<Shot> {
         (Shot::Both { views: a }, Shot::Both { views }) => Some(Shot::Both {
             views: both(a, views)?,
         }),
-        // Um olho por vez: a anterior é do outro.
+        (
+            Shot::Half {
+                eye: e, view: a, ..
+            },
+            Shot::Half { pair, eye, view },
+        ) if e == eye => Some(Shot::Half {
+            pair,
+            eye,
+            view: mid(a, view)?,
+        }),
         _ => None,
     }
 }
@@ -294,6 +317,7 @@ impl Halfway {
             aside,
             work: None,
             last: None,
+            joined: 0,
             arrived: None,
             stepped: None,
             middle: None,
@@ -513,7 +537,8 @@ impl Halfway {
         frame.done = self.sent;
         frame.sources = inputs.map(Clone::clone).to_vec();
         drawn.map_err(failed)?;
-        self.middle = middle;
+        self.joined = joined(self.joined, middle.is_some());
+        self.middle = middle.filter(|_| self.joined >= SETTLED);
         Ok(())
     }
 
@@ -632,6 +657,17 @@ mod tests {
     }
 
     #[test]
+    fn after_a_cut_the_middle_waits_for_one_more_image() {
+        let mut n = 0;
+        // Corte, duas seguidas, outro corte, três seguidas.
+        let shown = [false, true, true, false, true, true, true].map(|follows| {
+            n = joined(n, follows);
+            n >= SETTLED
+        });
+        assert_eq!(shown, [false, false, true, false, false, true, true]);
+    }
+
+    #[test]
     fn the_lens_goes_and_comes_back() {
         let step = Pose::new(Vec3::new(0.01, 0.0, 0.02), Quat::from_yaw(0.03));
         for metres in [[50.0, 0.0], [20.0 - 0.001, 0.001], [0.001 - 20.0, 20.0]] {
@@ -742,5 +778,56 @@ mod tests {
         assert!(seen > 12 && worst < 0.5, "{seen} vistos, {worst}");
         assert_eq!(COR, (640, 480));
         println!("{:?} ms de GPU por quadro", maker.spent());
+    }
+
+    /// O que a biblioteca entrega depois de um corte, imagem por imagem: diz se [`SETTLED`] é mesmo preciso.
+    #[test]
+    #[ignore = "precisa de uma placa RTX 40 e dos arquivos do DLSS na pasta de MB_DLSS_PASTA"]
+    fn what_comes_out_after_a_cut() {
+        let folder = std::env::var("MB_DLSS_PASTA").unwrap();
+        mb_dlss::service::configure(vec![folder.into()], |_| ());
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let mut maker = Halfway::new(&gpu.device, &gpu.queue).unwrap();
+        let (start, step) = (Instant::now(), 1.0 / 60.0);
+        let give = |maker: &mut Halfway, gpu: &mut Gpu, k: i32| {
+            let (now, old) = (k as f32 * step, (k - 1) as f32 * step);
+            let mut taken = captura(gpu, now, old, start, true);
+            let whole = |shot| match shot {
+                Shot::Half { view, .. } => Shot::Same { views: [view; 2] },
+                other => other,
+            };
+            taken.shot = taken.shot.map(whole);
+            taken.before = taken.before.map(|(s, at)| (whole(s), at));
+            maker.feed(&taken).unwrap();
+            let ready = matches!(&maker.work, Some(w) if matches!(w.engine, Engine::Ready(_)));
+            ready.then(|| {
+                let made = ler(gpu, &maker.work.as_ref().unwrap().outputs[0]);
+                let mid = (now + old) / 2.0;
+                let right = foto(half(olho(old), olho(now)), mid);
+                (erra(&made, &right), erra(&made, &foto(olho(now), now)))
+            })
+        };
+        let patient = |n: i32| {
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(n < 399, "não ficou pronta");
+        };
+        for n in 0..400 {
+            if give(&mut maker, &mut gpu, 13).is_some() {
+                break;
+            }
+            patient(n);
+        }
+        // Dois cortes, para não confundir o corte com o começo.
+        for first in [20, 40] {
+            for (n, k) in (first..first + 5).enumerate() {
+                let (middle, new) = give(&mut maker, &mut gpu, k).unwrap();
+                let shown = maker.middle.is_some();
+                println!(
+                    "{n} depois do corte: longe do meio {middle:.2}%, da nova {new:.2}%, mostrada: {shown}"
+                );
+                assert_eq!(shown, n as u32 >= SETTLED);
+                assert!(!shown || middle < 2.0, "{middle}");
+            }
+        }
     }
 }

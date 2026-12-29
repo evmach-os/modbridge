@@ -2,7 +2,7 @@
 //! fica em quem cria personagens a pedido, que o jogo atualiza a cada quadro com uma partida aberta, mesmo sem foco.
 
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::*};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 use mb_loader::hooks::VtableHook;
@@ -24,6 +24,8 @@ const GIVEN_UP: u8 = 2;
 
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+/// O que roda em todo quadro.
+static EACH: OnceLock<fn()> = OnceLock::new();
 
 fn jobs() -> MutexGuard<'static, Vec<Job>> {
     JOBS.lock().unwrap_or_else(PoisonError::into_inner)
@@ -42,7 +44,13 @@ fn drain() {
 unsafe extern "system" fn update(creator: usize, about: usize) {
     // SAFETY: gravado antes de o gancho existir; os argumentos são os do jogo.
     unsafe { std::mem::transmute::<usize, Update>(ORIGINAL.load(Acquire))(creator, about) };
+    let _time = crate::spent::FRAME.start();
     drain();
+    if let Some(work) = EACH.get()
+        && std::panic::catch_unwind(work).is_err()
+    {
+        tracing::error!("erro interno dentro de um quadro do jogo");
+    }
 }
 
 /// Roda `work` no próximo quadro e espera. `None` = o jogo está parado, e `work` não rodou nem vai rodar.
@@ -70,6 +78,12 @@ pub fn run<T: Send + 'static>(
 ) -> Result<T, String> {
     start(table)?;
     soon(work).ok_or_else(|| "o jogo está parado ou carregando".into())
+}
+
+/// Roda `work` em todos os quadros daqui em diante. Só há um.
+pub fn each(table: u64, work: fn()) -> Result<(), String> {
+    let _ = EACH.set(work);
+    start(table)
 }
 
 /// Liga o gancho, uma vez.

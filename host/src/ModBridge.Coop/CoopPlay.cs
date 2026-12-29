@@ -17,10 +17,10 @@ namespace ModBridge.Coop;
 public sealed partial class CoopPlay : IAsyncDisposable
 {
     /// <summary>O ritmo das poses de jogadores e de inimigos perto deles.</summary>
-    public const uint PoseMs = 30;
+    public const uint PoseMs = 20;
 
-    /// <summary>Os outros inimigos: um quadro de pose a cada três (90 ms).</summary>
-    private const uint FarEvery = 3;
+    /// <summary>Os outros inimigos: um quadro de pose a cada quatro (80 ms).</summary>
+    private const uint FarEvery = 4;
 
     private static readonly TimeSpan TickTime = TimeSpan.FromMilliseconds(100);
 
@@ -53,7 +53,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private ProfileNote? _sentProfile;
     private WhereNote? _sentWhere;
     private string _place = "";
+    private static readonly TimeSpan ProblemShown = TimeSpan.FromSeconds(30);
+
     private string? _problem;
+    private string? _passing;                                   // o que o jogo só recusou por estar carregando
+    private DateTimeOffset _problemAt;                         // a última vez: o que já passou sai da tela
     private bool _near;
     private bool _begun;
     private Task _running = Task.CompletedTask;
@@ -73,6 +77,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null, ICoopSaves? saves = null)
     {
         (_saves, _shareWorld, _shareMilestones) = (saves, me.ShareWorld, me.ShareMilestones);
+        _avatar = me.Avatar;
         (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, game.About.Support.Fit(options), ledgerPath, clock ?? TimeProvider.System);
         IsHost = room.Role == CoopRole.Host;
         Self = room.SelfPeer;
@@ -246,6 +251,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
         try
         {
             await action().ConfigureAwait(false);
+            if (_passing == what)
+            {
+                (_passing, _problem) = (null, null); // carregou, e agora deu certo: o aviso só confundiria
+            }
+
             return true;
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested)
@@ -255,6 +265,8 @@ public sealed partial class CoopPlay : IAsyncDisposable
         catch (Exception ex)
         {
             var text = $"{what}: {ex.Message}";
+            _passing = ex is ModBridgeUnavailableException ? what : null;
+            _problemAt = Now;
             if (text != _problem)
             {
                 _problem = text;
@@ -521,7 +533,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         {
             _arrived.Remove(gone);
             await ForgetAsync(gone, ct).ConfigureAwait(false);
-            await SayAsync($"{before.Peers.FirstOrDefault(p => p.Id == gone)?.Name ?? "Um jogador"} saiu da sala.", ct).ConfigureAwait(false);
+            await SayAsync(_link.Gone(gone, before.Peers.FirstOrDefault(p => p.Id == gone)?.Name ?? "Um jogador"), ct).ConfigureAwait(false);
         }
 
         var hostBack = !IsHost && room.Peers.Any(p => p.Id == CoopKeys.Host && p.Ready);
@@ -540,7 +552,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
             // O host avisa quando o convidado se apresenta.
             if (!IsHost && peer.Id != Self)
             {
-                await SayAsync($"{NameOf(peer.Id)} está na sala.", ct).ConfigureAwait(false);
+                await SayAsync($"{NameOf(peer.Id)} está na partida.", ct).ConfigureAwait(false);
             }
         }
     }
@@ -549,6 +561,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
     {
         _where.Remove(peer);
         _profiles.Remove(peer);
+        _shown.Remove(peer);
         foreach (var key in new[] { CoopKeys.Player(peer), CoopKeys.Companion(peer) })
         {
             _equip.Remove(key);
@@ -607,6 +620,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         await DoAsync(new CoopRequest { Stream = new CoopStream { Enabled = true, PeriodMs = PoseMs, UnpausedMenus = true } }, ct).ConfigureAwait(false);
+        _worn = null;
         await DoAsync(new CoopRequest { Share = new CoopShare { Key = CoopKeys.Player(Self), Every = 1 } }, ct).ConfigureAwait(false);
     }
 
@@ -629,7 +643,8 @@ public sealed partial class CoopPlay : IAsyncDisposable
             await ProgressCycleAsync(ct).ConfigureAwait(false);
         }
 
-        if (support.Bodies && Due("companheira", 2))
+        // A companheira de um amigo, ainda nascendo, pareceria a daqui.
+        if (support.Bodies && (_birth == 0 || _birth != CoopKeys.Companion(CoopKeys.PeerOf(_birth))) && Due("companheira", 2))
         {
             await TryAsync("companheira", () => ProfileAsync(ct)).ConfigureAwait(false);
         }
@@ -637,6 +652,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
         if (support.Bodies && Due("bonecos", 0.5))
         {
             await PuppetsAsync(ct).ConfigureAwait(false);
+        }
+
+        if (Due("volta", 0.25))
+        {
+            await TryAsync("quem morreu", () => RespawnCycleAsync(ct)).ConfigureAwait(false);
         }
 
         if (IsHost)
@@ -703,6 +723,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
     // Outra área: o jogo descarregou os bonecos daqui. O próximo ciclo recria os que estiverem no mesmo lugar.
     private async Task WorldChangedAsync(CancellationToken ct)
     {
+        Forgo(_birth);
         foreach (var key in _puppets.ToList())
         {
             await RemovePuppetAsync(key, ct).ConfigureAwait(false);
@@ -713,7 +734,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
 
     private async Task RegionAsync(CancellationToken ct)
     {
-        var near = IsHost || RegionRules.Inside(_where.GetValueOrDefault(CoopKeys.Host), _where.GetValueOrDefault(Self), _near);
+        var near = IsHost || RegionRules.Inside(_where.GetValueOrDefault(CoopKeys.Host), _where.GetValueOrDefault(Self), _near, _game.About.Support.WholeMap);
         if (near == _near)
         {
             return;
@@ -722,7 +743,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         _near = near;
         if (!IsHost && _game.About.Support.Combat)
         {
-            await SayAsync(near ? "Na região do host: combate e loot divididos." : "Fora da região do host: aqui você joga sozinho.", ct).ConfigureAwait(false);
+            await SayAsync(near ? _game.About.Support.WholeMap ? "No mapa do host: inimigos, combate e loot divididos." : "Na região do host: combate e loot divididos." : "Fora da região do host: aqui você joga sozinho.", ct).ConfigureAwait(false);
             if (!near)
             {
                 await UnlockLootAsync(ct).ConfigureAwait(false);
@@ -752,8 +773,8 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         var profile = new ProfileNote(
-            _me.Name, _me.Avatar, companion is null ? null : new CompanionInfo(companion.Name, companion.Type, Text(companion.Extra, "appearance")),
-            await _game.HasHandsAsync(ct).ConfigureAwait(false));
+            _me.Name, _avatar, companion is null ? null : new CompanionInfo(companion.Name, companion.Type, Text(companion.Extra, "appearance")),
+            await _game.HasHandsAsync(ct).ConfigureAwait(false), BodyToShow);
         if (profile != _sentProfile)
         {
             _sentProfile = profile;
@@ -767,11 +788,15 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private async Task PuppetsAsync(CancellationToken ct)
     {
         var me = _where.GetValueOrDefault(Self);
+        await ShareLooksAsync(ct).ConfigureAwait(false);
+        await WearAsync(ct).ConfigureAwait(false);
         foreach (var (peer, profile) in _profiles.Where(p => p.Key != Self).ToList())
         {
             var at = _where.GetValueOrDefault(peer);
             var together = me is { Ready: true } && at is { Ready: true } && at.World == me.World;
-            await PuppetAsync(CoopKeys.Player(peer), together, profile.Name, "", profile.Avatar, at, ct).ConfigureAwait(false);
+            var look = LookOf(peer, profile.Avatar);
+            await RefreshLookAsync(peer, look, ct).ConfigureAwait(false);
+            await PuppetAsync(CoopKeys.Player(peer), together && look is not null, profile.Name, "", look ?? "", at, ct).ConfigureAwait(false);
             var c = profile.Companion;
             await PuppetAsync(CoopKeys.Companion(peer), together && c is not null, c?.Name ?? "", c?.Base ?? "", c?.Avatar ?? "", at, ct).ConfigureAwait(false);
         }
@@ -780,11 +805,9 @@ public sealed partial class CoopPlay : IAsyncDisposable
         {
             if (drop.Owner != Self && me is { Ready: true } && drop.World == me.World && !_entities.ContainsKey(key))
             {
-                await TryAsync("item no chão", async () =>
-                {
-                    await SpawnAsync(new CoopPuppetSpawn { Key = key, Name = drop.Item.Name, Base = drop.Item.Id, Position = new Vec3(drop.X, drop.Y, drop.Z) }, ct).ConfigureAwait(false);
-                    await LockAsync(_entities[key], true, ct).ConfigureAwait(false);
-                }).ConfigureAwait(false);
+                Spawn(
+                    "item no chão", new CoopPuppetSpawn { Key = key, Name = drop.Item.Name, Base = drop.Item.Id, Position = new Vec3(drop.X, drop.Y, drop.Z) },
+                    c => LockAsync(_entities[key], true, c));
             }
         }
     }
@@ -802,41 +825,34 @@ public sealed partial class CoopPlay : IAsyncDisposable
             return;
         }
 
-        await TryAsync($"boneco de {name}", async () =>
+        var body = BodyOf(key);
+        var spawn = new CoopPuppetSpawn
         {
-            await SpawnAsync(
-                new CoopPuppetSpawn
-                {
-                    Key = key, Name = name, Base = form, Appearance = avatar, Position = new Vec3(at!.X, at.Y, at.Z), Rotation = new Rotation(at.Yaw, 0),
-                }, ct).ConfigureAwait(false);
-            await DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[key], Enabled = true } }, ct).ConfigureAwait(false);
+            Key = key, Name = name, Base = form, Appearance = avatar, Body = body, Position = new Vec3(at!.X, at.Y, at.Z), Rotation = new Rotation(at.Yaw, 0),
+        };
+        Spawn($"boneco de {name}", spawn, async c =>
+        {
+            await DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[key], Enabled = true } }, c).ConfigureAwait(false);
             if (_equip.TryGetValue(key, out var equip))
             {
-                await EquipAsync(equip, ct).ConfigureAwait(false);
+                await EquipAsync(equip, c).ConfigureAwait(false);
+            }
+
+            if (BodyOf(key) != body)
+            {
+                await DressAsync(CoopKeys.PeerOf(key), c).ConfigureAwait(false); // trocou de roupa enquanto nascia
             }
 
             if (key == CoopKeys.Player(CoopKeys.PeerOf(key)) && _down.ContainsKey(CoopKeys.PeerOf(key)))
             {
-                await LockAsync(_entities[key], true, ct).ConfigureAwait(false);
+                await LockAsync(_entities[key], true, c).ConfigureAwait(false);
             }
-        }).ConfigureAwait(false);
-    }
-
-    private async Task SpawnAsync(CoopPuppetSpawn spawn, CancellationToken ct)
-    {
-        var reply = await DoAsync(new CoopRequest { PuppetSpawn = spawn }, ct).ConfigureAwait(false);
-        var id = Text(reply.Data, "entity_id");
-        if (id.Length == 0)
-        {
-            throw new ModBridgeException("o jogo criou o boneco sem dizer qual é");
-        }
-
-        _puppets.Add(spawn.Key);
-        Map(spawn.Key, id);
+        });
     }
 
     private async Task RemovePuppetAsync(uint key, CancellationToken ct)
     {
+        Forgo(key);
         if (_puppets.Remove(key))
         {
             Unmap(key);
@@ -918,11 +934,11 @@ public sealed partial class CoopPlay : IAsyncDisposable
             var at = _where.GetValueOrDefault(p.Id);
             return new CoopPlayerView(
                 p.Id, p.Name, p.Self, p.Id == CoopKeys.Host, p.Ready, p.RttMs, p.Loss, at?.Health ?? 1, _down.ContainsKey(p.Id),
-                p.Id == CoopKeys.Host || RegionRules.Inside(host, at, true), at?.World ?? "", _profiles.GetValueOrDefault(p.Id)?.Companion?.Name ?? "",
-                _profiles.GetValueOrDefault(p.Id)?.Hands == true);
+                p.Id == CoopKeys.Host || RegionRules.Inside(host, at, true, _game.About.Support.WholeMap), at?.World ?? "", _profiles.GetValueOrDefault(p.Id)?.Companion?.Name ?? "",
+                _profiles.GetValueOrDefault(p.Id)?.Hands == true, _game.Looks.FirstOrDefault(l => l.Id == _looks.GetValueOrDefault(p.Id))?.Name ?? "");
         }).ToList();
         return new CoopView(
             IsHost, _room.Invite, _room.Port, players, _options, [.. _joinAsks.Values], [.. _visitAsks.Values], [.. _offers.Values], [.. _lines], _near,
-            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), _problem, _room.MaxPlayers, ProgressView());
+            IsHost ? "Você é o host." : VisitRules.Refusal(host, _where.GetValueOrDefault(Self)), Now - _problemAt < ProblemShown ? _problem : null, _room.MaxPlayers, ProgressView());
     }
 }

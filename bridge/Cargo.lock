@@ -1120,6 +1120,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-adapter-re4"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "mb-core",
+ "mb-proto",
+]
+
+[[package]]
+name = "mb-adapter-re4-2005"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "mb-core",
+ "mb-proto",
+]
+
+[[package]]
 name = "mb-adapter-skyrim"
 version = "0.0.0"
 dependencies = [
@@ -1154,6 +1172,14 @@ dependencies = [
  "async-trait",
  "mb-core",
  "mb-proto",
+]
+
+[[package]]
+name = "mb-coop"
+version = "0.0.0"
+dependencies = [
+ "mb-coop-pose",
+ "mb-shim",
 ]
 
 [[package]]
@@ -1243,6 +1269,7 @@ dependencies = [
  "mb-latency",
  "mb-loader",
  "mb-shim",
+ "mb-steam",
  "mb-vr",
  "mb-vr-api",
  "mb-vr-d3d12",
@@ -1329,10 +1356,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-d3d9"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "windows",
+]
+
+[[package]]
 name = "mb-darksouls3-coop"
 version = "0.0.0"
 dependencies = [
- "mb-coop-pose",
+ "mb-coop",
  "mb-shim",
 ]
 
@@ -1346,10 +1381,19 @@ dependencies = [
  "mb-latency",
  "mb-loader",
  "mb-shim",
+ "mb-steam",
  "mb-vr",
  "mb-vr-d3d12",
  "tracing",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "mb-dinput"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "windows",
 ]
 
 [[package]]
@@ -1372,6 +1416,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-fsr2"
+version = "0.0.0"
+dependencies = [
+ "mb-dlss",
+ "mb-loader",
+ "windows",
+]
+
+[[package]]
 name = "mb-gamelink"
 version = "0.0.0"
 dependencies = [
@@ -1388,6 +1441,19 @@ dependencies = [
 [[package]]
 name = "mb-gesture"
 version = "0.0.0"
+
+[[package]]
+name = "mb-image-host"
+version = "0.0.0"
+dependencies = [
+ "mb-d3d9",
+ "mb-dlss",
+ "mb-latency",
+ "mb-loader",
+ "mb-vr",
+ "mb-vr-d3d12",
+ "windows",
+]
 
 [[package]]
 name = "mb-latency"
@@ -1461,6 +1527,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-re-types"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "mb-re4-2005-dll"
+version = "0.0.0"
+dependencies = [
+ "mb-coop",
+ "mb-d3d9",
+ "mb-dinput",
+ "mb-loader",
+ "mb-shim",
+ "mb-third-person",
+ "windows",
+]
+
+[[package]]
+name = "mb-re4-dll"
+version = "0.0.0"
+dependencies = [
+ "mb-coop",
+ "mb-dlss",
+ "mb-fsr2",
+ "mb-latency",
+ "mb-loader",
+ "mb-re-types",
+ "mb-shim",
+ "mb-steam",
+ "mb-vr",
+ "mb-vr-d3d12",
+ "mb-vr-hands",
+ "windows",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "mb-script"
 version = "0.0.0"
 dependencies = [
@@ -1510,6 +1616,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-steam"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "mb-shim",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "mb-third-person"
+version = "0.0.0"
+
+[[package]]
 name = "mb-vr"
 version = "0.0.0"
 dependencies = [
@@ -1551,6 +1670,7 @@ name = "mb-vr-hands"
 version = "0.0.0"
 dependencies = [
  "mb-gesture",
+ "mb-third-person",
  "mb-vr",
  "mb-vr-rules",
 ]
@@ -1683,6 +1803,8 @@ dependencies = [
  "mb-adapter-darksouls3",
  "mb-adapter-minecraft",
  "mb-adapter-mock",
+ "mb-adapter-re4",
+ "mb-adapter-re4-2005",
  "mb-adapter-skyrim",
  "mb-adapter-vrchat",
  "mb-adapter-witcher3",
@@ -1692,6 +1814,7 @@ dependencies = [
  "mb-darksouls3-coop",
  "mb-gamelink",
  "mb-media",
+ "mb-peer",
  "mb-proto",
  "mb-server",
  "mb-shim",

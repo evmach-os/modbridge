@@ -42,6 +42,26 @@ pub fn keep_details() -> windows::core::Result<()> {
     Ok(())
 }
 
+/// Só para testes: diz por que a placa se perdeu assim que acontece, mesmo se o jogo parar ali e não chegar ao próximo quadro.
+#[cfg(debug_assertions)]
+pub(crate) fn watch(device: &ID3D12Device, log: &crate::Log) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let (device, log) = (device.clone(), log.clone());
+    let work = move || {
+        let every = std::time::Duration::from_millis(100);
+        // SAFETY: device vivo: esta thread segura uma referência.
+        while unsafe { device.GetDeviceRemovedReason() }.is_ok() {
+            std::thread::sleep(every);
+        }
+        log.line(format!("vigia da placa: {}", why(&device)));
+    };
+    ONCE.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("modbridge-vigia".into())
+            .spawn(work);
+    });
+}
+
 #[cfg(debug_assertions)]
 fn details(device: &ID3D12Device) -> Option<String> {
     const MANY: usize = 12;

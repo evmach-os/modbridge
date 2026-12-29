@@ -357,6 +357,8 @@ impl<E: Engine> Coop<E> {
             Action::PuppetEquip(_)
             | Action::PuppetAction(_)
             | Action::Door(_)
+            | Action::Respawn(_)
+            | Action::Invite(_)
             | Action::ProgressWatch(_)
             | Action::ProgressApply(_) => {
                 return Err(unsupported("o Cyberpunk ainda não faz isto no co-op"));

@@ -7,7 +7,8 @@
 //!
 //! Como em [`crate::head`]: o jogo só lê o último valor, sem esperar, alocar ou pegar trava.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 use crate::coords::EngineAxes;
@@ -321,6 +322,53 @@ impl<'a> RumbleOut<'a> {
     }
 }
 
+/// Que mãos estão ocupadas: firmam a arma, seguram um pente, uma granada ou uma peça, ou o jogo as comanda. Quem sabe marca a cada
+/// passo; vale ainda por um instante, porque entre um passo da recarga e outro a mão fica vazia.
+#[derive(Debug, Default)]
+pub struct Full([AtomicU64; 2]);
+
+pub static FULL: Full = Full::new();
+
+/// O painel da palma está aberto, ou pedido: essa mão mostra a palma, e não segura uma arma que passe perto. O botão que o abre não chega
+/// ao jogo; por isso é aqui que se sabe.
+pub static PALM: AtomicBool = AtomicBool::new(false);
+/// Quanto a mão continua ocupada depois da última marca, em ms.
+const EMPTIED: u64 = 500;
+
+impl Full {
+    pub const fn new() -> Self {
+        Self([const { AtomicU64::new(0) }; 2])
+    }
+
+    /// Esquerda, direita. `false` não desmarca: outra parte pode saber mais.
+    pub fn mark(&self, hands: [bool; 2]) {
+        self.mark_at(clock(), hands);
+    }
+
+    pub fn has(&self, hand: Hand) -> bool {
+        self.has_at(clock(), hand)
+    }
+
+    fn mark_at(&self, now: u64, hands: [bool; 2]) {
+        for (at, full) in self.0.iter().zip(hands) {
+            if full {
+                at.store(now, Relaxed);
+            }
+        }
+    }
+
+    fn has_at(&self, now: u64, hand: Hand) -> bool {
+        let at = self.0[hand.index()].load(Relaxed);
+        at != 0 && now.saturating_sub(at) < EMPTIED
+    }
+}
+
+/// Em ms, nunca 0.
+fn clock() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +535,15 @@ mod tests {
         let p = Vec3::new(0.05, 1.5, -0.4);
         let world = view.place(Pose::new(p, Quat::default()), &axes).position;
         assert!((view.seen(world, &axes) - p).length() < 1e-3);
+    }
+
+    #[test]
+    fn a_hand_stays_full_for_a_moment() {
+        let full = Full::new();
+        assert!(!full.has_at(1, Hand::Left));
+        full.mark_at(1000, [true, false]);
+        full.mark_at(1100, [false, false]);
+        assert!(full.has_at(1450, Hand::Left) && !full.has_at(1450, Hand::Right));
+        assert!(!full.has_at(1500, Hand::Left));
     }
 }

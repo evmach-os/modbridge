@@ -7,7 +7,8 @@ ModBridge
 
 - A IA local é opcional e usa outro programa, o motor-llm: https://github.com/evmach-os/motor-llm
 - O Skyrim não vem neste pacote: é preciso compilar o plugin a partir do código-fonte.
-- Para atualizar, feche o programa e troque o .exe. Não apague a pasta dos dados.
+- O ModBridge avisa quando há versão nova e se atualiza (Ajustes, Atualização). A pasta "versao-anterior" é a versão de antes, para voltar.
+  À mão: feche o programa e extraia o pacote novo por cima. Não apague a pasta dos dados.
 
 Licenças: LICENSE e LICENCA.md (AGPL-3.0 ou licença comercial da Evmach Tecnologia Ltda). O que é de outros autores está em
 AVISOS-DE-TERCEIROS.md e LICENCAS-DEPENDENCIAS.txt.

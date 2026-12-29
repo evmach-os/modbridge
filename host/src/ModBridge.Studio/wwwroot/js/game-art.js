@@ -34,10 +34,20 @@ function keep() {
     + '<path d="M0 190v-16l900-8v24z" fill="#171211"/><path d="M612 176l12-44 4 1-9 44z" fill="#c9c2b8"/><path d="M600 178c-4-14 10-16 8-32 12 8 20 18 14 32z" fill="#ff9b3d"/>';
 }
 
+function village() {
+  const tree = (x, h, lean) => `<path d="M${x} 190L${x + lean} ${190 - h}l3 0L${x + 9} 190z"/><path d="M${x + lean * 0.6 + 3} ${190 - h * 0.6}l${lean > 0 ? -34 : 34}-26M${x + lean * 0.8 + 3} ${190 - h * 0.8}l${lean > 0 ? 26 : -26}-20" stroke="#15130f" stroke-width="3" fill="none"/>`;
+  const trees = [[40, 170, 14], [130, 140, -10], [230, 180, 8], [610, 176, -12], [720, 150, 10], [820, 182, -8]].map((t) => tree(...t)).join('');
+  return '<circle cx="520" cy="58" r="26" fill="#d9d2b4" opacity=".55"/><path d="M0 190v-40l160-14 200 16 220-22 320 20v40z" fill="#4a4436"/>'
+    + '<path d="M380 150V96l52-34 52 34v54z" fill="#2b261d"/><path d="M370 100l62-42 62 42-6 6-56-37-56 37z" fill="#1b1813"/><rect x="418" y="112" width="28" height="38" fill="#e09a3f"/>'
+    + `<g fill="#15130f">${trees}</g><path d="M0 190v-14l900-10v24z" fill="#15130f"/>`;
+}
+
 const ART = {
   cyberpunk: () => frame('cp', '#14304f', '#d8745a', city()),
   darksouls3: () => frame('ds', '#2b2523', '#a4683f', keep()),
   minecraft: () => frame('mc', '#6fb4ea', '#cfe9fb', blocks()),
+  re4: () => frame('r4', '#2c3038', '#7d4436', village()),
+  're4-2005': () => frame('re', '#6d6a55', '#a59a78', village()),
   skyrim: () => frame('sk', '#7f97b0', '#dfe7ee', '<path d="M0 190L150 60l80 60L380 20l130 110 90-60 300 120z" fill="#8fa3b8"/><path d="M380 20l46 39-28 6-22 18-26-22-14 4z" fill="#f3f7fb"/><path d="M0 190l210-62 190 40 230-54 270 60v16z" fill="#46586a"/>'),
   vrchat: () => frame('vc', '#1b4d6b', '#69c0c9', '<circle cx="640" cy="104" r="58" fill="#eef8fa"/><path d="M604 158l-14 30 44-20z" fill="#eef8fa"/><circle cx="618" cy="104" r="7" fill="#1b4d6b"/><circle cx="640" cy="104" r="7" fill="#1b4d6b"/><circle cx="662" cy="104" r="7" fill="#1b4d6b"/>'),
 };

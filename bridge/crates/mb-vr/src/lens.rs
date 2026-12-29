@@ -1,6 +1,6 @@
 //! Das lentes do headset para os números de uma câmera de jogo, e de volta. Nada aqui aloca nem espera.
 
-use crate::math::{Fov, Pose};
+use crate::math::{Fov, Pose, Vec3};
 
 /// Um jogo com dois olhos os cria com a mesma direção. Lentes giradas mais que isto (radianos) não dão para imitar.
 const MAX_CANT: f32 = 0.02;
@@ -168,10 +168,67 @@ pub fn planes(view_to_clip: &[[f32; 4]; 4]) -> Option<(f32, Option<f32>)> {
     (b > 0.0 && a.abs() < 0.5).then(|| (b / (1.0 - a), (a < 0.0).then(|| -b / a)))
 }
 
+/// Onde um ponto do mundo cai na imagem de um olho, de -1 a 1, para a direita e para cima. `half`: metade da abertura para o lado e
+/// para cima, em radianos, igual dos dois lados. `None` = atrás do olho. O mundo tem Y para cima e a frente em -Z.
+pub fn mark(eye: Pose, half: [f32; 2], point: Vec3) -> Option<[f32; 2]> {
+    let seen = eye.inverse().transform_point(point);
+    let depth = -seen.z;
+    let [side, up] = half.map(f32::tan);
+    (depth > 0.01).then(|| [seen.x / depth / side, seen.y / depth / up])
+}
+
+/// O ponto, afastado de `from` até pelo menos `least` metros, na mesma direção: de muito perto os olhos cruzam demais.
+pub fn no_nearer(from: Vec3, point: Vec3, least: f32) -> Vec3 {
+    let away = point - from;
+    let far = away.length();
+    if far >= least || far < 1e-4 {
+        return point;
+    }
+    from + away * (least / far)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math::{DepthRange, Handedness, Quat, Vec3};
+    use crate::math::{DepthRange, Handedness, Quat};
+
+    #[test]
+    fn a_point_in_the_world_is_seen_apart_by_each_eye() {
+        let turned = Quat::from_yaw(0.7);
+        let middle = Pose::new(Vec3::new(3.0, 1.6, -2.0), turned);
+        let half = [50f32.to_radians(), 52f32.to_radians()];
+        let eye = |x| Pose::new(middle.transform_point(Vec3::new(x, 0.0, 0.0)), turned);
+        let ahead = |d: f32| middle.transform_point(Vec3::new(0.0, 0.0, -d));
+        let apart = |d| {
+            let [l, r] = [-0.032, 0.032].map(|x| mark(eye(x), half, ahead(d)).unwrap());
+            assert!(
+                l[1].abs() < 1e-5 && (l[0] + r[0]).abs() < 1e-5,
+                "{l:?} {r:?}"
+            );
+            l[0] - r[0]
+        };
+        // Quanto mais perto, mais os dois olhos discordam, na medida da distância entre eles.
+        assert!((apart(2.0) - 0.064 / 2.0 / half[0].tan()).abs() < 1e-5);
+        assert!((apart(0.5) / apart(2.0) - 4.0).abs() < 1e-2);
+        assert_eq!(mark(middle, half, ahead(-1.0)), None);
+        let up = mark(
+            middle,
+            half,
+            middle.transform_point(Vec3::new(1.0, 1.0, -2.0)),
+        )
+        .unwrap();
+        assert!(up[0] > 0.0 && up[1] > 0.0);
+    }
+
+    #[test]
+    fn what_is_too_near_moves_away_in_the_same_direction() {
+        let from = Vec3::new(1.0, 1.0, 1.0);
+        let moved = no_nearer(from, Vec3::new(1.0, 1.0, 0.8), 0.5);
+        assert!(moved.distance(Vec3::new(1.0, 1.0, 0.5)) < 1e-5);
+        let far = Vec3::new(1.0, 1.0, -3.0);
+        assert_eq!(no_nearer(from, far, 0.5), far);
+        assert_eq!(no_nearer(from, from, 0.5), from);
+    }
 
     fn quest() -> [(Pose, Fov); 2] {
         let eye = |x: f32, left: f32, right: f32| {

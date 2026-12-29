@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Coop\ModBridge.Coop.csproj" />
     <ProjectReference Include="..\..\src\ModBridge.Studio.Language\ModBridge.Studio.Language.csproj" />
     <!-- Memória dos personagens (aba Memória do Studio): MemoryBrowserTests. -->
     <ProjectReference Include="..\..\src\ModBridge.Memory\ModBridge.Memory.csproj" />

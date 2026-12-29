@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::iter::Peekable;
 use std::rc::Rc;
 
 use mb_cyberpunk_rtti::game::{Check, Game};
@@ -39,6 +40,8 @@ pub enum Arg<'a> {
     /// Um objeto vivo do jogo; 0 = nenhum.
     Object(u64),
     Held(&'a Held),
+    /// Um parâmetro de saída que já entra com este valor. Sem isto, ele entra vazio.
+    Filled(&'a Held),
 }
 
 /// O que uma função devolveu.
@@ -77,16 +80,25 @@ struct Param {
 }
 
 impl Function {
-    /// Os parâmetros que quem chama preenche.
-    fn given(&self) -> impl Iterator<Item = &Param> {
-        self.params.iter().filter(|p| !p.out && !p.game)
-    }
-
     fn accepts(&self, args: &[Arg]) -> bool {
-        let mut params = self.given();
-        args.iter()
-            .all(|a| params.next().is_some_and(|p| fits(a, p.ty)))
-            && params.all(|p| p.optional)
+        let mut args = args.iter().peekable();
+        let ok = self.params.iter().filter(|p| !p.game).all(|p| {
+            if p.out {
+                filled(&mut args).is_none_or(|h| h.ty() == p.ty)
+            } else {
+                args.next().map_or(p.optional, |a| fits(a, p.ty))
+            }
+        });
+        ok && args.next().is_none()
+    }
+}
+
+/// O valor com que o próximo parâmetro de saída entra, se quem chama deu um.
+fn filled<'a>(args: &mut Peekable<std::slice::Iter<'_, Arg<'a>>>) -> Option<&'a Held> {
+    let next = args.next_if(|a| matches!(a, Arg::Filled(_)))?;
+    match next {
+        Arg::Filled(h) => Some(*h),
+        _ => None,
     }
 }
 
@@ -110,6 +122,7 @@ fn fits(arg: &Arg, ty: Type) -> bool {
             let refs = |k| matches!(k, HANDLE | WEAK);
             h.ty() == ty || refs(kind) && refs(h.ty().kind())
         }
+        Arg::Filled(_) => false,
     }
 }
 
@@ -452,7 +465,7 @@ impl Inside {
                 // SAFETY: mesmo tipo, os dois vivos.
                 unsafe { assign(ty, held.at(), h.as_ptr()) };
             }
-            Arg::Held(h) => self.share(&mut held, h),
+            Arg::Held(h) | Arg::Filled(h) => self.share(&mut held, h),
         }
         Ok(held)
     }
@@ -778,13 +791,17 @@ impl Inside {
         let mut changed = Vec::new();
         let mut references: Vec<Box<[u64; 5]>> = Vec::new();
         let mut stack_args = Vec::with_capacity(f.params.len());
-        let mut given = args.iter();
+        let mut given = args.iter().peekable();
         let native = f.flags & NATIVE != 0;
         for p in &f.params {
             let value = if p.game {
                 (&raw mut game).cast()
             } else if p.out {
-                let mut new = Held::new(p.ty)?;
+                let mut new = match filled(&mut given) {
+                    // SAFETY: um valor vivo do próprio tipo.
+                    Some(h) if h.ty() == p.ty => unsafe { Held::copy(p.ty, h.as_ptr()) }?,
+                    _ => Held::new(p.ty)?,
+                };
                 let at = new.at();
                 outs.push(held.len());
                 held.push(new);

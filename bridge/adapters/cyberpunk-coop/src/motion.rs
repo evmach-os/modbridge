@@ -92,6 +92,9 @@ pub fn to_wire(key: u32, p: &Pose) -> CoopPose {
             left: b.left.map(wire),
             right: b.right.map(wire),
         }),
+        seen_by: 0,
+        blow: 0,
+        blows: 0,
     }
 }
 

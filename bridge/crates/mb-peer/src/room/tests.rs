@@ -57,7 +57,7 @@ async fn guest(invite: &str) -> Result<(Arc<PeerHub>, Seen, u32), PeerError> {
     Ok((hub, seen, room.self_peer))
 }
 
-async fn until(what: &str, ok: impl Fn() -> bool) {
+pub async fn until(what: &str, ok: impl Fn() -> bool) {
     for _ in 0..500 {
         if ok() {
             return;
@@ -77,7 +77,7 @@ fn limb(x: i32, y: i32) -> Option<CoopLimb> {
     })
 }
 
-fn frame(peer: u32, seq: u32, x: f32, body: Option<CoopBody>) -> CoopPoseFrame {
+pub fn frame(peer: u32, seq: u32, x: f32, body: Option<CoopBody>) -> CoopPoseFrame {
     let poses = vec![CoopPose {
         key: peer << 24 | 1,
         x,
@@ -320,7 +320,14 @@ async fn another_version_is_told_why_and_the_room_goes_on() {
     let (host_hub, _, invite) = host(4, 0.0).await;
     let invite_data = Invite::decode(&invite).unwrap();
     let mut endpoint = Endpoint::client(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
-    endpoint.set_default_client_config(tls::client(invite_data.fingerprint).unwrap());
+    endpoint.set_default_client_config(
+        tls::client(
+            invite_data.fingerprint,
+            &tls::Identity::new().unwrap(),
+            false,
+        )
+        .unwrap(),
+    );
     for peek in [false, true] {
         let old = wire::Join {
             secret: invite_data.secret.to_vec(),
@@ -333,4 +340,81 @@ async fn another_version_is_told_why_and_the_room_goes_on() {
     }
     assert!(guest(&invite).await.is_ok());
     host_hub.leave("");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_room_outlives_the_game_and_takes_it_back() {
+    let (host_hub, host_seen, invite) = host(4, 0.0).await;
+    let (bia, bia_seen, id) = guest(&invite).await.unwrap();
+    host_hub.session_closed("outro jogo");
+    assert_eq!(host_hub.state().session, "jogo");
+
+    host_hub.session_closed("jogo");
+    bia.session_closed("jogo");
+    let room = host_hub.state();
+    assert_eq!((room.session.as_str(), room.peers.len()), ("", 2));
+    host_hub.send(id, "oi", vec![1]).unwrap();
+    for _ in 0..5 {
+        bia.poses("", frame(id, 1, 1.0, None));
+        bia.poses("jogo", frame(id, 1, 1.0, None));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(host_seen.lock().is_empty(), "sem jogo não há pose");
+
+    // A Bia reabre primeiro; o host ainda não tem a quem entregar.
+    let open = |session: &str| AttachOptions {
+        session: session.into(),
+        ..Default::default()
+    };
+    bia.attach(open("jogo-2")).unwrap();
+    bia.poses("jogo-2", frame(id, 2, 1.0, None));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(host_seen.lock().is_empty());
+    host_hub.attach(open("jogo-3")).unwrap();
+    until("as poses de volta, nos dois sentidos", || {
+        bia.poses("jogo-2", frame(id, 3, 1.0, None));
+        host_hub.poses("jogo-3", frame(1, 3, 1.0, None));
+        !host_seen.lock().is_empty() && !bia_seen.lock().is_empty()
+    })
+    .await;
+
+    host_hub.leave("");
+    assert!(host_hub.attach(open("jogo")).is_err());
+}
+
+#[test]
+fn a_closed_game_is_compared_only_by_what_both_know() {
+    let list = |all: &[(&str, &str)]| -> HashMap<String, String> {
+        (all.iter().map(|(k, v)| (k.to_string(), v.to_string()))).collect()
+    };
+    let open = list(&[("jogo", "x"), ("versão do jogo", "2"), ("ModBridge", "1")]);
+    let closed = list(&[("jogo", "x"), ("ModBridge", "1"), (INCOMPLETE, "sim")]);
+    assert_eq!(difference(&open, &closed), None);
+    assert_eq!(difference(&closed, &open), None);
+    let other = list(&[("jogo", "y"), ("ModBridge", "1"), (INCOMPLETE, "sim")]);
+    assert!(difference(&open, &other).unwrap().contains("jogo (host: x"));
+    // Com os dois abertos, o que falta continua contando.
+    assert!(difference(&open, &list(&[("jogo", "x")])).is_some());
+}
+
+#[test]
+fn the_loss_is_of_the_last_packets_and_waits_for_enough_of_them() {
+    let mut loss = super::Loss::default();
+    loss.see(9, 1);
+    assert_eq!(loss.told(), super::Loss::UNKNOWN);
+    loss.see(200, 2);
+    assert_eq!(loss.told(), 0.01);
+    loss.see(300, 90); // ainda juntando os próximos
+    assert_eq!(loss.told(), 0.01);
+    loss.see(400, 102);
+    assert_eq!(loss.told(), 0.5);
+    loss.see(600, 102);
+    assert_eq!(loss.told(), 0.0);
+    // Caiu e voltou: outra ligação, outra conta.
+    loss.see(5, 0);
+    assert_eq!(loss.told(), super::Loss::UNKNOWN);
+    // O que o host conta dos outros; um valor sem sentido não passa.
+    assert_eq!(super::Loss::heard(0.25).told(), 0.25);
+    assert_eq!(super::Loss::heard(-1.0).told(), super::Loss::UNKNOWN);
+    assert_eq!(super::Loss::heard(f64::NAN).told(), super::Loss::UNKNOWN);
 }

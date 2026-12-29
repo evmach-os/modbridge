@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mb_darksouls3_coop::Coop;
+use mb_darksouls3_coop::{about, coop};
 use mb_loader::memory::ProcessMemory;
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
 use mb_shim::reading::{self, Tracker};
@@ -16,7 +16,9 @@ use crate::friends::{self, Fights, Friends};
 use crate::orders::Orders;
 use crate::story::{Sources, Story};
 use crate::world::{self, Being, GAME_ID};
-use crate::{objects, pad, params};
+use crate::{
+    beaten, fallen, gifts::Gifts, objects, pad, params, screen, souls, spent, victory, won,
+};
 
 const TICK: Duration = Duration::from_millis(50);
 /// Com amigos, as poses saem a cada 30 ms, e os corpos andam lisos.
@@ -24,7 +26,7 @@ const QUICK: Duration = Duration::from_millis(12);
 /// Chefes, fogueiras e lugares mudam devagar.
 const SLOW: Duration = Duration::from_millis(500);
 /// Sentar numa fogueira, ficar e levantar.
-const RESTING: std::ops::Range<i32> = 68_000..69_000;
+pub const RESTING: std::ops::Range<i32> = 68_000..69_000;
 
 /// O que esta DLL faz. A mesma lista do adaptador no bridge.
 const NAMES: [&str; 26] = [
@@ -56,21 +58,6 @@ const NAMES: [&str; 26] = [
     "coop.progress",
 ];
 
-/// O mais rápido que alguém se move: uma queda.
-const MAX_SPEED: f64 = 60.0;
-
-fn number(v: f64) -> Value {
-    Value {
-        kind: Some(Kind::DoubleValue(v)),
-    }
-}
-
-fn no() -> Value {
-    Value {
-        kind: Some(Kind::BoolValue(false)),
-    }
-}
-
 fn capabilities() -> Vec<Capability> {
     let writable = ["health", "focus", "souls"].map(string_value).to_vec();
     let list = Value {
@@ -85,11 +72,7 @@ fn capabilities() -> Vec<Capability> {
         "npc.move_to" | "npc.follow" => HashMap::from([("path".into(), string_value("straight"))]),
         "npc.animation" => HashMap::from([("names".into(), string_value("number"))]),
         "entity.parameters" => HashMap::from([("writable".into(), list.clone())]),
-        "coop.pose" => HashMap::from([("max_speed_mps".into(), number(MAX_SPEED))]),
-        "coop.combat" => HashMap::from(
-            ["loot_remove", "experience", "guest_quest_items"].map(|name| (name.into(), no())),
-        ),
-        _ => HashMap::new(),
+        _ => about(name, fallen::ready()),
     };
     NAMES
         .iter()
@@ -186,6 +169,10 @@ pub fn beings() -> Vec<Being> {
         for b in all.iter_mut().filter(|b| !b.player) {
             let name = known.as_ref().and_then(|k| k.get(&b.kind));
             b.name = name.cloned().unwrap_or_default();
+            // Dizer quanto ele vale é deixar as almas com a sala: só se soubermos segurar as do jogo.
+            if souls::ready() {
+                b.worth = world::worth(&ProcessMemory, b);
+            }
         }
         let place = world::place_of(&ProcessMemory, world, None).id;
         for b in &mut all {
@@ -221,17 +208,25 @@ fn publish(link: &Link) {
     let mut before = Vec::new();
     let mut orders = Orders::default();
     let mut story = Story::default();
-    let (mut coop, mut friends, mut fights) =
-        (Coop::default(), Friends::default(), Fights::default());
+    let (mut coop, mut friends, mut fights) = (coop(), Friends::default(), Fights::default());
     let began = Instant::now();
     let mut looked = began;
+    let (mut gifts, mut opened) = (Gifts::default(), began);
     let mut told = began;
+    let (mut expected, mut fresh) = (souls::Expected::default(), true);
+    let mut busy = screen::Busy::default();
     let mut connected = false;
     loop {
+        if spent::still() {
+            std::thread::sleep(TICK);
+            continue;
+        }
+        let time = spent::READING.start();
         let captured_us = unix_us();
         let mut beings = beings();
         fights.see(&mut beings, Instant::now());
         friends.see(&beings);
+        crate::notice::tick(beings.first().map(|b| b.position));
         let now: Vec<_> = beings.iter().map(world::state).collect();
         let people: Vec<_> = beings.iter().map(friends::someone).collect();
         let place = beings.first().map_or("", |b| b.place.as_str());
@@ -257,14 +252,62 @@ fn publish(link: &Link) {
         for result in orders.tick(&beings) {
             link.send_result(result);
         }
+        if coop.is_sharing() && !beings.is_empty() && opened.elapsed() >= SLOW {
+            opened = Instant::now();
+            if let Some(all) = gifts.read() {
+                let owed = coop.items(all, |id| gifts.name(id));
+                gifts.give(&owed);
+                gifts.owed_by_bosses();
+                won::complete();
+            }
+        }
+        if !coop.is_sharing() {
+            friends.alone();
+        }
+        let mates = coop.mates().into_iter();
+        mb_d3d11::notice::mates(
+            mates
+                // No menu e enquanto a partida abre não há com quem comparar: a lista espera.
+                .filter(|_| !beings.is_empty())
+                .map(|m| mb_d3d11::notice::Mate {
+                    name: m.name,
+                    life: m.life,
+                })
+                .collect(),
+        );
+        souls::hold(coop.is_open());
+        if fresh
+            && !beings.is_empty()
+            && let Some(owed) = souls::refresh()
+        {
+            fresh = false;
+            expected.owed(&owed);
+        }
+        mb_d3d11::notice::hold(busy.see(screen::is_busy(!beings.is_empty()), Instant::now()));
+        let enemies = beings.iter().filter(|b| !b.player);
+        let enemies = enemies.map(|b| (b.handle, b.worth, b.health[0] > 0));
+        coop.earned_by_the_fallen(enemies, souls::held(), ms);
         let out = coop.tick(&mut friends, &people, place, ms);
+        // O que só sumiu da arena daqui também foi derrotado: a vitória na tela traz as almas dele. Quem está morto só assiste, porque ela restauraria
+        // a vida, e recebe só as almas, como quem estava longe.
+        let gone = beaten::unpaid();
+        if beings.first().is_some_and(|me| me.health[0] > 0) {
+            gone.iter().for_each(|mark| victory::show(*mark));
+        }
+        expected.add(&out.raised, Instant::now());
+        souls::give(expected.due(&gone, place, Instant::now()), out.rewards);
         out.results.into_iter().for_each(|r| link.send_result(r));
         out.events.into_iter().for_each(|e| link.emit_event(e));
         if let Some(frame) = out.poses {
             link.send_coop_poses(frame);
+            spent::sent();
         }
         match beings.first() {
-            None => story.leave(),
+            None => {
+                story.leave();
+                gifts.leave();
+                fresh = true;
+            }
             Some(me) if looked.elapsed() >= SLOW => {
                 looked = Instant::now();
                 for event in news(&mut story, me) {
@@ -290,6 +333,12 @@ fn publish(link: &Link) {
                 None => link.state_unchanged(captured_us),
             }
         }
-        std::thread::sleep(if coop.is_open() { QUICK } else { TICK });
+        drop(time);
+        let ms = began.elapsed().as_millis() as i64 + 1;
+        std::thread::sleep(if coop.is_open() {
+            coop.rest(ms, QUICK)
+        } else {
+            TICK
+        });
     }
 }

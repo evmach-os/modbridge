@@ -28,9 +28,9 @@ use tracing::{debug, info, warn};
 use crate::state_shm::StatePublisher;
 use crate::v1::{
     BridgeMessage, CapabilitiesUpdate, Capability, Command, CommandReply, CommandResult,
-    CoopPoseFrame, Event, Goodbye, Hello, LinkPing, LinkPong, ProtocolVersion, ResultCode,
-    ShimMessage, Side, TickSnapshot, Value, VrFrame, VrRulesTable, bridge_message, command,
-    command_result, shim_message,
+    CoopPoseFrame, CoopRequest, Event, Goodbye, Hello, LinkPing, LinkPong, ProtocolVersion,
+    ResultCode, ShimMessage, Side, TickSnapshot, Value, VrFrame, VrRulesTable, bridge_message,
+    command, command_result, coop_request, shim_message,
 };
 use crate::vr::VrOut;
 use crate::vr_rules;
@@ -255,7 +255,7 @@ impl Link {
                 heartbeat: DEFAULT_HEARTBEAT,
                 link_timeout: DEFAULT_LINK_TIMEOUT,
                 stream: None,
-                capabilities,
+                capabilities: crate::invite::announce(capabilities),
                 caps_version: 0,
                 caps_reason: String::new(),
                 hello_extra,
@@ -317,7 +317,7 @@ impl Link {
     /// Troca as capacidades (próximo `Hello`; se conectado, manda `CapabilitiesUpdate`).
     pub fn set_capabilities(&self, capabilities: Vec<Capability>, reason: &str) {
         let mut g = self.shared.lock();
-        g.capabilities = capabilities;
+        g.capabilities = crate::invite::announce(capabilities);
         g.caps_reason = reason.to_string();
         g.caps_version += 1;
         if g.connected {
@@ -951,6 +951,19 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
             })) => {
                 let mut g = shared.lock();
                 let r = set_vr_rules(shared, &g, request_id, &table);
+                shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
+            }
+            Some(bridge_message::Msg::Command(Command {
+                request_id,
+                op:
+                    Some(command::Op::Coop(CoopRequest {
+                        action: Some(coop_request::Action::Invite(ask)),
+                        ..
+                    })),
+                ..
+            })) => {
+                let r = crate::invite::answer(request_id, &ask);
+                let mut g = shared.lock();
                 shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
             }
             Some(bridge_message::Msg::Command(command)) => {

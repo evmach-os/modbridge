@@ -55,6 +55,48 @@ export function select({ options, value, label, onChange, className = '' }) {
   return el;
 }
 
+const KEY_NAMES = { 1: 'Botão esquerdo', 2: 'Botão direito', 4: 'Botão do meio', 5: 'Botão lateral 1', 6: 'Botão lateral 2', 8: 'Backspace', 9: 'Tab', 13: 'Enter', 16: 'Shift', 17: 'Ctrl', 18: 'Alt', 20: 'Caps Lock', 32: 'Espaço',
+  33: 'Page Up', 34: 'Page Down', 35: 'End', 36: 'Home', 37: 'Seta esquerda', 38: 'Seta para cima', 39: 'Seta direita', 40: 'Seta para baixo', 45: 'Insert', 46: 'Delete' };
+
+/** O nome de uma tecla pelo número do Windows. */
+export function keyName(code) {
+  const n = Number(code);
+  if ((n >= 48 && n <= 57) || (n >= 65 && n <= 90)) return String.fromCharCode(n);
+  if (n >= 96 && n <= 105) return `Num ${n - 96}`;
+  if (n >= 112 && n <= 135) return `F${n - 111}`;
+  return KEY_NAMES[n] || `Tecla ${n}`;
+}
+
+/** Botão que troca uma tecla: um clique espera a próxima tecla ou botão do mouse; Esc desiste. */
+export function keyPicker({ value, label, onChange }) {
+  const el = h('button', { type: 'button', class: 'btn', attrs: { 'aria-label': `${label}: ${keyName(value)}. Trocar` }, text: keyName(value) });
+  el.addEventListener('click', () => {
+    if (el.dataset.waiting) return;
+    el.dataset.waiting = '1';
+    el.textContent = 'Aperte uma tecla…';
+    const finish = (code) => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('mousedown', onMouse, true);
+      setTimeout(() => { delete el.dataset.waiting; });
+      el.textContent = keyName(code || value);
+      if (code && String(code) !== String(value)) onChange(String(code));
+    };
+    const onKey = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(event.key === 'Escape' ? 0 : event.keyCode);
+    };
+    const onMouse = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      finish([1, 4, 2, 5, 6][event.button]);
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('mousedown', onMouse, true);
+  });
+  return el;
+}
+
 /** Linha de conferência: certo ou falta, e o detalhe à direita. */
 export function checkLine(ok, title, detail) {
   return h('div', { class: `chk ${ok ? 'ok' : 'missing'}` },

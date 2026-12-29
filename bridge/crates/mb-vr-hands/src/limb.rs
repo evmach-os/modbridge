@@ -168,6 +168,38 @@ pub fn reach_within(
     target: Pose,
     most: f32,
 ) -> Option<Vec3> {
+    solve(bones, parents, arm, target, most, None)
+}
+
+/// Como [`reach`], com o cotovelo para o lado de `pole` (ver [`hanging`]), e não para onde a animação o deixou: na pose de mira de muitos
+/// jogos ele está erguido, e a manga taparia a arma de quem olha de dentro da cabeça.
+pub fn reach_toward(
+    bones: &mut [Bone],
+    parents: &[i16],
+    arm: Arm,
+    target: Pose,
+    pole: Vec3,
+) -> Option<Vec3> {
+    solve(bones, parents, arm, target, STRETCH, Some(pole))
+}
+
+/// Para onde cai o cotovelo de quem segura algo à frente: para baixo, um pouco para fora e para trás. `shoulder` é o deste braço e `other`, o
+/// do outro.
+pub fn hanging(shoulder: Vec3, other: Vec3, up: Vec3, right: bool) -> Vec3 {
+    let out = shoulder - other;
+    let out = (out - up * out.dot(up)).normalized().unwrap_or(Vec3::ZERO);
+    let ahead = up.cross(out) * if right { 1.0 } else { -1.0 };
+    out * 0.45 - up - ahead * 0.2
+}
+
+fn solve(
+    bones: &mut [Bone],
+    parents: &[i16],
+    arm: Arm,
+    target: Pose,
+    most: f32,
+    pole: Option<Vec3>,
+) -> Option<Vec3> {
     let [shoulder, elbow, wrist] = [0, 1, 2].map(|i| model(bones, parents, arm[i]));
     let (shoulder, elbow, wrist) = (shoulder?, elbow?, wrist?);
     let (upper, fore) = (
@@ -181,9 +213,11 @@ pub fn reach_within(
         return None;
     }
     let far = way.length().clamp((a - b).abs() + 0.01, (a + b) * most);
-    // O cotovelo fica do lado em que a animação o deixou.
+    // Sem outro pedido, o cotovelo fica do lado em que a animação o deixou.
     let side = |v: Vec3| (v - line * v.dot(line)).normalized();
-    let side = side(upper).or_else(|| side(Vec3::new(0.0, 0.0, -1.0)))?;
+    let side = (pole.and_then(side))
+        .or_else(|| side(upper))
+        .or_else(|| side(Vec3::new(0.0, 0.0, -1.0)))?;
     let along = (a * a - b * b + far * far) / (2.0 * far);
     let out = (a * a - along * along).max(0.0).sqrt();
     let new_elbow = line * along + side * out;
@@ -286,6 +320,41 @@ mod tests {
                 .dot((c - b).normalized().unwrap());
             assert!(bend.acos().to_degrees() > 25.0, "{ahead}: {bend}");
             assert!(ahead > 0.6 || end.distance(to.position) < 1e-3, "{ahead}");
+        }
+    }
+
+    #[test]
+    fn a_raised_elbow_comes_down_and_out_of_the_way() {
+        let (_, parents, limb) = body();
+        let up = Vec3::new(0.0, 0.0, 1.0);
+        for right in [false, true] {
+            let side = if right { 1.0 } else { -1.0 };
+            for (x, ahead, high) in [(0.05, 0.4, 1.45), (0.2, 0.3, 1.1), (0.15, 0.5, 1.4)] {
+                let (mut bones, _, _) = body();
+                bones[1].position[0] *= side;
+                bones[2].position[0] *= side;
+                // A animação deixa o cotovelo no alto.
+                let q = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), 1.2);
+                bones[2].rotation = [q.x, q.y, q.z, q.w];
+                let at = |bones: &[Bone], i| model(bones, &parents, i).unwrap().position;
+                let shoulder = at(&bones, limb.arm[0]);
+                let other = Vec3::new(-shoulder.x, shoulder.y, shoulder.z);
+                let to = Pose::new(Vec3::new(x * side, ahead, high), Quat::IDENTITY);
+                let pole = hanging(shoulder, other, up, right);
+                let end = reach_toward(&mut bones, &parents, limb.arm, to, pole).unwrap();
+                let elbow = at(&bones, limb.arm[1]);
+                let middle = (shoulder + end) * 0.5;
+                assert!(
+                    end.distance(to.position) < 1e-3,
+                    "{x} {ahead} {high}: {end:?}"
+                );
+                assert!(elbow.z < middle.z - 0.05, "{x} {ahead} {high}: {elbow:?}");
+                assert!(
+                    (elbow.x - middle.x) * side > 0.0,
+                    "{x} {ahead} {high}: {elbow:?}"
+                );
+                assert!(elbow.distance(shoulder) - 0.29 < 1e-3);
+            }
         }
     }
 

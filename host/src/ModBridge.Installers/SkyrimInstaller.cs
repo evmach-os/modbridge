@@ -215,6 +215,9 @@ public sealed class SkyrimInstaller : IGameModInstaller
     /// <inheritdoc />
     public string DisplayName => "Skyrim Special Edition";
 
+    /// <inheritdoc />
+    public bool HasCoop => true;
+
     /// <summary>Mensagem para uma versão do jogo diferente da suportada (roteiro R10).</summary>
     public static string UnsupportedVersionMessage(string? version) =>
         $"Skyrim {version ?? "(versão desconhecida)"} ainda não suportado (ModBridge suporta {SupportedGameVersion}).";

@@ -17,6 +17,8 @@ terceiros. O lado do bridge de cada jogo (capacidades e roteamento) fica em
 | The Witcher 3 | [witcher3/](witcher3/README.md) | WitcherScript próprio + DLL Rust própria | Pasta `mods` + proxy DLL própria | WitcherScript e REDkit (oficial) | 10 | preparado |
 | Cyberpunk 2077 | [cyberpunk/](cyberpunk/README.md) | Só DLL Rust própria, via RTTI | Proxy DLL própria (sem RED4ext) | Nenhum (sem redscript) | 11 | em desenvolvimento |
 | Dark Souls III 1.15.2 | [darksouls3/](darksouls3/README.md) | Só DLL Rust própria | Proxy DLL própria | Nenhum | 12 | funciona, só offline |
+| Resident Evil 4 (2005) 1.1.0 | [re4-2005/](re4-2005/README.md) | Só DLL Rust própria (32 bits) | Proxy DLL própria | Nenhum | 13 | em desenvolvimento |
+| Resident Evil 4 (remake) | [re4/](re4/README.md) | Só DLL Rust própria | Proxy DLL própria | Nenhum | 13 | em desenvolvimento, com VR |
 
 "Preparado" = pasta, README com a abordagem técnica, esqueletos com TODOs e adaptador stub no
 bridge declarando zero capacidades.

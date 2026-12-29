@@ -144,6 +144,9 @@ public static class CapabilityNames
     /// </summary>
     public const string CoopProgress = "coop.progress";
 
+    /// <summary>Convites da sala pela loja do jogo (§26.10): <see cref="CoopGameApi.InviteAsync"/> e <see cref="CoopGameApi.TakeInviteAsync"/>.</summary>
+    public const string CoopInvite = "coop.invite";
+
     /// <summary>Protocolo 1.13 (§27): estado do VR (<see cref="VrApi.GetStatusAsync"/>).</summary>
     public const string VrStatus = "vr.status";
 
@@ -213,7 +216,7 @@ public static class CapabilityNames
         NpcQuery, NpcGoals, NpcMoveTo, NpcFollow, NpcAttack, NpcLookAt, NpcAnimation, NpcSay,
         CompanionSpawn, CompanionControl, CompanionInventory, CompanionDig, CompanionCraft,
         CompanionInteract, CompanionAbilities, CompanionAppearance, CompanionVoice,
-        CoopPose, CoopPuppet, CoopCombat, CoopProgress,
+        CoopPose, CoopPuppet, CoopCombat, CoopProgress, CoopInvite,
         VrStatus, VrPose, VrInput, VrHaptics, VrGesture, VrRules,
         PerceptionVision, PerceptionHearing,
         EventsEntity, EventsPerception, EventsCompanion, EventsDialogue, EventsQuest, EventsLocation,
@@ -476,6 +479,9 @@ public static class EventTypes
     /// <summary>Equipamento visível de uma entidade compartilhada. source; data: <c>worn</c>, <c>main_hand</c>, <c>off_hand</c>.</summary>
     public const string CoopEquipment = "coop.equipment";
 
+    /// <summary>O corpo que a pessoa criou no jogo, e a roupa dele. source = o jogador; data: <c>body</c>, que só o mesmo jogo entende.</summary>
+    public const string CoopBody = "coop.body";
+
     /// <summary>Um gesto de uma entidade compartilhada. source; data: <c>action</c>, <c>hand</c>.</summary>
     public const string CoopAction = "coop.action";
 
@@ -490,6 +496,15 @@ public static class EventTypes
 
     /// <summary>O jogador local ia morrer e ficou caído. source = o jogador.</summary>
     public const string CoopDowned = "coop.downed";
+
+    /// <summary>§26.9: o jogador morreu e espera os amigos. source = o jogador; data: <c>place</c>, onde o jogo o faria nascer.</summary>
+    public const string CoopFell = "coop.fell";
+
+    /// <summary>§26.9: o jogador descansou. source = o jogador; data: <c>place</c>, que só o mesmo jogo entende.</summary>
+    public const string CoopRested = "coop.rested";
+
+    /// <summary>§26.9: quem esperava está vivo de novo. source = o jogador.</summary>
+    public const string CoopReturned = "coop.returned";
 
     /// <summary>O atalho "ir até o host" foi usado no jogo.</summary>
     public const string CoopGotoRequested = "coop.goto_requested";

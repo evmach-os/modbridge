@@ -5,26 +5,48 @@
 
 #![cfg(windows)]
 
+mod ambush;
+mod asks;
+mod awake;
+mod beaten;
 mod camera;
 #[cfg(debug_assertions)]
 mod console;
 mod doors;
 #[cfg(test)]
 mod fake;
+mod fallen;
 mod flags;
 mod frame;
 mod friends;
+mod gentle;
+mod gifts;
+mod levers;
+mod notice;
 mod objects;
+mod offline;
+mod open;
 mod orders;
 mod pad;
 mod params;
+mod person;
 mod saves;
 mod scene;
+mod screen;
 mod session;
+mod souls;
+mod spent;
 mod story;
+mod tale;
 mod texts;
+mod treasure;
+mod victory;
 mod video;
+mod wake;
 mod walk;
+#[cfg(debug_assertions)]
+mod who_writes;
+mod won;
 mod world;
 
 use std::path::{Path, PathBuf};
@@ -32,7 +54,7 @@ use std::path::{Path, PathBuf};
 use mb_d3d11::feed::{Marks, Options};
 use mb_loader::filelog::FileLog;
 use mb_loader::pe::{Pe, Version};
-use mb_loader::{home, offline};
+use mb_loader::{home, offline as network};
 use mb_vr_d3d12::Log;
 
 const EXECUTABLE: &str = "DarkSoulsIII.exe";
@@ -71,7 +93,7 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     if !name.eq_ignore_ascii_case(EXECUTABLE) {
         return Err(format!("{name} não é o {EXECUTABLE}"));
     }
-    offline::stay_offline()?;
+    network::stay_offline()?;
     log.line("a internet está fechada para o jogo enquanto o ModBridge estiver nele");
     let file = std::fs::read(exe).map_err(|e| format!("não li o executável: {e}"))?;
     let version = Pe::parse(&file).ok().and_then(|pe| pe.version());
@@ -82,6 +104,11 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     let home = home::find(exe.parent().unwrap_or(Path::new(".")))?;
     saves::keep_apart(&home, log)?;
     let dir = data_dir(&home);
+    if !person::remember(&dir) {
+        log.line(
+            "o jogo fechou ao criar o corpo do amigo da outra vez: agora ele vem como um cavaleiro",
+        );
+    }
     // Os arquivos da NVIDIA: na pasta do jogo ou na nossa.
     let folders: Vec<_> = (exe.parent().map(Path::to_path_buf).into_iter())
         .chain([dir.clone()])
@@ -89,9 +116,19 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     if let Some(saves) = saves::folder() {
         video::prepare(saves, &dir, &folders, log);
     }
+    offline::start(log);
     objects::watch(log.clone())?;
     if let Err(e) = pad::start() {
         log.line(format!("sem os comandos de andar e atacar: {e}"));
+    }
+    #[cfg(feature = "trava-conquistas")]
+    {
+        let prizes_log = log.clone();
+        mb_steam::no_prizes::start(move |text| prizes_log.line(text));
+    }
+    let steam_log = log.clone();
+    if let Err(e) = mb_steam::start(&home, move |text| steam_log.line(text)) {
+        log.line(format!("sem os convites pela Steam: {e}"));
     }
     session::start(&dir, version)?;
     let dlss_log = log.clone();

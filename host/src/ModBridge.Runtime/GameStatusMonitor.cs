@@ -106,6 +106,8 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         ["witcher3"] = "The Witcher 3",
         ["cyberpunk"] = "Cyberpunk 2077",
         ["darksouls3"] = "Dark Souls III",
+        ["re4-2005"] = "Resident Evil 4 (2005)",
+        ["re4"] = "Resident Evil 4 (remake)",
         ["mock"] = "Mock (simulado)",
     };
 

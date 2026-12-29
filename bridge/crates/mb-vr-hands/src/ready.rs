@@ -69,9 +69,61 @@ impl Ready {
     }
 }
 
+/// Mirar é coisa do braço: a arma está mesmo erguida? Para jogos que têm um estado de mira, com andar lento, avisos escondidos e inimigos
+/// que reagem. A meia altura vale o que já valia. Correndo, nunca.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Lift {
+    up: bool,
+    running: bool,
+}
+
+/// A mão abaixo dos olhos, em metros: menos que o primeiro ergue, mais que o segundo abaixa.
+const RAISED: f32 = 0.42;
+const LOWERED: f32 = 0.5;
+/// O cano para baixo, como a altura da frente dele: de 1 (para o chão) a -1.
+const LEVEL: f32 = 0.5;
+const DROPPED: f32 = 0.65;
+
+impl Lift {
+    pub const fn new() -> Self {
+        Self {
+            up: false,
+            running: false,
+        }
+    }
+
+    /// Uma vez por leitura do controle. `below` = quanto a mão está abaixo dos olhos; `down` = quanto o cano aponta para baixo; `run` = a
+    /// pessoa pediu para correr agora; `walks` = ela anda pelo analógico.
+    pub fn step(&mut self, below: f32, down: f32, run: bool, walks: bool) -> bool {
+        self.running = walks && (self.running || run);
+        let (far, steep) = if self.up {
+            (LOWERED, DROPPED)
+        } else {
+            (RAISED, LEVEL)
+        };
+        self.up = below < far && down < steep;
+        self.up && !self.running
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gun_aims_when_the_arm_lifts_it_and_never_on_the_run() {
+        let mut lift = Lift::new();
+        assert!(!lift.step(0.7, 0.0, false, false), "no quadril");
+        assert!(lift.step(0.2, 0.0, false, false));
+        // A meia altura vale o que já valia.
+        assert!(lift.step(0.46, 0.55, false, false));
+        assert!(!lift.step(0.2, 0.9, false, false), "para o chão");
+        assert!(!lift.step(0.46, 0.55, false, false));
+        // Um clique corre até o analógico voltar ao meio.
+        assert!(!lift.step(0.2, 0.0, true, true));
+        assert!(!lift.step(0.2, 0.0, false, true));
+        assert!(lift.step(0.2, 0.0, false, false));
+    }
 
     #[test]
     fn a_ready_gun_stays_ready_and_a_lowered_one_waits_for_the_finger() {

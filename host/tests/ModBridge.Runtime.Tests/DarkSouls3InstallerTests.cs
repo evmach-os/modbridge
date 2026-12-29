@@ -38,7 +38,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
-    private DarkSouls3Installer New() => new(new DarkSouls3InstallerOptions
+    private DarkSouls3Installer New() => new(new DllGameInstallerOptions
     {
         SteamDirectoryLocator = () => Path.Combine(_root, "Steam"),
         FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,

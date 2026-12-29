@@ -13,6 +13,7 @@ use mb_loader::filelog::FileLog;
 const FILE: &str = "GraphicsConfig.xml";
 /// Na pasta de dados: as escolhas de antes, no mesmo formato.
 const BEFORE: &str = "tela-de-antes.xml";
+const SMOOTH_BEFORE: &str = "suavizacao-de-antes.xml";
 const NVIDIA: &str = "nvngx_dlss.dll";
 
 /// Os tamanhos que o jogo oferece, da tabela dele.
@@ -34,7 +35,11 @@ const SIZES: [[u32; 2]; 12] = [
 const MODE: &str = "ScreenMode";
 const WIDTH: &str = "Resolution-WindowScreenWidth";
 const HEIGHT: &str = "Resolution-WindowScreenHeight";
-const TAGS: [&str; 3] = [MODE, WIDTH, HEIGHT];
+const SMOOTH: &str = "Antialiasing";
+/// Sem isto, o jogo volta ao pacote pronto de opções.
+const QUALITY: &str = "QualitySetting";
+
+type Change<'a> = (&'a str, &'a str);
 
 /// O arquivo que o jogo cria na primeira vez.
 const FIRST: &str = "<?xml version=\"1.0\" encoding=\"UTF-16\" ?>\r
@@ -62,52 +67,72 @@ const FIRST: &str = "<?xml version=\"1.0\" encoding=\"UTF-16\" ?>\r
 /// Chame antes de o jogo ler o arquivo. `saves`: a nossa pasta; `dir`: a de dados deste jogo; `folders`: onde está o DLSS.
 pub fn prepare(saves: &Path, dir: &Path, folders: &[std::path::PathBuf], log: &FileLog) {
     let choice = service::chosen(dir);
+    // Sem o arquivo da NVIDIA ninguém ampliaria: o jogo desenha no tamanho do monitor.
+    let ready = folders.iter().any(|f| f.join(NVIDIA).is_file());
+    let mode = service::upscale(&choice).filter(|_| ready);
+    let file = saves.join(FILE);
+    // A do jogo mistura cada quadro com os anteriores, sem saber do tremor que o DLSS pede: com as duas, a imagem treme.
+    let smooth = [(QUALITY, "CUSTOM"), (SMOOTH, "OFF")];
+    match put(&file, &dir.join(SMOOTH_BEFORE), smooth, mode.is_some()) {
+        Ok(true) if mode.is_some() => log.line("a suavização do jogo saiu: o DLSS faz a dele"),
+        Ok(true) => log.line("a suavização do jogo voltou a ser a de antes"),
+        Ok(false) => {}
+        Err(e) => log.line(format!("a suavização do jogo fica como está: {e}")),
+    }
     let mut size = None;
     if choice.fill {
         full::claim();
-        // Sem o arquivo da NVIDIA ninguém ampliaria: o jogo desenha no tamanho do monitor.
-        let ready = folders.iter().any(|f| f.join(NVIDIA).is_file());
-        let mode = service::upscale(&choice).filter(|_| ready);
         size = full::main_screen().and_then(|s| full::image_for(s, mode, &SIZES));
         if size.is_none() {
             log.line("não sei a resolução do monitor: a do jogo fica como está");
             return;
         }
     }
-    match put(&saves.join(FILE), &dir.join(BEFORE), size) {
-        Ok(Some(what)) => log.line(format!("vídeo do jogo: {what}")),
-        Ok(None) => {}
+    match screen(&file, &dir.join(BEFORE), size) {
+        Ok(true) => log.line(match size {
+            Some([w, h]) => format!("vídeo do jogo: {w}x{h}, em janela"),
+            None => "vídeo do jogo: como era antes".into(),
+        }),
+        Ok(false) => {}
         Err(e) => log.line(format!("a resolução do jogo fica como está: {e}")),
     }
 }
 
-/// `size` = em janela, neste tamanho; `None` = como a pessoa tinha deixado. Devolve o que mudou.
-fn put(file: &Path, before: &Path, size: Option<[u32; 2]>) -> io::Result<Option<String>> {
+/// `size` = em janela, neste tamanho; `None` = como a pessoa tinha deixado.
+fn screen(file: &Path, before: &Path, size: Option<[u32; 2]>) -> io::Result<bool> {
+    let [w, h] = size.unwrap_or_default().map(|v| v.to_string());
+    let all = [(MODE, "WINDOW"), (WIDTH, &*w), (HEIGHT, &*h)];
+    put(file, before, all, size.is_some())
+}
+
+/// Com `on`, estas opções ficam assim, e as da pessoa ficam guardadas em `before`; sem ele, voltam. Falso = não havia o que fazer.
+fn put<const N: usize>(file: &Path, before: &Path, all: [Change; N], on: bool) -> io::Result<bool> {
     let old = read(before)?;
     let now = read(file)?;
-    let Some([width, height]) = size else {
+    if !on {
         let (Some(old), Some(now)) = (old, now) else {
-            return Ok(None);
+            return Ok(false);
         };
         let mut new = now;
-        for tag in TAGS {
+        for (tag, _) in all {
             new = with(&new, tag, value(&old, tag)?)?;
         }
         write(file, &new)?;
         fs::remove_file(before)?;
-        return Ok(Some("como era antes".into()));
-    };
+        return Ok(true);
+    }
     let now = now.unwrap_or_else(|| FIRST.into());
-    let mut new = with(&now, MODE, "WINDOW")?;
-    new = with(&new, WIDTH, &width.to_string())?;
-    new = with(&new, HEIGHT, &height.to_string())?;
+    let mut new = now.clone();
+    for (tag, value) in all {
+        new = with(&new, tag, value)?;
+    }
     if old.is_none() {
         write(before, &now)?;
     }
     if new != now || !file.exists() {
         write(file, &new)?;
     }
-    Ok(Some(format!("{width}x{height}, em janela")))
+    Ok(true)
 }
 
 fn strange(what: &str) -> io::Error {
@@ -165,29 +190,44 @@ mod tests {
         let theirs = with(FIRST, "ShadowQuality", "LOW").unwrap();
         write(&file, &theirs).unwrap();
         // Desligado desde sempre: nada muda.
-        assert_eq!(put(&file, &before, None).unwrap(), None);
-        put(&file, &before, Some([2560, 1440])).unwrap();
+        assert!(!screen(&file, &before, None).unwrap());
+        screen(&file, &before, Some([2560, 1440])).unwrap();
         let now = read(&file).unwrap().unwrap();
-        let all = TAGS.map(|t| value(&now, t).unwrap());
+        let all = [MODE, WIDTH, HEIGHT].map(|t| value(&now, t).unwrap());
         assert_eq!(all, ["WINDOW", "2560", "1440"]);
         assert_eq!(value(&now, "ShadowQuality").unwrap(), "LOW");
         // Outro modo do DLSS: o guardado continua sendo o da pessoa. O que ela mudou depois, fora da tela, fica.
-        put(&file, &before, Some([1680, 945])).unwrap();
+        screen(&file, &before, Some([1680, 945])).unwrap();
         let now = read(&file).unwrap().unwrap();
         write(&file, &with(&now, "SSAO", "OFF").unwrap()).unwrap();
-        put(&file, &before, None).unwrap();
+        screen(&file, &before, None).unwrap();
         let back = read(&file).unwrap().unwrap();
         assert_eq!(back, with(&theirs, "SSAO", "OFF").unwrap());
         assert!(!before.exists());
+        // A suavização tem a própria guarda, e as duas não se atrapalham.
+        let (soft, smooth) = (
+            dir.join(SMOOTH_BEFORE),
+            [(QUALITY, "CUSTOM"), (SMOOTH, "OFF")],
+        );
+        put(&file, &soft, smooth, true).unwrap();
+        screen(&file, &before, Some([2560, 1440])).unwrap();
+        let now = read(&file).unwrap().unwrap();
+        assert_eq!(
+            [SMOOTH, MODE].map(|t| value(&now, t).unwrap()),
+            ["OFF", "WINDOW"]
+        );
+        put(&file, &soft, smooth, false).unwrap();
+        screen(&file, &before, None).unwrap();
+        assert_eq!(read(&file).unwrap().unwrap(), back);
         // Na primeira vez ainda não há arquivo; um que não conhecemos fica como está.
         fs::remove_file(&file).unwrap();
-        put(&file, &before, Some([1280, 720])).unwrap();
+        screen(&file, &before, Some([1280, 720])).unwrap();
         assert_eq!(
             value(&read(&file).unwrap().unwrap(), WIDTH).unwrap(),
             "1280"
         );
         write(&file, "<config></config>").unwrap();
-        assert!(put(&file, &before, Some([1280, 720])).is_err());
+        assert!(screen(&file, &before, Some([1280, 720])).is_err());
         assert_eq!(read(&file).unwrap().unwrap(), "<config></config>");
         fs::remove_dir_all(dir).unwrap();
     }

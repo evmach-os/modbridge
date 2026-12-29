@@ -30,7 +30,8 @@ fn main() {
     let spec = ProxySpec::parse(&dll, &text).unwrap_or_else(|e| panic!("{e}"));
 
     // O `link.exe` só aceita export encaminhado vindo da seção `.drectve` de um objeto (ver `link_directives`).
-    let directives = spec.link_directives();
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let directives = spec.link_directives(if arch == "x86" { 32 } else { 64 });
     let source = format!(
         "#[used]\n#[unsafe(link_section = \".drectve\")]\nstatic EXPORTS: [u8; {}] = *b{directives:?};\n",
         directives.len()
