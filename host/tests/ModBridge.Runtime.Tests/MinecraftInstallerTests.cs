@@ -275,7 +275,7 @@ public sealed class MinecraftInstallerTests : IDisposable
     public void GameInstallers_All_HasMinecraftAndComingSoonGames()
     {
         Assert.Equal(
-            new[] { "minecraft", "vrchat", "skyrim", "bg3", "witcher3", "cyberpunk", "darksouls3" },
+            new[] { "minecraft", "vrchat", "skyrim", "bg3", "witcher3", "cyberpunk", "darksouls3", "re4-2005", "re4" },
             GameInstallers.All.Select(i => i.GameId).ToArray());
         Assert.IsType<MinecraftInstaller>(GameInstallers.Find("MINECRAFT"));
         Assert.IsType<SkyrimInstaller>(GameInstallers.Find("skyrim"));

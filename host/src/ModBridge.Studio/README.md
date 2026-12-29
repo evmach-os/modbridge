@@ -582,6 +582,13 @@ Transporte: `window.chrome.webview.postMessage(obj)` → `CoreWebView2.WebMessag
 | `app/revealInExplorer` | `{path}` | `null` |
 | `settings/update` | `{completionEnabled?, formatOnSave?, theme?, fontSize?, controlAddress?, autoConnect?, reopenLastProject?, autoRunActiveProject?, closeToTray?, gameNotifications?, startWithWindows?, aiEnabled?, motorLlmPath?, startMotorWithStudio?, autoOpenAiTool?, aiDefaultModel?, modCreationEnabled?}` | configurações completas (`startWithWindows` grava/remove o valor do registro primeiro; falha = erro, nada gravado; `motorLlmPath` não vazio precisa ser um `.exe` existente) |
 | `settings/removeRecent` | `{directory}` | configurações |
+| `updates/state`, `updates/check` | — | `UpdateStateDto` (o segundo confere no GitHub antes). Muda = `updates/changed`, com o mesmo formato |
+| `updates/find` | `{version}` | `{version, size, older}`: uma versão publicada; erro se há algo que impede a troca |
+| `updates/start` | `{version?, invite?}` | `UpdateStateDto` — baixa (vazia = a mais nova) e, se nada impedir, fecha, troca e reabre com o convite |
+| `updates/cancel`, `updates/apply`, `updates/back` | — | `UpdateStateDto` — desistir; trocar a que está pronta; voltar para a anterior |
+| `updates/later`, `updates/ignore`, `updates/seen` | — | `UpdateStateDto` — some por um dia; não avisa mais desta versão; fecha o "atualizado" |
+| `updates/options` | `{check, auto, betas}` | `UpdateStateDto` |
+| `updates/mods`, `updates/fixMods` | — | `[{gameId, name, open}]`; `[{success, message}]` — os mods de outra versão, e atualizar todos |
 | `dialog/pickFolder` | `{title?, initialDirectory?}` | caminho ou `null` |
 | `project/create` | `{parentDirectory, name, description?}` | `ProjectInfo` (cria `<pai>\<nome>` e abre) |
 | `project/open` | `{directory}` | `ProjectInfo` (valida o manifesto; para a execução atual) |

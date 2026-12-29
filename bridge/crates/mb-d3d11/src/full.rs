@@ -74,6 +74,11 @@ pub(crate) fn filled() -> Option<[u32; 2]> {
     (size != 0).then_some([(size >> 32) as u32, size as u32])
 }
 
+/// O jogo está na tela cheia exclusiva, onde nada nosso aparece por cima.
+pub(crate) fn is_exclusive() -> bool {
+    EXCLUSIVE.load(Relaxed)
+}
+
 /// A resolução de agora de um monitor, em pontos de verdade. Sem nome, a do principal.
 fn mode_of(device: PCWSTR) -> Option<[u32; 2]> {
     let mut mode = DEVMODEW {

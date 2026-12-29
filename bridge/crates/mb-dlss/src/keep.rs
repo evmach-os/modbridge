@@ -300,6 +300,48 @@ pub fn watch(list: &ID3D12GraphicsCommandList) -> Result<(), String> {
     Ok(())
 }
 
+/// O que o jogo ligou numa lista para o próximo cálculo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bound {
+    pub pipeline: usize,
+    pub signature: usize,
+    /// Por posição na assinatura, o endereço da tabela de descritores.
+    pub tables: Vec<(u32, u64)>,
+    /// Por posição na assinatura, o endereço das constantes.
+    pub constants: Vec<(u32, u64)>,
+}
+
+/// O programa de cálculo ligado na lista. Zero = nenhum, ou uma lista que não é anotada.
+pub fn pipeline(list: *mut c_void) -> usize {
+    let all = shard(list as usize);
+    all.iter()
+        .find(|(l, _)| *l == list as usize)
+        .map_or(0, |(_, s)| s.pipeline)
+}
+
+pub fn bound(list: *mut c_void) -> Option<Bound> {
+    let all = shard(list as usize);
+    let (_, s) = all.iter().find(|(l, _)| *l == list as usize)?;
+    let of = |slot: usize| {
+        let all = s.arguments.iter().filter_map(move |(i, a)| match a {
+            Argument::Address(of, at) if *of == slot => Some((*i, *at)),
+            _ => None,
+        });
+        all.collect()
+    };
+    Some(Bound {
+        pipeline: s.pipeline,
+        signature: s.signature,
+        tables: of(TABLE),
+        constants: of(CONSTANTS),
+    })
+}
+
+/// O que se grava agora é nosso, e não do jogo?
+pub fn is_ours() -> bool {
+    OURS.get()
+}
+
 /// Roda `work`, que grava na lista, e devolve o que o jogo tinha nela. `None` = esta lista não é anotada, e nada rodou.
 ///
 /// # Safety

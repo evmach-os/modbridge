@@ -74,7 +74,10 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         _settings = settings;
         _monitorOptions.IsScriptsRunning = IsScriptsRunning;
         Cyberpunk.ChosenDirectory = settings.Current.CyberpunkDirectory;
-        DarkSouls3.ChosenDirectory = settings.Current.DarkSouls3Directory;
+        foreach (var game in GameInstallers.All.OfType<DllGameInstaller>())
+        {
+            game.ChosenDirectory = settings.Current.GetGameDirectory(game.GameId);
+        }
     }
 
     /// <summary>Algo do status mudou (bridge, agente, projeto ativo, preferências).</summary>
@@ -1011,7 +1014,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
                 ToDto(status, bundled),
                 installer is SkyrimInstaller skyrim ? SafeSkyrimCard(skyrim) : null,
                 installer is CyberpunkInstaller cyberpunk ? SafeCyberpunkCard(cyberpunk) : null,
-                installer is DarkSouls3Installer souls ? SafeDarkSouls3Card(souls) : null));
+                installer is DllGameInstaller dll ? SafeDllGameCard(dll) : null));
         }
 
         foreach (var extra in live.Where(s => !installs.Any(i => string.Equals(i.Installer.GameId, s.GameId, StringComparison.OrdinalIgnoreCase))))

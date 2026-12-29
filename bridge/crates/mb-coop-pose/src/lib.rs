@@ -7,8 +7,10 @@
 //! Espaço do corpo: metros, a partir do ponto da pose (x, y, z), girado só pelo `yaw` dela. X para a direita, Y para cima e
 //! -Z para a frente, em qualquer jogo.
 
+mod beat;
 mod track;
 
+pub use beat::{Beat, PERIOD_MS};
 pub use track::{Clock, Moment, Pose, Track};
 
 /// A cabeça fica no máximo a esta distância do ponto da pose, que costuma ser o chão.

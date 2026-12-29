@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\ModBridge.Runtime\ModBridge.Runtime.csproj" />
     <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
     <ProjectReference Include="..\ModBridge.Testing\ModBridge.Testing.csproj" />
+    <Compile Include="..\ModBridge.Coop.Tests\FakeMeetingService.cs" Link="FakeMeetingService.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -91,15 +91,24 @@ public partial class App : Application, ITrayHost, IAppHost
 
         // "ModBridge.exe mcp --project <pasta>": servidor MCP das ferramentas de IA por stdio — sem janela, sem bandeja,
         // sem WebView e fora da instância única (App.Mcp.cs).
-        if (global::ModBridge.Mcp.McpProgram.IsMcpCommand(e.Args))
+        var link = StartupOptions.IsLink(e.Args);
+        if (!link && global::ModBridge.Mcp.McpProgram.IsMcpCommand(e.Args))
         {
             StartMcpServer(e.Args);
             return;
         }
 
-        if (e.Args is [CompileCommand, var project])
+        if (!link && e.Args is [CompileCommand, var project])
         {
             _ = CompileAndExitAsync(project);
+            return;
+        }
+
+        // A versão nova diz quem é antes de entrar no lugar desta (Updater.ProbeCommand).
+        if (!link && e.Args is [ModBridge.Runtime.Updates.Updater.ProbeCommand, var answer])
+        {
+            File.WriteAllText(answer, ModBridge.Runtime.Updates.ReleaseVersion.Current.ToString());
+            Shutdown(0);
             return;
         }
 
@@ -157,6 +166,10 @@ public partial class App : Application, ITrayHost, IAppHost
         _window = new global::ModBridge.Studio.MainWindow(_settings, _runtime, _ai, _audio, this, startup.ProjectDirectory, startup.Mode ?? (startup.Play is null ? null : StudioMode.Play));
         this.MainWindow = _window;
         _window.Closed += OnMainWindowClosed;
+        if (startup.Invite is { } invite)
+        {
+            _window.OpenInviteFromShell(invite);
+        }
 
         _runtime.StatusChanged += () => OnUi(() => _tray?.Refresh());
         _runtime.GamesChanged += _ => OnUi(() => _tray?.Refresh());
@@ -286,7 +299,11 @@ public partial class App : Application, ITrayHost, IAppHost
                 return;
             }
 
-            if (options.Play is { } game)
+            if (options.Invite is { } invite)
+            {
+                _window.OpenInviteFromShell(invite);
+            }
+            else if (options.Play is { } game)
             {
                 _ = PlayAsync(game);
             }
@@ -362,6 +379,11 @@ public partial class App : Application, ITrayHost, IAppHost
 
         _instance?.Dispose();
         _instance = null;
+        if (_window is { } window)
+        {
+            await window.Updates.FinishAsync(window.Mode);
+        }
+
         Shutdown();
     }
 

@@ -28,7 +28,7 @@ internal sealed partial class RuntimeService
 
     /// <summary>Muda como se joga em VR (<c>[stereo]</c> e <c>[comfort]</c> do <c>vr.toml</c>).</summary>
     public async Task<InstallResultDto> SetCyberpunkVrPlayAsync(CyberpunkVrPlayParams p, CancellationToken ct) =>
-        await LoggedAsync(await Cyberpunk.SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.FollowBody, p.Sharpness, ct));
+        await LoggedAsync(await Cyberpunk.SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.FollowBody, p.Sharpness, p.ManualReload, p.BodyItems, p.PalmByLook, p.KeepWeapon, ct));
 
     /// <summary><c>cyberpunk/setMonitorPlay</c>.</summary>
     public async Task<InstallResultDto> SetCyberpunkMonitorPlayAsync(MonitorPlayParams p, CancellationToken ct) =>
@@ -147,7 +147,11 @@ internal sealed partial class RuntimeService
                 play.Sharpness,
                 play.Latency,
                 installer.MonitorPlay,
-                play.FollowBody);
+                play.FollowBody,
+                play.ManualReload,
+                play.BodyItems,
+                play.PalmByLook,
+                play.KeepWeapon);
         }
         catch (Exception ex)
         {

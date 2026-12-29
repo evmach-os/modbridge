@@ -28,6 +28,9 @@ const PULL: f32 = 0.16;
 /// Da última junta à ponta, em relação ao osso do meio.
 const TIP: f32 = 0.9;
 
+/// O mínimo que um dedo dobra em volta de uma arma longa, em graus por junta.
+const HUG: [f32; JOINTS] = [24.0, 42.0, 28.0];
+
 /// O polegar, osso a osso, em (frente, lado do polegar, lado da palma).
 type Thumb = [[f32; 3]; JOINTS];
 /// Em cima de um botão, com a mão aberta.
@@ -181,12 +184,49 @@ impl Hand {
 
     /// Só o indicador da mão da arma: fora do gatilho estica ao lado dele; apertando, dobra um pouco mais que a animação.
     pub fn trigger(&self, bones: &mut [Bone], shape: &Shape, weight: f32) {
+        self.on_trigger(bones, shape, weight, None);
+    }
+
+    /// O mesmo, com a frente da arma nos eixos do osso do pulso: fora do gatilho o dedo fica ao longo dela, mesmo quando a mão a segura
+    /// atravessada.
+    pub fn trigger_along(&self, bones: &mut [Bone], shape: &Shape, gun: Vec3) {
+        self.on_trigger(bones, shape, 1.0, Some(gun));
+    }
+
+    fn on_trigger(&self, bones: &mut [Bone], shape: &Shape, weight: f32, gun: Option<Vec3>) {
         let (off, pull) = shape.on_trigger();
-        for (joint, turn) in self.fingers[0].iter().zip(bends(0, 0.0, 0.0)) {
+        let base = quat(bones[self.inner[0].0].rotation);
+        for (j, (joint, turn)) in self.fingers[0].iter().zip(bends(0, 0.0, 0.0)).enumerate() {
             let more = Quat::from_axis_angle(joint.axis, PULL * pull);
             let there = quat(bones[joint.bone].rotation) * more;
             blend(&mut bones[joint.bone], there, weight);
-            blend(&mut bones[joint.bone], joint.turned(turn), weight * off);
+            let mut out = joint.turned(turn);
+            if let (0, Some(gun)) = (j, gun) {
+                let now = (base * out).rotate(joint.way).normalized();
+                let ways = now.zip(gun.normalized());
+                let to = ways.map_or(Quat::IDENTITY, |(now, gun)| between(now, gun));
+                out = (base.conjugate() * to * base * out).normalized();
+            }
+            blend(&mut bones[joint.bone], out, weight * off);
+        }
+    }
+
+    /// A mão que apoia uma arma longa: um dedo que a animação deixou esticado dobra como o vizinho, e nenhum fica solto no ar. Os que já
+    /// abraçam a arma não mudam.
+    pub fn hug(&self, bones: &mut [Bone]) {
+        let bent = |bones: &[Bone], f: usize| {
+            self.fingers[f].map(|j| j.degrees(quat(bones[j.bone].rotation)))
+        };
+        let all: f32 = HUG.iter().sum();
+        for (f, finger) in self.fingers.iter().enumerate() {
+            if bent(bones, f).iter().sum::<f32>() >= all {
+                continue;
+            }
+            let beside = bent(bones, if f == 0 { 1 } else { f - 1 });
+            for (j, joint) in finger.iter().enumerate() {
+                let turn = beside[j].clamp(HUG[j], CLOSED[j]);
+                blend(&mut bones[joint.bone], joint.turned(turn), 1.0);
+            }
         }
     }
 
@@ -274,6 +314,16 @@ impl Joint {
     /// O osso com a junta dobrada `degrees` ao todo.
     fn turned(&self, degrees: f32) -> Quat {
         self.rest * self.gather * Quat::from_axis_angle(self.axis, degrees.to_radians() - self.bent)
+    }
+
+    /// Quantos graus esta junta está dobrada com o osso em `now`: o contrário de [`Self::turned`].
+    fn degrees(&self, now: Quat) -> f32 {
+        let q = (self.rest * self.gather).conjugate() * now;
+        let along = Vec3::new(q.x, q.y, q.z).dot(self.axis);
+        let angle = 2.0 * along.atan2(q.w);
+        let angle =
+            (angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        (angle + self.bent).to_degrees()
     }
 }
 
@@ -460,6 +510,52 @@ pub(crate) mod tests {
                 "{:?}",
                 s.tips[0]
             );
+        }
+    }
+
+    #[test]
+    fn off_the_trigger_the_finger_lies_along_the_gun() {
+        for right in [true, false] {
+            let (rest, parents, digits) = rest(right);
+            let hand = Hand::find(&rest, &parents, 1, &digits, right).unwrap();
+            let mut bones = local(&rest, &parents);
+            bones[1].rotation = [0.0, 0.0, 0.0, 1.0];
+            hand.close(&mut bones, &table(1.0, 0.6, 1.0, 0.0), 1.0);
+            // A mão segura a arma atravessada, a 40 graus da frente dela.
+            let across = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), 0.7);
+            let gun = hand.frame.rotate(across.rotate(Vec3::new(0.0, 1.0, 0.0)));
+            hand.trigger_along(&mut bones, &table(1.0, 0.0, 1.0, 0.0), gun);
+            let wrist = model(&bones, &parents, 1).unwrap().inverse();
+            let at = |j: usize| model(&bones, &parents, hand.fingers[0][j].bone).unwrap();
+            let way = wrist.rotation.rotate(at(1).position - at(0).position);
+            let straight = way.normalized().unwrap().dot(gun);
+            assert!(straight > 0.99, "{right}: {straight}");
+        }
+    }
+
+    #[test]
+    fn a_supporting_hand_leaves_no_finger_out() {
+        for right in [true, false] {
+            let (rest, parents, digits) = rest(right);
+            let hand = Hand::find(&rest, &parents, 1, &digits, right).unwrap();
+            let mut bones = local(&rest, &parents);
+            hand.close(&mut bones, &table(1.0, 0.0, 0.6, 0.0), 1.0);
+            let bend = |bones: &[Bone], f: usize| -> f32 {
+                let all = hand.fingers[f].map(|j| j.degrees(quat(bones[j.bone].rotation)));
+                all.iter().sum()
+            };
+            let before = [0, 1, 2, 3].map(|f| bend(&bones, f));
+            assert!((before[0] - 9.0).abs() < 0.5, "esticado: {before:?}");
+            hand.hug(&mut bones);
+            let after = [0, 1, 2, 3].map(|f| bend(&bones, f));
+            assert!((after[0] - before[1]).abs() < 0.5, "{after:?}");
+            for f in 1..FINGERS {
+                assert!((after[f] - before[f]).abs() < 0.01, "o que já abraça fica");
+            }
+            // Todos esticados: cada um dobra ao menos o mínimo.
+            hand.close(&mut bones, &table(0.0, 0.0, 0.0, 0.0), 1.0);
+            hand.hug(&mut bones);
+            assert!((0..FINGERS).all(|f| bend(&bones, f) > 93.0));
         }
     }
 

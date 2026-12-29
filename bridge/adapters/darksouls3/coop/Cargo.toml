@@ -11,5 +11,5 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
-mb-coop-pose.workspace = true
+mb-coop.workspace = true
 mb-shim.workspace = true

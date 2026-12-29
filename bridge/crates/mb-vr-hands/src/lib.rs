@@ -22,6 +22,8 @@
 //! | [`person`] | o corpo da pessoa, visto pelo headset ou por rastreadores, no do personagem |
 //! | [`aim`] | o tiro sai pela mão |
 //! | [`ready`] | a arma pronta quando a pessoa quer atirar |
+//! | [`reload`] | a recarga por partes, em cada tipo de arma, e o que falta em cada uma |
+//! | [`deflect`] | aparar um golpe com a faca, e a cravada |
 //! | [`touch`] | tocar uma tela do mundo com o dedo |
 //! | [`reach`] | que coisa a mão quer; responder um diálogo apontando |
 //! | [`threat`] | ameaçar com a arma |
@@ -32,19 +34,31 @@
 pub mod aim;
 pub mod arm;
 pub mod body;
+pub mod deflect;
+pub mod feel;
 pub mod fingers;
+pub mod gadget;
 pub mod gait;
 pub mod hand;
+pub mod hold;
 pub mod holster;
 pub mod limb;
+pub mod mirror;
+pub mod mount;
 pub mod moves;
 pub mod pad;
 pub mod person;
+pub mod rack;
 pub mod reach;
 pub mod ready;
+pub mod reload;
+pub mod seized;
+pub mod signs;
 pub mod skeleton;
 pub mod stance;
+pub mod stroll;
 pub mod threat;
+pub mod throw;
 pub mod torso;
 pub mod touch;
 pub mod walk;

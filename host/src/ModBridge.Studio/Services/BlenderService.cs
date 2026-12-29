@@ -98,6 +98,9 @@ internal sealed partial class BlenderService : IAsyncDisposable
         }));
     }
 
+    /// <summary>A IA está modelando agora?</summary>
+    internal bool IsRunning => _running is not null;
+
     public async ValueTask DisposeAsync()
     {
         _running?.Cancel();

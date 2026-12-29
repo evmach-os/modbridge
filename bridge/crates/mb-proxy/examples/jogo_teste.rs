@@ -23,7 +23,8 @@ mod windows {
 
     macro_rules! imports {
         ($($dll:literal $f:ident;)*) => {
-            $(#[link(name = $dll, kind = "raw-dylib")]
+            $(#[cfg_attr(target_arch = "x86", link(name = $dll, kind = "raw-dylib", import_name_type = "undecorated"))]
+            #[cfg_attr(not(target_arch = "x86"), link(name = $dll, kind = "raw-dylib"))]
             unsafe extern "system" { fn $f(); })*
             /// Usa todas, para o linker não descartar nenhuma.
             fn touch() -> usize { [$($f as *const () as usize),*].iter().filter(|&&a| a != 0).count() }
@@ -50,7 +51,11 @@ mod windows {
         "winhttp" WinHttpOpen;
     }
 
-    #[link(name = "hid", kind = "raw-dylib")]
+    #[cfg_attr(
+        target_arch = "x86",
+        link(name = "hid", kind = "raw-dylib", import_name_type = "undecorated")
+    )]
+    #[cfg_attr(not(target_arch = "x86"), link(name = "hid", kind = "raw-dylib"))]
     unsafe extern "system" {
         fn HidD_GetHidGuid(guid: *mut [u8; 16]);
     }

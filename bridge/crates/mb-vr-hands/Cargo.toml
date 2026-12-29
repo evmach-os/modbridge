@@ -9,5 +9,6 @@ publish.workspace = true
 
 [dependencies]
 mb-gesture.workspace = true
+mb-third-person.workspace = true
 mb-vr.workspace = true
 mb-vr-rules.workspace = true

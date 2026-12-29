@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use mb_loader::cost;
 use mb_loader::filelog::FileLog;
 use mb_loader::hooks::InlineHook;
 use mb_loader::memory::{Memory, ProcessMemory, module_base};
@@ -15,13 +16,34 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYD
 
 use crate::flags::{self, Flags};
 use crate::orders::Orders;
-use crate::{objects, pad, session, world};
+use crate::{objects, pad, session, spent, world};
 
 static ORDERS: Mutex<Option<Orders>> = Mutex::new(None);
 
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static SHOT: Mutex<Option<String>> = Mutex::new(None);
 static SHOTS: AtomicU64 = AtomicU64::new(0);
+
+/// Uma gravação curta: uma foto a cada tantos quadros.
+struct Reel {
+    path: String,
+    left: u32,
+    every: u32,
+    frame: u32,
+}
+
+static REEL: Mutex<Option<Reel>> = Mutex::new(None);
+
+/// A próxima foto da gravação, se for a vez dela.
+fn next_of(reel: &mut Option<Reel>) -> Option<String> {
+    let r = reel.as_mut().filter(|r| r.left > 0)?;
+    r.frame += 1;
+    if !r.frame.is_multiple_of(r.every) {
+        return None;
+    }
+    r.left -= 1;
+    Some(format!("{}{:03}.bin", r.path, r.frame / r.every))
+}
 
 unsafe extern "system" fn foreground() -> usize {
     WINDOW.load(Acquire)
@@ -150,13 +172,134 @@ fn trace_report() -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+/// O tempo de cada quadro, enquanto se mede.
+static BEATS: Mutex<(Option<std::time::Instant>, Vec<f64>)> = Mutex::new((None, Vec::new()));
+
+fn beat() {
+    if !cost::watching() {
+        return;
+    }
+    cost::frame(&spent::ALL);
+    let now = std::time::Instant::now();
+    let mut beats = BEATS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(before) = beats.0.replace(now) {
+        beats.1.push((now - before).as_secs_f64() * 1e3);
+    }
+}
+
+/// Mede por uns segundos: os quadros e cada gancho.
+fn measure(seconds: u64) -> String {
+    *BEATS.lock().unwrap_or_else(PoisonError::into_inner) = (None, Vec::new());
+    cost::watch(true, &spent::ALL);
+    std::thread::sleep(Duration::from_secs(seconds));
+    cost::watch(false, &spent::ALL);
+    let mut all = std::mem::take(&mut BEATS.lock().unwrap_or_else(PoisonError::into_inner).1);
+    all.sort_by(f64::total_cmp);
+    let at = |part: f64| all.get((all.len() as f64 * part) as usize).copied();
+    let [half, p95, p99] = [0.5, 0.95, 0.99].map(|p| at(p).unwrap_or(f64::NAN));
+    let mean = all.iter().sum::<f64>() / all.len().max(1) as f64;
+    let worst = all.last().copied().unwrap_or(f64::NAN);
+    format!(
+        "{} quadros: média {mean:.2} ms, metade {half:.2}, p95 {p95:.2}, p99 {p99:.2}, pior {worst:.2}\n{}",
+        all.len(),
+        cost::report(&spent::ALL, all.len() as u64)
+    )
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn RtlCaptureStackBackTrace(skip: u32, count: u32, all: *mut usize, hash: *mut u32) -> u16;
+}
+
+/// De onde, no executável do jogo, veio esta chamada.
+pub fn tell_callers(what: &str) {
+    let mut all = [0usize; 24];
+    // SAFETY: a lista é nossa e tem este tamanho.
+    let n = unsafe { RtlCaptureStackBackTrace(1, 24, all.as_mut_ptr(), std::ptr::null_mut()) };
+    let base = module_base() as usize;
+    let of_game = |at: &&usize| (base..base + 0x600_0000).contains(*at);
+    let all: Vec<_> = all[..usize::from(n)]
+        .iter()
+        .filter(of_game)
+        .map(|at| format!("{:x}", at - base))
+        .collect();
+    tracing::info!("teste: {what}: {}", all.join(" "));
+}
+
+/// A pessoa vai de ponto em ponto pelo controle, como quem joga: `X Z anda|corre|dispara|rola` por linha, ou `para SEGUNDOS`.
+fn route(text: &str) -> String {
+    let mut said = String::new();
+    for line in text.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok());
+        if words.first() == Some(&"para") {
+            pad::press(0, Some([0.0; 4]), Duration::from_millis(50));
+            std::thread::sleep(Duration::from_secs_f32(number(1).unwrap_or(1.0)));
+            continue;
+        }
+        let Some(to) = number(0).zip(number(1)) else {
+            continue;
+        };
+        let how = words.get(2).copied().unwrap_or("corre");
+        let (from, mut rolled) = (std::time::Instant::now(), None::<std::time::Instant>);
+        let mut left = f32::NAN;
+        while from.elapsed() < Duration::from_secs(12) {
+            let m = &ProcessMemory;
+            let me = objects::get(objects::WORLD).and_then(|w| m.ptr(w + world::WORLD_PLAYER));
+            let at = me.and_then(|me| world::where_is(m, me));
+            let Some((at, (look, _))) = at.zip(crate::camera::now()) else {
+                break;
+            };
+            let goal = [to.0, at[1], to.1];
+            left = world::distance(at, goal);
+            if left < 1.2 {
+                break;
+            }
+            let turn = crate::camera::toward(at, goal)[0] - look[0];
+            let push = if how == "anda" { 0.5 } else { 1.0 };
+            let mut buttons = 0;
+            if how == "dispara" {
+                buttons = pad::RUN;
+            }
+            if how == "rola" {
+                let since = rolled.get_or_insert_with(std::time::Instant::now).elapsed();
+                if since < Duration::from_millis(80) {
+                    buttons = pad::RUN;
+                } else if since > Duration::from_millis(900) {
+                    rolled = None;
+                }
+            }
+            let sticks = [turn.sin() * push, turn.cos() * push, 0.0, 0.0];
+            pad::press(buttons, Some(sticks), Duration::from_millis(60));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = write!(
+            said,
+            "{line}: {:.1} s, faltou {left:.1}; ",
+            from.elapsed().as_secs_f32()
+        );
+    }
+    said
+}
+
 fn on_present(swapchain: &mb_d3d11::present::IDXGISwapChain) {
+    beat();
     follow_trace();
     if WINDOW.load(Relaxed) == 0 {
         // SAFETY: objeto do jogo, vivo durante a chamada.
         if let Ok(desc) = unsafe { swapchain.GetDesc() } {
             WINDOW.store(desc.OutputWindow.0 as usize, Release);
         }
+    }
+    let reel = next_of(&mut REEL.lock().unwrap_or_else(PoisonError::into_inner));
+    if let Some((path, p)) =
+        reel.and_then(|to| Some((to, mb_d3d11::picture::take(swapchain).ok()?)))
+    {
+        // Gravar no disco atrasaria o quadro.
+        std::thread::spawn(move || {
+            let head = [p.width.to_le_bytes(), p.height.to_le_bytes()].concat();
+            std::fs::write(path, [head, p.rgba].concat())
+        });
     }
     let Some(path) = SHOT.lock().unwrap_or_else(PoisonError::into_inner).take() else {
         return;
@@ -270,11 +413,9 @@ fn run(line: &str) -> String {
                     return "sumiu".into();
                 };
                 let yaw = (-x).atan2(-z);
-                let turn = yaw - b.yaw;
                 let course = crate::walk::Course {
                     ahead: [x, z],
                     yaw,
-                    turn: turn.sin().atan2(turn.cos()),
                     calm: true,
                 };
                 crate::walk::steer(mover, course);
@@ -284,6 +425,54 @@ fn run(line: &str) -> String {
             path
         }
         // Uma função do jogo, chamada dentro de um quadro: o lugar no executável e os argumentos.
+        // O intervalo real entre os quadros de poses enviados desde a última pergunta.
+        ["envios"] => {
+            let all =
+                std::mem::take(&mut *spent::SENT.lock().unwrap_or_else(PoisonError::into_inner));
+            let mut gaps: Vec<f64> = (all.windows(2))
+                .map(|w| (w[1] - w[0]).as_secs_f64() * 1e3)
+                .collect();
+            gaps.sort_by(f64::total_cmp);
+            let at = |p: usize| gaps.get(gaps.len().saturating_sub(1) * p / 100).copied();
+            let mean = gaps.iter().sum::<f64>() / gaps.len().max(1) as f64;
+            format!(
+                "{} quadros, média {mean:.2} ms, [5, 50, 95, 100]% {:.1?}",
+                all.len(),
+                [5, 50, 95, 100].map(at)
+            )
+        }
+        // A força do rumo de quem dispara; e a de cada um agora, com o rumo que o jogo deu.
+        ["disparada", power] => {
+            let power: f32 = power.parse().unwrap_or(2.0);
+            crate::walk::SPRINT.store(power.to_bits(), Release);
+            "feito".into()
+        }
+        ["rumos"] => {
+            let mut text = String::new();
+            for b in session::beings() {
+                let Some(at) = b.mover.filter(|_| b.player || b.asks.is_some()) else {
+                    continue;
+                };
+                let vector = |to: u64| ProcessMemory.array::<16>(at + to).unwrap_or_default();
+                let all = [0x10, 0x20, 0x30, 0x40, 0xA0, 0xB0].map(|to| {
+                    let raw = vector(to);
+                    let v = raw
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|v| f32::from_le_bytes(*v));
+                    (
+                        to,
+                        v.map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>(),
+                    )
+                });
+                if b.player || text.len() < 1500 {
+                    let _ = writeln!(text, "{:x} {} {all:x?}", b.handle, b.player);
+                }
+            }
+            text
+        }
+        ["rota", path] => route(&std::fs::read_to_string(path).unwrap_or_default()),
         ["chama", at, ref with @ ..] => {
             let at = module_base() + hex(at).unwrap_or(0);
             let with: Vec<u64> = with.iter().filter_map(|w| hex(w)).collect();
@@ -300,6 +489,19 @@ fn run(line: &str) -> String {
                 }
             });
             format!("{done:x?}")
+        }
+        // Quem grava neste endereço; 0 = para.
+        ["vigia", at] => format!("{} linhas", crate::who_writes::watch(hex(at).unwrap_or(0))),
+        ["custo", seconds] => measure(seconds.parse().unwrap_or(5)),
+        // Os nossos ganchos só passam adiante, para comparar.
+        ["parado", on] => {
+            spent::STILL.store(on == "1", Release);
+            "feito".into()
+        }
+        // Como se um amigo tivesse derrotado este chefe agora.
+        ["pedido", flag] => {
+            crate::beaten::ask(flag.parse().unwrap_or(0));
+            "pedido".into()
         }
         ["quadro"] => trace_report(),
         // O que chegou à tela num segundo.
@@ -382,6 +584,16 @@ fn run(line: &str) -> String {
             post(WM_KEYUP, key);
             "apertada".into()
         }
+        ["filma", path, count, every] => {
+            let number = |text: &str, most| text.parse().unwrap_or(1).clamp(1, most);
+            *REEL.lock().unwrap_or_else(PoisonError::into_inner) = Some(Reel {
+                path: path.into(),
+                left: number(count, 300),
+                every: number(every, 60),
+                frame: 0,
+            });
+            "gravando".into()
+        }
         ["foto", path] => {
             let before = SHOTS.load(Acquire);
             *SHOT.lock().unwrap_or_else(PoisonError::into_inner) = Some(path.into());
@@ -394,9 +606,10 @@ fn run(line: &str) -> String {
             "sem foto".into()
         }
         ["estado"] => format!(
-            "{} quadros, {} conversas recusadas, objetos {:x?}",
+            "{} quadros, {} conversas recusadas, começou offline: {}, objetos {:x?}",
             mb_d3d11::present::frames(),
             mb_loader::offline::refused(),
+            crate::offline::done(),
             [0, 1, 2, 3, 4, 5].map(objects::get)
         ),
         ["saves"] => format!("{} caminhos trocados", mb_loader::saves::moved()),

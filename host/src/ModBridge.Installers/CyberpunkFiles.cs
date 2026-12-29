@@ -17,6 +17,8 @@ internal static partial class CyberpunkVrConfig
     private const string StartSection = "start";
     private const string MonitorSection = "monitor";
 
+    private const string GameSection = "game";
+
     private const string NewFile = "# Escolhas do ModBridge neste jogo; o Studio muda este arquivo. enabled: true = VR, false = monitor.\r\n";
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -64,7 +66,9 @@ internal static partial class CyberpunkVrConfig
         (StartSection, "enter", start.Enter.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>Como se joga em VR. Sem arquivo ou sem a chave, o padrão da DLL.</summary>
-    public static CyberpunkVrPlay GetPlay(string file)
+    /// <param name="file">O <c>vr.toml</c> do jogo.</param>
+    /// <param name="bodyItems">O padrão do jogo para mostrar os equipamentos no corpo.</param>
+    public static CyberpunkVrPlay GetPlay(string file, bool bodyItems = false)
     {
         try
         {
@@ -73,11 +77,15 @@ internal static partial class CyberpunkVrConfig
                 OneOf(ReadKey(lines, "comfort", "hud"), CyberpunkVrPlay.HudChoices),
                 OneOf(ReadKey(lines, "frames", "ratio"), CyberpunkVrPlay.FrameChoices), OneOf(ReadKey(lines, "dlss", "mode"), CyberpunkVrPlay.DlssChoices),
                 ReadKey(lines, "dlss", "from") is not ("\"game\"" or "'game'"), OneOf(ReadKey(lines, "latency", "mode"), CyberpunkVrPlay.LatencyChoices),
-                ReadKey(lines, "comfort", "body_tracking") != "false", Strength(ReadKey(lines, "dlss", "sharpness")) ?? 0);
+                ReadKey(lines, "comfort", "body_tracking") != "false", Strength(ReadKey(lines, "dlss", "sharpness")) ?? 0,
+                ReadKey(lines, "comfort", "reload") is not ("\"simple\"" or "'simple'"),
+                ReadKey(lines, "comfort", "body_items") is { } shown ? shown == "true" : bodyItems,
+                ReadKey(lines, "comfort", "palm") is "\"look\"" or "'look'",
+                ReadKey(lines, "comfort", "hold_weapon") is "\"keep\"" or "'keep'");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new CyberpunkVrPlay(false, false, CyberpunkVrPlay.HudChoices[0], CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0]);
+            return new CyberpunkVrPlay(false, false, CyberpunkVrPlay.HudChoices[0], CyberpunkVrPlay.FrameChoices[0], CyberpunkVrPlay.DlssChoices[0], true, CyberpunkVrPlay.LatencyChoices[0], BodyItems: bodyItems);
         }
     }
 
@@ -93,6 +101,24 @@ internal static partial class CyberpunkVrConfig
 
     private static string Known(string value, IReadOnlyList<string> choices) =>
         choices.Contains(value) ? $"\"{value}\"" : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value));
+
+    /// <summary>Uma escolha só daquele jogo (<c>[game]</c>), ou o padrão dela.</summary>
+    public static string GetGameChoice(string file, GameChoice choice)
+    {
+        try
+        {
+            var lines = File.Exists(file) ? Split(s_utf8.GetString(File.ReadAllBytes(file))) : [];
+            return ReadKey(lines, choice.Section ?? GameSection, choice.Key)?.Trim('"', '\'') is { } value && choice.Accepts(value) ? value : choice.Options[0].Value;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            return choice.Options[0].Value;
+        }
+    }
+
+    /// <summary>Grava uma escolha só daquele jogo, sem mexer no resto do arquivo.</summary>
+    public static void SetGameChoice(string file, GameChoice choice, string value) =>
+        Put(file, (choice.Section ?? GameSection, choice.Key, choice.Accepts(value) ? choice.Written(value) : throw new ArgumentException($"Opção desconhecida: {value}", nameof(value))));
 
     /// <summary>O que vale com o jogo no monitor (<c>[monitor]</c>). Sem arquivo ou sem a chave, tudo como o jogo faz.</summary>
     public static MonitorPlay GetMonitor(string file)
@@ -150,7 +176,7 @@ internal static partial class CyberpunkVrConfig
     }
 
     /// <summary>Grava só o que não é nulo, sem mexer no resto do arquivo. Vale na hora, mesmo com o jogo aberto.</summary>
-    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, double? sharpness = null)
+    public static void SetPlay(string file, bool? performance, bool? walkByHand, string? hud, string? frames = null, string? dlss = null, bool? ownDlss = null, string? latency = null, bool? followBody = null, double? sharpness = null, bool? manualReload = null, bool? bodyItems = null, bool? palmByLook = null, bool? keepWeapon = null)
     {
         List<(string, string, string)> changes = [];
         if (performance is { } fast)
@@ -161,6 +187,26 @@ internal static partial class CyberpunkVrConfig
         if (walkByHand is { } hand)
         {
             changes.Add(("comfort", "walk", hand ? "\"hand\"" : "\"head\""));
+        }
+
+        if (manualReload is { } manual)
+        {
+            changes.Add(("comfort", "reload", manual ? "\"manual\"" : "\"simple\""));
+        }
+
+        if (palmByLook is { } look)
+        {
+            changes.Add(("comfort", "palm", look ? "\"look\"" : "\"button\""));
+        }
+
+        if (keepWeapon is { } keep)
+        {
+            changes.Add(("comfort", "hold_weapon", keep ? "\"keep\"" : "\"grip\""));
+        }
+
+        if (bodyItems is { } items)
+        {
+            changes.Add(("comfort", "body_items", items ? "true" : "false"));
         }
 
         if (followBody is { } body)
@@ -363,7 +409,11 @@ public sealed record CyberpunkVrStart(bool ContinueLast, bool MenuOnMonitor, lon
 /// <param name="Latency">Baixa latência: a do ModBridge, ela com Boost, nenhuma ou a do jogo.</param>
 /// <param name="FollowBody">Usa o corpo visto pelo headset ou por rastreadores; o que faltar sai das contas do ModBridge.</param>
 /// <param name="Sharpness">A nitidez posta depois do DLSS do ModBridge, de 0 a 1, além da do menu do jogo.</param>
-public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true, double Sharpness = 0)
+/// <param name="ManualReload">Cada arma se recarrega pelos passos dela, com as mãos; senão, com um gesto só.</param>
+/// <param name="BodyItems">Armas, faca, granadas e munição aparecem no corpo. Escondidas, a mão as pega do mesmo jeito.</param>
+/// <param name="PalmByLook">O painel da palma abre só com o olhar; senão, enquanto o botão de cima da mesma mão está seguro.</param>
+/// <param name="KeepWeapon">A arma fica na mão até ser levada ao lugar dela; senão, só enquanto o lateral está apertado.</param>
+public sealed record CyberpunkVrPlay(bool Performance, bool WalkByHand, string Hud, string Frames, string Dlss, bool OwnDlss, string Latency, bool FollowBody = true, double Sharpness = 0, bool ManualReload = true, bool BodyItems = false, bool PalmByLook = false, bool KeepWeapon = false)
 {
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> HudChoices { get; } = ["wrist", "hologram", "watch", "screen"];

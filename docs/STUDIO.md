@@ -380,13 +380,13 @@ que vem depois, com os botões **Parar** e **Pode ir**.
 
 ### Jogar com amigos (botão Amigos)
 
-Funciona no Skyrim, no Cyberpunk 2077 e no [Dark Souls III](jogos/darksouls3/README.md#jogar-com-amigos). No Skyrim, de 2 a 8 pessoas, cada uma no seu computador, na mesma rede ou por Hamachi, Radmin VPN ou parecido. Todos precisam da mesma
+Funciona no Skyrim, no Cyberpunk 2077 e no [Dark Souls III](jogos/darksouls3/README.md#jogar-com-amigos). No Skyrim, de 2 a 8 pessoas, cada uma no seu computador, na mesma rede, por Hamachi, Radmin VPN ou parecido, ou por um link. Todos precisam da mesma
 versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz o quê.
 
-1. Quem recebe os amigos (o **host**) abre o Skyrim num save, clica em **Amigos**, escolhe o tamanho (até 2, 4 ou 8; o padrão é 4) e
-   abre a sala. Se o Windows perguntar, permita a rede. Com mais de 4, o host precisa de internet com bom envio (6 Mbit/s).
+1. Quem recebe os amigos (o **host**) clica em **Amigos**, escolhe o jogo, que pode estar fechado, e o tamanho (até 2, 4 ou 8; o padrão é 4) e
+   abre a sala. Quem já está num save é visto pelos amigos; quem não está pode usar **Abrir o jogo** ali mesmo. Se o Windows perguntar, permita a rede. Com mais de 4, o host precisa de internet com bom envio (8 Mbit/s).
 2. Mande o convite. Ele vale só para aquela sala, e o host ainda aprova cada entrada.
-3. O amigo abre o jogo e cola o convite. Antes de entrar, a tela mostra o jogo, quantas pessoas estão na sala, as versões, as regras
+3. O amigo cola o convite, com o jogo aberto ou fechado. Antes de entrar, a tela mostra o jogo, quantas pessoas estão na sala, as versões, as regras
    e o que estiver diferente. Aí ele clica em **Entrar**, e o Studio copia antes os saves mais novos dele.
 
 - **Quem manda é o host:** vida e morte dos inimigos, loot, hora, clima e fogo amigo, que começa desligado.
@@ -394,12 +394,33 @@ versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz 
   Só aparecem as que funcionam no jogo aberto; no Skyrim não há escolha de itens nem de experiência.
 - **Loot:** no padrão, cada um recebe a sua cópia, uma vez só. Item largado no chão é um só: o primeiro que pegar leva.
 - **Lutar e saquear juntos** só vale na região em que o host está. Fora dela, use **Ir até o host** (não funciona em combate).
-- **Se o host sair, a sala acaba.** Quem cair tem 10 s para voltar no mesmo lugar.
+- **Fechar o jogo não acaba com a sala.** Ela mostra onde cada um está: jogo fechado, no menu, carregando ou no mundo. Cada um entra no mundo do host
+  sozinho, em qualquer ordem, e volta a ele depois de reabrir o jogo. Se o host fechar o dele, os outros esperam, jogando normalmente.
+- **Com uma sala aberta, a janela do ModBridge não some** quando o jogo abre: é nela que você aceita quem pede para entrar. O pedido também aparece dentro
+  do jogo.
+- **Se o host sair da sala, ela acaba.** Quem cair tem 10 s para voltar no mesmo lugar.
 - **Use um save separado** para o co-op. Missões, diálogos e casas continuam de cada um.
 - **Progresso dividido** (hoje, só no Dark Souls III): portas, atalhos, chefes e lugares de descanso feitos com a sala aberta valem no save de
   cada um. A tela tem uma chave para o mundo e outra para os chefes, e mostra o que já passou. Antes da primeira mudança, ela guarda uma
   cópia do seu save; **Restaurar** a traz de volta, com o jogo fechado.
 - A sala usa a porta UDP 47810, criptografada, aberta só enquanto ela existir.
+- **Convite por link**, para quem está em outra casa: o **Servidor de convites** já vem preenchido, em **Regras e rede**. O host clica em **Copiar link do
+  convite** e manda; o amigo clica, o ModBridge dele mostra a sala, ele clica em **Entrar na sala** e o host aprova. Ninguém precisa de conta.
+  - A lista diz se a ligação é **direta** ou **pelo servidor de passagem**, usado quando os roteadores não deixam ligar direto.
+  - **Não mostrar meu endereço de internet aos amigos** passa tudo pelo servidor de passagem.
+  - Se a sala for de outra versão do ModBridge, a tela diz qual e oferece trocar. Ela também avisa se o jogo da sala não está no computador.
+  - Se os dois computadores não se acharem em 25 segundos, a tela diz por quê. Sem servidor de passagem, algumas redes não deixam: usem a mesma
+    rede, ou Radmin VPN ou Hamachi, com o convite por código.
+  - **Não ligou?** Abra **Diagnóstico da ligação**, na mesma tela, e copie o texto dos dois lados. Ele diz por onde os computadores se falam, o ping, a
+    perda e em que passo parou. Não traz nomes, endereços nem o convite.
+
+**Testar com um amigo, em 5 minutos** (dois computadores, em casas diferentes, com a mesma versão do ModBridge e do jogo):
+
+1. Com os jogos fechados, um abre a sala, copia o link e manda. O outro clica nele, confere a sala e entra; o primeiro aceita.
+2. Os dois veem o caminho (**ligação direta** ou **pelo servidor de passagem**) e o ping ao lado do nome.
+3. Quem **não** hospeda abre o jogo primeiro e carrega o personagem: a tela diz que está esperando o host. Depois, o host faz o mesmo, e a partida começa.
+4. O host fecha o jogo e abre de novo: a sala continua, e a partida volta.
+5. Copiem o diagnóstico dos dois lados, mesmo que tudo dê certo.
 
 ### Cyberpunk 2077 (tela Jogar)
 
@@ -691,6 +712,29 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Abrir uma ferramenta de IA ao abrir um projeto (`autoOpenAiTool`) | nenhuma (padrão), `claude`, `codex`, `gemini`, `grok`, `code` ou `cursor` — vale quando o projeto não define `"aiTools": { "autoOpen": ... }` ([seção 11](#11-arquivos-de-ia-e-abrir-com-ia)) |
 
 Para voltar ao padrão, feche o Studio e apague o `studio.json`.
+
+### Atualizar o ModBridge
+
+O ModBridge vê no GitHub, no máximo a cada 6 horas, se há versão nova. Sem internet, tenta depois sem reclamar. Não manda nada seu. O aviso aparece no alto da
+janela, nos dois modos, com **O que mudou**, **Atualizar agora**, **Depois** (volta em um dia) e **Ignorar esta versão**.
+
+Ao atualizar, ele baixa, confere, espera o que estiver aberto (jogo, sala com amigos ou IA trabalhando; o aviso diz qual), fecha, troca e abre de novo. Se algo
+falhar no meio, ou se a versão nova não abrir, a anterior continua. Só mudam os arquivos que vieram no pacote: projetos, ajustes, saves e o que você pôs na
+pasta ficam. Depois, um botão atualiza de uma vez os mods dos jogos que ficaram para trás.
+
+Em **Ajustes › Atualização**:
+
+| Opção | O que faz |
+| --- | --- |
+| Ver se há versão nova | Confere na hora e mostra quando foi a última vez |
+| Conferir ao abrir | Ligada (padrão) |
+| Atualizar sozinho | Desligada (padrão). Baixa em silêncio e troca quando você fecha o ModBridge |
+| Receber versões de teste | Desligada (padrão). Quem já está numa versão de teste é avisado das próximas |
+| Voltar para a versão anterior | A última fica guardada em `versao-anterior`, na pasta do ModBridge |
+
+Um convite de um amigo em outra versão oferece ir para a versão dele, mesmo mais antiga. Ao reabrir, a tela do convite vem primeiro; na primeira abertura, a
+pergunta "O que você quer abrir por aqui?" fica para a próxima vez. As opções ficam em `atualizacao.json`, na pasta de dados. A cópia
+compilada no seu computador não se atualiza.
 
 ## 9. Problemas comuns
 

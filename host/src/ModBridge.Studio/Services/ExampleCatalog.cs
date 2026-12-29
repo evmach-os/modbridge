@@ -252,6 +252,8 @@ internal static class ExampleCatalog
         "witcher3" => ("The Witcher 3", 40),
         "cyberpunk" => ("Cyberpunk 2077", 50),
         "darksouls3" => ("Dark Souls III", 60),
+        "re4-2005" => ("Resident Evil 4 (2005)", 65),
+        "re4" => ("Resident Evil 4 (remake)", 66),
         "midia" => ("Mídia (prints e clipes)", 90),
         AiGroup => ("IA local", 95),
         _ => (group, 80),

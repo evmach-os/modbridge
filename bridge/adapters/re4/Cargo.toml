@@ -1,0 +1,13 @@
+[package]
+name = "mb-adapter-re4"
+description = "ModBridge: adaptador de Resident Evil 4 (remake)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mb-proto.workspace = true
+mb-core.workspace = true
+async-trait.workspace = true

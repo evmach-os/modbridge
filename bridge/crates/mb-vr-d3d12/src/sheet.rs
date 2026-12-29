@@ -1,14 +1,22 @@
-//! Desenha o painel: letras do Windows numa imagem comum, e daí para uma textura. Só quando algo muda.
+//! Desenha o painel e o HUD dos jogos que não entregam o deles: letras do Windows numa imagem comum, e daí para uma textura. Só quando
+//! algo muda.
 
-use windows::Win32::Foundation::{COLORREF, RECT};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAIT_TIMEOUT;
 use windows::Win32::Graphics::Gdi::*;
-use windows::core::{Error, HSTRING, Interface, Result, w};
+use windows::core::{Error, Interface, Result};
 
-use crate::gpu;
+use crate::canvas::{Canvas, DYING, EMPTY, level, rgb};
+use crate::notice::{self, Mate};
 use crate::panel::{self, View};
+use crate::stereo::{Overlay, Place};
+use crate::wrist::{Layout, PAPER, STATUS, STRIP, Slot, Status};
+use crate::{Log, gpu};
 
 const BACK: COLORREF = rgb(0x1c, 0x1f, 0x24);
 const LINE: COLORREF = rgb(0x34, 0x3a, 0x44);
@@ -18,143 +26,6 @@ const PICKED: COLORREF = rgb(0x6a, 0xa5, 0xff);
 const ON_PICKED: COLORREF = rgb(0x0b, 0x14, 0x20);
 const SIDE: i32 = 44;
 const WAIT_MS: u32 = 500;
-
-const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
-    COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
-}
-
-/// Uma imagem de 32 bits do Windows com um contexto para desenhar nela.
-struct Canvas {
-    dc: HDC,
-    bitmap: HBITMAP,
-    old: HGDIOBJ,
-    bits: *const u8,
-    size: (u32, u32),
-}
-
-impl Canvas {
-    fn new((width, height): (u32, u32)) -> Result<Self> {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width as i32,
-                // Negativo: a primeira linha é a de cima.
-                biHeight: -(height as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        // SAFETY: a estrutura vive até o fim da chamada; tudo o que foi criado é solto no `Drop`, ou aqui no erro.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            if dc.is_invalid() {
-                return Err(Error::from_thread());
-            }
-            let made = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
-            let bitmap = match made {
-                Ok(b) => b,
-                Err(e) => {
-                    let _ = DeleteDC(dc);
-                    return Err(e);
-                }
-            };
-            let old = SelectObject(dc, bitmap.into());
-            SetBkMode(dc, TRANSPARENT);
-            Ok(Self {
-                dc,
-                bitmap,
-                old,
-                bits: bits.cast(),
-                size: (width, height),
-            })
-        }
-    }
-
-    fn fill(&self, [left, top, right, bottom]: [i32; 4], color: COLORREF) {
-        let area = RECT {
-            left,
-            top,
-            right,
-            bottom,
-        };
-        // SAFETY: contexto vivo; o pincel é solto aqui.
-        unsafe {
-            let brush = CreateSolidBrush(color);
-            FillRect(self.dc, &area, brush);
-            let _ = DeleteObject(brush.into());
-        }
-    }
-
-    /// Uma linha de texto, no meio da altura de `area`; a sobra vira reticências.
-    fn text(
-        &self,
-        text: &str,
-        [left, top, right, bottom]: [i32; 4],
-        (height, weight): (i32, u32),
-        color: COLORREF,
-        align: DRAW_TEXT_FORMAT,
-    ) {
-        let mut area = RECT {
-            left,
-            top,
-            right,
-            bottom,
-        };
-        let mut wide: Vec<u16> = HSTRING::from(text).to_vec();
-        if wide.is_empty() {
-            return;
-        }
-        // SAFETY: contexto vivo; a fonte sai do contexto antes de ser solta.
-        unsafe {
-            let font = CreateFontW(
-                -height,
-                0,
-                0,
-                0,
-                weight as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY,
-                0,
-                w!("Segoe UI"),
-            );
-            let old = SelectObject(self.dc, font.into());
-            SetTextColor(self.dc, color);
-            let how = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | align;
-            DrawTextW(self.dc, &mut wide, &mut area, how);
-            SelectObject(self.dc, old);
-            let _ = DeleteObject(font.into());
-        }
-    }
-
-    /// Azul, verde, vermelho e um byte sem uso, linha por linha.
-    fn pixels(&self) -> &[u8] {
-        // SAFETY: o Windows termina os desenhos pendentes antes; a memória é do bitmap, vivo, e uma linha de 32 bits não tem sobra.
-        unsafe {
-            let _ = GdiFlush();
-            std::slice::from_raw_parts(self.bits, (self.size.0 * self.size.1 * 4) as usize)
-        }
-    }
-}
-
-impl Drop for Canvas {
-    fn drop(&mut self) {
-        // SAFETY: criados em `new` e usados só aqui.
-        unsafe {
-            SelectObject(self.dc, self.old);
-            let _ = DeleteObject(self.bitmap.into());
-            let _ = DeleteDC(self.dc);
-        }
-    }
-}
 
 fn draw(view: &View) -> Result<Canvas> {
     let size = view.size();
@@ -224,8 +95,20 @@ pub fn texture(
     view: &View,
 ) -> Result<ID3D12Resource> {
     let canvas = draw(view)?;
-    let (width, height) = canvas.size;
-    let texture = gpu::target(device, canvas.size, DXGI_FORMAT_B8G8R8X8_UNORM_SRGB)?;
+    let format = DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+    let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    upload(device, (queue, kind), canvas.size, format, canvas.pixels())
+}
+
+/// Uma textura nova com `pixels`, de 4 bytes por ponto e sem sobra nas linhas. Fica em `COMMON`.
+fn upload(
+    device: &ID3D12Device,
+    (queue, kind): (&ID3D12CommandQueue, D3D12_COMMAND_LIST_TYPE),
+    (width, height): (u32, u32),
+    format: DXGI_FORMAT,
+    pixels: &[u8],
+) -> Result<ID3D12Resource> {
+    let texture = gpu::target(device, (width, height), format)?;
     let row = (width * 4).next_multiple_of(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
@@ -239,13 +122,13 @@ pub fn texture(
     };
     let state = D3D12_RESOURCE_STATE_GENERIC_READ;
     let upload = gpu::resource(device, D3D12_HEAP_TYPE_UPLOAD, &desc, state)?;
-    let (allocator, list) = gpu::command_list(device)?;
+    let (allocator, list) = gpu::command_list_for(device, kind)?;
     // SAFETY: os objetos são nossos e vivem até a placa terminar: esperamos por ela, ou eles nunca são soltos.
     unsafe {
         let mut to = std::ptr::null_mut();
         upload.Map(0, Some(&D3D12_RANGE::default()), Some(&mut to))?;
         let line = (width * 4) as usize;
-        for (y, from) in canvas.pixels().chunks_exact(line).enumerate() {
+        for (y, from) in pixels.chunks_exact(line).enumerate() {
             let to = to.cast::<u8>().add(y * row as usize);
             std::ptr::copy_nonoverlapping(from.as_ptr(), to, line);
         }
@@ -257,7 +140,7 @@ pub fn texture(
             PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                 Offset: 0,
                 Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                    Format: DXGI_FORMAT_B8G8R8X8_UNORM_SRGB,
+                    Format: format,
                     Width: width,
                     Height: height,
                     Depth: 1,
@@ -282,17 +165,398 @@ pub fn texture(
             gpu::leak(&fence);
             return Err(Error::new(
                 DXGI_ERROR_WAIT_TIMEOUT,
-                "a placa não terminou o painel",
+                "a placa não terminou a folha",
             ));
         }
     }
     Ok(texture)
 }
 
+// ---- o HUD desenhado por nós ----
+
+/// Onde a arma está no corpo: claro, para se ler sobre a cena.
+const PLACE: COLORREF = rgb(0xa8, 0xd0, 0xff);
+const STEEL: COLORREF = rgb(0xb8, 0xd4, 0xe8);
+
+/// Amigos que cabem embaixo da vida.
+const FRIENDS: usize = 3;
+
+/// Os amigos da sala, lado a lado: o nome e a vida.
+fn draw_friends(canvas: &Canvas, friends: &[Mate], [l, t, r, _]: [i32; 4]) {
+    let wide = (r - l) / FRIENDS as i32;
+    for (i, friend) in friends.iter().take(FRIENDS).enumerate() {
+        let (from, to) = (l + i as i32 * wide + 8, l + (i as i32 + 1) * wide - 8);
+        let ink = if friend.life > 0.0 { INK } else { DYING };
+        let name = [from, t + 56, to, t + 84];
+        canvas.text(&friend.name, name, (28, 600), ink, DT_LEFT);
+        let bar = [from, t + 84, to, t + 106];
+        canvas.bar(bar, friend.life, level(friend.life));
+    }
+}
+
+/// A letra de uma arma, da maior à menor.
+const LETTERS: [i32; 2] = [60, 26];
+
+/// Uma arma: o nome e, embaixo, quantas há ou onde ela está no corpo. Cheia por baixo = no corpo.
+fn draw_slot(canvas: &Canvas, slot: Option<&Slot>, cell: [i32; 4]) {
+    let Some(slot) = slot else {
+        return canvas.frame(cell, 2, EMPTY);
+    };
+    let (edge, thick) = if slot.on { (PICKED, 6) } else { (STEEL, 2) };
+    canvas.frame(cell, thick, edge);
+    let [l, t, r, b] = [cell[0] + 9, cell[1] + 6, cell[2] - 9, cell[3] - 6];
+    let below = match (slot.mark, slot.count) {
+        ("", None) => None,
+        ("", Some(count)) => Some((count.to_string(), SOFT)),
+        (mark, None) => Some((mark.to_owned(), PLACE)),
+        (mark, Some(count)) => Some((format!("{count}  {mark}"), PLACE)),
+    };
+    let low = if below.is_some() { (t + b) / 2 } else { b };
+    canvas.text_to_fit(&slot.name, [l, t, r, low], LETTERS, INK);
+    if let Some((text, ink)) = below {
+        canvas.text_to_fit(&text, [l, low, r, b], LETTERS, ink);
+    }
+}
+
+/// Uma fileira de armas, para um jogo que já entrega o resto do HUD.
+fn draw_cells(cells: &[Option<Slot>]) -> Result<Canvas> {
+    let canvas = Canvas::new(STRIP)?;
+    let wide = STRIP.0 as i32 / cells.len().max(1) as i32;
+    for (i, slot) in cells.iter().enumerate() {
+        let x = i as i32 * wide;
+        draw_slot(
+            &canvas,
+            slot.as_ref(),
+            [x + 5, 5, x + wide - 5, STRIP.1 as i32 - 5],
+        );
+    }
+    Ok(canvas)
+}
+
+/// O preto é o que não aparece.
+fn draw_status(status: &Status, friends: &[Mate]) -> Result<Canvas> {
+    let canvas = Canvas::new(PAPER)?;
+    let (width, height) = (PAPER.0 as f32, PAPER.1 as f32);
+    let area = |i: usize| {
+        let [x, y, w, h] = STATUS[i].from;
+        [x * width, y * height, (x + w) * width, (y + h) * height].map(|v| v.round() as i32)
+    };
+    let [l, t, r, mut b] = area(0);
+    if !friends.is_empty() {
+        draw_friends(&canvas, friends, [l, t, r, b]);
+        b = t + 56;
+    }
+    let middle = (t + b) / 2;
+    // Com colete, a vida cede um terço da altura.
+    let split = if status.armor.is_some() {
+        b - 34
+    } else {
+        b - 6
+    };
+    canvas.bar(
+        [l + 8, t + 8, r - 8, split],
+        status.life,
+        level(status.life),
+    );
+    if let Some(armor) = status.armor {
+        canvas.bar([l + 8, middle.max(split + 6), r - 8, b - 6], armor, STEEL);
+    }
+
+    let [l, t, r, b] = area(1);
+    let numbers = if status.ammo.is_some() {
+        r - 300
+    } else {
+        r - 8
+    };
+    let name = [l + 10, t, numbers, b];
+    canvas.text(&status.weapon, name, (54, 600), INK, DT_LEFT);
+    if let Some([loaded, spare]) = status.ammo {
+        let ink = if loaded == 0 { DYING } else { INK };
+        let to = [r - 300, t, r - 128, b];
+        canvas.text(&loaded.to_string(), to, (118, 600), ink, DT_RIGHT);
+        let to = [r - 118, t + 40, r - 8, b];
+        canvas.text(&format!("/ {spare}"), to, (50, 400), SOFT, DT_LEFT);
+    }
+
+    if let Some((name, edge)) = &status.knife {
+        let [l, t, r, b] = area(2);
+        canvas.text(name, [l + 10, t, l + 330, b], (38, 400), SOFT, DT_LEFT);
+        let line = [l + 344, t + 26, r - 8, b - 26];
+        canvas.bar(line, *edge, if *edge > 0.25 { STEEL } else { DYING });
+    }
+
+    let [l, t, r, b] = area(3);
+    let (wide, tall) = ((r - l) / 4, (b - t) / 2);
+    for (i, slot) in status.slots.iter().enumerate() {
+        let (x, y) = (l + (i as i32 % 4) * wide, t + (i as i32 / 4) * tall);
+        draw_slot(
+            &canvas,
+            slot.as_ref(),
+            [x + 5, y + 5, x + wide - 5, y + tall - 5],
+        );
+    }
+
+    let [l, t, r, b] = area(4);
+    let half = (l + r) / 2;
+    for (text, [from, to]) in status.buttons.iter().zip([[l, half], [half, r]]) {
+        let cell = [from + 5, t + 5, to - 5, b - 5];
+        canvas.frame(cell, 2, STEEL);
+        canvas.text(text, cell, (38, 600), INK, DT_CENTER);
+    }
+    Ok(canvas)
+}
+
+/// Do azul, verde e vermelho do Windows para vermelho, verde, azul e alfa. O desenho é claro sobre preto: o alfa é o mais claro deles,
+/// e a cor já fica multiplicada por ele.
+fn clear_back(pixels: &[u8]) -> Vec<u8> {
+    let points = pixels.as_chunks::<4>().0.iter();
+    points
+        .flat_map(|&[b, g, r, _]| [r, g, b, r.max(g).max(b)])
+        .collect()
+}
+
+/// De quanto em quanto tempo ver se há algo novo a desenhar.
+const LOOK: Duration = Duration::from_millis(30);
+
+#[derive(Debug, Clone, PartialEq)]
+enum Page {
+    Whole(Box<Status>),
+    Cells(Vec<Option<Slot>>),
+}
+
+/// A folha de um [`Status`]: o jogo diz os números, ela desenha na thread dela e entrega a camada pronta. Só refaz quando algo muda.
+#[derive(Debug)]
+pub struct Slate {
+    wanted: Mutex<Option<Page>>,
+    made: Mutex<Option<ID3D12Resource>>,
+}
+
+impl Default for Slate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Slate {
+    pub const fn new() -> Self {
+        Self {
+            wanted: Mutex::new(None),
+            made: Mutex::new(None),
+        }
+    }
+
+    /// Rápido: serve na thread do jogo.
+    pub fn write(&self, status: Status) {
+        self.want(Page::Whole(Box::new(status)));
+    }
+
+    /// Idem, só com uma fileira de armas, para [`Layout::strip`].
+    pub fn write_cells(&self, cells: Vec<Option<Slot>>) {
+        self.want(Page::Cells(cells));
+    }
+
+    fn want(&self, page: Page) {
+        let mut wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        if wanted.as_ref() != Some(&page) {
+            *wanted = Some(page);
+        }
+    }
+
+    /// Para o pintor. Não espera.
+    pub(crate) fn sheet(&self) -> Option<ID3D12Resource> {
+        self.made.try_lock().ok()?.clone()
+    }
+
+    /// Nada mais a mostrar, e nada mais guardado na placa.
+    pub fn wipe(&self) {
+        *self.wanted.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.made.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// Começa a desenhar. Uma vez, e até o jogo fechar.
+    pub fn start(&'static self, log: Log) -> std::io::Result<()> {
+        let work = move || {
+            // A última desenhada, e a placa dela: só o endereço, para não a segurar.
+            let mut drawn: Option<(Page, Vec<Mate>, usize)> = None;
+            loop {
+                std::thread::sleep(LOOK);
+                let wanted = self.wanted.lock();
+                let wanted = wanted.unwrap_or_else(PoisonError::into_inner).clone();
+                let Some(wanted) = wanted else {
+                    drawn = None;
+                    continue;
+                };
+                // Durante o `Present` não dá para saber: fica para a próxima.
+                let Some(device) = crate::hooks::device() else {
+                    continue;
+                };
+                let now = Some((wanted, notice::friends(), device.as_raw() as usize));
+                if drawn == now {
+                    continue;
+                }
+                let made = now.as_ref().map(|(page, friends, _)| {
+                    let canvas = match page {
+                        Page::Whole(status) => draw_status(status, friends)?,
+                        Page::Cells(cells) => draw_cells(cells)?,
+                    };
+                    let pixels = clear_back(canvas.pixels());
+                    let queue = gpu::compute_queue(&device)?;
+                    let queue = (&queue, D3D12_COMMAND_LIST_TYPE_COMPUTE);
+                    let format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+                    upload(&device, queue, canvas.size, format, &pixels)
+                });
+                match made.transpose() {
+                    Ok(texture) => {
+                        let wanted = self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+                        // A anterior continua viva em quem ainda a copia.
+                        *self.made.lock().unwrap_or_else(PoisonError::into_inner) =
+                            texture.filter(|_| wanted.is_some());
+                    }
+                    Err(e) => return log.line(format!("HUD parado: {e}")),
+                }
+                drawn = now;
+            }
+        };
+        let thread = std::thread::Builder::new().name("modbridge-hud".into());
+        thread.spawn(work).map(drop)
+    }
+
+    /// A camada, para `Options::image_overlay`: num painel diante da pessoa, com os pedaços de `layout` indo para a mão.
+    pub fn overlay(&self, layout: &'static Layout) -> Option<Overlay> {
+        let made = self.made.try_lock().ok()?;
+        Some(Overlay {
+            texture: made.clone()?,
+            place: Place::Panel {
+                distance: 1.6,
+                width: 2.2,
+            },
+            wrist: Some(layout),
+        })
+    }
+}
+
+/// A folha pronta destas armas, para as provas do pintor.
+#[cfg(test)]
+pub(crate) fn sheet_of(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    cells: &[Option<Slot>],
+) -> ID3D12Resource {
+    let canvas = draw_cells(cells).unwrap();
+    let queue = (queue, D3D12_COMMAND_LIST_TYPE_DIRECT);
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    let pixels = clear_back(canvas.pixels());
+    upload(device, queue, canvas.size, format, &pixels).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::panel::Row;
+
+    fn save(name: &str, (w, h): (u32, u32), rgba: &[u8]) {
+        if let Some(dir) = std::env::var_os("MB_VR_PNG") {
+            let path = std::path::Path::new(&dir).join(name);
+            mb_vr::png::write_rgb(&path, w, h, rgba).unwrap();
+        }
+    }
+
+    #[test]
+    fn cada_arma_do_corpo_tem_a_sua_casa_na_folha() {
+        let slot = |name: &str, mark, on| {
+            Some(Slot {
+                name: name.into(),
+                count: None,
+                on,
+                mark,
+            })
+        };
+        let cells = [
+            slot("Pistola", "quadril D", true),
+            slot("Arma longa", "fora do corpo", false),
+            None,
+        ];
+        let canvas = draw_cells(&cells).unwrap();
+        let rgba = clear_back(canvas.pixels());
+        save("armas-do-corpo.png", canvas.size, &rgba);
+        let (w, h) = (STRIP.0 as usize, STRIP.1 as usize);
+        let drawn = |third: usize| {
+            let from = third * w / 3 + 20;
+            (20..h - 20).any(|y| (from..from + w / 3 - 40).any(|x| rgba[(y * w + x) * 4 + 3] > 0))
+        };
+        assert_eq!([0, 1, 2].map(drawn), [true, true, false]);
+    }
+
+    /// Com `MB_VR_PNG`, grava a folha para olhar.
+    #[test]
+    fn o_hud_desenha_cada_pedaco_no_lugar_dele() {
+        let slot = |name: &str, count, on| {
+            Some(crate::wrist::Slot {
+                name: name.into(),
+                count,
+                on,
+                mark: if on { "quadril D" } else { "" },
+            })
+        };
+        let mut status = Status {
+            life: 0.4,
+            armor: None,
+            weapon: "SG-09 R".into(),
+            ammo: Some([10, 45]),
+            knife: Some(("Faca de combate".into(), 0.7)),
+            slots: Default::default(),
+            buttons: ["Maleta", "Mapa"],
+        };
+        status.slots[0] = slot("SG-09 R", Some(10), true);
+        status.slots[5] = slot("Granada de mão", Some(2), false);
+        let canvas = draw_status(&status, &[]).unwrap();
+        let (w, h) = canvas.size;
+        let rgba = clear_back(canvas.pixels());
+        save("hud.png", canvas.size, &rgba);
+        let point = |[x, y]: [f32; 2]| {
+            let at = ((y * h as f32) as u32 * w + (x * w as f32) as u32) as usize * 4;
+            [rgba[at], rgba[at + 1], rgba[at + 2], rgba[at + 3]]
+        };
+        let inside = |i: usize, x: f32, y: f32| {
+            let [l, t, w, h] = STATUS[i].from;
+            point([l + w * x, t + h * y])
+        };
+        // A vida vai até 0,4 da barra, amarela; fora dos pedaços nada aparece.
+        assert_eq!(inside(0, 0.3, 0.5), [0xff, 0xc8, 0x4a, 0xff]);
+        assert_eq!(inside(0, 0.6, 0.5), [0; 4]);
+        assert_eq!(point([0.5, 0.3]), [0; 4]);
+        // Cada pedaço tem algo, e a beira dele fica livre: o pintor não pega o do lado.
+        for i in 0..STATUS.len() {
+            let all = (0..400).map(|n| inside(i, (n % 40) as f32 / 40.0, (n / 40) as f32 / 10.0));
+            assert!(all.into_iter().any(|p| p[3] > 0), "pedaço {i}");
+            assert!(
+                (0..100).all(|n| inside(i, n as f32 / 100.0, 0.003)[3] == 0),
+                "beira {i}"
+            );
+        }
+
+        // Os amigos dividem o pedaço da vida, sem sair dele: nome e barra de cada um.
+        let friend = |name: &str, life| Mate {
+            name: name.into(),
+            life,
+        };
+        let friends = [friend("Ana", 0.6), friend("Bia", 0.0)];
+        let with = draw_status(&status, &friends).unwrap();
+        let with = clear_back(with.pixels());
+        save("hud-amigos.png", (w, h), &with);
+        let [l, t, wide, tall] = STATUS[0].from;
+        let point = |x: f32, y: f32| {
+            let (x, y) = (l + wide * x, t + tall * y);
+            with[((y * h as f32) as u32 * w + (x * w as f32) as u32) as usize * 4 + 3] > 0
+        };
+        assert!(point(0.3, 0.3), "a vida de quem joga continua ali");
+        assert!(point(0.1, 0.9) && !point(0.28, 0.9), "a de Ana vai a 0,6");
+        assert!(!point(0.8, 0.8), "não há um terceiro");
+        assert_eq!(
+            with[(w * h) as usize * 4 * 9 / 10..],
+            rgba[(w * h) as usize * 4 * 9 / 10..]
+        );
+    }
 
     /// Com `MB_VR_PNG`, grava a folha para olhar.
     #[test]
@@ -329,15 +593,8 @@ mod tests {
             let ink = |from: u32, to: u32| (from..to).any(|x| color(x, middle(row)) != ground);
             assert!(ink(44, 400) && ink(500, w - 44), "linha {row}");
         }
-        if let Some(dir) = std::env::var_os("MB_VR_PNG") {
-            let rgba: Vec<u8> = pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| [p[2], p[1], p[0], 255])
-                .collect();
-            let path = std::path::Path::new(&dir).join("painel.png");
-            mb_vr::png::write_rgb(&path, w, h, &rgba).unwrap();
-        }
+        let points = pixels.as_chunks::<4>().0.iter();
+        let rgba: Vec<u8> = points.flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+        save("painel.png", (w, h), &rgba);
     }
 }

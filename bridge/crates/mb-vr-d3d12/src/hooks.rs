@@ -15,9 +15,10 @@ use std::ffi::c_void;
 use std::mem::{offset_of, transmute};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
+use mb_loader::cost::Cost;
 use mb_loader::hooks::{HookError, VtableHook};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL};
@@ -113,8 +114,85 @@ static RESIZE1: Original = Original::new();
 static SET_COLOR: Original = Original::new();
 static EXECUTE: Original = Original::new();
 
+/// Quantas sessões estão mostrando o jogo no headset.
+static OWN_PACE: AtomicUsize = AtomicUsize::new(0);
+
+/// Enquanto existir, o jogo não espera o monitor: num de 60 Hz, a sincronização vertical daria ao headset só 30 imagens de cada olho
+/// por segundo. A opção do jogo não muda, e volta a valer quando isto sai.
+pub(crate) struct OwnPace(());
+
+impl OwnPace {
+    pub(crate) fn start() -> Self {
+        OWN_PACE.fetch_add(1, Relaxed);
+        Self(())
+    }
+}
+
+impl Drop for OwnPace {
+    fn drop(&mut self) {
+        OWN_PACE.fetch_sub(1, Relaxed);
+    }
+}
+
+/// Quantos quadros do monitor o `Present` do jogo espera.
+fn pace(asked: u32) -> u32 {
+    match OWN_PACE.load(Relaxed) {
+        0 => asked,
+        _ => 0,
+    }
+}
+
+/// Só para medir, com o VR ligado: 0 = a janela do monitor recebe tudo, como o jogo faz; 1 = sem esperar a composição do Windows;
+/// 2 = uma imagem sim, outra não.
+pub static WINDOW: AtomicU32 = AtomicU32::new(0);
+/// Como a janela foi criada: opções, imagens de reserva e modo de troca. Preenchido quando [`WINDOW`] não é zero.
+pub static WINDOW_IS: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+/// Com que opções mostrar esta imagem na janela. `None` = não mostrar.
+///
+/// # Safety
+/// `this` é a cadeia viva que o jogo mandou mostrar.
+unsafe fn window(this: &*mut c_void, flags: DXGI_PRESENT) -> Option<DXGI_PRESENT> {
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    let how = WINDOW.load(Relaxed);
+    if how == 0 || OWN_PACE.load(Relaxed) == 0 || !is_real(flags) {
+        return Some(flags);
+    }
+    // SAFETY: garantido por quem chama; o desvio vale para qualquer versão da interface, e o `cast` confere esta.
+    let desc = unsafe {
+        borrow::<IDXGISwapChain>(this)?
+            .cast::<IDXGISwapChain1>()
+            .ok()?
+            .GetDesc1()
+    };
+    let desc = desc.unwrap_or_default();
+    let made = [desc.Flags, desc.BufferCount, desc.SwapEffect.0 as u32];
+    WINDOW_IS
+        .iter()
+        .zip(made)
+        .for_each(|(to, v)| to.store(v, Relaxed));
+    if how == 2 {
+        return TURN
+            .fetch_add(1, Relaxed)
+            .is_multiple_of(2)
+            .then_some(flags);
+    }
+    let free = desc.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING.0 as u32 != 0;
+    Some(if free {
+        flags | DXGI_PRESENT_ALLOW_TEARING
+    } else {
+        flags
+    })
+}
+
 /// Quem recebe os avisos dos desvios.
 static TARGET: RwLock<Option<Arc<Capture>>> = RwLock::new(None);
+
+/// A placa em que o jogo desenha, depois da primeira imagem capturada.
+pub fn device() -> Option<ID3D12Device> {
+    let target = TARGET.read().ok()?.clone()?;
+    target.source().map(|s| s.0)
+}
 
 /// Um gancho por posição de tabela já usada. Nunca é descartado: se a remoção for recusada, o mesmo gancho volta a
 /// valer na próxima vez, em vez de um segundo apontando para o primeiro (laço infinito).
@@ -197,6 +275,7 @@ fn is_real(flags: DXGI_PRESENT) -> bool {
 }
 
 fn after_present(outer: &Outer, this: *mut c_void, result: HRESULT) {
+    let _time = AFTER.start();
     tell(outer, false, |c| c.after_present(this as usize));
     if result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET {
         tell(outer, true, |c| c.device_lost(&result.message()));
@@ -206,15 +285,29 @@ fn after_present(outer: &Outer, this: *mut c_void, result: HRESULT) {
 // SAFETY: (de todos os desvios) mesma assinatura da função trocada; os argumentos são os do jogo, repassados sem
 // mudança, e os objetos dele estão vivos durante a chamada.
 
+/// O que mostrar cada imagem custa à thread do jogo: a nossa parte e a do Windows.
+static OURS: Cost = Cost::new("a nossa parte antes de mostrar");
+static SHOW: Cost = Cost::new("mostrar (Windows e placa)");
+static AFTER: Cost = Cost::new("a nossa parte depois de mostrar");
+static SUBMIT: Cost = Cost::new("entregar trabalho à placa");
+pub const COSTS: &[&Cost] = &[&OURS, &SHOW, &AFTER, &SUBMIT];
+
 unsafe extern "system" fn present(this: *mut c_void, sync: u32, flags: DXGI_PRESENT) -> HRESULT {
     let outer = Outer::enter();
     unsafe {
         if is_real(flags) {
+            let _time = OURS.start();
             tell(&outer, false, |c| {
                 borrow(&this).into_iter().for_each(|s| c.before_present(s))
             });
         }
-        let result = PRESENT.get::<PresentFn>()(this, sync, flags);
+        let result = {
+            let _time = SHOW.start();
+            match window(&this, flags) {
+                Some(flags) => PRESENT.get::<PresentFn>()(this, pace(sync), flags),
+                None => HRESULT(0),
+            }
+        };
         after_present(&outer, this, result);
         over::answer(result)
     }
@@ -229,11 +322,18 @@ unsafe extern "system" fn present1(
     let outer = Outer::enter();
     unsafe {
         if is_real(flags) {
+            let _time = OURS.start();
             tell(&outer, false, |c| {
                 borrow(&this).into_iter().for_each(|s| c.before_present(s))
             });
         }
-        let result = PRESENT1.get::<Present1Fn>()(this, sync, flags, parameters);
+        let result = {
+            let _time = SHOW.start();
+            match window(&this, flags) {
+                Some(flags) => PRESENT1.get::<Present1Fn>()(this, pace(sync), flags, parameters),
+                None => HRESULT(0),
+            }
+        };
         after_present(&outer, this, result);
         over::answer(result)
     }
@@ -390,6 +490,7 @@ unsafe extern "system" fn execute_command_lists(
         tell(&outer, false, |c| {
             borrow(&this).into_iter().for_each(|q| c.queue_used(q))
         });
+        let _time = SUBMIT.start();
         EXECUTE.get::<ExecuteFn>()(this, count, lists);
     }
 }
@@ -665,4 +766,18 @@ pub fn remove() -> usize {
 /// Quantos ganchos estão na tabela agora.
 pub fn installed() -> usize {
     entries().iter().filter(|e| e.hook.is_installed()).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_the_headset_the_game_does_not_wait_for_the_monitor() {
+        assert_eq!(pace(1), 1);
+        let session = OwnPace::start();
+        assert_eq!(pace(1), 0);
+        drop(session);
+        assert_eq!(pace(2), 2, "a escolha da pessoa volta");
+    }
 }

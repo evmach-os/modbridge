@@ -1,7 +1,7 @@
 //! A pasta dos saves trocada, com as funções de arquivo de verdade do Windows. O desvio vale para o processo inteiro: um teste só por
 //! programa mexe nele, e os outros usam pastas próprias.
 
-#![cfg(all(windows, target_arch = "x86_64"))]
+#![cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 
 use std::ffi::CString;
 use std::fs;

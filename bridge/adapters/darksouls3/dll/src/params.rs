@@ -1,10 +1,18 @@
 //! As tabelas de números do jogo ("parâmetros"): de quem é cada nome e quais fogueiras existem.
 
+use std::collections::HashSet;
+
 use mb_loader::memory::{Memory, i32_at, u32_at, u64_at};
 
 use crate::texts;
 
 /// Onde cada tabela está no repositório.
+pub const WEAPONS: u64 = 0x70;
+pub const ARMORS: u64 = 0xB8;
+pub const SPELLS: u64 = 0x460;
+pub const EFFECTS: u64 = 0x4A8;
+/// Os avisos de botão ("Descansar na fogueira").
+pub const BUTTONS: u64 = 0xAD8;
 const PEOPLE: u64 = 0x220;
 const BONFIRES: u64 = 0xF10;
 /// Como cada tipo de personagem pensa.
@@ -40,6 +48,18 @@ fn lines<M: Memory>(m: &M, params: u64, table: u64) -> Option<Vec<(u32, u64)>> {
         all.filter_map(|l| Some((u32_at(l, 0)?, file + u64_at(l, LINE_AT)?)))
             .collect(),
     )
+}
+
+/// Os códigos que uma tabela tem.
+pub fn ids<M: Memory>(m: &M, params: u64, table: u64) -> Option<HashSet<u32>> {
+    let all = lines(m, params, table)?.into_iter();
+    Some(all.map(|(id, _)| id).collect())
+}
+
+/// Onde está uma linha.
+pub fn line<M: Memory>(m: &M, params: u64, table: u64, id: u32) -> Option<u64> {
+    let all = lines(m, params, table)?;
+    all.iter().find(|(line, _)| *line == id).map(|(_, at)| *at)
 }
 
 /// Os personagens que têm nome: o código de cada um e o código do texto.

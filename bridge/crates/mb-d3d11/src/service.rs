@@ -16,6 +16,47 @@ use crate::full::{self, Full};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const CALM: Duration = Duration::from_millis(250);
+/// O jogo já devia ter mostrado alguma coisa.
+const LATE: Duration = Duration::from_secs(45);
+
+/// O que impede a nossa imagem de aparecer, dito uma vez a cada mudança.
+struct Watch {
+    began: Instant,
+    exclusive: bool,
+    blind: bool,
+}
+
+impl Watch {
+    fn new() -> Self {
+        Self {
+            began: Instant::now(),
+            exclusive: false,
+            blind: false,
+        }
+    }
+
+    fn news(&mut self, frames: u64, exclusive: bool) -> Option<&'static str> {
+        if frames == 0 && !self.blind && self.began.elapsed() > LATE {
+            self.blind = true;
+            return Some(
+                "não vejo a imagem do jogo: os avisos, o DLSS e os quadros gerados não aparecem. Outro programa que desenha por cima do jogo pode ser a causa",
+            );
+        }
+        if frames > 0 && self.blind {
+            self.blind = false;
+            return Some("a imagem do jogo apareceu");
+        }
+        if exclusive == self.exclusive {
+            return None;
+        }
+        self.exclusive = exclusive;
+        Some(if exclusive {
+            "o jogo está na tela cheia exclusiva: o DLSS e os quadros gerados ficam parados até ele voltar à janela"
+        } else {
+            "o jogo saiu da tela cheia exclusiva"
+        })
+    }
+}
 
 /// O arquivo e a última versão lida dele.
 struct Wish {
@@ -93,6 +134,7 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
         let mut now = MonitorConfig::default();
         let mut show = Show::default();
         let mut window = Full::default();
+        let mut watch = Watch::new();
         loop {
             if let Some(new) = wish.news(&log).filter(|n| *n != now) {
                 log.line(format!(
@@ -113,7 +155,20 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
             if let Some(why) = feed::refused() {
                 log.line(format!("sem o DLSS do mod: {why}"));
             }
-            if now.frames == MonitorFrames::Game && upscale(&now).is_none() {
+            if let Some(why) = crate::notice::trouble() {
+                log.line(format!(
+                    "os avisos do ModBridge não aparecem na tela: {why}"
+                ));
+            }
+            let exclusive = full::is_exclusive();
+            if let Some(news) = watch.news(crate::present::frames(), exclusive) {
+                log.line(news);
+                if exclusive {
+                    // Nada nosso aparece por cima: o jogo volta a mostrar tudo sozinho, com o HUD.
+                    show.stop(&game);
+                }
+            }
+            if exclusive || now.frames == MonitorFrames::Game && upscale(&now).is_none() {
                 std::thread::sleep(CALM);
             } else {
                 show.turn(&game, now.frames, &log);
@@ -138,6 +193,20 @@ mod tests {
         assert_eq!(with("[monitor]\nframes = \"nvidia\"\n"), Some(Mode::On));
         let refused = "[monitor]\nframes = \"nvidia\"\nlatency = \"off\"\n";
         assert_eq!(with(refused), Some(Mode::Off));
+    }
+
+    #[test]
+    fn what_hides_our_image_is_told_once_each_time() {
+        let mut w = Watch::new();
+        assert_eq!(w.news(0, false), None);
+        w.began = Instant::now().checked_sub(2 * LATE).unwrap();
+        assert!(w.news(0, false).unwrap().starts_with("não vejo"));
+        assert_eq!(w.news(0, false), None);
+        assert!(w.news(1, false).is_some());
+        assert!(w.news(2, true).unwrap().contains("exclusiva"));
+        assert_eq!(w.news(3, true), None);
+        assert!(w.news(4, false).is_some());
+        assert_eq!(w.news(5, false), None);
     }
 
     #[test]

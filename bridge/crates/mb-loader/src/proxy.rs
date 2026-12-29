@@ -15,6 +15,8 @@ use crate::pe::{Export, Pe};
 /// `System32` por um caminho que não depende da letra nem do nome da pasta do Windows, porque o texto do export é
 /// gravado na compilação.
 const SYSTEM32: &str = r"\\.\GLOBALROOT\SystemRoot\System32";
+/// O mesmo para um jogo de 32 bits. Por este caminho o Windows não troca uma pasta pela outra sozinho.
+const SYSTEM32_OF_32_BITS: &str = r"\\.\GLOBALROOT\SystemRoot\SysWOW64";
 
 /// DLL do sistema imitada pela proxy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,20 +81,25 @@ impl ProxySpec {
         list
     }
 
-    /// Diretivas `/EXPORT` do `link.exe`, uma por função, encaminhando para a DLL do `System32`.
+    /// Diretivas `/EXPORT` do `link.exe`, uma por função, encaminhando para a DLL do `System32` do jogo de `bits` (32 ou 64).
     ///
     /// Têm de ir na seção `.drectve` de um objeto: na linha de comando e no `.def`, o `link.exe` procura a função
     /// encaminhada entre os símbolos locais e falha.
-    pub fn link_directives(&self) -> String {
+    pub fn link_directives(&self, bits: u32) -> String {
+        let folder = if bits == 32 {
+            SYSTEM32_OF_32_BITS
+        } else {
+            SYSTEM32
+        };
         self.exports
             .iter()
             .map(|e| match &e.name {
                 Some(name) => format!(
-                    r" /EXPORT:{name}={SYSTEM32}\{}.{name},@{}",
+                    r" /EXPORT:{name}={folder}\{}.{name},@{}",
                     self.dll, e.ordinal
                 ),
                 None => format!(
-                    r" /EXPORT:ordinal{0}={SYSTEM32}\{1}.#{0},@{0},NONAME",
+                    r" /EXPORT:ordinal{0}={folder}\{1}.#{0},@{0},NONAME",
                     e.ordinal, self.dll
                 ),
             })
@@ -176,10 +183,15 @@ mod tests {
         assert_eq!(spec.exports.len(), 2);
         assert_eq!(ProxySpec::parse("hid.dll", &spec.to_list()).unwrap(), spec);
         assert_eq!(
-            spec.link_directives(),
+            spec.link_directives(64),
             concat!(
                 r" /EXPORT:HidD_FlushQueue=\\.\GLOBALROOT\SystemRoot\System32\hid.dll.HidD_FlushQueue,@1",
                 r" /EXPORT:ordinal7=\\.\GLOBALROOT\SystemRoot\System32\hid.dll.#7,@7,NONAME",
+            )
+        );
+        assert!(
+            spec.link_directives(32).starts_with(
+                r" /EXPORT:HidD_FlushQueue=\\.\GLOBALROOT\SystemRoot\SysWOW64\hid.dll."
             )
         );
     }

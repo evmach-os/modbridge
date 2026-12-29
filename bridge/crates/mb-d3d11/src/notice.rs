@@ -1,174 +1,53 @@
-//! Avisos de texto por cima da imagem do jogo: uma caixa escura e opaca, com letras claras, no alto da tela. A imagem é copiada, e nada do
-//! que o jogo deixou ligado na placa muda.
+//! Os avisos e quem joga junto ([`mb_vr_d3d12::notice`]) por cima da imagem de um jogo em DirectX 11: copia o pedaço que cada folha ocupa,
+//! mistura e devolve. Tudo com um estado só nosso no contexto; o do jogo volta inteiro, como estava.
 
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
-
-use windows::Win32::Foundation::{COLORREF, RECT};
+pub(crate) use mb_vr_d3d12::notice::cannot;
+pub use mb_vr_d3d12::notice::{Mate, hold, mates, say, trouble};
+use mb_vr_d3d12::notice::{Mix, Now, Order, PROGRAM_11, Sheet, Shown, blend, sheets, showing};
+use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Graphics::Gdi::*;
-use windows::core::{Error, HSTRING, Result, w};
+use windows::core::{Error, Interface, Result};
 
-const BACK: [u8; 3] = [0x14, 0x16, 0x1A];
-const INK: [u8; 3] = [0xF2, 0xF3, 0xF5];
-/// Quantos cabem de uma vez; um a mais tira o mais velho.
-const MOST: usize = 4;
-const LETTERS: usize = 400;
-const SHORTEST: Duration = Duration::from_secs(4);
-const PER_LETTER: Duration = Duration::from_millis(60);
-// Em partes da altura da imagem.
-const LETTER: f32 = 1.0 / 36.0;
-const MARGIN: f32 = 1.0 / 60.0;
-const TOP: f32 = 1.0 / 12.0;
-/// Em partes da largura.
-const WIDEST: f32 = 0.5;
+use crate::feed::made;
+use crate::views;
 
-static SAID: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
-
-/// Mostra `text` por alguns segundos, mais para os textos longos.
-pub fn say(text: &str) {
-    let text: String = text.chars().take(LETTERS).collect();
-    let until = Instant::now() + SHORTEST + PER_LETTER * text.chars().count() as u32;
-    let mut all = SAID.lock().unwrap_or_else(PoisonError::into_inner);
-    if all.len() == MOST {
-        all.remove(0);
-    }
-    all.push((until, text));
+/// O programa que mistura, e o nosso estado do contexto.
+struct Mixer {
+    context: ID3D11DeviceContext1,
+    ours: ID3DDeviceContextState,
+    program: ID3D11ComputeShader,
 }
 
-/// O que está na tela agora, uma linha por aviso.
-fn showing() -> Option<String> {
-    let mut all = SAID.lock().unwrap_or_else(PoisonError::into_inner);
-    let now = Instant::now();
-    all.retain(|(until, _)| now < *until);
-    let lines: Vec<_> = all.iter().map(|(_, t)| t.as_str()).collect();
-    (!lines.is_empty()).then(|| lines.join("\n"))
+/// Uma folha na placa.
+struct Loaded {
+    points: ID3D11ShaderResourceView,
+    /// O pedaço da imagem que ela ocupa, e como o programa o lê e escreve.
+    piece: ID3D11Texture2D,
+    write: ID3D11UnorderedAccessView,
+    constants: ID3D11Buffer,
+    at: [u32; 2],
+    /// O que está em `constants`.
+    mix: Mix,
 }
 
-/// Como cada ponto é guardado, ou `None` se não sabemos escrever nesse formato.
-fn point(format: DXGI_FORMAT) -> Option<fn([u8; 3]) -> [u8; 4]> {
-    Some(match format {
-        DXGI_FORMAT_R8G8B8A8_UNORM
-        | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
-        | DXGI_FORMAT_R8G8B8A8_TYPELESS => |[r, g, b]| [r, g, b, 255],
-        DXGI_FORMAT_B8G8R8A8_UNORM
-        | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
-        | DXGI_FORMAT_B8G8R8A8_TYPELESS => |[r, g, b]| [b, g, r, 255],
-        DXGI_FORMAT_R10G10B10A2_UNORM | DXGI_FORMAT_R10G10B10A2_TYPELESS => |c| {
-            let [r, g, b] = c.map(|v| u32::from(v) * 1023 / 255);
-            (r | g << 10 | b << 20 | 3 << 30).to_le_bytes()
-        },
-        _ => return None,
-    })
-}
+/// O que faz as folhas serem refeitas: o que está escrito e a imagem.
+type Key = (Shown, [u32; 2], DXGI_FORMAT);
 
-/// A caixa pronta: tamanho e pontos, em vermelho, verde e azul.
-struct Sheet {
-    size: [u32; 2],
-    points: Vec<[u8; 3]>,
-}
-
-const fn color([r, g, b]: [u8; 3]) -> COLORREF {
-    COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
-}
-
-/// Escreve o texto numa imagem comum do Windows, do tamanho que ele precisa numa tela de `screen`.
-fn write(text: &str, screen: [u32; 2]) -> Result<Sheet> {
-    let [wide, tall] = screen.map(|v| v as f32);
-    let margin = (tall * MARGIN).ceil() as i32;
-    let most = (wide * WIDEST) as i32 - 2 * margin;
-    let how = DT_WORDBREAK | DT_NOPREFIX;
-    let mut letters = HSTRING::from(text).to_vec();
-    // SAFETY: (todo o bloco) os objetos são criados, usados e soltos aqui; os pontos são lidos antes de a imagem ser solta.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return Err(Error::from_thread());
-        }
-        let font = CreateFontW(
-            -((tall * LETTER).round().max(12.0) as i32),
-            0,
-            0,
-            0,
-            500,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            ANTIALIASED_QUALITY,
-            0,
-            w!("Segoe UI"),
-        );
-        let old_font = SelectObject(dc, font.into());
-        let mut area = RECT {
-            right: most.max(1),
-            ..RECT::default()
-        };
-        DrawTextW(dc, &mut letters, &mut area, how | DT_CALCRECT);
-        let limit = (tall / 2.0) as i32;
-        let size = [area.right + 2 * margin, area.bottom.min(limit) + 2 * margin];
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size[0],
-                // Negativo: a primeira linha é a de cima.
-                biHeight: -size[1],
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        let made = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
-        let sheet = made.map(|bitmap| {
-            let old = SelectObject(dc, bitmap.into());
-            let brush = CreateSolidBrush(color(BACK));
-            let all = RECT {
-                left: 0,
-                top: 0,
-                right: size[0],
-                bottom: size[1],
-            };
-            FillRect(dc, &all, brush);
-            let _ = DeleteObject(brush.into());
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, color(INK));
-            let mut inside = RECT {
-                left: margin,
-                top: margin,
-                right: size[0] - margin,
-                bottom: size[1] - margin,
-            };
-            DrawTextW(dc, &mut letters, &mut inside, how);
-            let _ = GdiFlush();
-            let count = (size[0] * size[1]) as usize;
-            let points = std::slice::from_raw_parts(bits.cast::<[u8; 4]>(), count);
-            let points = points.iter().map(|[b, g, r, _]| [*r, *g, *b]).collect();
-            SelectObject(dc, old);
-            let _ = DeleteObject(bitmap.into());
-            Sheet {
-                size: size.map(|v| v as u32),
-                points,
-            }
-        });
-        SelectObject(dc, old_font);
-        let _ = DeleteObject(font.into());
-        let _ = DeleteDC(dc);
-        sheet
-    }
-}
-
-/// Os avisos numa imagem de um tamanho. Só refaz quando o texto ou a imagem mudam.
+/// Os avisos numa imagem de um tamanho. As folhas são desenhadas na nossa thread; até ficarem prontas, nada aparece.
 #[derive(Default)]
 pub(crate) struct Board {
-    text: String,
-    image: Option<([u32; 2], DXGI_FORMAT)>,
-    made: Option<(ID3D11Texture2D, [u32; 2])>,
+    order: Order<Key, Vec<Sheet>>,
+    loaded: Vec<Loaded>,
+    /// A imagem de `loaded`.
+    onto: Option<([u32; 2], DXGI_FORMAT)>,
+    /// A força e as vidas de quem está em `loaded`.
+    now: Now,
+    /// Só a partir do primeiro aviso.
+    mixer: Option<Mixer>,
+    /// Uma imagem que não sabemos escrever, já contada.
+    refused: Option<(DXGI_FORMAT, u32)>,
 }
 
 impl Board {
@@ -179,101 +58,676 @@ impl Board {
         context: &ID3D11DeviceContext,
         onto: &ID3D11Texture2D,
     ) -> Result<()> {
-        let Some(text) = showing() else {
-            *self = Self::default();
+        let Some((shown, now)) = showing() else {
+            self.order = Order::default();
+            self.loaded.clear();
             return Ok(());
         };
+        self.put(device, context, onto, shown, &now).map(drop)
+    }
+
+    /// Se desenhou.
+    fn put(
+        &mut self,
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        onto: &ID3D11Texture2D,
+        shown: Shown,
+        now: &Now,
+    ) -> Result<bool> {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: textura viva; escreve em `desc`.
         unsafe { onto.GetDesc(&mut desc) };
-        let screen = [desc.Width, desc.Height];
-        let image = Some((screen, desc.Format));
-        if self.text != text || self.image != image {
-            *self = Self {
-                made: make(device, &desc, &text)?,
-                text,
-                image,
-            };
+        let (screen, samples) = ([desc.Width, desc.Height], desc.SampleDesc.Count);
+        let Some((order, format)) = blend(desc.Format).filter(|_| samples == 1) else {
+            let what = (desc.Format, samples);
+            if self.refused.replace(what) != Some(what) {
+                cannot(format!(
+                    "não sei escrever numa imagem de formato {} com {samples} amostras",
+                    desc.Format.0
+                ));
+            }
+            return Ok(false);
+        };
+        let key = (shown, screen, desc.Format);
+        let make = || {
+            let (shown, screen, _) = key.clone();
+            move || sheets(&shown, screen)
+        };
+        if let Some(made) = self.order.turn(&key, make) {
+            self.loaded.clear();
+            let made = made.map_err(|e| Error::new(E_FAIL, e))?;
+            if self.mixer.is_none() {
+                self.mixer = Some(Mixer::new(device, context)?);
+            }
+            self.loaded = (made.iter())
+                .map(|s| Loaded::new(device, s, format, s.mix(order, 0.0)))
+                .collect::<Result<_>>()?;
+            self.onto = Some((screen, desc.Format));
         }
-        if let Some((texture, size)) = &self.made {
-            let left = (screen[0] - size[0]) / 2;
-            let top = (screen[1] as f32 * TOP) as u32;
-            // SAFETY: as duas texturas são deste device e do mesmo formato, e a caixa cabe na imagem.
-            unsafe { context.CopySubresourceRegion(onto, 0, left, top, 0, texture, 0, None) };
+        // Enquanto a folha nova é feita, a velha fica, com as vidas de quem está nela.
+        if self.order.has(&key) {
+            self.now = *now;
         }
-        Ok(())
+        let ready = !self.loaded.is_empty() && self.onto == Some((screen, desc.Format));
+        let Some(mixer) = self.mixer.as_ref().filter(|_| ready) else {
+            return Ok(false);
+        };
+        mixer.draw(onto, &mut self.loaded, &self.now);
+        Ok(true)
     }
 }
 
-fn make(
-    device: &ID3D11Device,
-    desc: &D3D11_TEXTURE2D_DESC,
-    text: &str,
-) -> Result<Option<(ID3D11Texture2D, [u32; 2])>> {
-    let Some(point) = point(desc.Format).filter(|_| desc.SampleDesc.Count == 1) else {
-        return Ok(None);
-    };
-    let sheet = write(text, [desc.Width, desc.Height])?;
-    let [width, height] = sheet.size;
-    if width > desc.Width || height as f32 > desc.Height as f32 * (1.0 - TOP) {
-        return Ok(None);
+impl Mixer {
+    fn new(device: &ID3D11Device, context: &ID3D11DeviceContext) -> Result<Self> {
+        let (mut ours, mut program) = (None, None);
+        // SAFETY: device vivo; o programa é o do crate.
+        unsafe {
+            let one = device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0;
+            let flags = match one {
+                0 => 0,
+                _ => D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED.0 as u32,
+            };
+            device.cast::<ID3D11Device1>()?.CreateDeviceContextState(
+                flags,
+                &[D3D_FEATURE_LEVEL_11_0],
+                D3D11_SDK_VERSION,
+                &ID3D11Device::IID,
+                None,
+                Some(&mut ours),
+            )?;
+            device.CreateComputeShader(PROGRAM_11, None, Some(&mut program))?;
+        }
+        Ok(Self {
+            context: context.cast()?,
+            ours: made(ours)?,
+            program: made(program)?,
+        })
     }
-    let points: Vec<u8> = sheet.points.iter().flat_map(|p| point(*p)).collect();
-    let from = D3D11_SUBRESOURCE_DATA {
-        pSysMem: points.as_ptr().cast(),
-        SysMemPitch: width * 4,
-        SysMemSlicePitch: 0,
-    };
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Usage: D3D11_USAGE_IMMUTABLE,
-        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: 0,
-        ..*desc
-    };
-    let mut made = None;
-    // SAFETY: os pontos vivem até o fim da chamada, com o tamanho descrito.
-    unsafe { device.CreateTexture2D(&desc, Some(&from), Some(&mut made))? };
-    Ok(made.map(|t| (t, sheet.size)))
+
+    fn draw(&self, onto: &ID3D11Texture2D, all: &mut [Loaded], now: &Now) {
+        let c = &self.context;
+        // SAFETY: tudo deste device, na thread que usa o contexto principal; cada pedaço cabe na imagem e tem a mesma família de formato.
+        views::ours(|| unsafe {
+            let mut theirs = None;
+            c.SwapDeviceContextState(&self.ours, Some(&mut theirs));
+            c.CSSetShader(&self.program, None);
+            for l in all {
+                let ([x, y], [width, height]) = (l.at, l.mix.size);
+                let part = D3D11_BOX {
+                    left: x,
+                    top: y,
+                    front: 0,
+                    right: x + width,
+                    bottom: y + height,
+                    back: 1,
+                };
+                c.CopySubresourceRegion(&l.piece, 0, 0, 0, 0, onto, 0, Some(&part));
+                let mix = l.mix.with(now);
+                if mix != l.mix {
+                    c.UpdateSubresource(&l.constants, 0, None, (&raw const mix).cast(), 0, 0);
+                    l.mix = mix;
+                }
+                c.CSSetConstantBuffers(0, Some(&[Some(l.constants.clone())]));
+                c.CSSetShaderResources(0, Some(&[Some(l.points.clone())]));
+                c.CSSetUnorderedAccessViews(0, 1, Some(&Some(l.write.clone())), None);
+                let [across, down] = mix.groups();
+                c.Dispatch(across, down, 1);
+                c.CSSetUnorderedAccessViews(0, 1, Some(&None), None);
+                c.CopySubresourceRegion(onto, 0, x, y, 0, &l.piece, 0, None);
+            }
+            // O nosso estado não segura nada entre um quadro e outro.
+            c.ClearState();
+            if let Some(t) = &theirs {
+                c.SwapDeviceContextState(t, None);
+            }
+        });
+    }
+}
+
+impl Loaded {
+    fn new(device: &ID3D11Device, sheet: &Sheet, format: DXGI_FORMAT, mix: Mix) -> Result<Self> {
+        let buffer = |desc: D3D11_BUFFER_DESC, from: *const std::ffi::c_void| {
+            let from = D3D11_SUBRESOURCE_DATA {
+                pSysMem: from,
+                ..Default::default()
+            };
+            let mut buffer = None;
+            // SAFETY: device vivo; `from` tem o tamanho descrito e vive até o fim da chamada.
+            unsafe { device.CreateBuffer(&desc, Some(&from), Some(&mut buffer)) }?;
+            made(buffer)
+        };
+        let bytes = size_of_val(sheet.points.as_slice()) as u32;
+        let points = buffer(
+            D3D11_BUFFER_DESC {
+                ByteWidth: bytes,
+                Usage: D3D11_USAGE_IMMUTABLE,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                MiscFlags: D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS.0 as u32,
+                ..Default::default()
+            },
+            sheet.points.as_ptr().cast(),
+        )?;
+        let constants = buffer(
+            D3D11_BUFFER_DESC {
+                ByteWidth: size_of::<Mix>() as u32,
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                ..Default::default()
+            },
+            (&raw const mix).cast(),
+        )?;
+        let read = D3D11_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_TYPELESS,
+            ViewDimension: D3D11_SRV_DIMENSION_BUFFEREX,
+            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                BufferEx: D3D11_BUFFEREX_SRV {
+                    FirstElement: 0,
+                    NumElements: bytes / 4,
+                    Flags: D3D11_BUFFEREX_SRV_FLAG_RAW.0 as u32,
+                },
+            },
+        };
+        let piece = D3D11_TEXTURE2D_DESC {
+            Width: sheet.size[0],
+            Height: sheet.size[1],
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            BindFlags: D3D11_BIND_UNORDERED_ACCESS.0 as u32,
+            ..Default::default()
+        };
+        let write = D3D11_UNORDERED_ACCESS_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_UINT,
+            ViewDimension: D3D11_UAV_DIMENSION_TEXTURE2D,
+            ..Default::default()
+        };
+        let (mut seen, mut texture, mut view) = (None, None, None);
+        // SAFETY: device vivo; estruturas completas.
+        unsafe {
+            device.CreateShaderResourceView(&points, Some(&read), Some(&mut seen))?;
+            device.CreateTexture2D(&piece, None, Some(&mut texture))?;
+            let texture: &ID3D11Texture2D =
+                texture.as_ref().ok_or_else(windows::core::Error::empty)?;
+            device.CreateUnorderedAccessView(texture, Some(&write), Some(&mut view))?;
+        }
+        Ok(Self {
+            points: made(seen)?,
+            piece: made(texture)?,
+            write: made(view)?,
+            constants,
+            at: sheet.at,
+            mix,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use mb_vr_d3d12::notice::{expected, picture};
+
     use super::*;
 
-    #[test]
-    fn the_box_grows_with_the_text_and_stays_readable() {
-        let screen = [1920, 1080];
-        let short = write("Oi", screen).unwrap();
-        let long = write(&"Uma frase comprida. ".repeat(12), screen).unwrap();
-        assert!(short.size[0] < long.size[0] && short.size[1] < long.size[1]);
-        assert!(long.size[0] <= 960 && long.size[1] < 540);
-        // A borda é o fundo, inteiro; dentro há letras claras.
-        assert_eq!(short.points[0], BACK);
-        assert!(short.points.iter().any(|p| p[0] > 0xE0));
-        assert_eq!(short.points.len() as u32, short.size[0] * short.size[1]);
-    }
-
-    #[test]
-    fn colors_fit_the_format_of_the_image() {
-        let red = [255, 0, 0];
-        let of = |f| point(f).unwrap()(red);
-        assert_eq!(of(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB), [255, 0, 0, 255]);
-        assert_eq!(of(DXGI_FORMAT_B8G8R8A8_UNORM), [0, 0, 255, 255]);
-        let ten = u32::from_le_bytes(of(DXGI_FORMAT_R10G10B10A2_UNORM));
-        assert_eq!((ten & 1023, ten >> 30), (1023, 3));
-        assert!(point(DXGI_FORMAT_R16G16B16A16_FLOAT).is_none());
-    }
-
-    #[test]
-    fn old_notices_leave_when_there_are_too_many() {
-        for i in 0..6 {
-            say(&format!("aviso {i}"));
+    fn until(mut drawn: impl FnMut() -> bool) {
+        while !drawn() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        assert_eq!(showing().unwrap(), "aviso 2\naviso 3\naviso 4\naviso 5");
+    }
+
+    fn device(kind: D3D_DRIVER_TYPE) -> (ID3D11Device, ID3D11DeviceContext) {
+        let (mut device, mut context) = (None, None);
+        // SAFETY: estruturas nossas, vivas durante a chamada.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                kind,
+                Default::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        }
+        .unwrap();
+        (device.unwrap(), context.unwrap())
+    }
+
+    fn image(
+        device: &ID3D11Device,
+        [width, height]: [u32; 2],
+        format: DXGI_FORMAT,
+        points: &[u32],
+    ) -> ID3D11Texture2D {
+        assert_eq!(points.len() as u32, width * height);
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            ..Default::default()
+        };
+        let from = D3D11_SUBRESOURCE_DATA {
+            pSysMem: points.as_ptr().cast(),
+            SysMemPitch: width * 4,
+            SysMemSlicePitch: 0,
+        };
+        let mut texture = None;
+        // SAFETY: os pontos têm o tamanho descrito.
+        unsafe { device.CreateTexture2D(&desc, Some(&from), Some(&mut texture)) }.unwrap();
+        texture.unwrap()
+    }
+
+    fn read(image: &ID3D11Texture2D) -> Vec<u32> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: textura viva.
+        unsafe { image.GetDesc(&mut desc) };
+        let raw = crate::picture::raw(image).unwrap();
+        (raw.bytes
+            .chunks(raw.pitch as usize)
+            .take(desc.Height as usize))
+        .flat_map(|l| l[..desc.Width as usize * 4].as_chunks::<4>().0)
+        .map(|p| u32::from_le_bytes(*p))
+        .collect()
+    }
+
+    fn shown(text: &str, lives: &[f32], force: f32) -> (Shown, Now) {
+        let names = ["Ana", "Bia", "Caio Henrique", "Duda"];
+        let one = |(name, life): (&&str, &f32)| {
+            let mate = Mate {
+                name: name.to_string(),
+                life: *life,
+            };
+            // Negativa: como no jogo, só quem está bem fica apagado.
+            let well = if *life < 1.0 { 1.0 } else { 0.45 };
+            (mate, if force < 0.0 { well } else { force })
+        };
+        let all: Vec<_> = names.iter().zip(lives).map(one).collect();
+        picture(text, &all)
+    }
+
+    #[test]
+    fn every_format_gets_the_right_color_and_the_rest_stays() {
+        let (device, context) = device(D3D_DRIVER_TYPE_WARP);
+        let size = [1280, 720];
+        let (red, blue, ten) = ([0, 8, 16], [16, 8, 0], [0, 10, 20]);
+        let of = |strength| shown("Bia abriu uma porta.", &[1.0, 0.3, 0.0], strength);
+        let sheets = sheets(&of(1.0).0, size).unwrap();
+        let kinds = [
+            (DXGI_FORMAT_R8G8B8A8_UNORM, red, 255u32),
+            (DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, red, 255),
+            (DXGI_FORMAT_R8G8B8A8_TYPELESS, red, 255),
+            (DXGI_FORMAT_B8G8R8A8_UNORM, blue, 255),
+            (DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, blue, 255),
+            (DXGI_FORMAT_B8G8R8A8_TYPELESS, blue, 255),
+            (DXGI_FORMAT_R10G10B10A2_UNORM, ten, 1023),
+            (DXGI_FORMAT_R10G10B10A2_TYPELESS, ten, 1023),
+        ];
+        // O segundo fundo é quase branco: nele o nome apagado ganha contorno.
+        let colors = [[0.2f32, 0.45, 0.8], [0.85, 0.9, 0.95]];
+        for (color, (format, place, most)) in colors.iter().flat_map(|c| kinds.map(|k| (*c, k))) {
+            let color = color.map(|v| (v * most as f32).round() as u32);
+            // Com pouco no canal de transparência, que tem de continuar.
+            let start = 1 << 30 | color.iter().zip(place).map(|(c, s)| c << s).sum::<u32>();
+            let plain = vec![start; (size[0] * size[1]) as usize];
+            let mut board = Board::default();
+            for strength in [0.0, 0.45, 1.0] {
+                let (shown, now) = of(strength);
+                let onto = image(&device, size, format, &plain);
+                until(|| {
+                    board
+                        .put(&device, &context, &onto, shown.clone(), &now)
+                        .unwrap()
+                });
+                let after = read(&onto);
+                let mut covered = vec![false; plain.len()];
+                for s in &sheets {
+                    for i in 0..s.points.len() {
+                        let [x, y] = [i as u32 % s.size[0], i as u32 / s.size[0]];
+                        let at = ((y + s.at[1]) * size[0] + x + s.at[0]) as usize;
+                        let was = color.map(|v| v as f32 / most as f32);
+                        let Some(want) = expected(s, i, &now, 0.0, was) else {
+                            continue;
+                        };
+                        covered[at] = true;
+                        assert_eq!(after[at] >> 30, 1);
+                        for (shift, want) in place.into_iter().zip(want) {
+                            let got = (after[at] >> shift & most) as f32;
+                            let want = want * most as f32;
+                            assert!(
+                                (got - want).abs() <= 1.0,
+                                "{format:?} {strength}: {got} {want}"
+                            );
+                        }
+                    }
+                }
+                let kept = after.iter().zip(&covered).filter(|(_, c)| !**c);
+                assert!(kept.clone().all(|(p, _)| *p == start), "{format:?}");
+                assert!(kept.count() < plain.len());
+            }
+        }
+        // O que não sabemos escrever fica como estava, sem erro a cada quadro.
+        let whole = vec![0u32; 128 * 128];
+        let strange = image(&device, [128, 128], DXGI_FORMAT_R32_UINT, &whole);
+        let (shown, now) = of(1.0);
+        let mut board = Board::default();
+        board.put(&device, &context, &strange, shown, &now).unwrap();
+        assert!(read(&strange) == whole);
+    }
+
+    /// Tudo o que o jogo pode ter ligado nas partes que tocamos, e um pouco das outras.
+    #[derive(PartialEq)]
+    struct Bound {
+        programs: (
+            Option<ID3D11ComputeShader>,
+            Option<ID3D11VertexShader>,
+            Option<ID3D11PixelShader>,
+        ),
+        constants: [[Option<ID3D11Buffer>; 3]; 2],
+        ranges: [[u32; 3]; 2],
+        sources: [[Option<ID3D11ShaderResourceView>; 3]; 2],
+        samplers: [Option<ID3D11SamplerState>; 2],
+        writes: [Option<ID3D11UnorderedAccessView>; 2],
+        targets: (
+            [Option<ID3D11RenderTargetView>; 2],
+            Option<ID3D11DepthStencilView>,
+        ),
+        blend: (Option<ID3D11BlendState>, [f32; 4], u32),
+        views: (u32, [D3D11_VIEWPORT; 2]),
+        predicate: (Option<ID3D11Predicate>, bool),
+        topology: D3D_PRIMITIVE_TOPOLOGY,
+    }
+
+    fn bound(c: &ID3D11DeviceContext1) -> Bound {
+        let mut b = Bound {
+            programs: Default::default(),
+            constants: Default::default(),
+            ranges: Default::default(),
+            sources: Default::default(),
+            samplers: Default::default(),
+            writes: Default::default(),
+            targets: Default::default(),
+            blend: Default::default(),
+            views: (2, Default::default()),
+            predicate: Default::default(),
+            topology: Default::default(),
+        };
+        // SAFETY: cada saída tem o tamanho pedido.
+        unsafe {
+            c.CSGetShader(&mut b.programs.0, None, None);
+            c.VSGetShader(&mut b.programs.1, None, None);
+            c.PSGetShader(&mut b.programs.2, None, None);
+            let [first, count] = &mut b.ranges;
+            let (first, count) = (first.as_mut_ptr(), count.as_mut_ptr());
+            c.CSGetConstantBuffers1(
+                0,
+                3,
+                Some(b.constants[0].as_mut_ptr()),
+                Some(first),
+                Some(count),
+            );
+            c.PSGetConstantBuffers(0, Some(&mut b.constants[1]));
+            c.CSGetShaderResources(0, Some(&mut b.sources[0]));
+            c.PSGetShaderResources(0, Some(&mut b.sources[1]));
+            c.CSGetSamplers(0, Some(&mut b.samplers));
+            c.CSGetUnorderedAccessViews(0, Some(&mut b.writes));
+            c.OMGetRenderTargets(Some(&mut b.targets.0), Some(&mut b.targets.1));
+            c.OMGetBlendState(
+                Some(&mut b.blend.0),
+                Some(&mut b.blend.1),
+                Some(&mut b.blend.2),
+            );
+            c.RSGetViewports(&mut b.views.0, Some(b.views.1.as_mut_ptr()));
+            let mut value = Default::default();
+            c.GetPredication(Some(&mut b.predicate.0), Some(&mut value));
+            b.predicate.1 = value.as_bool();
+            b.topology = c.IAGetPrimitiveTopology();
+        }
+        b
+    }
+
+    fn the_game_finds_everything_as_it_left(kind: D3D_DRIVER_TYPE) {
+        let (device, context) = device(kind);
+        let c: ID3D11DeviceContext1 = context.cast().unwrap();
+        let size = [1280, 720];
+        let plain = vec![0xFF80_8080; (size[0] * size[1]) as usize];
+        let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        let onto = image(&device, size, format, &plain);
+        // SAFETY: tudo vivo até o fim, nesta thread.
+        unsafe {
+            let mut program = None;
+            device
+                .CreateComputeShader(PROGRAM_11, None, Some(&mut program))
+                .unwrap();
+            let buffer = |bind: D3D11_BIND_FLAG| {
+                let desc = D3D11_BUFFER_DESC {
+                    ByteWidth: 1024,
+                    BindFlags: bind.0 as u32,
+                    ..Default::default()
+                };
+                let mut b = None;
+                device.CreateBuffer(&desc, None, Some(&mut b)).unwrap();
+                b
+            };
+            let constants = [(); 3].map(|()| buffer(D3D11_BIND_CONSTANT_BUFFER));
+            let paper = |_| crate::grow::Paper::new(&device, [64, 64], format).unwrap();
+            let papers = [0; 5].map(paper);
+            let mut target = None;
+            device
+                .CreateRenderTargetView(&onto, None, Some(&mut target))
+                .unwrap();
+            let mut sampler = None;
+            let desc = D3D11_SAMPLER_DESC {
+                Filter: D3D11_FILTER_MIN_MAG_MIP_POINT,
+                AddressU: D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressV: D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressW: D3D11_TEXTURE_ADDRESS_WRAP,
+                ComparisonFunc: D3D11_COMPARISON_NEVER,
+                ..Default::default()
+            };
+            device
+                .CreateSamplerState(&desc, Some(&mut sampler))
+                .unwrap();
+            let mut blend = None;
+            let mut desc = D3D11_BLEND_DESC::default();
+            desc.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
+                BlendEnable: true.into(),
+                SrcBlend: D3D11_BLEND_ONE,
+                DestBlend: D3D11_BLEND_ONE,
+                BlendOp: D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha: D3D11_BLEND_ONE,
+                DestBlendAlpha: D3D11_BLEND_ONE,
+                BlendOpAlpha: D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask: 7,
+            };
+            device.CreateBlendState(&desc, Some(&mut blend)).unwrap();
+            // Uma condição já respondida com "não desenhe": as cópias sem um estado nosso não sairiam.
+            let mut predicate = None;
+            let desc = D3D11_QUERY_DESC {
+                Query: D3D11_QUERY_OCCLUSION_PREDICATE,
+                MiscFlags: 0,
+            };
+            device.CreatePredicate(&desc, Some(&mut predicate)).unwrap();
+            let predicate = predicate.unwrap();
+            c.Begin(&predicate);
+            c.End(&predicate);
+
+            c.CSSetShader(program.as_ref(), None);
+            let (first, count) = ([0, 16, 32], [16; 3]);
+            c.CSSetConstantBuffers1(
+                0,
+                3,
+                Some(constants.as_ptr()),
+                Some(first.as_ptr()),
+                Some(count.as_ptr()),
+            );
+            c.PSSetConstantBuffers(0, Some(&constants));
+            let sources = [0, 1, 2].map(|i: usize| Some(papers[i].read.clone()));
+            c.CSSetShaderResources(0, Some(&sources));
+            c.PSSetShaderResources(0, Some(&sources));
+            c.CSSetSamplers(0, Some(&[sampler.clone(), sampler.clone()]));
+            let writes = [3, 4].map(|i: usize| papers[i].write.clone());
+            c.CSSetUnorderedAccessViews(0, 2, Some(writes.as_ptr()), None);
+            // A imagem que vai para a tela continua como alvo, como nos jogos.
+            c.OMSetRenderTargets(Some(&[target.clone(), None]), None);
+            c.OMSetBlendState(blend.as_ref(), Some(&[0.1, 0.2, 0.3, 0.4]), 0xF0F0);
+            let area = D3D11_VIEWPORT {
+                Width: 33.0,
+                Height: 44.0,
+                MaxDepth: 1.0,
+                ..Default::default()
+            };
+            c.RSSetViewports(Some(&[area, area]));
+            c.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINESTRIP);
+            c.SetPredication(&predicate, false);
+
+            let before = bound(&c);
+            assert!(before.programs.0.is_some() && before.writes[1].is_some());
+            assert!(before.predicate.0.is_some() && before.targets.0[0].is_some());
+            let mut board = Board::default();
+            for strength in [1.0, 0.7, 0.45] {
+                let (shown, now) = shown("Um aviso", &[1.0, 0.0], strength);
+                until(|| {
+                    board
+                        .put(&device, &context, &onto, shown.clone(), &now)
+                        .unwrap()
+                });
+                assert!(bound(&c) == before, "o estado do jogo mudou");
+            }
+            c.SetPredication(None, false);
+            assert!(read(&onto) != plain, "nada foi desenhado");
+        }
+    }
+
+    #[test]
+    fn the_state_of_the_game_does_not_change() {
+        the_game_finds_everything_as_it_left(D3D_DRIVER_TYPE_WARP);
+    }
+
+    /// `cargo test -p mb-d3d11 -- --ignored`.
+    #[test]
+    #[ignore = "precisa da placa de vídeo"]
+    fn the_state_of_the_game_does_not_change_on_the_card() {
+        the_game_finds_everything_as_it_left(D3D_DRIVER_TYPE_HARDWARE);
+    }
+
+    /// `MB_AVISOS` = pasta com `raw/NOME-LxA.bin` (BGRA); as fotos saem em `out`. Com `cargo test -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "gera fotos e mede"]
+    fn photos_and_cost() {
+        let folder = std::path::PathBuf::from(std::env::var("MB_AVISOS").unwrap());
+        let (device, context) = device(D3D_DRIVER_TYPE_HARDWARE);
+        let cases = [
+            ("1-cheio-forte", "", vec![1.0], 1.0f32),
+            ("1-cheio-apagado", "", vec![1.0], 0.45),
+            (
+                "1-ferido",
+                "Bia abriu uma porta (Cemitério das Cinzas). Está aberta no seu mundo também.",
+                vec![0.3],
+                1.0,
+            ),
+            ("4-misto", "", vec![1.0, 0.3, 0.0, 1.0], -1.0),
+            ("4-cheio-apagado", "", vec![1.0; 4], 0.45),
+        ];
+        let query = |kind| {
+            let desc = D3D11_QUERY_DESC {
+                Query: kind,
+                MiscFlags: 0,
+            };
+            let mut q = None;
+            // SAFETY: device vivo.
+            unsafe { device.CreateQuery(&desc, Some(&mut q)) }.unwrap();
+            q.unwrap()
+        };
+        for size in [[1280, 720], [2560, 1440]] {
+            for photo in ["ds3-branca", "ds3-clara", "ds3-escura"] {
+                let name = format!("{photo}-{}x{}", size[0], size[1]);
+                let raw = std::fs::read(folder.join(format!("raw/{name}.bin"))).unwrap();
+                let points: Vec<u32> = (raw.as_chunks::<4>().0.iter())
+                    .map(|p| u32::from_le_bytes(*p))
+                    .collect();
+                for (case, text, lives, strength) in &cases {
+                    let onto = image(&device, size, DXGI_FORMAT_B8G8R8A8_UNORM, &points);
+                    let mut board = Board::default();
+                    let (what, now) = shown(text, lives, *strength);
+                    let mut put = || {
+                        board
+                            .put(&device, &context, &onto, what.clone(), &now)
+                            .unwrap()
+                    };
+                    let start = std::time::Instant::now();
+                    let mut drawn = put();
+                    let first = start.elapsed();
+                    let mut worst = first;
+                    while !drawn {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        let start = std::time::Instant::now();
+                        drawn = put();
+                        worst = worst.max(start.elapsed());
+                    }
+                    let ready = start.elapsed();
+                    let bytes: Vec<u8> = read(&onto).iter().flat_map(|p| p.to_le_bytes()).collect();
+                    let to = format!("out/{photo}-{case}-{}x{}.bin", size[0], size[1]);
+                    std::fs::write(folder.join(to), bytes).unwrap();
+                    let mut cpu = std::time::Duration::ZERO;
+                    let mut on_card = Vec::new();
+                    for _ in 0..200 {
+                        let whole = query(D3D11_QUERY_TIMESTAMP_DISJOINT);
+                        let marks = [(); 2].map(|()| query(D3D11_QUERY_TIMESTAMP));
+                        // SAFETY: consultas deste device; cada resposta tem o tamanho dela.
+                        unsafe {
+                            context.Begin(&whole);
+                            context.End(&marks[0]);
+                            let start = std::time::Instant::now();
+                            put();
+                            cpu += start.elapsed();
+                            context.End(&marks[1]);
+                            context.End(&whole);
+                            let mut rate = D3D11_QUERY_DATA_TIMESTAMP_DISJOINT::default();
+                            let mut times = [0u64; 2];
+                            let wait = |q: &ID3D11Query, to: *mut std::ffi::c_void, size: usize| {
+                                let v = Interface::vtable(&context);
+                                let ready = || {
+                                    (v.GetData)(context.as_raw(), q.as_raw(), to, size as u32, 0).0
+                                        == 0
+                                };
+                                while !ready() {
+                                    std::thread::yield_now();
+                                }
+                            };
+                            wait(&whole, (&raw mut rate).cast(), size_of_val(&rate));
+                            for (q, t) in marks.iter().zip(&mut times) {
+                                wait(q, std::ptr::from_mut(t).cast(), 8);
+                            }
+                            if !rate.Disjoint.as_bool() {
+                                on_card.push(
+                                    (times[1] - times[0]) as f64 * 1000.0 / rate.Frequency as f64,
+                                );
+                            }
+                        }
+                    }
+                    on_card.sort_by(f64::total_cmp);
+                    println!(
+                        "DX11 {name} {case}: placa {:.4} ms, processador {:.4} ms, pedir {:.3} ms, pior até aparecer {:.3} ms, aparece em {:.1} ms",
+                        on_card[on_card.len() / 2],
+                        cpu.as_secs_f64() * 1000.0 / 200.0,
+                        first.as_secs_f64() * 1000.0,
+                        worst.as_secs_f64() * 1000.0,
+                        ready.as_secs_f64() * 1000.0
+                    );
+                }
+            }
+        }
     }
 }

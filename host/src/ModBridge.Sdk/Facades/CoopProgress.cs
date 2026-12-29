@@ -10,6 +10,9 @@ public static class CoopProgressKinds
 
     /// <summary>A história: chefe derrotado, lugar de descanso aceso.</summary>
     public const string Milestone = "milestone";
+
+    /// <summary>Um item que o jogo só entrega uma vez: um para cada jogador da sala. Não vem na lista do jogo, só no aviso.</summary>
+    public const string Loot = "loot";
 }
 
 /// <summary>Uma coisa do jogo que o co-op pode dividir.</summary>
@@ -18,7 +21,15 @@ public static class CoopProgressKinds
 /// <param name="Name">O nome para mostrar.</param>
 /// <param name="State">Como está neste save: 0 = como o jogo começa.</param>
 /// <param name="Max">O último estado (1 = só "feito").</param>
-public sealed record CoopProgressInfo(string Key, string Kind, string Name, uint State, uint Max);
+public sealed record CoopProgressInfo(string Key, string Kind, string Name, uint State, uint Max)
+{
+    /// <summary>O que se fez, se o jogo disser: <c>door</c>, <c>cell</c>, <c>wall</c>, <c>lever</c>, <c>ladder</c>, <c>bridge</c>, <c>boss</c>,
+    /// <c>woke</c>, <c>rest</c> ou <c>death</c>.</summary>
+    public string Act { get; init; } = "";
+
+    /// <summary>O nome de quem, ou do lugar.</summary>
+    public string Detail { get; init; } = "";
+}
 
 /// <summary>A resposta de <see cref="CoopGameApi.WatchProgressAsync"/>.</summary>
 /// <param name="Marks">Tudo que este jogo aceita dividir, como está agora.</param>
@@ -43,7 +54,11 @@ public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, 
                 var (key, kind) = (Text(fields, "key"), Text(fields, "kind"));
                 if (key.Length > 0 && kind is CoopProgressKinds.World or CoopProgressKinds.Milestone)
                 {
-                    marks.Add(new CoopProgressInfo(key, kind, Text(fields, "name") is { Length: > 0 } name ? name : key, Number(fields, "state", 0), Math.Max(1, Number(fields, "max", 1))));
+                    marks.Add(new CoopProgressInfo(key, kind, fields.ContainsKey("name") ? Text(fields, "name") : key, Number(fields, "state", 0), Math.Max(1, Number(fields, "max", 1)))
+                    {
+                        Act = Text(fields, "act"),
+                        Detail = Text(fields, "detail"),
+                    });
                 }
             }
         }
@@ -57,11 +72,14 @@ public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, 
 /// <param name="Refused">O jogo não divide estas.</param>
 public sealed record CoopProgressResult(IReadOnlyList<string> Applied, IReadOnlyList<string> Refused)
 {
+    /// <summary>Das que já valem, as que só acontecem quando a pessoa chegar lá.</summary>
+    public IReadOnlyList<string> Later { get; init; } = [];
+
     /// <summary>Lê a resposta do jogo.</summary>
     public static CoopProgressResult Read(CommandReply reply)
     {
         ArgumentNullException.ThrowIfNull(reply);
         IReadOnlyList<string> List(string name) => reply.Data.TryGetValue(name, out var v) ? [.. v.AsStringList()] : [];
-        return new CoopProgressResult(List("applied"), List("refused"));
+        return new CoopProgressResult(List("applied"), List("refused")) { Later = List("later") };
     }
 }

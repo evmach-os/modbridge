@@ -61,6 +61,7 @@ public partial class MainWindow : Window, IStudioShell
     private bool _coreConfigured;
     private bool _autoConnectStarted;
     private readonly CoopStudioService _coop;
+    private readonly UpdateStudioService _updates;
     private bool _exitRequested;
     private bool _pageReady;
     private string? _pendingProject;
@@ -106,6 +107,14 @@ public partial class MainWindow : Window, IStudioShell
         audio.Register(_rpc);
         _coop = new CoopStudioService(_rpc, _bridge, _console);
         _ = new DiagnosticsStudioService(_rpc, _runtime, _ai, audio, this, () => _coop.Friends);
+        _updates = new UpdateStudioService(_rpc, _runtime, WhatIsHappening, () => Dispatcher.InvokeAsync(RequestExit), (title, text) =>
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsVisible)
+                {
+                    _app.ShowNotification(title, text);
+                }
+            }));
         _run.HostChanged += audio.SetManualHost;
         _runtime.ReapplySkyrimAvatars = _blender.ReapplyAvatarsAsync;
         _rpc.HandlerFailed += (method, ex) =>
@@ -138,6 +147,14 @@ public partial class MainWindow : Window, IStudioShell
     }
 
     internal StudioRpc Rpc => _studioRpc;
+
+    internal UpdateStudioService Updates => _updates;
+
+    private ModBridge.Runtime.Updates.SwapFacts WhatIsHappening()
+    {
+        ModBridge.Coop.IInviteDoor room = _coop;
+        return new(room.Busy, room.InRoom, _coding.IsRunning || _blender.IsRunning, _ai.Status);
+    }
 
     // ------------------------------------------------------------------ bandeja / outra instância
 
@@ -239,6 +256,13 @@ public partial class MainWindow : Window, IStudioShell
         }
     }
 
+    /// <summary>Um convite de um link: só o mostra. Entrar é um clique da pessoa.</summary>
+    internal void OpenInviteFromShell(string invite)
+    {
+        _coop.Opened(invite);
+        OpenPageFromShell("amigos");
+    }
+
     public string? TakeStartPage()
     {
         var page = _pendingPage;
@@ -246,10 +270,14 @@ public partial class MainWindow : Window, IStudioShell
         return page;
     }
 
-    /// <summary>No modo jogar, com um jogo aberto, a janela não faz falta: some e devolve a memória.</summary>
+    /// <summary>
+    /// No modo jogar, com um jogo aberto, a janela não faz falta: some e devolve a memória. Com uma sala de co-op ela fica: é nela que
+    /// aparecem os pedidos para entrar.
+    /// </summary>
     internal void OnGameConnected()
     {
-        if (_mode == StudioMode.Play && _settings.Current.CloseOnPlay && _app.TrayAvailable && IsVisible && !_shutdownStarted)
+        ModBridge.Coop.IInviteDoor room = _coop;
+        if (!room.InRoom && !room.Busy && _mode == StudioMode.Play && _settings.Current.CloseOnPlay && _app.TrayAvailable && IsVisible && !_shutdownStarted)
         {
             SavePlacement();
             Hide();
@@ -661,6 +689,7 @@ public partial class MainWindow : Window, IStudioShell
         }
 
         _shutdownStarted = true;
+        _updates.Closing();
         SavePlacement();
         _ = ShutdownAndCloseAsync();
     }
@@ -689,6 +718,7 @@ public partial class MainWindow : Window, IStudioShell
         }
 
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
+        _updates.Dispose();
         _console.Dispose();
         _rpc.Detach();
         _shutdownDone = true;
@@ -819,6 +849,7 @@ public partial class MainWindow : Window, IStudioShell
     {
         _closeRequestedAt = null;
         _exitRequested = false;
+        _updates.CancelClosing();
     }
 
     public void RequestClose(bool force)

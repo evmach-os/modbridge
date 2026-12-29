@@ -4,6 +4,8 @@
 //! O jogo continua pedindo a pasta de sempre: aqui o caminho é trocado no último ponto antes do Windows (`ntdll`), por onde passa
 //! toda função de arquivo. O que não é da pasta original segue intacto.
 //!
+//! Quando quem grava é o programa da Steam, a pedido do jogo, nada passa por aqui: ver [`crate::steam_saves`].
+//!
 //! Limite: um caminho **relativo** a uma pasta acima da original não é visto. Jogos montam o caminho inteiro.
 
 use std::cell::UnsafeCell;
@@ -21,6 +23,7 @@ use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
+use crate::confine::{self, Change, DENIED, change, refuses};
 use crate::hooks::{HookError, InlineHook};
 
 /// O que levar de uma pasta para a outra.
@@ -69,12 +72,19 @@ pub fn prepare(folders: &Folders) -> Result<usize, String> {
         }
         return copy_all(original, ours).map_err(|e| fail("não copiei as opções do jogo", e));
     }
-    // Uma cópia que parou no meio fica na pasta ao lado, e a próxima vez a refaz.
+    fill(ours, |half| copy_all(original, half)).map_err(|e| fail("não copiei os saves", e))
+}
+
+/// Enche a nossa pasta com o que `copy` trouxer. Uma cópia que parou no meio fica na pasta ao lado, e a próxima vez a refaz.
+pub(crate) fn fill(
+    ours: &Path,
+    copy: impl FnOnce(&Path) -> io::Result<usize>,
+) -> io::Result<usize> {
     let half = beside(ours, "copiando");
-    let made = (|| {
+    {
         remove(&half)?;
         fs::create_dir_all(&half)?;
-        let count = copy_all(original, &half)?;
+        let count = copy(&half)?;
         // O que já estava na nossa pasta não é save: sai do caminho, sem apagar.
         if ours.exists() && fs::remove_dir(ours).is_err() {
             let aside = (1..1000).map(|n| beside(ours, &format!("antes-{n}")));
@@ -83,11 +93,10 @@ pub fn prepare(folders: &Folders) -> Result<usize, String> {
         }
         fs::rename(&half, ours)?;
         Ok(count)
-    })();
-    made.map_err(|e| fail("não copiei os saves", e))
+    }
 }
 
-fn beside(dir: &Path, tail: &str) -> PathBuf {
+pub(crate) fn beside(dir: &Path, tail: &str) -> PathBuf {
     let mut name = dir.file_name().unwrap_or_default().to_os_string();
     name.push(".");
     name.push(tail);
@@ -131,7 +140,7 @@ fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(all)
 }
 
-fn has_save(dir: &Path, save: &str) -> io::Result<bool> {
+pub(crate) fn has_save(dir: &Path, save: &str) -> io::Result<bool> {
     let all = files(dir)?;
     Ok((all.iter()).any(|f| f.file_name().is_some_and(|n| is_save(n, save))))
 }
@@ -177,7 +186,7 @@ struct Detour {
     to: Vec<u16>,
 }
 
-static DETOUR: OnceLock<Detour> = OnceLock::new();
+static DETOUR: OnceLock<Vec<Detour>> = OnceLock::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static MOVED: AtomicU32 = AtomicU32::new(0);
 /// A thread que está mexendo na pasta original de propósito: só para conferi-la.
@@ -201,17 +210,7 @@ pub fn redirect(folders: &Folders, untouched: impl Fn() -> bool) -> Result<(), S
         return Err("o jogo já tinha lido os saves".into());
     }
     let original = std::path::absolute(&folders.original).map_err(|e| e.to_string())?;
-    let ours = std::path::absolute(&folders.ours).map_err(|e| e.to_string())?;
-    if !ours.is_dir() {
-        return Err("a pasta dos saves do ModBridge não existe".into());
-    }
-    let from = [Some(original.clone()), short(&original)];
-    let from = (from.into_iter().flatten()).map(|p| upper(&inner(&p)));
-    let detour = Detour {
-        from: from.collect(),
-        to: inner(&ours),
-    };
-    if DETOUR.set(detour).is_err() {
+    if DETOUR.set(vec![detour(folders)?]).is_err() {
         return Err("os saves já foram desviados".into());
     }
     *hooks = install()?;
@@ -244,6 +243,38 @@ pub fn redirect(folders: &Folders, untouched: impl Fn() -> bool) -> Result<(), S
     };
     ACTIVE.store(false, Release);
     Err(problem.into())
+}
+
+/// Como [`redirect`], para várias pastas e sem perguntar o que o jogo já leu: só para teste, com [`crate::confine`].
+pub(crate) fn redirect_all(folders: &[Folders]) -> Result<(), String> {
+    let mut hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    let all: Result<Vec<Detour>, String> = folders.iter().map(detour).collect();
+    if !hooks.is_empty() || DETOUR.set(all?).is_err() {
+        return Err("os saves já foram desviados".into());
+    }
+    // Antes dos ganchos: o primeiro pedido que passar por eles já é desviado.
+    ACTIVE.store(true, Release);
+    *hooks = install()?;
+    Ok(())
+}
+
+fn detour(folders: &Folders) -> Result<Detour, String> {
+    let ours = std::path::absolute(&folders.ours).map_err(|e| e.to_string())?;
+    if !ours.is_dir() {
+        return Err("a pasta dos saves do ModBridge não existe".into());
+    }
+    let original = std::path::absolute(&folders.original).map_err(|e| e.to_string())?;
+    Ok(Detour {
+        from: spellings(&original),
+        to: inner(&ours),
+    })
+}
+
+/// O caminho com o nome inteiro e com o curto, em maiúsculas.
+pub(crate) fn spellings(path: &Path) -> Vec<Vec<u16>> {
+    let all = [Some(path.to_path_buf()), short(path)];
+    let all = all.into_iter().flatten();
+    all.map(|p| upper(&inner(&p))).collect()
 }
 
 fn inner(path: &Path) -> Vec<u16> {
@@ -291,7 +322,7 @@ fn inside(dir: &Path, path: &Path) -> bool {
 }
 
 /// O que vem depois de `dir` em `path`, se `path` for ela ou estiver nela.
-fn tail<'a>(dir: &[u16], path: &'a [u16]) -> Option<&'a [u16]> {
+pub(crate) fn tail<'a>(dir: &[u16], path: &'a [u16]) -> Option<&'a [u16]> {
     let (start, rest) = path.split_at_checked(dir.len())?;
     let edge = matches!(rest.first(), None | Some(0x5C));
     (edge && start.iter().zip(dir).all(|(a, b)| capital(*a) == *b)).then_some(rest)
@@ -302,8 +333,8 @@ fn moved_path(path: &[u16]) -> Option<Vec<u16>> {
     if !ACTIVE.load(Acquire) {
         return None;
     }
-    let detour = DETOUR.get()?;
-    let rest = detour.from.iter().find_map(|dir| tail(dir, path))?;
+    let (detour, rest) = (DETOUR.get()?.iter())
+        .find_map(|d| Some((d, d.from.iter().find_map(|dir| tail(dir, path))?)))?;
     let honest = HONEST.load(Acquire);
     // SAFETY: só lê o número desta thread.
     if honest != 0 && honest == unsafe { GetCurrentThreadId() } {
@@ -374,9 +405,47 @@ unsafe fn swap(at: *const Attributes) -> Option<Swapped> {
 
 type Pointer = *mut c_void;
 
-/// Uma função cujo argumento `$at` é o `OBJECT_ATTRIBUTES`.
+/// Este pedido muda algo que [`crate::confine`] não deixa?
+///
+/// # Safety
+/// O mesmo de [`swap`].
+unsafe fn denied(at: *const Attributes, change: Change) -> bool {
+    if change == Change::Nothing || !confine::active() {
+        return false;
+    }
+    // SAFETY: contrato.
+    unsafe {
+        let Some(attributes) = at.as_ref() else {
+            return false;
+        };
+        let name = attributes.name.as_ref();
+        let name = name.filter(|n| !n.at.is_null() && n.at.is_aligned());
+        let name = name.map_or(&[][..], |n| {
+            std::slice::from_raw_parts(n.at, usize::from(n.len) / 2)
+        });
+        // Criar o que já existe não muda nada, e o jogo espera ouvir "já existe".
+        if change == Change::Create && exists(at) {
+            return false;
+        }
+        refuses(attributes.root, name)
+    }
+}
+
+/// # Safety
+/// O mesmo de [`swap`].
+unsafe fn exists(at: *const Attributes) -> bool {
+    type Query = unsafe extern "system" fn(*const Attributes, Pointer) -> i32;
+    let mut out = [0u64; 5];
+    // SAFETY: o original foi guardado antes do gancho; a resposta tem 40 bytes.
+    unsafe {
+        let query = std::mem::transmute::<usize, Query>(ORIGINALS[2].load(Acquire));
+        query(at, out.as_mut_ptr().cast()) >= 0
+    }
+}
+
+/// Uma função cujo argumento `$at` é o `OBJECT_ATTRIBUTES`, e o que ela muda.
 macro_rules! by_attributes {
-    ($slot:expr, $name:ident, ($($before:ident: $bt:ty),*), ($($after:ident: $at:ty),*)) => {
+    ($slot:expr, $name:ident, $change:expr, ($($before:ident: $bt:ty),*), ($($after:ident: $at:ty),*)) => {
         #[allow(clippy::too_many_arguments)]
         unsafe extern "system" fn $name($($before: $bt,)* at: *const Attributes, $($after: $at),*) -> i32 {
             type Original = unsafe extern "system" fn($($bt,)* *const Attributes, $($at),*) -> i32;
@@ -385,6 +454,9 @@ macro_rules! by_attributes {
                 let original = std::mem::transmute::<usize, Original>(ORIGINALS[$slot].load(Acquire));
                 let swapped = swap(at);
                 let at = swapped.as_ref().map_or(at, |s| &raw const s.attributes);
+                if denied(at, $change) {
+                    return DENIED;
+                }
                 original($($before,)* at, $($after),*)
             }
         }
@@ -393,18 +465,18 @@ macro_rules! by_attributes {
 
 static ORIGINALS: [AtomicUsize; 7] = [const { AtomicUsize::new(0) }; 7];
 
-by_attributes!(0, create_file, (file: Pointer, access: u32), (status: Pointer, size: Pointer, flags: u32, share: u32, how: u32, options: u32, extra: Pointer, extra_len: u32));
-by_attributes!(1, open_file, (file: Pointer, access: u32), (status: Pointer, share: u32, options: u32));
-by_attributes!(2, query_attributes, (), (out: Pointer));
-by_attributes!(3, query_full_attributes, (), (out: Pointer));
-by_attributes!(4, delete_file, (), ());
-by_attributes!(5, query_by_name, (), (status: Pointer, out: Pointer, len: u32, class: u32));
+by_attributes!(0, create_file, change(access, how), (file: Pointer, access: u32), (status: Pointer, size: Pointer, flags: u32, share: u32, how: u32, options: u32, extra: Pointer, extra_len: u32));
+by_attributes!(1, open_file, change(access, 1), (file: Pointer, access: u32), (status: Pointer, share: u32, options: u32));
+by_attributes!(2, query_attributes, Change::Nothing, (), (out: Pointer));
+by_attributes!(3, query_full_attributes, Change::Nothing, (), (out: Pointer));
+by_attributes!(4, delete_file, Change::Write, (), ());
+by_attributes!(5, query_by_name, Change::Nothing, (), (status: Pointer, out: Pointer, len: u32, class: u32));
 
 /// Renomear e ligar, com e sem opções novas: o nome de destino vem no conteúdo.
 const NAMES_A_TARGET: [u32; 4] = [10, 11, 65, 72];
-const TARGET_ROOT: usize = 8;
-const TARGET_LEN: usize = 16;
-const TARGET: usize = 20;
+const TARGET_ROOT: usize = size_of::<usize>();
+const TARGET_LEN: usize = TARGET_ROOT * 2;
+const TARGET: usize = TARGET_LEN + 4;
 
 type SetInformation = unsafe extern "system" fn(Pointer, Pointer, *const u8, u32, u32) -> i32;
 
@@ -420,6 +492,13 @@ unsafe extern "system" fn set_information(
         let original = std::mem::transmute::<usize, SetInformation>(ORIGINALS[6].load(Acquire));
         if NAMES_A_TARGET.contains(&class) && !data.is_null() {
             let data = std::slice::from_raw_parts(data, len as usize);
+            if let Some((root, name)) = target(data)
+                && moved_path(&name).is_none()
+                && names_a_place(root, &name)
+                && refuses(root, &name)
+            {
+                return DENIED;
+            }
             if let Some(new) = retarget(data) {
                 let bytes = new.as_ptr().cast();
                 return original(file, status, bytes, new.len() as u32 * 8, class);
@@ -429,21 +508,28 @@ unsafe extern "system" fn set_information(
     }
 }
 
+/// Um nome sozinho fica na mesma pasta do arquivo, que já passou pela trava ao ser aberto.
+fn names_a_place(root: Pointer, name: &[u16]) -> bool {
+    !root.is_null() || name.contains(&u16::from(b'\\'))
+}
+
+/// A pasta aberta e o nome do destino.
+fn target(data: &[u8]) -> Option<(Pointer, Vec<u16>)> {
+    let root = data.get(TARGET_ROOT..TARGET_LEN)?.try_into().ok()?;
+    let len = data.get(TARGET_LEN..TARGET)?.try_into().ok()?;
+    let len = u32::from_le_bytes(len) as usize;
+    let name = data.get(TARGET..TARGET.checked_add(len)?)?;
+    let name = name.as_chunks::<2>().0.iter();
+    let name = name.map(|b| u16::from_le_bytes(*b)).collect();
+    Some((usize::from_le_bytes(root) as Pointer, name))
+}
+
 /// O mesmo pedido, com o destino trocado. Em palavras de 8 bytes, pelo alinhamento.
 fn retarget(data: &[u8]) -> Option<Vec<u64>> {
-    let part = |at: usize| {
-        data.get(at..at + 4)?
-            .try_into()
-            .ok()
-            .map(u32::from_le_bytes)
-    };
-    if data.get(TARGET_ROOT..TARGET_LEN)? != [0; 8] {
+    let (root, name) = target(data)?;
+    if !root.is_null() {
         return None;
     }
-    let name = data.get(TARGET..TARGET.checked_add(part(TARGET_LEN)? as usize)?)?;
-    let name: Vec<u16> = (name.as_chunks::<2>().0.iter())
-        .map(|b| u16::from_le_bytes(*b))
-        .collect();
     let name = moved_path(&name)?;
     let mut all = data[..TARGET_LEN].to_vec();
     all.extend_from_slice(&(name.len() as u32 * 2).to_le_bytes());

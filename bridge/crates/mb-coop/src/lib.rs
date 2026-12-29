@@ -1,0 +1,1441 @@
+//! # mb-coop
+//!
+//! O co-op dentro do jogo (CONTRACTS §26), igual para todos: o corpo do amigo e a aparência dele, os inimigos de quem hospeda, vida e
+//! progresso. Quem mexe no jogo é o [`Engine`]: a DLL, ou um jogo de mentira nos testes. As regras da sala são do host C#.
+//!
+//! - O amigo é um personagem criado aqui, que segue as poses dele. Nunca pelos servidores do jogo.
+//! - Quem fere cada pessoa é a cópia do inimigo no jogo dela. A vida é uma só, a do host. Com [`Rules::mirrored`], a cópia anda e golpeia
+//!   como a do host; sem isso, a inteligência do jogo daqui decide, e a posição só é corrigida quando os dois se separam.
+//! - Saque: cada jogo entrega o seu. O que vale derrotar um inimigo, a sala divide, uma vez para cada um ([`Coop::earned`]).
+
+mod body;
+mod bounty;
+mod call;
+mod chapter;
+mod chase;
+mod club;
+mod fallen;
+mod foe;
+mod looks;
+mod mates;
+mod progress;
+mod pulse;
+mod quality;
+mod room;
+mod shots;
+mod spot;
+mod switches;
+mod told;
+
+use std::collections::{HashMap, HashSet};
+
+use mb_shim::link::{plain_result, string_value};
+use mb_shim::v1::coop_request::Action;
+use mb_shim::v1::{
+    Command, CommandReply, CommandResult, CoopLife, CoopPoseFrame, CoopPuppetSpawn, CoopRequest,
+    EntityRef, Event, ResultCode, Value, ValueList, command_result::Payload, value::Kind,
+};
+
+use body::Own;
+pub use body::{BODY_MAX, body_is_fine};
+use bounty::Bounty;
+pub use chapter::{Chapter, Go};
+pub use club::Club;
+use fallen::{Fallen, News};
+pub use fallen::{Gaze, View};
+pub use foe::{Lead, Twin, notices, prey};
+pub use looks::{DEFAULT_LOOK, Look, choose, offered};
+pub use mates::Mate;
+use mates::Mates;
+pub use mb_coop_pose::Pose;
+use progress::Progress;
+pub use progress::{Act, Mark};
+use pulse::Pulse;
+pub use room::LOAD_MS;
+use room::{Kind as Role, Room, Step};
+pub use shots::{Gun, Hurt};
+pub use spot::{Ground, loaded};
+use switches::Switches;
+pub use told::Told;
+
+/// O que muda de um jogo para outro.
+#[derive(Clone, Copy)]
+pub struct Rules {
+    pub game: &'static str,
+    /// O nome dos arquivos de save, como `*.sl2`.
+    pub saves: &'static str,
+    /// Que marcas do progresso valem sem estar na lista: as de uma área que ainda não carregou.
+    pub unlisted: fn(u32) -> bool,
+    /// O corpo do amigo vai aonde mandamos, quadro a quadro ([`Engine::guide`]). Falso: ele anda pelo jogo ([`Engine::steer`]).
+    pub guided: bool,
+    /// O inimigo dividido faz o que o de quem hospeda faz: anda por onde ele anda e repete os golpes dele, sem decidir nada aqui
+    /// ([`Someone::striking`] também para inimigos, e [`Someone::blow`] deles é um número). Falso: a inteligência do jogo daqui luta.
+    pub mirrored: bool,
+}
+
+/// Alguém no mundo, na leitura de agora.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Someone {
+    pub id: u32,
+    pub player: bool,
+    pub at: [f32; 3],
+    /// Graus do contrato.
+    pub yaw: f32,
+    pub health: [i32; 2],
+    /// Está dando um golpe ou atirando.
+    pub striking: bool,
+    /// Pediu um ataque que ainda pode ferir alguém, também de longe: feitiço, arco.
+    pub attacking: bool,
+    /// Para cima, em graus.
+    pub pitch: f32,
+    /// `CoopPoseFlag` que só o jogo sabe: arma na mão, agachado, caído.
+    pub flags: u32,
+    /// O jogo está com o corpo dele: uma cena, ou uma porta.
+    pub busy: bool,
+    /// O que tem na mão, no nome que o outro jogo entende.
+    pub hand: String,
+    /// Um inimigo: já viu alguém para atacar? `None` = o jogo não diz.
+    pub alert: Option<bool>,
+    /// O golpe em curso, no nome que o mesmo jogo entende; vazio = um golpe qualquer.
+    pub blow: String,
+    /// O que a pessoa está pedindo ao corpo neste instante (golpear, rolar, defender), no nome que o mesmo jogo entende; vazio = nada.
+    /// O corpo do amigo recebe os mesmos pedidos e faz tudo com a arma dele.
+    pub asks: String,
+}
+
+impl Someone {
+    fn alive(&self) -> bool {
+        self.health[0] > 0
+    }
+}
+
+/// O que criar e onde.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Make {
+    /// Como em `EntityState.extra["record"]`; vazio = o corpo de um amigo.
+    pub record: String,
+    /// A aparência do amigo; vazio = a do costume.
+    pub look: String,
+    /// O corpo que o amigo criou no jogo dele ([`Engine::body`]); vazio = o do costume.
+    pub body: String,
+    pub at: [f32; 3],
+    pub yaw: f32,
+}
+
+/// Para onde alguém vai: a direção no chão, de comprimento 0 (parado) a 1, e para onde fica virado, em graus do contrato.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    pub ahead: [f32; 2],
+    pub yaw: f32,
+    /// Disparando, e não só correndo.
+    pub sprint: bool,
+}
+
+/// O jogo. Tudo se refere a alguém da última leitura. O corpo de um amigo só imita: não pode tirar vida de ninguém aqui, porque quem conta
+/// o golpe dele é o jogo do amigo.
+pub trait Engine {
+    /// Começa a criar; um por vez.
+    fn make(&mut self, make: &Make) -> Result<(), String>;
+    /// O personagem pedido, quando ficar pronto.
+    fn made(&mut self) -> Option<u32>;
+    /// Um amigo: ao lado da pessoa, e golpe nenhum o mata.
+    fn befriend(&mut self, id: u32);
+    fn remove(&mut self, id: u32);
+    fn steer(&mut self, _id: u32, _way: Way) {}
+    /// Só com [`Rules::guided`]: o lugar, o giro e o andar do amigo neste quadro. Com [`Rules::mirrored`] também, os do inimigo dividido;
+    /// sem notícia dele num quadro, quem manda é o jogo daqui.
+    fn guide(&mut self, _id: u32, _pose: &Pose) {}
+    /// O que o amigo tem na mão.
+    fn equip(&mut self, _id: u32, _hand: &str) {}
+    /// O corpo que a pessoa criou e o que ela veste, num texto que este mesmo jogo entende noutro computador. `None` = o jogo não tem isto,
+    /// ou está no menu.
+    fn body(&mut self) -> Option<String> {
+        None
+    }
+    /// O amigo mudou de corpo ou de roupa. Falso = só criando de novo.
+    fn dress(&mut self, _id: u32, _body: &str) -> bool {
+        false
+    }
+    /// Um inimigo daqui levou um golpe de `by`, o corpo de um amigo, ou o viu no jogo dele: que o veja aqui também.
+    fn provoke(&mut self, _id: u32, _by: u32) {}
+    /// O amigo, ou com [`Rules::mirrored`] um inimigo, dá este golpe ([`Someone::blow`]).
+    fn blow(&mut self, id: u32, _which: &str) {
+        self.strike(id);
+    }
+    /// O amigo passa a pedir isto ao corpo dele, até a próxima vez ([`Someone::asks`]).
+    fn ask(&mut self, _id: u32, _what: &str) {}
+    /// A aparência de quem joga aqui; vazio = a do jogo.
+    fn wear(&mut self, _look: &str) {}
+    fn place(&mut self, id: u32, at: [f32; 3], yaw: f32);
+    /// Soma isto ao lugar onde ele está agora, sem desfazer o que andou desde a leitura. `at` = onde ele estava nela.
+    fn nudge(&mut self, id: u32, by: [f32; 3], at: [f32; 3], yaw: f32) {
+        self.place(id, std::array::from_fn(|i| at[i] + by[i]), yaw);
+    }
+    fn strike(&mut self, id: u32);
+    /// Zero mata, pelo caminho do jogo.
+    fn set_health(&mut self, id: u32, health: i32);
+    /// Soma, sem desfazer o que o jogo tirou no mesmo instante.
+    fn add_health(&mut self, id: u32, by: i32);
+    /// Tudo que o jogo divide, como está no save. `None` = sem partida.
+    fn marks(&mut self) -> Option<Vec<Mark>>;
+    /// O que se fez nesta marca, com o nome de quem ou do lugar, para o aviso dizer com palavras.
+    fn act(&mut self, _id: u32) -> Option<(Act, String)> {
+        None
+    }
+    /// Liga estas marcas; falso = o jogo não tem a marca.
+    fn raise(&mut self, ids: &[u32]) -> Result<Vec<(u32, bool)>, String>;
+    /// Aceita por [`Engine::raise`], mas só acontece quando a pessoa chegar lá: um chefe que acorda com ela na arena.
+    fn waits(&self, _id: u32) -> bool {
+        false
+    }
+    /// O que vai e volta no mundo (elevador, ponte que gira), e em que lado está. Só do que o jogo tem agora.
+    fn switches(&mut self) -> Vec<(u32, bool)> {
+        Vec::new()
+    }
+    /// Leva um deles a este lado, como se alguém o tivesse usado. Falso = este jogo não o tem.
+    fn switch(&mut self, _id: u32, _on: bool) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// A pasta dos saves.
+    fn saves(&self) -> Option<String>;
+    fn say(&mut self, text: &str);
+    /// Só para o log: o caminho dos golpes, quando algo acontece.
+    fn note(&mut self, _text: &str) {}
+    /// Onde há chão e parede. Com isto a sala escolhe onde quem entra surge, e o corpo de um amigo não atravessa nada.
+    fn ground(&self) -> Option<&dyn Ground> {
+        None
+    }
+    /// Quem morre daqui em diante não volta sozinho: espera [`Engine::release`]. Falso = o jogo como sempre foi.
+    fn hold(&mut self, _on: bool) {}
+    /// Quem morreu pode voltar, neste lugar de descanso (um texto que o mesmo jogo entende); vazio = onde o jogo quiser.
+    fn release(&mut self, _place: &str) {}
+    /// O amigo morreu no jogo dele: o corpo daqui cai também.
+    fn fell(&mut self, id: u32) {
+        self.set_health(id, 0);
+    }
+    /// Onde a pessoa nasceria se morresse agora.
+    fn home(&self) -> Option<String> {
+        None
+    }
+    /// O lugar de descanso em que a pessoa está sentada.
+    fn resting(&self) -> Option<String> {
+        None
+    }
+    /// A câmera de quem assiste, a cada passo; `None` = a do jogo.
+    fn watch(&mut self, _view: Option<View>) {}
+    /// O jogo deve carregar este lugar com a pessoa parada onde está: ela só vai quando houver chão lá. `None` = não precisa mais. Vem
+    /// a cada passo.
+    fn fetch(&mut self, _place: Option<[f32; 3]>) {}
+
+    /// A pessoa segura o botão de voltar para o lado de quem hospeda? Só se pergunta enquanto ela está longe dele.
+    fn calling(&mut self) -> bool {
+        false
+    }
+    /// Que botão é esse, para o aviso: `segure os dois analógicos`. Vazio = só pela tela do ModBridge.
+    fn call_button(&self) -> &'static str {
+        ""
+    }
+    /// Os controles de quem assiste.
+    fn gaze(&mut self) -> Gaze {
+        Gaze::default()
+    }
+}
+
+/// O nome, na sala, do que a pessoa pede ao corpo.
+const ASK: &str = "ask";
+
+type Fault = (ResultCode, String);
+type Data = HashMap<String, Value>;
+
+/// Um corpo ainda por nascer.
+struct Birth {
+    /// O pedido a responder; `None` = o corpo se perdeu e volta sozinho.
+    request: Option<u64>,
+    spawn: CoopPuppetSpawn,
+    /// Quando desistir.
+    until: i64,
+    /// O corpo que a pessoa criou não saiu: vai o do costume, até a próxima tentativa.
+    plain: bool,
+}
+
+/// O jogo leva uns quadros; o host C# espera até 8 s.
+const BIRTH_MS: i64 = 6_000;
+/// Quanto esperar por um corpo que passou do prazo, antes de pedir outro ao jogo; menos, se é o de um amigo, a quem o do costume serve.
+const OWED_MS: i64 = 10_000;
+const OWED_FRIEND_MS: i64 = 1_000;
+/// Quem ficou com o corpo do costume tenta o dele de novo depois disto, e quantas vezes.
+const RETRY_MS: i64 = 8_000;
+const RETRIES: u32 = 5;
+/// Quem anda de elevador ao lado do amigo não pode chegar muito depois.
+const SWITCHES_MS: i64 = 100;
+/// O progresso muda devagar.
+const MARKS_MS: i64 = 500;
+
+/// O aviso de que o jogo não carregou o lugar a que a pessoa ia.
+pub const NOT_THERE: &str = "O lugar não carregou. Você continua aqui.";
+
+/// O aviso a quem foi longe de quem hospeda.
+fn far_from(host: &str, button: &str) -> String {
+    let how = match button {
+        "" => "use \"Ir até o host\" no ModBridge",
+        button => button,
+    };
+    format!("Você está longe de {host}. Para voltar para o lado, {how}.")
+}
+
+/// O que mandar ao ModBridge depois de um passo.
+#[derive(Default)]
+pub struct Out {
+    pub results: Vec<CommandResult>,
+    pub events: Vec<Event>,
+    pub poses: Option<CoopPoseFrame>,
+    /// O que dar à pessoa agora por inimigos derrotados: almas, experiência.
+    pub rewards: Vec<i32>,
+    /// Marcas do progresso que acabam de ser ligadas aqui por conta de um amigo.
+    pub raised: Vec<u32>,
+}
+
+pub struct Coop {
+    rules: Rules,
+    room: Room,
+    progress: Progress,
+    bounty: Bounty,
+    /// Inimigos recém-ligados aos de quem hospeda, até a primeira notícia da vida deles.
+    fresh: HashSet<u32>,
+    /// O que sai no próximo passo.
+    rewards: Vec<i32>,
+    raised: Vec<u32>,
+    births: Vec<Birth>,
+    /// O primeiro da fila já foi pedido ao jogo.
+    making: bool,
+    /// O que o jogo ainda está criando para um pedido que passou do prazo, e até quando esperar por ele.
+    owed: Option<(CoopPuppetSpawn, i64)>,
+    looked_ms: i64,
+    switches: Switches,
+    turned_ms: i64,
+    /// O que a pessoa tem na mão, como já foi contado.
+    hand: Option<String>,
+    worn: String,
+    own: Own,
+    /// Corpos a criar de novo, com outra roupa.
+    redo: Vec<u32>,
+    /// Amigos com o corpo do costume no lugar do deles: quando tentar de novo, e quantas vezes já tentou.
+    plain: HashMap<u32, (i64, u32)>,
+    fallen: Fallen,
+    mates: Mates,
+    pulse: Pulse,
+}
+
+fn wrong(why: &str) -> Fault {
+    (ResultCode::InvalidArgument, why.into())
+}
+
+fn missing() -> Fault {
+    let why = "essa entidade não está por perto";
+    (ResultCode::NotFound, why.into())
+}
+
+fn closed() -> Fault {
+    let why = "o jogo está no menu ou carregando";
+    (ResultCode::Unavailable, why.into())
+}
+
+pub fn entity_id(id: u32) -> String {
+    format!("0x{id:08x}")
+}
+
+fn parse(id: &str) -> Option<u32> {
+    u32::from_str_radix(id.strip_prefix("0x")?, 16).ok()
+}
+
+fn answer(id: u64, done: Result<Data, Fault>) -> CommandResult {
+    match done {
+        Ok(data) => CommandResult {
+            payload: Some(Payload::Reply(CommandReply {
+                code: ResultCode::Ok as i32,
+                data,
+                ..CommandReply::default()
+            })),
+            ..plain_result(id, ResultCode::Ok, "")
+        },
+        Err((code, why)) => plain_result(id, code, &why),
+    }
+}
+
+fn event(game: &str, kind: &str, source: Option<u32>, target: Option<u32>, data: Data) -> Event {
+    let who = |id: u32| EntityRef {
+        game: game.into(),
+        session: String::new(),
+        id: entity_id(id),
+    };
+    Event {
+        r#type: kind.into(),
+        source: source.map(who),
+        target: target.map(who),
+        data,
+        ..Event::default()
+    }
+}
+
+fn told_of(game: &str, player: u32, news: News) -> Event {
+    let (kind, data) = match news {
+        News::Fell { home } => (
+            "coop.fell",
+            Data::from([("place".into(), string_value(&home))]),
+        ),
+        News::Rested { place } => (
+            "coop.rested",
+            Data::from([("place".into(), string_value(&place))]),
+        ),
+        News::Back => ("coop.returned", Data::new()),
+    };
+    event(game, kind, Some(player), None, data)
+}
+
+fn me(all: &[Someone]) -> Option<&Someone> {
+    all.iter().find(|s| s.player)
+}
+
+impl Coop {
+    pub fn new(rules: Rules) -> Self {
+        Self {
+            rules,
+            room: Room::default(),
+            progress: Progress::new(rules.unlisted),
+            bounty: Bounty::default(),
+            fresh: HashSet::new(),
+            rewards: Vec::new(),
+            raised: Vec::new(),
+            births: Vec::new(),
+            making: false,
+            owed: None,
+            looked_ms: 0,
+            switches: Switches::default(),
+            turned_ms: 0,
+            hand: None,
+            worn: String::new(),
+            own: Own::default(),
+            redo: Vec::new(),
+            plain: HashMap::new(),
+            fallen: Fallen::default(),
+            mates: Mates::default(),
+            pulse: Pulse::default(),
+        }
+    }
+
+    /// Há sala aberta: as leituras precisam ser rápidas.
+    pub fn is_open(&self) -> bool {
+        self.room.is_open()
+    }
+
+    /// Onde este amigo está no jogo dele, mesmo que o corpo daqui tenha ficado para trás.
+    pub fn whereabouts(&self, id: u32) -> Option<[f32; 3]> {
+        self.room.whereabouts(id)
+    }
+
+    /// Quanto o laço do jogo pode dormir, até `most`, sem perder a hora de mandar as poses. `now` = o mesmo relógio de [`Coop::tick`].
+    pub fn rest(&self, now: i64, most: std::time::Duration) -> std::time::Duration {
+        let left = self.room.left(now).max(1).unsigned_abs();
+        most.min(std::time::Duration::from_millis(left))
+    }
+
+    /// Os amigos com corpo aqui, para o HUD.
+    pub fn mates(&self) -> Vec<Mate> {
+        self.mates.all()
+    }
+
+    pub fn is_friend(&self, id: u32) -> bool {
+        self.room.is_friend(id)
+    }
+
+    /// O jogo daqui quis dar isto à pessoa por derrotar `enemy`, e o adaptador segurou. O que for dela sai em [`Out::rewards`].
+    pub fn earned(&mut self, enemy: u32, amount: i32, now: i64) {
+        // O corpo de um amigo que cai não vale nada.
+        if self.room.is_friend(enemy) {
+            return;
+        }
+        let (id, shared) = (self.room.first(enemy), self.room.is_shared(enemy));
+        self.rewards
+            .extend(self.bounty.earned(id, amount, shared, now));
+    }
+
+    /// O mesmo que [`Coop::earned`], num jogo que não diz por quem pagou: a sala acha entre os que caíram. `fallen` = cada inimigo lido
+    /// agora: (quem, quanto vale, vivo).
+    pub fn earned_by_the_fallen(
+        &mut self,
+        fallen: impl IntoIterator<Item = (u32, i32, bool)>,
+        amounts: impl IntoIterator<Item = i32>,
+        now: i64,
+    ) {
+        for (id, worth, alive) in fallen {
+            self.bounty.seen(id, worth, alive, now);
+        }
+        for amount in amounts {
+            self.bounty.nameless(amount, now);
+        }
+        for (enemy, amount) in self.bounty.named(now) {
+            match enemy {
+                Some(enemy) => self.earned(enemy, amount, now),
+                None => self.rewards.push(amount),
+            }
+        }
+    }
+
+    /// A sala divide o progresso agora? Só então vale ler os itens.
+    pub fn is_sharing(&self) -> bool {
+        self.progress.watching
+    }
+
+    /// Os itens que o jogo só entrega uma vez, e se a pessoa já os recebeu. Devolve os que ela tem a receber: entregar um liga a marca
+    /// dele, e na leitura seguinte ele já não vem.
+    pub fn items(&mut self, all: Vec<(u32, bool)>, name: impl FnMut(u32) -> String) -> Vec<u32> {
+        let (news, owed) = self.progress.items(all, name);
+        self.room.news.extend(news);
+        owed
+    }
+
+    /// `None` = a resposta sai depois, em [`Coop::tick`].
+    pub fn answer(
+        &mut self,
+        game: &mut impl Engine,
+        command: &Command,
+        request: &CoopRequest,
+        all: &[Someone],
+        now: i64,
+    ) -> Option<CommandResult> {
+        let id = command.request_id;
+        if let Some(Action::PuppetSpawn(p)) = &request.action {
+            let done = self.conceive(game, id, p, all, now);
+            return done.err().map(|e| answer(id, Err(e)));
+        }
+        Some(answer(id, self.act(game, request, all, now)))
+    }
+
+    fn conceive(
+        &mut self,
+        game: &mut impl Engine,
+        request: u64,
+        p: &CoopPuppetSpawn,
+        all: &[Someone],
+        now: i64,
+    ) -> Result<(), Fault> {
+        me(all).ok_or_else(closed)?;
+        let at = p.position.unwrap_or_default();
+        if p.key == 0 || ![at.x, at.y, at.z].iter().all(|v| v.is_finite()) {
+            return Err(wrong("falta a chave, ou a posição é inválida"));
+        }
+        if !body_is_fine(&p.body) {
+            return Err(wrong("corpo inválido"));
+        }
+        self.forget(game, p.key);
+        if p.base.is_empty() {
+            self.mates.join(p.key, &p.name);
+        }
+        self.births.push(Birth {
+            request: Some(request),
+            spawn: p.clone(),
+            until: now + BIRTH_MS,
+            plain: false,
+        });
+        Ok(())
+    }
+
+    fn act(
+        &mut self,
+        game: &mut impl Engine,
+        request: &CoopRequest,
+        all: &[Someone],
+        now: i64,
+    ) -> Result<Data, Fault> {
+        let find = |id: u32| all.iter().find(|s| s.id == id);
+        let action = request.action.as_ref();
+        match action.ok_or_else(|| wrong("falta a ação"))? {
+            Action::Stream(s) => {
+                self.room.stream(s.enabled, s.period_ms, s.interpolation_ms);
+            }
+            Action::Share(s) => {
+                let who = match s.entity_id.as_str() {
+                    "" => None,
+                    id => Some(parse(id).and_then(find).ok_or_else(missing)?.id),
+                };
+                if who.is_none() && self.worn != s.appearance {
+                    self.worn.clone_from(&s.appearance);
+                    game.wear(&self.worn);
+                }
+                self.hand = None;
+                self.own.again();
+                self.room.share(s.key, who, s.every);
+            }
+            Action::Unshare(s) => self.room.unshare(s.key),
+            Action::PuppetBind(b) => {
+                let who = parse(&b.entity_id).and_then(find).ok_or_else(missing)?;
+                if who.player || !who.alive() || self.room.is_friend(who.id) {
+                    let why = "esse personagem não pode ser ligado: morreu ou é um jogador";
+                    return Err((ResultCode::Unavailable, why.into()));
+                }
+                self.forget(game, b.key);
+                self.room.follow(b.key, who.id, Role::Bound, None);
+                self.fresh.insert(who.id);
+            }
+            Action::PuppetRemove(r) => self.forget(game, r.key),
+            // Só `answer` cria: a resposta sai depois.
+            Action::PuppetSpawn(_) => return Err(wrong("pedido fora de hora")),
+            Action::PuppetEquip(e) => {
+                let who = self.puppet(e.key)?;
+                if e.body.is_empty() {
+                    game.equip(who, &e.main_hand);
+                } else {
+                    let fine = body_is_fine(&e.body);
+                    fine.then_some(()).ok_or_else(|| wrong("corpo inválido"))?;
+                    if self.room.dressed(e.key, &e.body) && !game.dress(who, &e.body) {
+                        self.redo.push(who);
+                    }
+                }
+            }
+            Action::PuppetAction(a) => {
+                let who = self.puppet(a.key)?;
+                if matches!(a.action.as_str(), "attack" | "power_attack") {
+                    game.blow(who, &a.hand);
+                } else if a.action == ASK {
+                    game.ask(who, &a.hand);
+                }
+            }
+            Action::Life(l) => self.life(game, l, all, now)?,
+            Action::Guard(g) => {
+                let id = parse(&g.entity_id).ok_or_else(missing)?;
+                let id = self.room.current(id);
+                self.room.guard(id, g.enabled, find(id));
+            }
+            // Cada jogo entrega o seu saque: a sala não tem o que dividir nem o que fechar.
+            Action::LootRead(_) => {
+                let none = Kind::ListValue(ValueList::default());
+                return Ok(HashMap::from([(
+                    "items".into(),
+                    Value { kind: Some(none) },
+                )]));
+            }
+            Action::LootLock(_) => {}
+            Action::ProgressWatch(w) => return self.watch(game, w.enabled, now),
+            Action::ProgressApply(a) => {
+                me(all).ok_or_else(closed)?;
+                self.look(game, now)?;
+                let mut asked = self.progress.sort(&a.marks);
+                let wanted = std::mem::take(&mut asked.wanted);
+                let done = if wanted.is_empty() {
+                    Vec::new()
+                } else {
+                    let done = game.raise(&wanted);
+                    done.map_err(|why| (ResultCode::Unavailable, why))?
+                };
+                // O que já era assim no mundo do host não é uma vitória de agora.
+                let is_old =
+                    |id: &u32| a.marks.iter().any(|m| m.old && m.key == progress::key(*id));
+                let new = done.iter().filter(|(_, on)| *on).map(|(id, _)| *id);
+                self.raised.extend(new.filter(|id| !is_old(id)));
+                let later = (done.iter())
+                    .filter(|(id, on)| *on && game.waits(*id))
+                    .map(|(id, _)| string_value(&progress::key(*id)));
+                let later = progress::list(later.collect());
+                let mut data = self.progress.done(asked, done);
+                data.insert("later".into(), later);
+                return Ok(data);
+            }
+            Action::Reset(_) => self.reset(game),
+            // Quem responde é o `mb-shim`, antes de chegar aqui.
+            Action::Invite(_) => return Err(wrong("este jogo não convida pela loja")),
+            Action::Respawn(r) => {
+                self.fallen.others(&r.fallen);
+                self.fallen.hold(game, r.hold);
+                if r.release {
+                    self.fallen.release(game, &r.place);
+                }
+            }
+            Action::Experience(e) => {
+                me(all).ok_or_else(closed)?;
+                if !(e.amount.is_finite() && e.amount > 0.0) {
+                    return Err(wrong("quantidade inválida"));
+                }
+                let enemy = match e.entity_id.as_str() {
+                    "" => None,
+                    id => Some(parse(id).ok_or_else(missing)?),
+                };
+                let amount = e.amount.min(f64::from(i32::MAX)) as i32;
+                self.rewards.extend(self.bounty.pay(enemy, amount, now));
+            }
+            Action::LootTake(_) | Action::LootRemove(_) => {
+                let why = "neste jogo cada um recebe o próprio saque";
+                return Err((ResultCode::Unsupported, why.into()));
+            }
+            Action::Door(d) => {
+                me(all).ok_or_else(closed)?;
+                let id = parse(&d.entity_id).ok_or_else(missing)?;
+                let done = game.switch(id, d.open);
+                if !done.map_err(|why| (ResultCode::Unavailable, why))? {
+                    let why = "neste jogo as portas vão pelo progresso dividido";
+                    return Err((ResultCode::Unsupported, why.into()));
+                }
+                self.switches.asked(id, d.open, now);
+            }
+        }
+        Ok(Data::new())
+    }
+
+    fn puppet(&self, key: u32) -> Result<u32, Fault> {
+        self.room.puppet(key).ok_or_else(missing)
+    }
+
+    fn life(
+        &mut self,
+        game: &mut impl Engine,
+        l: &CoopLife,
+        all: &[Someone],
+        now: i64,
+    ) -> Result<(), Fault> {
+        self.mates.told(l);
+        let id = match (l.key, l.entity_id.as_str()) {
+            (0, "") => me(all).ok_or_else(closed)?.id,
+            (0, id) => self.room.current(parse(id).ok_or_else(missing)?),
+            (key, _) => self.puppet(key)?,
+        };
+        // Já estava morto quando os dois se encontraram: ninguém daqui o derrotou, e ele não vale nada.
+        if self.fresh.remove(&id) && l.dead {
+            self.bounty.old(id, now);
+        }
+        let who = all.iter().find(|s| s.id == id);
+        if ![l.damage, l.health, l.max_health]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(wrong("vida inválida"));
+        }
+        // Quem ainda não voltou à leitura recebe a vida quando voltar.
+        let Some(who) = who else {
+            return self.room.is_puppet(id).then_some(()).ok_or_else(missing);
+        };
+        if l.damage > 0.0 {
+            let lost = l.damage.min(f64::from(who.health[0])).ceil() as i32;
+            let taken = who.alive() && !self.room.is_friend(id);
+            self.pulse.came(who, l.damage, taken, now);
+            if taken {
+                game.add_health(id, -lost);
+                if let Some(by) = self.room.closest_friend(who, all) {
+                    game.provoke(id, by);
+                }
+            }
+            return Ok(());
+        }
+        let max = if l.max_health > 0.0 {
+            l.max_health
+        } else {
+            who.health[1].into()
+        };
+        if self.room.is_friend(id) && !who.alive() {
+            // Levantou, ou voltou da fogueira: um corpo novo.
+            if !l.dead && l.health > 0.0 && !self.fallen.is_down(l.key) {
+                game.remove(id);
+            }
+            return Ok(());
+        }
+        let right = self.room.impose(who, l.health, max, l.dead, now);
+        self.pulse.answered(who, [l.health, max], right, now);
+        if let Some(right) = right {
+            game.set_health(id, right);
+        }
+        Ok(())
+    }
+
+    fn watch(&mut self, game: &mut impl Engine, on: bool, now: i64) -> Result<Data, Fault> {
+        // Já ligado, o que mudou desde a última leitura ainda é novidade.
+        if on {
+            self.look(game, now)?;
+        }
+        self.progress.watching = on;
+        let mut data = HashMap::from([
+            ("marks".to_string(), self.progress.catalog()),
+            (
+                "open".into(),
+                Value {
+                    kind: Some(Kind::BoolValue(true)),
+                },
+            ),
+        ]);
+        if let Some(saves) = game.saves() {
+            data.insert("saves".into(), string_value(&saves));
+            data.insert("save_files".into(), string_value(self.rules.saves));
+        }
+        Ok(data)
+    }
+
+    /// Lê o progresso. O que mudou desde a última leitura fica para o próximo passo contar.
+    fn look(&mut self, game: &mut impl Engine, now: i64) -> Result<(), Fault> {
+        let marks = game.marks().ok_or_else(closed)?;
+        self.progress.learn(&marks, |id| game.act(id));
+        let news = self.progress.read(marks, now);
+        self.room.news.extend(news);
+        Ok(())
+    }
+
+    /// O corpo desta chave, nascido ou por nascer, não é mais dela.
+    fn forget(&mut self, game: &mut impl Engine, key: u32) {
+        self.plain.remove(&key);
+        self.mates.leave(key);
+        // O que o jogo já está criando nasce e some: ver `born`.
+        let first = usize::from(self.making);
+        let mut i = 0;
+        self.births.retain_mut(|b| {
+            i += 1;
+            if b.spawn.key != key {
+                return true;
+            }
+            if i > first {
+                self.room.late.extend(b.request);
+                return false;
+            }
+            self.room.late.extend(b.request.take());
+            b.spawn.key = 0;
+            true
+        });
+        if let Some((id, Role::Friend | Role::Copy)) = self.room.unfollow(key) {
+            game.remove(id);
+        }
+    }
+
+    /// Fim da sala: tudo volta a ser do jogo.
+    pub fn reset(&mut self, game: &mut impl Engine) {
+        self.fallen.hold(game, false);
+        for key in self.births.iter().map(|b| b.spawn.key).collect::<Vec<_>>() {
+            self.forget(game, key);
+        }
+        for id in self.room.clear() {
+            game.remove(id);
+        }
+        self.mates.clear();
+        self.switches.leave();
+        self.progress.watching = false;
+        self.hand = None;
+        self.own.again();
+        self.redo.clear();
+        if !std::mem::take(&mut self.worn).is_empty() {
+            game.wear("");
+        }
+    }
+
+    pub fn incoming(&mut self, frame: &CoopPoseFrame, now: i64) {
+        self.room.incoming(frame, now);
+    }
+
+    /// Um passo, com quem está no mundo agora; vazio = no menu ou carregando. `place` = o mapa da pessoa.
+    pub fn tick(&mut self, game: &mut impl Engine, all: &[Someone], place: &str, now: i64) -> Out {
+        let mut out = Out::default();
+        let refused = || {
+            let why = "o pedido do corpo foi retirado";
+            Err((ResultCode::Unavailable, why.to_string()))
+        };
+        let late = std::mem::take(&mut self.room.late);
+        out.results
+            .extend(late.into_iter().map(|id| answer(id, refused())));
+        self.born(game, all, now, &mut out);
+        out.raised = std::mem::take(&mut self.raised);
+        let alive = me(all).map(Someone::alive);
+        let friends = || self.room.friends(all, now);
+        let fell = self.fallen.tick(game, alive, friends, now);
+        if self.fallen.brought_back(alive) {
+            self.room.settle();
+        }
+        let Some(player) = me(all) else {
+            self.progress.leave();
+            self.switches.leave();
+            self.room.leave();
+            return out;
+        };
+        out.rewards = std::mem::take(&mut self.rewards);
+        out.rewards
+            .extend(self.bounty.late(self.room.is_open(), now));
+        if self.progress.watching && now - self.looked_ms >= MARKS_MS {
+            self.looked_ms = now;
+            let _ = self.look(game, now);
+        }
+        let news = std::mem::take(&mut self.room.news);
+        let named = self.rules.game;
+        let told = |data| event(named, "coop.progress", Some(player.id), None, data);
+        out.events.extend(news.into_iter().map(told));
+        out.events
+            .extend(fell.into_iter().map(|n| told_of(named, player.id, n)));
+        if self.room.is_open() && now - self.turned_ms >= SWITCHES_MS {
+            self.turned_ms = now;
+            for (id, on) in self.switches.read(game.switches(), now) {
+                let open = Value {
+                    kind: Some(Kind::BoolValue(on)),
+                };
+                let data = HashMap::from([("open".to_string(), open)]);
+                out.events
+                    .push(event(named, "coop.door", Some(id), Some(player.id), data));
+            }
+        }
+        self.room.see(all, place, now);
+        for hit in self.room.hits(all, now) {
+            if hit.back > 0 {
+                game.add_health(hit.id, hit.back);
+            }
+            if hit.amount > 0.0 {
+                self.pulse.sent(hit.id, hit.amount, now);
+                let data = HashMap::from([
+                    (
+                        "amount".to_string(),
+                        Value {
+                            kind: Some(Kind::DoubleValue(hit.amount)),
+                        },
+                    ),
+                    // O jogo daqui já tirou a vida: valeu, de perto ou de longe.
+                    ("cause".into(), string_value("hit")),
+                ]);
+                let who = self.room.first(hit.id);
+                out.events
+                    .push(event(named, "coop.hit", Some(who), Some(player.id), data));
+            }
+        }
+        self.pulse.watch(all, &self.room.copies(), now);
+        for line in self.pulse.lines() {
+            game.note(&line);
+        }
+        for (action, which) in self.room.did(player) {
+            let data = HashMap::from([
+                ("action".to_string(), string_value(action)),
+                ("hand".into(), string_value(which)),
+            ]);
+            out.events
+                .push(event(named, "coop.action", Some(player.id), None, data));
+        }
+        // Um jogo que não diz o que há na mão não conta nada.
+        let held = self.hand.as_deref().unwrap_or_default();
+        if self.room.is_open() && held != player.hand {
+            let data = HashMap::from([
+                ("main_hand".to_string(), string_value(&player.hand)),
+                ("off_hand".into(), string_value("")),
+            ]);
+            self.hand = Some(player.hand.clone());
+            out.events
+                .push(event(named, "coop.equipment", Some(player.id), None, data));
+        }
+        let body = (self.room.is_open()).then(|| self.own.news(now, || game.body()));
+        if let Some(body) = body.flatten() {
+            let data = HashMap::from([("body".to_string(), string_value(&body))]);
+            out.events
+                .push(event(named, "coop.body", Some(player.id), None, data));
+        }
+        let gather = game
+            .ground()
+            .and_then(|ground| self.room.gather(all, now, ground));
+        if let Some((at, yaw)) = gather {
+            game.place(player.id, at, yaw);
+        }
+        game.fetch(self.room.wants());
+        if self.room.not_there() {
+            game.say(NOT_THERE);
+        }
+        if self.room.strayed() {
+            let host = self.room.host_key().and_then(|key| self.mates.name(key));
+            game.say(&far_from(
+                host.unwrap_or("quem hospeda"),
+                game.call_button(),
+            ));
+        }
+        // Quem leva é a sala: ela sabe se quem hospeda está em combate, ou se quer ser perguntado antes.
+        let held = self.room.may_call() && game.calling();
+        if self.room.called(held, now) {
+            let asked = event(
+                named,
+                "coop.goto_requested",
+                Some(player.id),
+                None,
+                Data::new(),
+            );
+            out.events.push(asked);
+        }
+        let steps = (self.room).steps(all, now, self.rules, game.ground());
+        for (id, friend) in self.room.noticed(all, now) {
+            game.provoke(id, friend);
+        }
+        for (id, step) in steps {
+            match step {
+                Step::Go(way) => game.steer(id, way),
+                Step::Jump(at, yaw) => game.place(id, at, yaw),
+                Step::Nudge(by, at, yaw) => game.nudge(id, by, at, yaw),
+                Step::Be(pose) => game.guide(id, &pose),
+                Step::Again => self.room.drop_body(id),
+                Step::Blow(which) => game.blow(id, &which.to_string()),
+            }
+        }
+        for r in self.room.quality(now) {
+            let number = |v: f64| Value {
+                kind: Some(Kind::DoubleValue(v)),
+            };
+            let data = HashMap::from([
+                ("key".to_string(), number(r.key.into())),
+                ("apart_p95".into(), number(r.apart_p95.into())),
+                ("jitter_ms".into(), number(r.jitter_ms.into())),
+                ("jumps".into(), number(r.jumps.into())),
+                ("why".into(), string_value(&r.why)),
+            ]);
+            out.events
+                .push(event(named, "coop.quality", None, None, data));
+        }
+        for id in std::mem::take(&mut self.redo) {
+            self.room.drop_body(id);
+        }
+        // Com o jogo já assentado, o amigo ganha de volta o corpo que é dele.
+        for (key, (due, _)) in &mut self.plain {
+            if now >= *due
+                && let Some(id) = self.room.puppet(*key)
+            {
+                *due = i64::MAX;
+                self.room.drop_body(id);
+            }
+        }
+        // O corpo de quem morreu lá cai aqui também, e não nasce outro até ele voltar.
+        for s in all.iter().filter(|s| s.alive() && !s.player) {
+            let key = self.room.friend_key(s.id);
+            if key.is_some_and(|key| self.fallen.is_down(key)) {
+                game.fell(s.id);
+            }
+        }
+        for (old, spawn) in self.room.lost(all, now) {
+            if self.fallen.is_down(spawn.key) {
+                continue;
+            }
+            if self.births.iter().all(|b| b.spawn.key != spawn.key) {
+                // Pode só ter caído longe demais para ser lido.
+                game.remove(old);
+                self.births.push(Birth {
+                    request: None,
+                    spawn,
+                    until: now + BIRTH_MS,
+                    plain: false,
+                });
+            }
+        }
+        out.poses = self.room.outgoing(now);
+        out
+    }
+
+    /// Um corpo por vez: o jogo só tem um lugar para o pedido.
+    fn born(&mut self, game: &mut impl Engine, all: &[Someone], now: i64, out: &mut Out) {
+        // Um corpo atrasado não pode passar pelo do próximo pedido: ou serve a quem o queria, ou sai do jogo.
+        let mut come = None;
+        if let Some((spawn, until)) = &self.owed {
+            let same = |b: &&mut Birth| {
+                let (a, b) = (&b.spawn, spawn);
+                a.key == b.key
+                    && a.base == b.base
+                    && a.appearance == b.appearance
+                    && a.body == b.body
+            };
+            if let Some(id) = game.made() {
+                if let Some(birth) = self.births.first_mut().filter(same) {
+                    birth.plain = false;
+                    come = Some(id);
+                } else {
+                    game.remove(id);
+                }
+                self.owed = None;
+            } else if now >= *until {
+                self.owed = None;
+            }
+        }
+        let Some(birth) = self.births.first() else {
+            return;
+        };
+        let mut end = None;
+        if come.is_some() {
+            end = come.map(Ok);
+        } else if self.owed.is_some() {
+            if now >= birth.until {
+                end = Some(Err((
+                    ResultCode::Timeout,
+                    "o jogo ainda está criando outro corpo".to_string(),
+                )));
+            }
+        } else if self.making {
+            if let Some(id) = game.made() {
+                end = Some(Ok(id));
+            } else if now >= birth.until {
+                end = Some(Err((
+                    ResultCode::Timeout,
+                    "o jogo não criou o corpo a tempo".to_string(),
+                )));
+            }
+        } else if me(all).is_some() {
+            let p = birth.spawn.position.unwrap_or_default();
+            let make = Make {
+                record: birth.spawn.base.clone(),
+                look: birth.spawn.appearance.clone(),
+                body: if birth.plain {
+                    String::new()
+                } else {
+                    birth.spawn.body.clone()
+                },
+                at: [p.x, p.y, p.z].map(|v| v as f32),
+                yaw: birth.spawn.rotation.unwrap_or_default().yaw,
+            };
+            match game.make(&make) {
+                Ok(()) => self.making = true,
+                // Acabando de carregar, ou criando outro: logo depois dá.
+                Err(_) if now < birth.until - BIRTH_MS / 2 => {}
+                Err(why) => end = Some(Err((ResultCode::Unavailable, why))),
+            }
+        } else if now >= birth.until {
+            end = Some(Err(closed()));
+        }
+        // O corpo que a pessoa criou não saiu: melhor o de sempre do que ninguém.
+        let late = end.is_none() && self.making && now >= birth.until - BIRTH_MS / 2;
+        if !birth.spawn.body.is_empty() && !birth.plain && (late || matches!(end, Some(Err(_)))) {
+            let birth = &mut self.births[0];
+            birth.plain = true;
+            birth.until = now + BIRTH_MS / 2;
+            if std::mem::take(&mut self.making) {
+                self.owed = Some((birth.spawn.clone(), now + OWED_FRIEND_MS));
+            }
+            return;
+        }
+        let Some(end) = end else { return };
+        let birth = self.births.remove(0);
+        if std::mem::take(&mut self.making) && end.is_err() {
+            self.owed = Some((birth.spawn.clone(), now + OWED_MS));
+        }
+        if end.is_ok() && !birth.spawn.body.is_empty() {
+            let key = birth.spawn.key;
+            let tried = self.plain.remove(&key).map_or(0, |(_, tried)| tried);
+            if birth.plain && tried < RETRIES {
+                self.plain.insert(key, (now + RETRY_MS, tried + 1));
+            }
+        }
+        let done = end.map(|id| {
+            // Ninguém o quer mais.
+            if birth.spawn.key == 0 {
+                game.remove(id);
+                return Data::new();
+            }
+            let role = if birth.spawn.base.is_empty() {
+                game.befriend(id);
+                Role::Friend
+            } else {
+                Role::Copy
+            };
+            if birth.request.is_some() {
+                if role == Role::Friend && !birth.spawn.name.is_empty() {
+                    game.say(&format!("{} está com você", birth.spawn.name));
+                }
+                let spawn = birth.spawn.clone();
+                self.room.follow(birth.spawn.key, id, role, Some(spawn));
+            } else if !self.room.replace(birth.spawn.key, id) {
+                game.remove(id);
+            }
+            HashMap::from([("entity_id".into(), string_value(&entity_id(id)))])
+        });
+        match birth.request {
+            Some(request) => out.results.push(answer(request, done)),
+            None if done.is_err() => self.room.wait(birth.spawn.key, now),
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Um jogo que recusa o corpo com rosto enquanto `busy`.
+    #[derive(Default)]
+    struct Game {
+        busy: bool,
+        /// Os pedidos aceitos, que ele entrega em ordem, por mais que demore.
+        next: std::collections::VecDeque<String>,
+        slow: bool,
+        /// Quem está no mundo, e o corpo que tem.
+        people: HashMap<u32, String>,
+        count: u32,
+        /// O lado do elevador 7, se este jogo tem um.
+        lift: Option<bool>,
+    }
+
+    impl Engine for Game {
+        fn make(&mut self, make: &Make) -> Result<(), String> {
+            if self.busy && !make.body.is_empty() {
+                return Err("carregando".into());
+            }
+            let what = if make.record.is_empty() {
+                &make.body
+            } else {
+                &make.record
+            };
+            self.next.push_back(what.clone());
+            Ok(())
+        }
+        fn made(&mut self) -> Option<u32> {
+            let body = (!self.slow).then(|| self.next.pop_front())??;
+            self.count += 1;
+            self.people.insert(100 + self.count, body);
+            Some(100 + self.count)
+        }
+        fn befriend(&mut self, _: u32) {}
+        fn remove(&mut self, id: u32) {
+            self.people.remove(&id);
+        }
+        fn place(&mut self, _: u32, _: [f32; 3], _: f32) {}
+        fn strike(&mut self, _: u32) {}
+        fn set_health(&mut self, _: u32, _: i32) {}
+        fn add_health(&mut self, _: u32, _: i32) {}
+        fn marks(&mut self) -> Option<Vec<Mark>> {
+            None
+        }
+        fn raise(&mut self, _: &[u32]) -> Result<Vec<(u32, bool)>, String> {
+            Ok(Vec::new())
+        }
+        fn saves(&self) -> Option<String> {
+            None
+        }
+        fn switches(&mut self) -> Vec<(u32, bool)> {
+            self.lift.map(|on| (7, on)).into_iter().collect()
+        }
+        fn switch(&mut self, id: u32, on: bool) -> Result<bool, String> {
+            if id == 7 && self.lift.is_some() {
+                self.lift = Some(on);
+                return Ok(true);
+            }
+            Ok(false)
+        }
+        fn say(&mut self, _: &str) {}
+    }
+
+    struct Scene {
+        coop: Coop,
+        game: Game,
+        now: i64,
+        seq: u32,
+    }
+
+    impl Scene {
+        fn ask(&mut self, action: Action) {
+            let request = CoopRequest {
+                action: Some(action),
+                ..CoopRequest::default()
+            };
+            let all = self.all();
+            let command = Command::default();
+            let (coop, game) = (&mut self.coop, &mut self.game);
+            coop.answer(game, &command, &request, &all, self.now);
+        }
+
+        fn all(&self) -> Vec<Someone> {
+            let one = |id: u32| Someone {
+                id,
+                player: id == 1,
+                health: [100, 100],
+                ..Someone::default()
+            };
+            let made = self.game.people.keys().map(|id| one(*id));
+            std::iter::once(one(1)).chain(made).collect()
+        }
+
+        /// Um tempo de jogo, com o amigo sempre mandando onde está.
+        fn run(&mut self, ms: i64) {
+            let end = self.now + ms;
+            while self.now < end {
+                self.now += 30;
+                self.seq += 1;
+                let pose = mb_shim::v1::CoopPose {
+                    key: 9,
+                    x: 2.0,
+                    ..Default::default()
+                };
+                let frame = CoopPoseFrame {
+                    peer: 2,
+                    seq: self.seq,
+                    time_ms: self.seq * 30,
+                    world: "aqui".into(),
+                    poses: vec![pose],
+                };
+                self.coop.incoming(&frame, self.now);
+                let all = self.all();
+                self.coop.tick(&mut self.game, &all, "aqui", self.now);
+            }
+        }
+
+        fn bodies(&self) -> Vec<&str> {
+            self.game.people.values().map(String::as_str).collect()
+        }
+    }
+
+    #[test]
+    fn a_friend_gets_their_own_body_back_when_the_game_can_make_it() {
+        let mut s = Scene {
+            coop: Coop::new(Rules {
+                game: "jogo",
+                saves: "",
+                unlisted: |_| false,
+                guided: false,
+                mirrored: false,
+            }),
+            game: Game::default(),
+            now: 1_000,
+            seq: 0,
+        };
+        s.ask(Action::Stream(mb_shim::v1::CoopStream {
+            enabled: true,
+            ..Default::default()
+        }));
+        s.ask(Action::PuppetSpawn(CoopPuppetSpawn {
+            key: 9,
+            body: "rosto".into(),
+            ..CoopPuppetSpawn::default()
+        }));
+        s.run(500);
+        assert_eq!(s.bodies(), ["rosto"]);
+
+        // A pessoa morreu e voltou: o corpo sumiu, e o jogo ainda não aceita outro. Uma recusa curta nem se nota.
+        s.game.people.clear();
+        s.game.busy = true;
+        s.run(GONE_MS + 1_000);
+        assert!(s.bodies().is_empty());
+        s.game.busy = false;
+        s.run(500);
+        assert_eq!(s.bodies(), ["rosto"]);
+
+        // Uma recusa longa: o corpo do costume serve, até dar para fazer o dele.
+        s.game.people.clear();
+        s.game.busy = true;
+        s.run(GONE_MS + BIRTH_MS);
+        assert_eq!(s.bodies(), [""]);
+        s.game.busy = false;
+        s.run(RETRY_MS + 1_000);
+        assert_eq!(s.bodies(), ["rosto"]);
+        s.run(3 * RETRY_MS);
+        assert_eq!((s.bodies(), s.game.count), (vec!["rosto"], 4));
+
+        // Quem sai da sala não vê mais ninguém na lista: ao voltar, o mesmo amigo não aparece duas vezes.
+        assert_eq!(s.coop.mates().len(), 1);
+        s.coop.reset(&mut s.game);
+        assert!(s.coop.mates().is_empty() && s.bodies().is_empty());
+    }
+
+    const GONE_MS: i64 = 2_000;
+
+    fn open() -> Scene {
+        let rules = Rules {
+            game: "teste",
+            saves: "*",
+            unlisted: |_| false,
+            guided: false,
+            mirrored: false,
+        };
+        let mut s = Scene {
+            coop: Coop::new(rules),
+            game: Game::default(),
+            now: 0,
+            seq: 0,
+        };
+        s.ask(Action::Stream(mb_shim::v1::CoopStream {
+            enabled: true,
+            ..Default::default()
+        }));
+        s
+    }
+
+    fn foe(key: u32, kind: &str) -> Action {
+        Action::PuppetSpawn(CoopPuppetSpawn {
+            key,
+            base: kind.into(),
+            ..CoopPuppetSpawn::default()
+        })
+    }
+
+    #[test]
+    fn a_friend_moves_the_lift_here_and_only_who_moved_it_tells() {
+        let door = |id: &str, open| {
+            Action::Door(mb_shim::v1::CoopDoor {
+                entity_id: id.into(),
+                open,
+            })
+        };
+        let told = |s: &mut Scene| {
+            s.now += SWITCHES_MS;
+            let all = s.all();
+            let out = s.coop.tick(&mut s.game, &all, "aqui", s.now);
+            (out.events.iter())
+                .filter(|e| e.r#type == "coop.door")
+                .count()
+        };
+        let mut s = open();
+        s.game.lift = Some(false);
+        assert_eq!(told(&mut s), 0);
+        s.game.lift = Some(true);
+        assert_eq!((told(&mut s), told(&mut s)), (1, 0));
+        s.ask(door(&entity_id(7), false));
+        assert_eq!(s.game.lift, Some(false));
+        assert_eq!(told(&mut s), 0, "foi o amigo");
+        s.ask(door(&entity_id(8), true));
+        assert_eq!(s.game.lift, Some(false), "não é daqui");
+    }
+
+    #[test]
+    fn a_body_that_comes_too_late_is_never_taken_for_the_next_one() {
+        let mut s = open();
+        s.game.slow = true;
+        s.ask(foe(10, "lento"));
+        s.run(BIRTH_MS + 500);
+        s.ask(foe(11, "outro"));
+        s.run(300);
+        s.game.slow = false;
+        s.run(500);
+        assert_eq!(s.bodies(), ["outro"], "o atrasado sai do jogo");
+        let id = s.coop.room.puppet(11).expect("ligado");
+        assert_eq!(s.game.people[&id], "outro");
+        assert_eq!(s.coop.room.puppet(10), None);
+    }
+
+    #[test]
+    fn a_body_that_comes_too_late_still_serves_who_asks_for_it_again() {
+        let mut s = open();
+        s.game.slow = true;
+        s.ask(foe(10, "lento"));
+        s.run(BIRTH_MS + 500);
+        s.ask(foe(10, "lento"));
+        s.run(300);
+        s.game.slow = false;
+        s.run(500);
+        assert_eq!((s.bodies(), s.game.count), (vec!["lento"], 1));
+        assert!(s.coop.room.puppet(10).is_some());
+    }
+
+    #[test]
+    fn a_friends_own_body_is_kept_if_it_comes_just_after_giving_up() {
+        let mut s = open();
+        s.game.slow = true;
+        s.ask(Action::PuppetSpawn(CoopPuppetSpawn {
+            key: 9,
+            body: "rosto".into(),
+            ..CoopPuppetSpawn::default()
+        }));
+        s.run(BIRTH_MS / 2 + 300);
+        s.game.slow = false;
+        s.run(1_000);
+        assert_eq!((s.bodies(), s.game.count), (vec!["rosto"], 1));
+    }
+
+    #[test]
+    fn a_body_that_never_comes_does_not_hold_the_others_forever() {
+        let mut s = open();
+        s.game.slow = true;
+        s.ask(foe(10, "perdido"));
+        s.run(BIRTH_MS + 100);
+        s.game.next.clear();
+        s.game.slow = false;
+        s.ask(foe(11, "outro"));
+        s.run(1_000);
+        assert!(s.bodies().is_empty(), "ainda pode chegar");
+        s.run(OWED_MS);
+        s.ask(foe(11, "outro"));
+        s.run(500);
+        assert_eq!(s.bodies(), ["outro"]);
+    }
+}

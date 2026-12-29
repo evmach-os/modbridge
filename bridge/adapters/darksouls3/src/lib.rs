@@ -40,6 +40,7 @@ pub const CAPABILITIES: &[&str] = &[
     names::COOP_PUPPET,
     names::COOP_COMBAT,
     names::COOP_PROGRESS,
+    names::COOP_INVITE,
 ];
 
 /// Adaptador de Dark Souls III.

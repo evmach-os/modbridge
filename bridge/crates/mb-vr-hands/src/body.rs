@@ -1,6 +1,7 @@
 //! O corpo do usuário a partir da cabeça, e os lugares dele onde as mãos pegam coisas.
 //!
-//! Medidas em metros a partir dos olhos: direita, cima e frente do corpo.
+//! Medidas em metros a partir dos olhos: direita, cima e frente do corpo. Entre dois lugares há sempre um vão, para a mão não pegar um
+//! por outro.
 
 use mb_vr::math::{Pose, Quat, Vec3};
 use mb_vr_rules::PLACES as SHARED;
@@ -15,13 +16,19 @@ pub enum Place {
     /// Quadril, no lado da mão da arma.
     Hip,
     OtherHip,
-    /// Peito, no lado da mão da arma: injetor.
+    /// Lombar, no meio.
+    Back,
+    /// Peito, no lado da mão da arma.
     Chest,
-    /// Peito, no outro lado: granada.
+    /// Peito, no outro lado.
     OtherChest,
+    /// Barriga.
+    Belly,
+    /// A faixa no braço da arma, por fora: vai com ele, e só a outra mão a alcança.
+    Arm,
     /// Ao lado da cabeça, em qualquer dos lados: scanner.
     Temple,
-    /// Pescoço ou a outra ponta do peito: onde se aplica o injetor.
+    /// Pescoço ou boca: onde se aplica o injetor.
     Neck,
 }
 
@@ -59,17 +66,35 @@ impl Default for Fit {
     }
 }
 
-/// Lugar, centro e raio: os mesmos números das regras dos projetos. A ordem é a de quem ganha quando dois servem.
-const PLACES: [(Place, [f32; 3], f32); 7] = [
+/// Lugar, centro e raio.
+const PLACES: [(Place, [f32; 3], f32); PLACE_COUNT] = [
     named(Place::Temple, 0),
     named(Place::Shoulder, 2),
     named(Place::OtherShoulder, 3),
-    named(Place::Chest, 4),
-    named(Place::OtherChest, 5),
+    // Mais juntos que os das regras: ao lado do peito há a faixa do braço.
+    (Place::Chest, [0.10, -0.36, 0.12], 0.085),
+    (Place::OtherChest, [-0.10, -0.36, 0.12], 0.085),
+    (Place::Belly, [0.0, -0.55, 0.17], 0.09),
     named(Place::Hip, 6),
     named(Place::OtherHip, 7),
+    (Place::Back, [0.0, -0.50, -0.20], 0.15),
+    // O centro vem do braço: [`arm_band`].
+    (Place::Arm, [0.27, -0.33, 0.03], 0.075),
 ];
+pub const PLACE_COUNT: usize = 10;
+
+/// Onde está agora cada lugar cujo centro o jogo sabe, pelo que se vê no corpo. `None` = a medida comum. Pela ordem de [`Place::index`].
+pub type Seen = [Option<Vec3>; PLACE_COUNT];
+
+impl Place {
+    /// A posição dele em [`Seen`]. O pescoço não tem: ali não se guarda nada.
+    pub fn index(self) -> Option<usize> {
+        PLACES.iter().position(|z| z.0 == self)
+    }
+}
+
 const NECK: ([f32; 3], f32) = (SHARED[1].1.at, SHARED[1].1.radius);
+const MOUTH: ([f32; 3], f32) = ([0.0, -0.08, 0.10], 0.09);
 
 /// `i`: a posição em [`mb_vr_rules::PLACES`]. Os testes conferem os nomes.
 const fn named(place: Place, i: usize) -> (Place, [f32; 3], f32) {
@@ -142,24 +167,69 @@ fn wrap(angle: f32) -> f32 {
 
 /// O lugar onde a mão está. `now` é onde ela já estava.
 pub fn place(local: Vec3, fit: &Fit, now: Option<Place>) -> Option<Place> {
+    place_seen(local, fit, now, &Seen::default())
+}
+
+/// O mesmo, com o que se vê no corpo: a mão pega no ponto em que a coisa está. `seen` já vem no espaço do corpo, sem espelhar.
+pub fn place_seen(local: Vec3, fit: &Fit, now: Option<Place>, seen: &Seen) -> Option<Place> {
     let side = if fit.left_handed { -1.0 } else { 1.0 };
     let p = Vec3::new(local.x * side / fit.width, local.y, local.z);
-    let inside = |(place, center, radius): &(Place, [f32; 3], f32)| {
+    // Quanto do raio falta para o centro: 1 = na borda.
+    let part = |i: usize| {
+        let (place, center, radius) = &PLACES[i];
+        let radius = radius * if now == Some(*place) { STAY } else { 1.0 };
+        if let Some(center) = seen[i] {
+            return Some(local.distance(center) / radius).filter(|p| *p < 1.0);
+        }
+        // A faixa só existe onde o braço está.
+        if *place == Place::Arm {
+            return None;
+        }
         let [x, y, z] = *center;
         // A altura do usuário só muda o que fica abaixo do pescoço.
         let y = if y < -0.2 { y * fit.height } else { y };
-        let radius = radius * if now == Some(*place) { STAY } else { 1.0 };
         let shoulder = matches!(place, Place::Shoulder | Place::OtherShoulder);
         let x = if *place == Place::Temple {
             x * p.x.signum()
         } else {
             x
         };
-        (!shoulder || p.z < BEHIND) && p.distance(Vec3::new(x, y, z)) < radius
+        let far = p.distance(Vec3::new(x, y, z)) / radius;
+        (far < 1.0 && (!shoulder || p.z < BEHIND)).then_some(far)
     };
-    let stay = PLACES.iter().find(|z| now == Some(z.0) && inside(z));
-    stay.or_else(|| PLACES.iter().find(|z| inside(z)))
-        .map(|z| z.0)
+    let found = (0..PLACES.len()).filter_map(|i| Some((PLACES[i].0, part(i)?)));
+    // Quem já estava num lugar fica; a têmpora ganha do ombro; no resto, o mais perto.
+    let first = |p: Place| match p {
+        p if now == Some(p) => 0,
+        Place::Temple => 1,
+        _ => 2,
+    };
+    let near = |a: &(Place, f32), b: &(Place, f32)| {
+        (first(a.0).cmp(&first(b.0))).then(a.1.total_cmp(&b.1))
+    };
+    found.min_by(near).map(|z| z.0)
+}
+
+/// O meio da faixa do braço da arma, por fora do bíceps, pela mão dele: o cotovelo cai para baixo e para fora. Para quando o jogo não
+/// diz onde o braço está.
+pub fn arm_band(hand: Vec3, fit: &Fit) -> Vec3 {
+    /// Do ombro ao cotovelo, dele à mão, e quanto da parte de cima até a faixa.
+    const UPPER: f32 = 0.28;
+    const LOWER: f32 = 0.27;
+    const DOWN: f32 = 0.45;
+    const OUT: f32 = 0.075;
+    let side = if fit.left_handed { -1.0 } else { 1.0 };
+    let shoulder = Vec3::new(0.18 * side * fit.width, -0.23, -0.03);
+    let to = hand - shoulder;
+    let far = to.length().clamp(0.05, UPPER + LOWER - 0.001);
+    let line = to * (1.0 / to.length().max(0.001));
+    let along = (UPPER * UPPER - LOWER * LOWER + far * far) / (2.0 * far);
+    let along = along.clamp(-UPPER, UPPER);
+    let pole = Vec3::new(0.5 * side, -1.0, -0.2);
+    let pole = pole - line * pole.dot(line);
+    let pole = pole * (1.0 / pole.length().max(0.001));
+    let elbow = line * along + pole * (UPPER * UPPER - along * along).max(0.0).sqrt();
+    shoulder + elbow * DOWN + Vec3::new(OUT * side, 0.0, 0.0)
 }
 
 /// A mão está abaixo do quadril e à frente das pernas, onde se larga uma arma?
@@ -173,10 +243,11 @@ pub fn at_front(local: Vec3, fit: &Fit) -> bool {
     local.z > 0.18 && y.contains(&local.y) && local.x.abs() < 0.25 * fit.width
 }
 
-/// A mão está no pescoço, onde se aplica o injetor?
+/// A mão está no pescoço ou na boca, onde se aplica o injetor ou o inalador?
 pub fn at_neck(local: Vec3) -> bool {
-    let ([x, y, z], radius) = NECK;
-    local.distance(Vec3::new(x, y, z)) < radius
+    [NECK, MOUTH]
+        .iter()
+        .any(|([x, y, z], radius)| local.distance(Vec3::new(*x, *y, *z)) < *radius)
 }
 
 #[cfg(test)]
@@ -200,6 +271,60 @@ mod tests {
         assert_eq!(at(0.0, -0.4, 0.35), None);
     }
 
+    /// Um vão entre dois lugares, também com o braço da arma em qualquer posição de uso, para destros e canhotos.
+    #[test]
+    fn there_is_room_between_two_places() {
+        for left_handed in [false, true] {
+            let fit = Fit {
+                left_handed,
+                ..Fit::default()
+            };
+            let side = if left_handed { -1.0 } else { 1.0 };
+            for hand in [
+                [0.2, -0.3, 0.4],
+                [0.05, -0.2, 0.45],
+                [0.25, -0.75, 0.1],
+                [0.35, -0.4, 0.3],
+            ] {
+                let band = arm_band(Vec3::new(hand[0] * side, hand[1], hand[2]), &fit);
+                let all: Vec<_> = PLACES
+                    .iter()
+                    .map(|(p, [x, y, z], r)| match p {
+                        Place::Arm => (*p, band, *r),
+                        _ => (*p, Vec3::new(x * side, *y, *z), *r),
+                    })
+                    .collect();
+                for (i, (a, at, r)) in all.iter().enumerate() {
+                    for (b, to, s) in &all[i + 1..] {
+                        // A têmpora e o ombro se separam pela linha da cabeça.
+                        if *a == Place::Temple {
+                            continue;
+                        }
+                        let room = at.distance(*to) - r - s;
+                        assert!(room > 0.01, "{a:?} {b:?} {hand:?}: {room}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hand_takes_a_thing_where_it_is_seen() {
+        let mut seen = Seen::default();
+        let i = Place::OtherChest.index().unwrap();
+        seen[i] = Some(Vec3::new(-0.2, -0.3, 0.0));
+        let at = |x, y, z| place_seen(Vec3::new(x, y, z), &Fit::default(), None, &seen);
+        assert_eq!(at(-0.2, -0.3, 0.05), Some(Place::OtherChest));
+        assert_eq!(at(-0.10, -0.36, 0.12), None, "a medida comum já não vale");
+        // Dois juntos: o mais perto.
+        seen[Place::Belly.index().unwrap()] = Some(Vec3::new(-0.2, -0.4, 0.0));
+        let at = |y| place_seen(Vec3::new(-0.2, y, 0.0), &Fit::default(), None, &seen);
+        assert_eq!(
+            [at(-0.33), at(-0.37)],
+            [Some(Place::OtherChest), Some(Place::Belly)]
+        );
+    }
+
     /// As regras dos projetos têm conta própria: um gesto padrão e uma regra no mesmo lugar têm de concordar.
     #[test]
     fn projects_see_the_same_places_and_the_same_body() {
@@ -216,8 +341,14 @@ mod tests {
         for (i, (place, name)) in names.into_iter().enumerate() {
             assert_eq!(SHARED[i].0, name);
             let ours = PLACES.iter().find(|z| z.0 == place).map(|z| (z.1, z.2));
-            let shared = (SHARED[i].1.at, SHARED[i].1.radius);
-            assert_eq!(ours.unwrap_or(NECK), shared, "{name}");
+            let ([x, y, z], radius) = ours.unwrap_or(NECK);
+            let shared = SHARED[i].1;
+            // Os do peito são menores e ficam dentro dos deles.
+            let far = Vec3::new(x, y, z).distance({
+                let [x, y, z] = shared.at;
+                Vec3::new(x, y, z)
+            });
+            assert!(far + radius <= shared.radius + 0.012, "{name}");
         }
         let fits = [(1.0, 1.0, false), (0.7, 1.2, true)].map(|(height, width, left_handed)| Fit {
             height,
@@ -232,9 +363,13 @@ mod tests {
                 *place != Place::Neck && spot.contains([p.x, p.y, p.z], &fit.rules(), 1.0)
             });
             let theirs: Vec<_> = theirs.map(|((place, _), _)| *place).collect();
+            let chest = |p: &Place| matches!(p, Place::Chest | Place::OtherChest);
             match place(p, fit, None) {
+                // As regras não têm a barriga, e a lombar delas é maior.
+                Some(Place::Belly | Place::Back) => {}
+                Some(place) if chest(&place) => {}
                 Some(place) => assert!(theirs.contains(&place), "{p:?} {place:?}"),
-                None => assert_eq!(theirs, [], "{p:?}"),
+                None => assert!(theirs.iter().all(chest), "{p:?} {theirs:?}"),
             }
         }
 

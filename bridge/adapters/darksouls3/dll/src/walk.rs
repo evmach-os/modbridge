@@ -2,7 +2,7 @@
 //! nosso rumo entra no lugar do dela. Em linha reta: quem desvia de paredes e buracos é o jogo, e só até certo ponto.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -26,13 +26,19 @@ const LASTS: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Course {
-    /// Para onde, de comprimento 1; zero = parado, só virado.
+    /// Para onde, de comprimento 1, ou [`sprint`]; zero = parado, só virado.
     pub ahead: [f32; 2],
-    /// O giro do corpo, em radianos do jogo, e quanto falta virar.
+    /// O giro do corpo, em radianos do jogo.
     pub yaw: f32,
-    pub turn: f32,
     /// Não deixa a inteligência do jogo atacar no caminho.
     pub calm: bool,
+}
+
+/// A força do rumo de quem dispara; 1 = correndo.
+pub static SPRINT: AtomicU32 = AtomicU32::new(2.0f32.to_bits());
+
+pub fn sprint() -> f32 {
+    f32::from_bits(SPRINT.load(Relaxed))
 }
 
 type Update = unsafe extern "system" fn(usize, f32, usize);
@@ -85,13 +91,20 @@ fn bytes(v: [f32; 3]) -> [u8; 16] {
     all
 }
 
+/// Quanto falta virar, do giro que o corpo tem neste quadro: medido antes, ele passaria do ponto e voltaria, sem parar.
+fn left<M: Memory>(m: &M, who: u64, yaw: f32) -> f32 {
+    let now = (m.ptr(who + BODY)).and_then(|chr| crate::world::yaw_now(m, chr));
+    let turn = now.map_or(0.0, |now| yaw - now);
+    turn.sin().atan2(turn.cos())
+}
+
 /// O que gravar, e onde.
-fn writes(who: u64, c: Course) -> [(u64, [u8; 16]); 4] {
+fn writes(who: u64, c: Course, turn: f32) -> [(u64, [u8; 16]); 4] {
     let ahead = bytes([c.ahead[0], 0.0, c.ahead[1]]);
     [
         (who + COURSE[0], ahead),
         (who + COURSE[1], ahead),
-        (who + TURN, bytes([0.0, c.turn, 0.0])),
+        (who + TURN, bytes([0.0, turn, 0.0])),
         (who + FACING, bytes([0.0, c.yaw, 0.0])),
     ]
 }
@@ -104,8 +117,13 @@ fn strike<M: Memory>(m: &M, who: u64) -> Option<u64> {
 unsafe extern "system" fn update(who: usize, seconds: f32, about: usize) {
     // SAFETY: gravado antes de o gancho existir; os argumentos são os do jogo.
     unsafe { std::mem::transmute::<usize, Update>(ORIGINAL.load(Acquire))(who, seconds, about) };
+    if crate::spent::still() {
+        return;
+    }
+    let _time = crate::spent::WALK.start();
     if let Some(course) = course_of(who as u64) {
-        for (at, what) in writes(who as u64, course) {
+        let turn = left(&ProcessMemory, who as u64, course.yaw);
+        for (at, what) in writes(who as u64, course, turn) {
             ProcessMemory.write(at, &what);
         }
         if course.calm
@@ -117,6 +135,9 @@ unsafe extern "system" fn update(who: usize, seconds: f32, about: usize) {
         if !all.contains(&(who as u64)) {
             all.push(who as u64);
         }
+    }
+    if let Some(at) = strike(&ProcessMemory, who as u64) {
+        crate::asks::drive(at - STRIKE, seconds);
     }
 }
 
@@ -152,7 +173,6 @@ mod tests {
         let course = Course {
             ahead: [0.0, 1.0],
             yaw: 0.5,
-            turn: 0.1,
             calm: true,
         };
         steer(0x1000, course);
@@ -160,7 +180,7 @@ mod tests {
         assert_eq!(course_of(0x2000), None);
         std::thread::sleep(LASTS + Duration::from_millis(20));
         assert_eq!(course_of(0x1000), None);
-        let all = writes(0x1000, course);
+        let all = writes(0x1000, course, 0.1);
         assert_eq!(all[0].0, 0x1010);
         assert_eq!(all[0].1[8..12], 1.0f32.to_le_bytes());
         assert_eq!(all[3].1[4..8], 0.5f32.to_le_bytes());

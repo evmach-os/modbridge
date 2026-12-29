@@ -244,5 +244,12 @@ div.pick { cursor: default; }
   padding: 8px 14px; background: var(--bg-elev2); border-bottom: 1px solid var(--border);
 }
 .banner[hidden] { display: none; }
+#app:has(> #update-bar:not([hidden])) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#update-bar progress { width: 140px; margin-left: 12px; vertical-align: middle; accent-color: var(--accent); }
+.update-notes { max-height: min(56vh, 520px); overflow: auto; }
+.update-notes p { margin: 4px 0; overflow-wrap: anywhere; }
+.update-notes .note-title { margin-top: 10px; font-weight: 600; }
+.update-notes .note-item { padding-left: 14px; }
+.update-notes .note-item::before { content: "•"; float: left; margin-left: -14px; }
 .compare-heads { display: grid; grid-template-columns: 1fr 1fr; padding: 0 0 6px; }
 .compare-host { height: min(62vh, 620px); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }

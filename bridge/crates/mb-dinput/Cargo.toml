@@ -1,0 +1,17 @@
+[package]
+name = "mb-dinput"
+description = "ModBridge: o quanto o mouse andou, num jogo que o lê pelo DirectInput 8, sem conhecer nenhum jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+mb-loader.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+] }

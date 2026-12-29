@@ -116,6 +116,11 @@ pub fn every_frame(job: impl FnMut(&Inside) + Send + 'static) {
     lock(&EVERY).push(Box::new(job));
 }
 
+/// Roda `job` agora, de dentro de um gancho nosso noutra função do jogo. `None` = esta não é a thread do jogo, ou ele ainda não abriu.
+pub fn here<T>(job: impl FnOnce(&Inside) -> T) -> Option<T> {
+    INSIDE.with(|slot| slot.try_borrow().ok()?.as_ref().map(job))
+}
+
 /// Quadros desde que ligou e falhas internas, para o log.
 pub fn summary() -> String {
     format!(
@@ -142,8 +147,8 @@ fn work() {
     if !waiting && every.is_empty() {
         return;
     }
-    INSIDE.with_borrow_mut(|slot| {
-        if slot.is_none() {
+    INSIDE.with(|cell| {
+        if cell.borrow().is_none() {
             let Some(layout) = LAYOUT.get() else { return };
             // Antes de os tipos existirem não há o que chamar: a fila espera.
             let frame = FRAMES.load(Relaxed);
@@ -154,11 +159,13 @@ fn work() {
             match Inside::open(layout) {
                 Ok(inside) => {
                     lock(&WHY).clear();
-                    *slot = Some(inside);
+                    *cell.borrow_mut() = Some(inside);
                 }
                 Err(e) => *lock(&WHY) = e,
             }
         }
+        // Emprestado só para ler: o que rodar aqui pode passar por um gancho nosso, que usa `here`.
+        let slot = cell.borrow();
         let Some(inside) = slot.as_ref() else { return };
         inside.new_frame();
         for job in every.iter_mut() {

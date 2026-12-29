@@ -3,7 +3,7 @@
 Funciona com a versão **1.15.2** da Steam. Numa versão desconhecida nada liga, o jogo abre normalmente e o motivo aparece na tela Jogar.
 
 > **Só offline.** Mods no online podem banir a conta. Com o mod instalado, o ModBridge fecha a internet para o jogo: sem mensagens,
-> invasões e invocações. Se o jogo mostrar o acordo do serviço online, recuse. Para voltar ao online, **remova o mod**.
+> invasões e invocações. O jogo começa direto no modo offline, sem o acordo do serviço online; se ele aparecer, recuse. Para voltar ao online, **remova o mod**.
 >
 > **O save é separado.** Com o mod, o jogo usa `saves\darksouls3` na [pasta de dados](../../COMO-RODAR.md#pacote-pronto-modbridgeexe-e-modo-portátil) do
 > ModBridge: `dados` ao lado do programa ou `%ProgramData%\Evmach\ModBridge`, a que você escolheu. Na primeira vez, essa pasta recebe uma cópia dos
@@ -47,39 +47,54 @@ Sem ela, que resolução escolher no jogo, com o DLSS ligado:
 **Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. **Procurar nos meus jogos** copia os de outro jogo
 seu que tenha DLSS, sem mudar nada nele. Sem eles, a Reprojeção e a baixa latência funcionam.
 
-Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo.
+Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo. Nela, o ModBridge
+os deixa parados, e o HUD continua onde sempre esteve.
+
+Com o DLSS ligado, o ModBridge desliga a suavização de bordas do jogo, que briga com a dele. A sua escolha volta quando você desliga o
+DLSS e abre o jogo de novo.
 
 ## Jogar com amigos
 
 Cada um no próprio computador, com o próprio jogo e o próprio save, na mesma rede ou por VPN. A sala é do ModBridge e **não usa os
 servidores do jogo**: não precisa de brasa nem de sinal de invocação, e o jogo continua offline. Todos precisam da mesma versão.
 
-1. Todos abrem o jogo pelo ModBridge e entram na partida.
-2. Um abre a sala em **Jogar com amigos** e manda o convite. Os outros colam o convite, e quem abriu aceita cada um.
+1. Um abre a sala em **Jogar com amigos**, com o jogo aberto ou fechado, e manda o convite ou o link. Os outros o abrem, e quem abriu a sala aceita cada um.
+2. Cada um abre o jogo pelo ModBridge, em qualquer ordem. Quando o host e um amigo carregam o personagem, a partida começa sozinha.
 3. Encontrem-se na mesma área do jogo.
 
 **O que é de todos**
 
-- Ver o amigo andar, correr e golpear, e falar com ele por voz ou texto.
+- Ver o amigo andar, correr, rolar, defender, dar parry, golpear, atirar com o arco e usar magia, e falar com ele por voz ou texto.
+- Os inimigos veem e atacam o amigo como atacam você, mesmo longe de você, e as emboscadas acordam quando ele chega.
+- As almas dos inimigos, para quem lutou.
+- Itens e almas de chefe, itens-chave e o que está no chão ou em baú: **um para cada jogador**.
 - A vida dos inimigos e dos chefes: o golpe de qualquer um vale para todos.
 - Chefes derrotados, fogueiras acesas, portas e escadas abertas com a sala aberta: ficam no save de cada um. Antes da primeira
   mudança, o ModBridge guarda uma cópia do seu save. Dá para desligar na tela da sala.
 
-**O que é de cada um**: itens, almas, nível, frascos, missões e conversas. Cada jogo dá as próprias recompensas.
+**O que é de cada um**: nível, frascos, missões, conversas e o que um inimigo comum deixa cair (cada jogo sorteia o seu).
 
 **Bom saber**
 
-- O amigo aparece sempre como um cavaleiro, qualquer que seja o equipamento dele.
-- Cada inimigo enfrenta quem está naquele jogo: ele não escolhe entre você e o amigo, e não fere o corpo do amigo.
+- O amigo aparece com o rosto, o corpo e a roupa que criou, e a roupa muda quando ele troca. Se algo impedir, ele aparece como um
+  cavaleiro. Uma arma ou armadura que o seu jogo não tem (de um mod ou de uma expansão) não aparece.
+- Se o jogo fechar ao criar o corpo do amigo, na vez seguinte ele vem como cavaleiro, e na outra o ModBridge tenta de novo.
+- Quem abriu a sala é dono dos inimigos: um inimigo tranquilo no mundo dele fica tranquilo no dos amigos, e o que ele já derrotou cai também no
+  jogo de quem chega, sem dar almas.
+- Só você começa um chefe ou atravessa uma névoa no seu mundo: um amigo andando ali não faz isso por você.
 - Se um amigo derrotar um chefe **longe de você**, a derrota passa a valer no seu mundo. O jogo entrega os itens do chefe (a alma
   dele e o que abre o caminho, como a Espada Serpentina), mas não as almas da luta. A conquista da Steam desse chefe pode sair
   também. Se quer vencer cada chefe você mesmo, desligue "Dividir chefes e lugares de descanso" antes.
 - Se esse chefe já estava carregado no seu jogo, **descanse numa fogueira**: ele some, e as almas da vitória vêm.
 - Uma porta que o amigo abriu aparece aberta quando a área recarrega: **saia para o menu e continue**. Descansar não basta.
 - O jogo não abre duas vezes no mesmo computador: cada pessoa precisa do seu.
-- Quem morre volta à própria fogueira e pode ir de novo até os amigos.
+- **Quem morre espera**: a câmera passa a acompanhar um amigo. Você volta quando alguém vivo sentar numa fogueira, ao lado dela, ou, se todos
+  morrerem, na fogueira de quem abriu a sala. Com mais de um amigo, **A** (ou **Tab**) troca de quem você assiste, e o analógico direito
+  gira a câmera. Suas almas ficam onde você morreu, como sempre. Se o amigo sair da sala, você volta como no jogo.
+- O amigo só aparece até uns 90 metros de onde você morreu: mais longe, a câmera segue o caminho dele sem mostrá-lo; em outra área, volta para
+  o seu corpo.
 - Dois personagens seus com o mesmo nome e a mesma classe contam como o mesmo save.
-- Baús, elevadores e alavancas não são divididos.
+- Elevadores e alavancas que vão e voltam não são divididos.
 
 ## Mods
 
@@ -106,4 +121,5 @@ existir, os saves vão junto.
 | "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
 | O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
 | Nada muda na imagem | O jogo está em tela cheia. Escolha "Cheia, sem bordas" e abra-o de novo |
+| O HUD ou os avisos não aparecem | Escolha "Cheia, sem bordas" e abra o jogo de novo. Se continuar, o registro (caminho na linha abaixo) diz o motivo |
 | O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `darksouls3\modbridge-darksouls3.log`, na pasta de dados |

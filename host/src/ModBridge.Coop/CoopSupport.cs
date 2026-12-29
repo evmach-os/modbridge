@@ -12,8 +12,12 @@ namespace ModBridge.Coop;
 /// <param name="Bodies">Mostra o corpo dos amigos (<c>coop.pose</c> e <c>coop.puppet</c>).</param>
 /// <param name="Combat">Divide combate e loot (<c>coop.combat</c>).</param>
 /// <param name="Progress">Divide portas, atalhos e chefes no save de cada um (<c>coop.progress</c>).</param>
+/// <param name="Respawn"><c>respawn</c>: quem morre espera os amigos em vez de voltar sozinho.</param>
+/// <param name="HostBase"><c>host_base</c>, em <c>coop.progress</c>: quem entra recebe o progresso que o host já tinha, sem perder o seu.</param>
+/// <param name="WholeMap"><c>whole_map</c>: a região do host é o mapa inteiro em que ele está, e não só a volta dele.</param>
 public sealed record CoopSupport(
-    bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false)
+    bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false,
+    bool Respawn = false, bool HostBase = false, bool WholeMap = false)
 {
     /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
     public static CoopSupport Of(CapabilitySet capabilities)
@@ -23,7 +27,9 @@ public sealed record CoopSupport(
             capabilities.GetParam(CapabilityNames.CoopCombat, name) is { KindCase: Value.KindOneofCase.BoolValue } v ? v.BoolValue : missing;
         return new CoopSupport(Flag("loot_remove", false), Flag("experience", false), Flag("guest_quest_items", true),
             capabilities.Has(CapabilityNames.CoopPose) && capabilities.Has(CapabilityNames.CoopPuppet), capabilities.Has(CapabilityNames.CoopCombat),
-            capabilities.Has(CapabilityNames.CoopProgress));
+            capabilities.Has(CapabilityNames.CoopProgress), Flag("respawn", false),
+            capabilities.GetParam(CapabilityNames.CoopProgress, "host_base") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
+            Flag("whole_map", false));
     }
 
     /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>

@@ -2,7 +2,7 @@
 //! Cada chumbinho mantém o seu desvio, então a abertura da arma continua a do jogo.
 
 use mb_vr::hands::WorldView;
-use mb_vr::math::{Pose, Vec3};
+use mb_vr::math::{Pose, Quat, Vec3};
 
 use crate::limb::between;
 
@@ -16,6 +16,52 @@ const ARM: f32 = 1.5;
 pub struct Ray {
     pub position: Vec3,
     pub forward: Vec3,
+}
+
+/// Perto demais, a bala teria de sair de lado para chegar à linha da mira.
+const NEAREST: f32 = 0.5;
+
+/// A mira de ferro de uma arma, medida no modelo: o meio do vão da alça e a ponta da massa. Eixos da boca do cano: X direita, Y cima,
+/// −Z frente, em metros.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sights {
+    pub rear: Vec3,
+    pub front: Vec3,
+}
+
+impl Sights {
+    /// A mira na mesma altura do começo ao fim, `up` acima do cano; `back` é o quanto a alça fica atrás da massa.
+    pub const fn level(up: f32, back: f32) -> Self {
+        Self {
+            rear: Vec3::new(0.0, up, back),
+            front: Vec3::new(0.0, up, 0.0),
+        }
+    }
+
+    /// A linha de quem olha pela alça e pela massa, com a boca do cano em `muzzle` (−Z é a frente).
+    pub fn line(&self, muzzle: Pose) -> Ray {
+        let front = muzzle.transform_point(self.front);
+        let way = front - muzzle.transform_point(self.rear);
+        Ray {
+            position: front,
+            forward: way
+                .normalized()
+                .unwrap_or_else(|| muzzle.rotation.rotate(Vec3::FORWARD)),
+        }
+    }
+}
+
+/// Para onde a bala sai, da boca do cano, para bater em `target`, o lugar que a mira cobre. É pouca coisa: a mira fica a poucos
+/// centímetros do cano. Encostado num alvo, ela sai reta.
+pub fn onto(muzzle: Pose, target: Vec3) -> Quat {
+    let front = muzzle.rotation.rotate(Vec3::FORWARD);
+    let to = target - muzzle.position;
+    match to.normalized() {
+        Some(way) if dot(to, front) > NEAREST => {
+            (between(front, way) * muzzle.rotation).normalized()
+        }
+        _ => muzzle.rotation,
+    }
 }
 
 /// Para onde a mão aponta: a frente é +Y no jogo.
@@ -76,6 +122,36 @@ mod tests {
     use mb_vr::math::Quat;
 
     use super::*;
+
+    #[test]
+    fn the_bullet_lands_where_the_sights_point() {
+        let sights = Sights {
+            rear: Vec3::new(0.0, 0.031, 0.17),
+            front: Vec3::new(0.0, 0.029, 0.0),
+        };
+        let muzzle = Pose::new(
+            Vec3::new(3.0, 1.5, -2.0),
+            Quat::from_yaw(0.7) * Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), -0.2),
+        );
+        let line = sights.line(muzzle);
+        for far in [3.0, 8.0, 15.0] {
+            let target = line.position + line.forward * far;
+            let way = onto(muzzle, target).rotate(Vec3::FORWARD);
+            let off = target - muzzle.position;
+            let miss = (off - way * dot(off, way)).length();
+            assert!(miss < 0.001, "a {far} m: {miss}");
+        }
+        let touching = muzzle.position + muzzle.rotation.rotate(Vec3::new(0.0, 0.03, -0.1));
+        assert_eq!(onto(muzzle, touching), muzzle.rotation, "encostado");
+        assert_eq!(onto(muzzle, muzzle.position), muzzle.rotation);
+    }
+
+    #[test]
+    fn level_sights_look_along_the_barrel() {
+        let line = Sights::level(0.03, 0.15).line(Pose::IDENTITY);
+        assert_eq!(line.forward, Vec3::FORWARD);
+        assert_eq!(line.position, Vec3::new(0.0, 0.03, 0.0));
+    }
 
     const UP: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 

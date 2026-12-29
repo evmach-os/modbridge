@@ -32,11 +32,20 @@ const panel = (id) => `document.querySelector('.panel-tab[data-panel="${id}"]')?
 
 const closeDialog = "[...document.querySelectorAll('.modal')].at(-1)?.querySelector('.modal-header .icon-btn')?.click()";
 
+const update = (moment) => `testNotify('updates/changed', 'updates/state${moment ? ` (${moment})` : ''}')`;
+/** O aviso de versão nova, em cada momento; o último passo o tira do caminho das outras telas. */
+const UPDATE = [
+  ['versao-nova', nav('Jogar'), update('nova')], ['versao-mudancas', button('O que mudou', '#update-bar')], ['versao-baixando', closeDialog, update('baixando')],
+  ['versao-esperando', update('esperando')], ['versao-parou', update('parou')], ['versao-pronta', update('pronto')],
+  ['versao-convite', update(), "import('/js/updates.js').then((m) => { m.goToVersion('0.7.0', { reason: 'coop', invite: 'modbridge://convite/x' }); })"], ['versao-fim', closeDialog],
+];
+
 /** [nome, passos...]: cada passo é JavaScript da página. */
 const SCREENS = {
   studio: [
+    ...UPDATE,
     ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Projetos prontos')],
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
+    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-re4-2005-teclas', `[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Comandos')).open = true`, button('F'), `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', keyCode: 86, cancelable: true }))`], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
     ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')],
     ['amigos-sala', nav('Amigos'), "testNotify('coop/changed', 'coop/state (sala)')"], ['ia', nav('IA')],
     ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
@@ -48,7 +57,8 @@ const SCREENS = {
     ...['console', 'problems', 'events', 'mod', 'coding', 'blender', 'ai', 'plans', 'learning'].map((id) => [`painel-${id}`, nav('Projeto'), panel(id)]),
   ],
   jogar: [
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
+    ...UPDATE,
+    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
     ['prontos', nav('Mods'), button('Ver os prontos')], ['opcoes', nav('Mods'), button('Ajustar')], ['personagem', nav('Mods'), button('Personagem')],
     ['memoria', nav('Mods'), button('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')], ['fechar', closeDialog],
     ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
@@ -110,7 +120,10 @@ function fakeHost(data) {
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-export async function runScreens({ width = 1280, height = 820, theme = 'dark', mode = 'studio', photos = null, only = null } = {}) {
+/** Troca respostas do .NET simulado; `app/init` só nos campos dados. */
+const withChange = (data, { 'app/init': init = {}, ...rest }) => ({ ...data, ...rest, 'app/init': { ...data['app/init'], ...init } });
+
+export async function runScreens({ width = 1280, height = 820, theme = 'dark', mode = 'studio', photos = null, only = null, change = {}, list = SCREENS[mode], read = null } = {}) {
   const built = builtRoot();
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf', '.json': 'application/json' };
   const server = http.createServer((request, response) => {
@@ -154,12 +167,12 @@ export async function runScreens({ width = 1280, height = 820, theme = 'dark', m
 
     await cdp('Page.enable');
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${fakeHost})(${JSON.stringify(studioData({ host: HOST, mode, theme }))})` });
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `(${fakeHost})(${JSON.stringify(withChange(studioData({ host: HOST, mode, theme }), change))})` });
     await cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.html` });
     for (let i = 0; i < 150 && !(await run("!!document.querySelector('.page') && !document.querySelector('#boot')")); i++) await wait(100);
 
     const report = {};
-    for (const [name, ...steps] of SCREENS[mode]) {
+    for (const [name, ...steps] of list) {
       if (only && !only.includes(name) && !(name === 'editor' && only.some((o) => /painel|opcoes|memoria|exportar|importar|atualizar|comparar|substituir/.test(o)))) continue;
       for (const step of steps) {
         await run(`(() => { ${step} })()`);
@@ -175,7 +188,7 @@ export async function runScreens({ width = 1280, height = 820, theme = 'dark', m
 
       await run("document.querySelectorAll('.page details').forEach((d) => { d.open = true; })");
       await wait(60);
-      report[name] = { page: await run("document.querySelector('.page h1')?.textContent || (document.querySelector('#page-host').hidden ? 'editor' : '')"), issues: await run(`(${measure})()`) };
+      report[name] = { page: await run("document.querySelector('.page h1')?.textContent || (document.querySelector('#page-host').hidden ? 'editor' : '')"), issues: await run(`(${measure})()`), read: read && await run(read) };
       await run("document.querySelectorAll('.page details').forEach((d) => { d.open = false; })");
     }
 

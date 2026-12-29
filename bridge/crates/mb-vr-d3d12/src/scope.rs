@@ -32,45 +32,54 @@ pub type ImageScope = Arc<dyn Fn(Instant) -> Option<Scope> + Send + Sync>;
 const NEAR_ENOUGH: Duration = Duration::from_millis(40);
 const KEPT: usize = 32;
 
-/// As lunetas dos últimos quadros, a mais nova primeiro.
-pub struct Scopes(Mutex<VecDeque<(Instant, Scope)>>);
+/// Onde o tiro cai, no espaço da sessão, quando a imagem foi feita: um ponto vermelho em cada olho, na distância certa. Com a luneta no
+/// olho, vale a marca dela. Roda na thread de VR: rápido e sem espera.
+pub type ImageSpot = Arc<dyn Fn(Instant) -> Option<Vec3> + Send + Sync>;
 
-impl Default for Scopes {
+/// As lunetas dos últimos quadros.
+pub type Scopes = Recent<Scope>;
+/// Onde o tiro caía nos últimos quadros.
+pub type Spots = Recent<Vec3>;
+
+/// O que valia em cada um dos últimos quadros, o mais novo primeiro.
+pub struct Recent<T>(Mutex<VecDeque<(Instant, T)>>);
+
+impl<T: Copy> Default for Recent<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Scopes {
+impl<T: Copy> Recent<T> {
     pub const fn new() -> Self {
         Self(Mutex::new(VecDeque::new()))
     }
 
-    fn all(&self) -> MutexGuard<'_, VecDeque<(Instant, Scope)>> {
+    fn all(&self) -> MutexGuard<'_, VecDeque<(Instant, T)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `at`: quando a cabeça deste quadro foi lida.
-    pub fn push(&self, at: Instant, scope: Scope) {
+    pub fn push(&self, at: Instant, value: T) {
         let mut all = self.all();
         all.truncate(KEPT - 1);
-        all.push_front((at, scope));
+        all.push_front((at, value));
     }
 
     pub fn clear(&self) {
         self.all().clear();
     }
 
-    pub fn newest(&self) -> Option<(Instant, Scope)> {
+    pub fn newest(&self) -> Option<(Instant, T)> {
         self.all().front().copied()
     }
 
-    /// A luneta de quando a imagem foi feita.
-    pub fn of_image(&self, at: Instant) -> Option<Scope> {
+    /// O de quando a imagem foi feita.
+    pub fn of_image(&self, at: Instant) -> Option<T> {
         let away = |t: Instant| t.max(at) - t.min(at);
         let all = self.all();
-        let (t, scope) = all.iter().min_by_key(|(t, _)| away(*t))?;
-        (away(*t) <= NEAR_ENOUGH).then_some(*scope)
+        let (t, value) = all.iter().min_by_key(|(t, _)| away(*t))?;
+        (away(*t) <= NEAR_ENOUGH).then_some(*value)
     }
 }
 
@@ -81,6 +90,20 @@ const INNER: f32 = 0.8;
 const MARK: [f32; 2] = [0.8, 0.95];
 /// E a ampliação, entre estes: só o olho atrás da luneta vê por ela.
 const BEHIND: [f32; 2] = [1.3, 1.8];
+
+/// Metade da largura do ponto, em tangentes: o mesmo tamanho a qualquer distância, para se achar o alvo de longe.
+const SPOT: f32 = 0.0035;
+
+/// O ponto visto pelo olho em `eye`. `None` = atrás dele.
+pub(crate) fn spot(eye: Pose, at: Vec3) -> Option<Over> {
+    let [x, y] = seen_from(eye, at)?;
+    Some(Over {
+        glass: [0.0, 0.0, SPOT, 0.0],
+        aimed: [x, y, 0.0],
+        dot: 1.0,
+        ..Default::default()
+    })
+}
 
 fn fade([full, none]: [f32; 2], at: f32) -> f32 {
     ((none - at) / (none - full)).clamp(0.0, 1.0)
@@ -228,5 +251,15 @@ mod tests {
         for target in [Vec3::new(0.0, 0.0, 5.0), Vec3::new(f32::NAN, 0.0, -5.0)] {
             assert!(Scope { target, ..scope() }.seen_by(eye(0.032)).is_none());
         }
+    }
+
+    #[test]
+    fn a_spot_is_where_each_eye_sees_the_point() {
+        let at = Vec3::new(0.0, 0.5, -4.0);
+        let [left, right] = [-0.032, 0.032].map(|x| spot(eye(x), at).unwrap());
+        assert!((left.aimed[0] - 0.008).abs() < 1e-5 && (right.aimed[0] + 0.008).abs() < 1e-5);
+        assert!((left.aimed[1] - 0.125).abs() < 1e-5 && left.dot == 1.0);
+        assert_eq!(left.glass[3], 0.0, "não amplia nada");
+        assert!(spot(eye(0.0), Vec3::new(0.0, 0.0, 1.0)).is_none(), "atrás");
     }
 }

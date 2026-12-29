@@ -34,6 +34,7 @@ import { openModsPage } from './mods-page.js';
 import { openMemoryPage } from './memory-page.js';
 import { openCharacterPage } from './character-page.js';
 import { initCopyBanner } from './native-update.js';
+import { initUpdates } from './updates.js';
 
 const $ = (selector) => document.querySelector(selector);
 
@@ -96,6 +97,7 @@ async function boot() {
   on('openAiDialog', () => commands.openAi());
   wireNotifications();
   audio.initAudio();
+  initUpdates($('#update-bar'));
 
   state.bridge = init.bridge;
   emit('bridge', init.bridge);
@@ -112,7 +114,8 @@ async function boot() {
 
   go(init.startPage || (state.mode === 'jogar' ? 'jogar' : 'inicio'));
   if (bootEl) bootEl.remove();
-  if (init.askMode) await askMode();
+  // Com um convite (ou outra tela pedida), a pergunta fica para a próxima vez: a resposta recarrega a página, e o convite se perderia.
+  if (init.askMode && !init.startPage) await askMode();
   if (state.mode === 'jogar') {
     emit('project', null);
     if (init.openAiDialog) commands.openAi();
@@ -150,17 +153,20 @@ function appName() {
 /** Na primeira abertura: o que o atalho atual abre. Depois, muda em Ajustes. */
 async function askMode() {
   const shortcuts = h('input', { type: 'checkbox' });
+  let giveWay = () => {};
   const mode = await dialogs.modal({
     title: 'O que você quer abrir por aqui?',
     body: h('div', null,
       h('p', { text: 'Os dois usam os mesmos mods e ajustes. Dá para trocar quando quiser, em Ajustes.' }),
       h('label', { class: 'pick' }, shortcuts, h('span', { text: 'Criar um atalho de cada na área de trabalho' }))),
     width: 480,
+    onOpen: (el) => { giveWay = rpc.on('app/openPage', () => el.querySelector('.modal-header .icon-btn').click()); },
     buttons: [
       { label: 'Criar mods (ModBridge Studio)', value: 'studio' },
       { label: 'Só jogar (ModBridge)', value: 'jogar', primary: true },
     ],
   });
+  giveWay();
   if (mode && shortcuts.checked) await commands.createShortcuts();
   if (mode) await commands.switchMode(mode);
 }

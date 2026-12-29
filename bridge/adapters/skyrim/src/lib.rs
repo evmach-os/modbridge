@@ -110,6 +110,8 @@ pub const NOT_APPLICABLE: &[&str] = &[
     names::COMPANION_DIG,
     // Protocolo 1.10: no Skyrim a voz sai do Studio, já posicionada.
     names::COMPANION_VOICE,
+    // Só os jogos que entram por DLL convidam pela Steam.
+    names::COOP_INVITE,
     // Protocolo 1.13: o plugin não tem VR.
     names::VR_STATUS,
     names::VR_POSE,

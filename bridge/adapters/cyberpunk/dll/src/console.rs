@@ -4,13 +4,15 @@
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::atomic::Ordering::SeqCst;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use mb_cyberpunk_call::{Arg, Inside, run, script, turn_on};
+use mb_cyberpunk_rtti::memory::{Memory, ProcessMemory};
 use mb_cyberpunk_rtti::names::cname;
 use mb_cyberpunk_rtti::session::ActionSource;
 use mb_loader::filelog::FileLog;
+use mb_vr::math::{Quat, Vec3};
 
 const LOOK: Duration = Duration::from_millis(200);
 /// O console é olhado mais vezes: os testes esperam por ele.
@@ -48,6 +50,10 @@ pub fn keep_saves_safe(log: &FileLog) {
         loop {
             // Cada save carregado começa sem o bloqueio: confere sempre.
             std::thread::sleep(LOOK);
+            if crate::test_saves::free() {
+                told.clear();
+                continue;
+            }
             let now = match turn_on().and_then(|()| run(LIMIT, block_saving).and_then(|r| r)) {
                 Ok(true) => "teste: o jogo não vai salvar".to_string(),
                 Ok(false) => continue,
@@ -76,6 +82,16 @@ fn recorded(inside: &Inside) -> Result<String, String> {
     Ok(out)
 }
 
+fn lock_saves(inside: &Inside, how: &str) -> Result<(), String> {
+    let systems = inside.call_static("ScriptGameInstance", "GetScriptableSystemsContainer", &[])?;
+    let systems = systems.value()?.object().ok_or("sem os sistemas do jogo")?;
+    let name = [Arg::Id(cname("SaveLocksManager"))];
+    let locks = inside.call(systems, "Get", &name)?.value()?;
+    let locks = locks.object().ok_or("sem o SaveLocksManager")?;
+    inside.call(locks, how, &[Arg::Id(cname("ModBridgeTeste"))])?;
+    Ok(())
+}
+
 /// `false` = ainda sem jogador.
 fn block_saving(inside: &Inside) -> Result<bool, String> {
     if inside.player().is_none() {
@@ -88,16 +104,10 @@ fn block_saving(inside: &Inside) -> Result<bool, String> {
     }
     // Já na tela de carregamento, para não haver um instante livre quando ela sair.
     before.retain(|r| r == "LoadingScreen" || r == "MainMenu");
-    let add = || {
-        let systems =
-            inside.call_static("ScriptGameInstance", "GetScriptableSystemsContainer", &[])?;
-        let systems = systems.value()?.object().ok_or("sem os sistemas do jogo")?;
-        let name = [Arg::Id(cname("SaveLocksManager"))];
-        let locks = inside.call(systems, "Get", &name)?.value()?;
-        let locks = locks.object().ok_or("sem o SaveLocksManager")?;
-        inside.call(locks, "AddSaveLock", &[Arg::Id(cname("ModBridgeTeste"))])
-    };
-    match (add().and_then(|_| blocked()), before.is_empty()) {
+    match (
+        lock_saves(inside, "AddSaveLock").and_then(|_| blocked()),
+        before.is_empty(),
+    ) {
         (Ok(true), _) => Ok(true),
         // O próprio carregamento ainda impede o save.
         (_, false) => Ok(false),
@@ -117,6 +127,121 @@ fn order(json: &str) -> Result<String, String> {
 
 /// As ações da sessão, para `pedido`.
 pub static ACTIONS: OnceLock<Arc<dyn ActionSource>> = OnceLock::new();
+
+fn loose(inside: &Inside, what: &str) -> Result<String, String> {
+    use mb_cyberpunk_hands::loose::Loose;
+    static ALL: Mutex<Vec<Loose>> = Mutex::new(Vec::new());
+    /// Os números das que já existiram, para conferir que saíram.
+    static IDS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    let mut ids = IDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+    let me = inside.player().ok_or("sem jogador")?;
+    let ask = |of: u64, name: &str| Ok::<_, String>(inside.call(of, name, &[])?.value()?.floats());
+    let (at, ahead) = (ask(me, "GetWorldPosition")?, ask(me, "GetWorldForward")?);
+    let spot = |i: usize| {
+        // Uma em cima da outra, a 1,2 m.
+        let up = 1.7 - 0.25 * i as f32;
+        Vec3::new(at[0] + ahead[0] * 1.2, at[1] + ahead[1] * 1.2, at[2] + up)
+    };
+    // De lado para V: o cano, em +Y, aponta para a direita dela.
+    let side = (-ahead[1]).atan2(-ahead[0]);
+    let side = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), side);
+    match what {
+        "soltas" => {
+            for data in mb_cyberpunk_hands::game::weapons_data(inside, me)? {
+                let new = Loose::ask(inside, me, &data, spot(all.len()), side)?;
+                all.push(new);
+            }
+        }
+        "soltas fora" => {
+            for old in all.drain(..) {
+                old.drop_it(inside)?;
+            }
+        }
+        "soltas lugar" => {
+            for (i, loose) in all.iter_mut().enumerate() {
+                loose.move_to(inside, spot(i), side)?;
+            }
+        }
+        // Só conta.
+        _ => {}
+    }
+    for id in all.iter().filter_map(Loose::id) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    // As contagens só conferem: a que não der certo diz "não li", e o resto segue.
+    let found = |id: u64| {
+        let ask = [Arg::Id(id)];
+        let entity = inside.call_static("ScriptGameInstance", "FindEntityByID", &ask);
+        entity.ok()?.value().ok()?.object()
+    };
+    let mine = ProcessMemory
+        .u64(me + 0x48)
+        .filter(|id| found(*id) == Some(me));
+    let ours = mine.map(|_| ids.iter().filter(|id| found(**id).is_some()).count());
+    // Outra thread pode mudar a lista no meio da leitura. Sem V nela, não é a lista certa.
+    let alive = (0..20).find_map(|_| {
+        let all = mb_cyberpunk_hands::loose::alive(inside).ok()?;
+        all.contains(&mine?).then_some(all.len())
+    });
+    let told = |n: Option<usize>| n.map_or("não li".into(), |n| n.to_string());
+    let items = inside.system("gameTransactionSystem")?;
+    let carried = inside.call(items, "GetItemList", &[Arg::Object(me)])?;
+    let mut out = format!(
+        "{} soltas; nossas no mundo: {}; no mundo: {}; no inventário: {}; V em {at:?}",
+        all.len(),
+        told(ours),
+        told(alive),
+        carried.outs.first().map_or(0, |all| all.items().len()),
+    );
+    for loose in all.iter() {
+        match loose.object() {
+            Some(o) => {
+                let class = inside.class_name(o).unwrap_or_default();
+                let _ = write!(out, "; {class} em {:?}", ask(o, "GetWorldPosition")?);
+            }
+            None => out += "; ainda não",
+        }
+    }
+    Ok(out)
+}
+
+/// O que está preso ao corpo, a partir dos pés de V, e se o jogo o vê como um alvo.
+fn worn(inside: &Inside) -> Result<String, String> {
+    let me = inside.player().ok_or("sem jogador")?;
+    let place =
+        |of: u64| Ok::<_, String>(inside.call(of, "GetWorldPosition", &[])?.value()?.floats());
+    let feet = place(me)?;
+    let looked = [Arg::Object(me), Arg::Bool(false), Arg::Bool(false)];
+    let targeting = inside.system("gametargetingTargetingSystem")?;
+    let looked = inside.call(targeting, "GetLookAtObject", &looked);
+    let looked = looked.and_then(|o| o.value()).ok().and_then(|o| o.object());
+    let items = inside.system("gameTransactionSystem")?;
+    let carried = inside.call(items, "GetItemList", &[Arg::Object(me)])?;
+    let ids = mb_cyberpunk_hands::stowed::ids();
+    let (mut here, mut out) = (0, String::new());
+    for id in &ids {
+        let found = inside.call_static("ScriptGameInstance", "FindEntityByID", &[Arg::Id(*id)])?;
+        let Some(object) = found.value()?.object() else {
+            continue;
+        };
+        here += 1;
+        let at = place(object)?;
+        let by: Vec<_> = (0..3).map(|i| format!("{:.2}", at[i] - feet[i])).collect();
+        let class = inside.class_name(object).unwrap_or_default();
+        let target = if looked == Some(object) { " ALVO" } else { "" };
+        let _ = write!(out, "; {class} em {}{target}", by.join(" "));
+    }
+    Ok(format!(
+        "{here} no mundo de {} já criadas; no inventário: {}; V em {feet:?}{out}; {}; {}",
+        ids.len(),
+        carried.outs.first().map_or(0, |all| all.items().len()),
+        mb_cyberpunk_hands::game::summary(),
+        mb_cyberpunk_call::summary()
+    ))
+}
 
 /// Quem está em volta: registro, aparência, distância e atitude.
 fn people(inside: &Inside) -> Result<String, String> {
@@ -222,6 +347,32 @@ pub fn start(log: &FileLog, dir: &Path) {
                     "entrar" => crate::enter::load(inside),
                     "sair" => crate::enter::leave(inside),
                     "estado" => Ok(crate::enter::state(inside)),
+                    // Gravar na cópia dos saves, ou voltar a não gravar.
+                    "saves livres" => {
+                        crate::test_saves::set_free(true)?;
+                        lock_saves(inside, "RemoveSaveLock")?;
+                        Ok(format!("{:?}", crate::save::reasons(inside)?))
+                    }
+                    "saves presos" => {
+                        crate::test_saves::set_free(false)?;
+                        Ok(format!("{:?}", block_saving(inside)))
+                    }
+                    // Onde a mão pega cada coisa à vista, na ordem dos lugares do corpo.
+                    "lugares" => Ok(mb_cyberpunk_hands::act::seen()
+                        .map(|p| {
+                            p.map_or("-".into(), |p| format!("{:.3} {:.3} {:.3}", p.x, p.y, p.z))
+                        })
+                        .join(";")),
+                    // As armas equipadas flutuando à frente de V, sem item no inventário.
+                    "soltas" | "soltas lugar" | "soltas onde" | "soltas fora" => {
+                        loose(inside, owned.trim())
+                    }
+                    // As armas guardadas à vista, ou não.
+                    "corpo armado" | "corpo vazio" => {
+                        mb_cyberpunk_hands::stowed::set_on(owned.ends_with("armado"));
+                        Ok(mb_cyberpunk_hands::game::summary())
+                    }
+                    "corpo onde" => worn(inside),
                     // As telas em volta e onde os dedos estão nelas.
                     "telas" => Ok(mb_cyberpunk_touch::world::describe(inside)),
                     // O que as mãos poderiam pegar.

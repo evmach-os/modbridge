@@ -1,23 +1,26 @@
 //! Mede uma sala cheia neste computador: o host é este processo e cada convidado é outro. Todos mandam a pose com cabeça,
-//! mãos e dedos a cada 30 ms; o host manda também 40 inimigos (metade a cada 90 ms) e as mensagens de sempre.
+//! mãos e dedos a cada 20 ms; o host manda também 40 inimigos (metade a cada 80 ms) e as mensagens de sempre.
 //!
 //! `cargo run --release -p mb-peer --example sala_cheia -- [pessoas] [segundos] [atraso_ms] [variação_ms] [perda_%]`
 //!
 //! Atraso e perda são de um caminho só, postos entre cada convidado e o host: imitam a internet.
 
-use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::HashMap;
 use std::net::{SocketAddr, UdpSocket};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mb_coop_pose::{Body, Hand, Limb, WireLimb};
-use mb_peer::{HostOptions, Invite, JoinOptions, PeerHub};
+use mb_peer::{HostOptions, Invite, JoinOptions, PeerHub, Rough};
 use mb_proto::v1::coop_update::Update;
 use mb_proto::v1::{CoopBody, CoopLimb, CoopPose, CoopPoseFrame};
 
-const FRAME: Duration = Duration::from_millis(30);
+/// `MODBRIDGE_PERIODO=30` compara com o ritmo antigo, em que os inimigos longe iam a cada 3 quadros, e não 4.
+fn frame() -> Duration {
+    let told = std::env::var("MODBRIDGE_PERIODO").ok();
+    Duration::from_millis(told.and_then(|p| p.parse().ok()).unwrap_or(20))
+}
 const ENEMIES: u32 = 40;
 /// Nada disto conta: a sala ainda está enchendo.
 const WARM_UP: Duration = Duration::from_secs(3);
@@ -55,6 +58,9 @@ fn pose(key: u32, seq: u32, hands: bool) -> CoopPose {
         fingers: l.fingers,
     };
     CoopPose {
+        seen_by: 0,
+        blow: 0,
+        blows: 0,
         key,
         x: 1_500.0 + 3.0 * t.sin(),
         y: -900.0 + 3.0 * t.cos(),
@@ -112,7 +118,8 @@ fn watcher(
 /// Uma thread própria: o relógio do tokio no Windows anda de 15 em 15 ms.
 fn send_poses(hub: Arc<PeerHub>, me: u32, until: Instant) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let mut next = Instant::now();
+        let (mut next, frame) = (Instant::now(), frame());
+        let far = if frame.as_millis() >= 30 { 3 } else { 4 };
         let mut seq = 0;
         while Instant::now() < until {
             seq += 1;
@@ -120,7 +127,7 @@ fn send_poses(hub: Arc<PeerHub>, me: u32, until: Instant) -> std::thread::JoinHa
             if me == 1 {
                 poses.extend(
                     (0..ENEMIES)
-                        .filter(|n| n % 2 == 0 || seq % 3 == 0)
+                        .filter(|n| n % 2 == 0 || seq % far == 0)
                         .map(|n| pose(1 << 24 | (0x100 + n), seq, false)),
                 );
             }
@@ -134,83 +141,10 @@ fn send_poses(hub: Arc<PeerHub>, me: u32, until: Instant) -> std::thread::JoinHa
                     poses,
                 },
             );
-            next += FRAME;
+            next += frame;
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
         }
     })
-}
-
-/// Fica entre o convidado e o host e atrasa (sem trocar a ordem) e perde pacotes. Devolve a porta a usar.
-fn bad_network(
-    host: SocketAddr,
-    delay_ms: f64,
-    jitter_ms: f64,
-    loss: f64,
-    seed: u64,
-) -> std::io::Result<u16> {
-    type Late = Arc<Mutex<BinaryHeap<Reverse<(Instant, u64, bool, Vec<u8>)>>>>;
-    let (inside, outside) = (
-        UdpSocket::bind("127.0.0.1:0")?,
-        UdpSocket::bind("127.0.0.1:0")?,
-    );
-    outside.connect(host)?;
-    let port = inside.local_addr()?.port();
-    let late = Late::default();
-    let guest = Arc::new(Mutex::new(None));
-    for to_host in [true, false] {
-        let from = if to_host {
-            inside.try_clone()?
-        } else {
-            outside.try_clone()?
-        };
-        let (late, guest) = (late.clone(), guest.clone());
-        std::thread::spawn(move || {
-            let mut dice = seed * 2 + u64::from(to_host) + 0x9E37_79B9;
-            let mut roll = move || {
-                dice ^= dice << 13;
-                dice ^= dice >> 7;
-                dice ^= dice << 17;
-                (dice >> 11) as f64 / (1u64 << 53) as f64
-            };
-            let mut buffer = [0u8; 2_048];
-            let mut last = Instant::now();
-            for n in 0u64.. {
-                let Ok((len, who)) = from.recv_from(&mut buffer) else {
-                    continue;
-                };
-                if to_host {
-                    *guest.lock().unwrap() = Some(who);
-                }
-                if roll() * 100.0 < loss {
-                    continue;
-                }
-                let wait = (delay_ms + (roll() * 2.0 - 1.0) * jitter_ms).max(0.0);
-                let due = last.max(Instant::now() + Duration::from_secs_f64(wait / 1_000.0));
-                last = due;
-                late.lock()
-                    .unwrap()
-                    .push(Reverse((due, n, to_host, buffer[..len].to_vec())));
-            }
-        });
-    }
-    std::thread::spawn(move || {
-        loop {
-            let ready = {
-                let mut late = late.lock().unwrap();
-                if late.peek().is_some_and(|l| l.0.0 <= Instant::now()) {
-                    late.pop()
-                } else {
-                    None
-                }
-            };
-            match (ready, *guest.lock().unwrap()) {
-                (Some(Reverse((_, _, true, raw))), _) => drop(outside.send(&raw)),
-                (Some(Reverse((_, _, false, raw))), Some(to)) => drop(inside.send_to(&raw, to)),
-                _ => std::thread::sleep(Duration::from_micros(300)),
-            }
-        }
-    });
-    Ok(port)
 }
 
 /// Segundos de CPU que este processo já gastou.
@@ -406,7 +340,14 @@ async fn guest(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (delay, jitter, loss) = (number(3), number(4), number(5));
     if delay + jitter + loss > 0.0 {
         let host = SocketAddr::new(invite.address.parse()?, invite.port);
-        invite.port = bad_network(host, delay, jitter, loss, number(1) as u64)?;
+        let net = Rough {
+            delay_ms: delay,
+            jitter_ms: jitter,
+            loss,
+            hiccup_ms: 0.0,
+            hiccup_every_ms: 0.0,
+        };
+        invite.port = net.stand_before(host, number(1) as u64)?;
     }
     let started = Instant::now();
     let until = started + Duration::from_millis(number(2) as u64);

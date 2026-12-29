@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ModBridge.Coop.Rules;
 
 namespace ModBridge.Coop;
 
@@ -14,7 +15,10 @@ public abstract record CoopNote
 public sealed record HelloNote(string Token) : CoopNote;
 
 /// <summary>Quem é e o que leva. <paramref name="Hands"/> = está em VR agora: as poses dele trazem cabeça e mãos.</summary>
-public sealed record ProfileNote(string Name, string Avatar, CompanionInfo? Companion, bool Hands = false) : CoopNote;
+public sealed record ProfileNote(string Name, string Avatar, CompanionInfo? Companion, bool Hands = false, string Body = "") : CoopNote;
+
+/// <summary>Host → todos: a aparência de cada jogador (o número dele e o id dela).</summary>
+public sealed record LooksNote(IReadOnlyDictionary<uint, string> Looks) : CoopNote;
 
 /// <summary>A companheira de alguém.</summary>
 public sealed record CompanionInfo(string Name, string Base, string Avatar);
@@ -98,6 +102,21 @@ public sealed record DownedNote(IReadOnlyDictionary<uint, int> Seconds) : CoopNo
 /// <summary>Host → um convidado: levante-se (com esta parte da vida) ou desista.</summary>
 public sealed record RiseNote(bool Up, double Health) : CoopNote;
 
+/// <summary>Convidado → host: morri e estou esperando. <paramref name="Home"/> = onde o jogo daqui me faria nascer.</summary>
+public sealed record DiedNote(string Home) : CoopNote;
+
+/// <summary>Convidado → host: descansei neste lugar.</summary>
+public sealed record RestedNote(string Place) : CoopNote;
+
+/// <summary>Convidado → host: estou vivo de novo.</summary>
+public sealed record ReturnedNote : CoopNote;
+
+/// <summary>Host → todos: quem está morto, esperando.</summary>
+public sealed record DeadNote(IReadOnlyList<uint> Peers) : CoopNote;
+
+/// <summary>Host → quem espera: pode voltar neste lugar; vazio = onde o jogo dele quiser.</summary>
+public sealed record BackNote(string Place) : CoopNote;
+
 /// <summary>Um corpo, baú ou item no chão, do jeito que todos entendem: a chave da sala, ou o id que já existe em todos.</summary>
 public sealed record LootRef(uint Key, string Id);
 
@@ -150,7 +169,19 @@ public sealed record ProgressNote(IReadOnlyList<ProgressMark> Marks) : CoopNote;
 /// <param name="Who">O nome de quem fez (o host preenche: o que o convidado escrever é ignorado).</param>
 /// <param name="Kind">O tipo, para o jogo de quem ainda não carregou a área da marca.</param>
 /// <param name="Name">O nome para mostrar, pelo mesmo motivo.</param>
-public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "");
+/// <param name="Old">Já era assim no mundo do host quando a pessoa entrou.</param>
+/// <param name="Act">O que se fez (<see cref="ModBridge.Sdk.CoopProgressInfo.Act"/>), para o aviso.</param>
+/// <param name="Detail">O nome de quem ou do lugar.</param>
+public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "", bool Old = false, string Act = "", string Detail = "");
+
+/// <summary>Convidado → host: onde está o jogo dele, em que partida ele entrou (0 = nenhuma) e o que o jogo dele exige (só quando muda).</summary>
+public sealed record StageNote(CoopStage Stage, uint Run, IReadOnlyDictionary<string, string>? Needs = null) : CoopNote;
+
+/// <summary>Host → todos: a sala, com ou sem jogo. <paramref name="Run"/> = a partida de agora; 0 = o host não está no mundo.</summary>
+public sealed record LobbyNote(uint Run, IReadOnlyDictionary<uint, LobbyPeer> Peers, CoopOptions Options, IReadOnlyDictionary<string, string>? Needs = null) : CoopNote;
+
+/// <summary>Alguém da sala. <paramref name="Playing"/> = está na partida do host.</summary>
+public sealed record LobbyPeer(CoopStage Stage, bool Playing, string? Problem = null);
 
 /// <summary>Convidado → host: posso ir até você?</summary>
 public sealed record VisitNote : CoopNote;

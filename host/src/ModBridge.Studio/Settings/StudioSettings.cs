@@ -87,6 +87,30 @@ public sealed class StudioSettings
     /// <summary>Pasta do Dark Souls III escolhida à mão (vazia = procurar na Steam).</summary>
     public string DarkSouls3Directory { get; set; } = string.Empty;
 
+    /// <summary>Pastas escolhidas à mão dos outros jogos que entram por DLL, pelo id (sem o jogo = procurar na Steam).</summary>
+    public Dictionary<string, string> GameDirectories { get; set; } = [];
+
+    /// <summary>A pasta escolhida de um jogo que entra por DLL, ou nulo.</summary>
+    public string? GetGameDirectory(string gameId) =>
+        gameId == ModBridge.Installers.DarkSouls3Installer.Id ? DarkSouls3Directory : GameDirectories.GetValueOrDefault(gameId);
+
+    /// <summary>Guarda a pasta escolhida; nulo = esquecer.</summary>
+    public void SetGameDirectory(string gameId, string? directory)
+    {
+        if (gameId == ModBridge.Installers.DarkSouls3Installer.Id)
+        {
+            DarkSouls3Directory = directory ?? string.Empty;
+        }
+        else if (directory is null)
+        {
+            GameDirectories.Remove(gameId);
+        }
+        else
+        {
+            GameDirectories[gameId] = directory;
+        }
+    }
+
     /// <summary>
     /// Caminho do <c>MotorLLM.exe</c> (vazio = desconhecido). Preenchido sozinho quando o processo
     /// <c>MotorLLM</c> é visto rodando; usado por "Abrir motor-llm".
@@ -268,6 +292,7 @@ internal sealed class SettingsStore
         s.ActiveProject = (s.ActiveProject ?? string.Empty).Trim();
         s.CyberpunkDirectory = (s.CyberpunkDirectory ?? string.Empty).Trim();
         s.DarkSouls3Directory = (s.DarkSouls3Directory ?? string.Empty).Trim();
+        s.GameDirectories ??= [];
         s.MotorLlmPath = (s.MotorLlmPath ?? string.Empty).Trim().Trim('"');
         s.AiDefaultModel = StudioAiDefaults.Normalize(s.AiDefaultModel);
         var autoOpen = (s.AutoOpenAiTool ?? string.Empty).Trim().ToLowerInvariant();

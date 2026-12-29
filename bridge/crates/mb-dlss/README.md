@@ -5,7 +5,7 @@ há traçado de raios, as camadas que o Ray Reconstruction pede.
 
 | Módulo | O que faz |
 | --- | --- |
-| `service` | O que um adaptador usa em Direct3D 12: `configure` uma vez e `draw` a cada quadro. Enquanto não está pronto, devolve `false` e vale o do jogo |
+| `service` | O que um adaptador usa em Direct3D 12: `configure` uma vez e `draw` a cada quadro (`draw_in`, se o jogo desenha um olho e depois o outro). Enquanto não está pronto, devolve `false` e vale o do jogo |
 | `eyes` | Um DLSS por olho, cada um com o histórico dele |
 | `crisp` | A nitidez depois do DLSS, em SDR e HDR, sem misturar os olhos. `service::sharpen` diz quanto |
 | `layers` | O estado de cada textura, e as camadas lidas sem recorte e os vetores de movimento, separados por olho: juntos, os hologramas de um apareciam no outro e girar borrava o olho direito |

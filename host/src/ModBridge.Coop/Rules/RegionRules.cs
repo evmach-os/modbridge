@@ -1,6 +1,6 @@
 namespace ModBridge.Coop.Rules;
 
-/// <summary>A região do host: combate e loot só são divididos perto dele, porque só ali o jogo dele simula.</summary>
+/// <summary>A região do host: combate e loot só são divididos nela. Em geral é a volta dele, porque só ali o jogo dele simula.</summary>
 public static class RegionRules
 {
     /// <summary>Entra a esta distância (o que o jogo do host acompanha).</summary>
@@ -15,8 +15,9 @@ public static class RegionRules
             ? double.PositiveInfinity
             : Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
 
-    /// <summary>Está na região?</summary>
-    public static bool Inside(WhereNote? host, WhereNote? guest, bool before) => Distance(host, guest) <= (before ? LeaveM : EnterM);
+    /// <summary>Está na região? <paramref name="wholeMap"/> = ela é o mapa inteiro do host (<see cref="CoopSupport.WholeMap"/>).</summary>
+    public static bool Inside(WhereNote? host, WhereNote? guest, bool before, bool wholeMap = false) =>
+        Distance(host, guest) <= (wholeMap ? double.MaxValue : before ? LeaveM : EnterM);
 }
 
 /// <summary>"Ir até o host": quando não dá, e por quê.</summary>

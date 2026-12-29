@@ -12,3 +12,4 @@
 .coop ul.muted { margin: 0; padding-left: 18px; line-height: 1.5; }
 .coop-card { margin-top: 10px; padding: 12px 14px; border-radius: 8px; background: var(--bg-elev2); }
 .coop-chat { max-height: 220px; overflow: auto; padding: 10px; border-radius: 8px; background: var(--bg-input); display: flex; flex-direction: column; gap: 3px; }
+.coop-diagnosis { margin: 8px 0; padding: 10px; border-radius: 8px; background: var(--bg-input); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font-size: 0.85em; }

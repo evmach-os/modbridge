@@ -134,6 +134,10 @@ impl Game {
             shoot: code(CAN, 17),
             find_value: code(CAN, 17),
             pose: code(CAN, 17),
+            create_item: code(CAN, 17),
+            copy_order: code(CAN, 17),
+            place: code(CAN, 17),
+            loose_reads: [(); 5].map(|()| code(CAN, 17)),
             vt_ray: VT_RAY,
         }));
         layout::check(&ProcessMemory, base, layout).unwrap();

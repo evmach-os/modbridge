@@ -8,23 +8,30 @@ use std::time::{Duration, Instant};
 
 use mb_proto::v1::coop_update::Update;
 use mb_proto::v1::{
-    CoopClosed, CoopInviteInfo, CoopJoinAsked, CoopMessage, CoopPeer, CoopPoseFrame, CoopRole,
-    CoopRoom, CoopUpdate,
+    CoopClosed, CoopInviteInfo, CoopJoinAsked, CoopMessage, CoopPath, CoopPeer, CoopPoseFrame,
+    CoopRelayLost, CoopRole, CoopRoom, CoopSignal, CoopUpdate,
 };
 use parking_lot::Mutex;
 use quinn::{Connection, Endpoint};
-use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tracing::{debug, info, warn};
 
+use crate::reach::{self, Event, Path, ReachOptions};
+use crate::switch::{Machine, Net, Switch};
 use crate::wire::{self, Body};
-use crate::{DEFAULT_PORT, Invite, MAX_MESSAGE, MAX_PLAYERS, MAX_RULES, PeerError, pose, tls};
+use crate::{
+    DEFAULT_PORT, Invite, MAX_MESSAGE, MAX_PLAYERS, MAX_RULES, PeerError, pose, random, same, tls,
+};
 
 const HOST_ID: u32 = 1;
+/// Nas exigências: o jogo está fechado, e ainda não se sabe tudo. Só conta o que os dois lados informaram.
+pub const INCOMPLETE: &str = "incompleto";
 /// Quando o host não escolhe.
 const DEFAULT_PLAYERS: u32 = 4;
 const APPROVAL: Duration = Duration::from_secs(60);
 const HELLO: Duration = Duration::from_secs(5);
+/// Quanto esperar os dois computadores se acharem.
+const MEET: Duration = Duration::from_secs(25);
 /// Quanto tempo a vaga de quem caiu fica guardada.
 const RESUME: Duration = Duration::from_secs(10);
 /// Conexões ainda sem aprovação ao mesmo tempo (quem não tem o convite não enche a sala de pedidos).
@@ -44,6 +51,16 @@ pub struct HostOptions {
     pub max_speed: f32,
 }
 
+/// O jogo de uma sala que já existe.
+#[derive(Debug, Clone, Default)]
+pub struct AttachOptions {
+    /// Vazia = o jogo está fechado.
+    pub session: String,
+    pub requirements: HashMap<String, String>,
+    /// Como em [`HostOptions::max_speed`].
+    pub max_speed: f32,
+}
+
 /// Bytes que passaram pela placa de rede com as ligações de agora (com o cabeçalho do QUIC, sem os 28 de IP e UDP).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Traffic {
@@ -59,6 +76,18 @@ pub struct JoinOptions {
     pub name: String,
     pub invite: String,
     pub requirements: HashMap<String, String>,
+    /// Sem convite: os dois se acham pelo sinal.
+    pub meeting: Option<Meeting>,
+}
+
+/// O encontro com um host que está em outra rede.
+#[derive(Debug, Clone, Default)]
+pub struct Meeting {
+    /// A vaga daqui, de 2 em diante (a do host é a 1).
+    pub slot: u8,
+    /// O segredo da sala.
+    pub secret: [u8; 16],
+    pub reach: ReachOptions,
 }
 
 struct Member {
@@ -67,7 +96,45 @@ struct Member {
     link: Option<Link>,
     lost_at: Option<Instant>,
     rtt_ms: u32,
-    loss: f64,
+    loss: Loss,
+}
+
+/// A perda dos últimos pacotes, e não a da ligação inteira: logo no começo, um só dado como perdido (ou a troca do caminho) viraria "11 %".
+#[derive(Clone, Copy, Default)]
+struct Loss {
+    /// Enviados e perdidos quando a conta de agora começou.
+    since: (u64, u64),
+    /// Nulo = ainda não há pacotes bastantes.
+    now: Option<f64>,
+}
+
+impl Loss {
+    const ENOUGH: u64 = 200;
+    /// Na lista da sala: ainda não se sabe.
+    const UNKNOWN: f64 = -1.0;
+
+    fn see(&mut self, sent: u64, lost: u64) {
+        if sent < self.since.0 || lost < self.since.1 {
+            *self = Self::default(); // outra ligação
+        }
+        let (all, gone) = (sent - self.since.0, lost - self.since.1);
+        if all >= Self::ENOUGH {
+            self.now = Some((gone as f64 / all as f64).min(1.0));
+            self.since = (sent, lost);
+        }
+    }
+
+    fn told(self) -> f64 {
+        self.now.unwrap_or(Self::UNKNOWN)
+    }
+
+    /// O que o host disse de outra pessoa.
+    fn heard(value: f64) -> Self {
+        Self {
+            now: (0.0..=1.0).contains(&value).then_some(value),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -93,6 +160,11 @@ struct Room {
     asking: HashMap<u32, Asking>,
     knocking: usize,
     endpoint: Endpoint,
+    switch: Arc<Switch>,
+    /// Host: o certificado que cada vaga do sinal tem de mostrar. Quem está aqui já foi aprovado.
+    expected: HashMap<u8, [u8; 32]>,
+    fingerprint: Option<[u8; 32]>,
+    fixed: Option<Arc<quinn::ServerConfig>>,
 }
 
 type PoseSink = Box<dyn Fn(&str, CoopPoseFrame) + Send + Sync>;
@@ -104,6 +176,11 @@ pub struct PeerHub {
     /// Entrega as poses recebidas ao jogo da sessão.
     sink: PoseSink,
     generation: AtomicU64,
+    net: Arc<dyn Net>,
+    /// Convidado: o certificado da próxima entrada.
+    identity: Mutex<Option<tls::Identity>>,
+    /// Convidado: o caminho até uma sala em que ele ainda está entrando.
+    meeting: Mutex<Option<Arc<Switch>>>,
 }
 
 impl std::fmt::Debug for PeerHub {
@@ -124,19 +201,6 @@ fn listen_on(address: &str) -> Ipv4Addr {
     }
 }
 
-fn random<const N: usize>() -> Result<[u8; N], PeerError> {
-    let mut out = [0u8; N];
-    SystemRandom::new()
-        .fill(&mut out)
-        .map_err(|_| PeerError::Internal("sem gerador aleatório".into()))?;
-    Ok(out)
-}
-
-fn same(a: &[u8], b: &[u8]) -> bool {
-    // Tempo constante: o tempo da resposta não conta quantos bytes do segredo acertaram.
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 fn clean_name(name: &str) -> String {
     let n: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
     let n = n.trim();
@@ -149,7 +213,11 @@ fn clean_name(name: &str) -> String {
 
 /// O que difere entre os dois lados, numa frase. `None` = tudo igual.
 fn difference(host: &HashMap<String, String>, guest: &HashMap<String, String>) -> Option<String> {
+    let partial = host.contains_key(INCOMPLETE) || guest.contains_key(INCOMPLETE);
     let mut keys: Vec<&String> = host.keys().chain(guest.keys()).collect();
+    if partial {
+        keys.retain(|k| host.contains_key(*k) && guest.contains_key(*k) && *k != INCOMPLETE);
+    }
     keys.sort();
     keys.dedup();
     let short =
@@ -183,11 +251,21 @@ struct Asking {
 impl PeerHub {
     /// `sink(sessão, quadro)` entrega poses ao jogo; é chamada nas tarefas de rede e não pode bloquear.
     pub fn new(sink: impl Fn(&str, CoopPoseFrame) + Send + Sync + 'static) -> Arc<Self> {
+        Self::on(Arc::new(Machine), sink)
+    }
+
+    fn on(
+        net: Arc<dyn Net>,
+        sink: impl Fn(&str, CoopPoseFrame) + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             room: Mutex::new(None),
             updates: broadcast::channel(1024).0,
             sink: Box::new(sink),
             generation: AtomicU64::new(1),
+            net,
+            identity: Mutex::new(None),
+            meeting: Mutex::new(None),
         })
     }
 
@@ -246,14 +324,91 @@ impl PeerHub {
                     self_: *id == room.self_id,
                     ready: *id == room.self_id || m.lost_at.is_none(),
                     rtt_ms: m.rtt_ms,
-                    loss: m.loss,
+                    loss: m.loss.told(),
+                    path: room.path(m) as i32,
+                    slot: m.slot().map_or(0, u32::from),
+                    ipv6: m.slot().is_some_and(|s| room.switch.is_v6(s)),
                 })
                 .collect(),
             addresses,
             port: u32::from(room.port),
             self_peer: room.self_id,
             max_players: room.max_players,
+            session: room.session.clone(),
+            fingerprint: room.fingerprint.map(hex).unwrap_or_default(),
+            key: if room.role == CoopRole::Host {
+                room.secret.to_vec()
+            } else {
+                Vec::new()
+            },
         }
+    }
+
+    /// A impressão do certificado com que este computador vai entrar na próxima sala pelo sinal.
+    pub fn identify(&self) -> Result<String, PeerError> {
+        let me = tls::Identity::new()?;
+        let print = hex(me.print);
+        *self.identity.lock() = Some(me);
+        Ok(print)
+    }
+
+    fn switch(&self) -> Result<Arc<Switch>, PeerError> {
+        let room = self.room.lock().as_ref().map(|r| r.switch.clone());
+        room.or_else(|| self.meeting.lock().clone())
+            .ok_or(PeerError::NoRoom)
+    }
+
+    /// Os servidores que ajudam a achar os outros. Pode mudar com a sala aberta.
+    pub async fn reach(&self, o: ReachOptions) -> Result<CoopRoom, PeerError> {
+        self.switch()?.configure(o).await;
+        Ok(self.state())
+    }
+
+    /// Host: quem já foi aprovado fora daqui, e o certificado que tem de mostrar. `None` = não é mais esperado.
+    pub fn expect(&self, slot: u8, print: Option<[u8; 32]>) -> Result<CoopRoom, PeerError> {
+        {
+            let mut guard = self.room.lock();
+            let room = guard.as_mut().ok_or(PeerError::NoRoom)?;
+            if room.role != CoopRole::Host {
+                return Err(PeerError::NotHost);
+            }
+            if !(2..=MAX_PLAYERS).contains(&u32::from(slot)) {
+                return Err(PeerError::UnknownPeer(u32::from(slot)));
+            }
+            let old = match print {
+                Some(p) => room.expected.insert(slot, p),
+                None => room.expected.remove(&slot),
+            };
+            if old.is_some() && old != print {
+                room.switch.expect(slot, false)?; // outra pessoa na mesma vaga
+            }
+            room.switch.expect(slot, print.is_some())?;
+        }
+        Ok(self.state())
+    }
+
+    /// Um sinal que chegou de outra vaga.
+    pub fn signal(&self, slot: u8, data: &[u8]) -> Result<(), PeerError> {
+        if !self.switch()?.signal(slot, data) {
+            debug!(slot, "sinal ignorado");
+        }
+        Ok(())
+    }
+
+    /// Leva os sinais que saem a quem usa a sala, até ela acabar.
+    fn forward(self: &Arc<Self>, mut events: mpsc::UnboundedReceiver<Event>) {
+        let hub = self.clone();
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                hub.publish(match event {
+                    Event::Signal(slot, data) => Update::Signal(CoopSignal {
+                        slot: u32::from(slot),
+                        data,
+                    }),
+                    Event::RelayLost => Update::RelayLost(CoopRelayLost {}),
+                });
+            }
+        });
     }
 
     /// Abre a sala (e a porta).
@@ -262,7 +417,9 @@ impl PeerHub {
             return Err(PeerError::Busy);
         }
         let port = if o.port == 0 { DEFAULT_PORT } else { o.port };
-        let (config, fingerprint) = tls::server()?;
+        let me = tls::Identity::new()?;
+        let (config, fixed) = (tls::server(&me, false)?, tls::server(&me, true)?);
+        let secret = random::<16>()?;
         let address = if o.address.trim().is_empty() {
             crate::addresses()
                 .into_iter()
@@ -271,15 +428,16 @@ impl PeerHub {
         } else {
             o.address.trim().to_string()
         };
-        let endpoint = Endpoint::server(config, SocketAddr::from((listen_on(&address), port)))
+        let at = SocketAddr::from((listen_on(&address), port));
+        let (switch, endpoint) = self
+            .open(at, HOST_ID as u8, secret, me.print.to_vec(), Some(config))
             .map_err(|e| PeerError::Port(port, e.to_string()))?;
         let port = endpoint.local_addr().map_or(port, |a| a.port());
-        let secret = random::<16>()?;
         let invite = Invite {
             address,
             port,
             secret,
-            fingerprint,
+            fingerprint: me.print,
         }
         .encode();
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
@@ -312,6 +470,10 @@ impl PeerHub {
                 asking: HashMap::new(),
                 knocking: 0,
                 endpoint: endpoint.clone(),
+                switch,
+                expected: HashMap::new(),
+                fingerprint: Some(me.print),
+                fixed: Some(Arc::new(fixed)),
             });
         }
         info!(port, "sala de co-op aberta");
@@ -319,6 +481,23 @@ impl PeerHub {
         tokio::spawn(self.clone().housekeeping(generation));
         self.publish_room();
         Ok(self.state())
+    }
+
+    /// O soquete da sala e o QUIC em cima dele.
+    fn open(
+        self: &Arc<Self>,
+        at: SocketAddr,
+        slot: u8,
+        secret: [u8; 16],
+        print: Vec<u8>,
+        server: Option<quinn::ServerConfig>,
+    ) -> std::io::Result<(Arc<Switch>, Endpoint)> {
+        let (switch, events) = Switch::open(self.net.clone(), at, slot, secret, print)?;
+        self.forward(events);
+        let runtime = Arc::new(quinn::TokioRuntime);
+        let endpoint =
+            Endpoint::new_with_abstract_socket(tls::endpoint(), server, switch.clone(), runtime)?;
+        Ok((switch, endpoint))
     }
 
     async fn accept(self: Arc<Self>, endpoint: Endpoint, generation: u64) {
@@ -359,8 +538,27 @@ impl PeerHub {
         generation: u64,
     ) -> Result<(u32, Connection, quinn::RecvStream), PeerError> {
         let lost = |e: &dyn std::fmt::Display| PeerError::Lost(e.to_string());
+        // Quem veio pelo sinal já foi aprovado, mas só com o certificado combinado.
+        let slot = reach::slot_of(incoming.remote_address());
+        let (expected, fixed) = self
+            .with(generation, |r| {
+                let print = slot.and_then(|s| r.expected.get(&s).copied());
+                (print, r.fixed.clone())
+            })
+            .ok_or(PeerError::NoRoom)?;
         let hello = async {
-            let connection = incoming.await.map_err(|e| lost(&e))?;
+            let connecting = match fixed.filter(|_| slot.is_some()) {
+                Some(config) => incoming.accept_with(config),
+                None => incoming.accept(),
+            };
+            let connection = connecting
+                .map_err(|e| lost(&e))?
+                .await
+                .map_err(|e| lost(&e))?;
+            if slot.is_some() && (expected.is_none() || tls::shown(&connection) != expected) {
+                connection.close(0u8.into(), b"");
+                return Err(PeerError::Refused("não é quem foi aprovado".into()));
+            }
             let (out, mut input) = connection.accept_bi().await.map_err(|e| lost(&e))?;
             match wire::read(&mut input).await? {
                 Body::Join(j) => Ok((connection, out, input, j)),
@@ -401,15 +599,15 @@ impl PeerHub {
                         name: name.clone(),
                         address: connection.remote_address().ip().to_string(),
                     };
-                    // Com a sala trancada: ou quem ouve recebe agora, ou o acha em `watch_asks`.
-                    self.publish(Update::JoinAsked(who.clone()));
-                    r.asking.insert(
-                        id,
-                        Asking {
-                            who,
-                            answer: Some(tx),
-                        },
-                    );
+                    let answer = if slot.is_some() {
+                        let _ = tx.send(Ok(()));
+                        None
+                    } else {
+                        // Com a sala trancada: ou quem ouve recebe agora, ou o acha em `watch_asks`.
+                        self.publish(Update::JoinAsked(who.clone()));
+                        Some(tx)
+                    };
+                    r.asking.insert(id, Asking { who, answer });
                     Ok((id, Some(rx)))
                 },
             )
@@ -463,7 +661,7 @@ impl PeerHub {
             old.connection.close(0u8.into(), b"substituida");
         }
         tokio::spawn(writer(out, rx));
-        info!(peer = id, "{name} entrou na sala");
+        info!(peer = id, "alguém entrou na sala");
         self.broadcast_roster(generation);
         self.publish_room();
         Ok((id, connection, input))
@@ -509,25 +707,32 @@ impl PeerHub {
     ) {
         let poses = {
             let (hub, connection) = (self.clone(), connection.clone());
-            let max_speed = self.with(generation, |r| r.max_speed).unwrap_or_default();
             tokio::spawn(async move {
+                let mut max_speed = 0.0;
                 let mut motion = pose::Motion::new(max_speed);
                 while let Ok(raw) = connection.read_datagram().await {
                     let Some(mut frame) = pose::accept(&raw, id) else {
                         continue;
                     };
+                    let Some((session, others, speed)) = hub.with(generation, |r| {
+                        (r.session.clone(), r.links_except(id), r.max_speed)
+                    }) else {
+                        break;
+                    };
+                    // O jogo do host abriu agora, ou trocou.
+                    if speed != max_speed {
+                        max_speed = speed;
+                        motion = pose::Motion::new(speed);
+                    }
                     motion.check(&mut frame, Instant::now());
                     if frame.poses.is_empty() {
                         continue;
                     }
                     frame.peer = id;
-                    let Some((session, others)) =
-                        hub.with(generation, |r| (r.session.clone(), r.links_except(id)))
-                    else {
-                        break;
-                    };
                     send_poses(&others, &frame);
-                    (hub.sink)(&session, frame);
+                    if !session.is_empty() {
+                        (hub.sink)(&session, frame);
+                    }
                 }
             })
         };
@@ -579,10 +784,11 @@ impl PeerHub {
         if self.room.lock().is_some() {
             return Err(PeerError::Busy);
         }
-        let invite = Invite::decode(&o.invite)?;
-        let mut endpoint = Endpoint::client(SocketAddr::from((listen_on(&invite.address), 0)))
-            .map_err(|e| PeerError::Port(0, e.to_string()))?;
-        endpoint.set_default_client_config(tls::client(invite.fingerprint)?);
+        let met = match o.meeting {
+            Some(meeting) => self.meet(meeting).await?,
+            None => self.dial(&o.invite)?,
+        };
+        let (switch, endpoint, invite) = met;
         let mut hello = wire::Join {
             secret: invite.secret.to_vec(),
             name: clean_name(&o.name),
@@ -629,6 +835,10 @@ impl PeerHub {
                 asking: HashMap::new(),
                 knocking: 0,
                 endpoint: endpoint.clone(),
+                switch,
+                expected: HashMap::new(),
+                fingerprint: None,
+                fixed: None,
             });
         }
         tokio::spawn(
@@ -640,12 +850,65 @@ impl PeerHub {
         Ok(self.state())
     }
 
-    /// Olha a sala de um convite sem entrar nela e sem avisar o host.
-    pub async fn peek(&self, invite: &str) -> Result<CoopInviteInfo, PeerError> {
+    /// O caminho de um convite: o endereço está nele.
+    fn dial(self: &Arc<Self>, invite: &str) -> Result<(Arc<Switch>, Endpoint, Invite), PeerError> {
         let invite = Invite::decode(invite)?;
-        let mut endpoint = Endpoint::client(SocketAddr::from((listen_on(&invite.address), 0)))
+        let at = SocketAddr::from((listen_on(&invite.address), 0));
+        let (switch, mut endpoint) = self
+            .open(at, 0, invite.secret, Vec::new(), None)
             .map_err(|e| PeerError::Port(0, e.to_string()))?;
-        endpoint.set_default_client_config(tls::client(invite.fingerprint)?);
+        let me = tls::Identity::new()?;
+        endpoint.set_default_client_config(tls::client(invite.fingerprint, &me, false)?);
+        Ok((switch, endpoint, invite))
+    }
+
+    /// O caminho pelo sinal: espera o host contar onde está e um dos caminhos abrir.
+    async fn meet(
+        self: &Arc<Self>,
+        m: Meeting,
+    ) -> Result<(Arc<Switch>, Endpoint, Invite), PeerError> {
+        const HOST: u8 = HOST_ID as u8;
+        if !(2..=MAX_PLAYERS).contains(&u32::from(m.slot)) {
+            return Err(PeerError::BadInvite);
+        }
+        let me = self.identity.lock().take();
+        let me = me.ok_or_else(|| PeerError::Internal("falta o certificado da entrada".into()))?;
+        let at = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0));
+        let (switch, mut endpoint) = self
+            .open(at, m.slot, m.secret, Vec::new(), None)
+            .map_err(|e| PeerError::Port(0, e.to_string()))?;
+        *self.meeting.lock() = Some(switch.clone());
+        // Desistiram da entrada no meio: o caminho não pode ficar para trás.
+        let _clear = Clear(&self.meeting);
+        switch.expect(HOST, true)?;
+        switch.configure(m.reach).await;
+        let deadline = Instant::now() + MEET;
+        let fingerprint = loop {
+            let print = switch.fingerprint_of(HOST);
+            if let Some(print) = print.filter(|_| switch.path(HOST) != Path::None) {
+                break print;
+            }
+            if Instant::now() >= deadline {
+                let progress = switch.progress();
+                warn!("não achei o host pelo sinal ({progress})");
+                return Err(PeerError::NoPath(progress));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        endpoint.set_default_client_config(tls::client(fingerprint, &me, true)?);
+        let place = reach::place(HOST);
+        let invite = Invite {
+            address: place.ip().to_string(),
+            port: place.port(),
+            secret: m.secret,
+            fingerprint,
+        };
+        Ok((switch, endpoint, invite))
+    }
+
+    /// Olha a sala de um convite sem entrar nela e sem avisar o host.
+    pub async fn peek(self: &Arc<Self>, invite: &str) -> Result<CoopInviteInfo, PeerError> {
+        let (_, endpoint, invite) = self.dial(invite)?;
         let ask = wire::Join {
             secret: invite.secret.to_vec(),
             protocol_minor: mb_proto::PROTOCOL_MINOR,
@@ -654,10 +917,7 @@ impl PeerHub {
         };
         let answer = tokio::time::timeout(HELLO, talk(&endpoint, &invite, ask, HELLO)).await;
         endpoint.close(0u8.into(), b"");
-        match answer
-            .map_err(|_| PeerError::Unreachable(format!("{}:{}", invite.address, invite.port)))??
-            .1
-        {
+        match answer.map_err(|_| PeerError::Unreachable)??.1 {
             Body::Card(c) if c.rules.len() <= MAX_RULES => Ok(CoopInviteInfo {
                 host_name: clean_name(&c.host_name),
                 players: c.players,
@@ -723,7 +983,7 @@ impl PeerHub {
                         else {
                             break;
                         };
-                        if frame.peer != me {
+                        if frame.peer != me && !session.is_empty() {
                             (hub.sink)(&session, frame);
                         }
                     }
@@ -806,7 +1066,7 @@ impl PeerHub {
                         let path = l.connection.stats().path;
                         m.rtt_ms =
                             u32::try_from(l.connection.rtt().as_millis()).unwrap_or(u32::MAX);
-                        m.loss = path.lost_packets as f64 / path.sent_packets.max(1) as f64;
+                        m.loss.see(path.sent_packets, path.lost_packets);
                     }
                 }
                 let host = r.role == CoopRole::Host;
@@ -871,6 +1131,9 @@ impl PeerHub {
             )
         };
         if let Some(link) = link {
+            if let Some(slot) = reach::slot_of(link.connection.remote_address()) {
+                self.forget_slot(generation, slot);
+            }
             goodbye(
                 link,
                 if reason.trim().is_empty() {
@@ -883,6 +1146,20 @@ impl PeerHub {
         self.broadcast_roster(generation);
         self.publish_room();
         Ok(self.state())
+    }
+
+    // Já não entra de novo; o caminho só fecha depois de o adeus sair por ele.
+    fn forget_slot(&self, generation: u64, slot: u8) {
+        let switch = self.with(generation, |r| {
+            r.expected.remove(&slot);
+            r.switch.clone()
+        });
+        if let (Some(switch), Ok(rt)) = (switch, tokio::runtime::Handle::try_current()) {
+            rt.spawn(async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let _ = switch.expect(slot, false);
+            });
+        }
     }
 
     /// Sai (convidado) ou encerra a sala (host). Sem sala, não faz nada.
@@ -973,7 +1250,8 @@ impl PeerHub {
     pub fn poses(&self, session: &str, mut frame: CoopPoseFrame) {
         let links = {
             let guard = self.room.lock();
-            let Some(room) = guard.as_ref().filter(|r| r.session == session) else {
+            let playing = |r: &&Room| !session.is_empty() && r.session == session;
+            let Some(room) = guard.as_ref().filter(playing) else {
                 return;
             };
             frame.peer = room.self_id;
@@ -982,16 +1260,30 @@ impl PeerHub {
         send_poses(&links, &frame);
     }
 
-    /// A sessão do jogo caiu: sem jogo não há sala.
+    /// O jogo daqui abriu, fechou (sessão vazia) ou mudou. A sala continua a mesma.
+    pub fn attach(&self, o: AttachOptions) -> Result<CoopRoom, PeerError> {
+        {
+            let mut guard = self.room.lock();
+            let room = guard.as_mut().ok_or(PeerError::NoRoom)?;
+            (room.session, room.max_speed) = (o.session, o.max_speed);
+            if room.role == CoopRole::Host {
+                room.requirements = o.requirements;
+            }
+        }
+        self.publish_room();
+        Ok(self.state())
+    }
+
+    /// A sessão do jogo caiu: a sala espera ele abrir de novo.
     pub fn session_closed(&self, session: &str) {
-        let generation = self
-            .room
-            .lock()
-            .as_ref()
-            .filter(|r| r.session == session)
-            .map(|r| r.generation);
-        if let Some(g) = generation {
-            self.end(g, "o jogo foi fechado");
+        let closed = {
+            let mut guard = self.room.lock();
+            let room = guard.as_mut().filter(|r| r.session == session);
+            room.map(|r| r.session.clear()).is_some()
+        };
+        if closed {
+            info!("o jogo fechou; a sala continua");
+            self.publish_room();
         }
     }
 
@@ -1012,7 +1304,7 @@ impl PeerHub {
                         name: m.name.clone(),
                         ready: m.lost_at.is_none(),
                         rtt_ms: m.rtt_ms,
-                        loss: m.loss,
+                        loss: m.loss.told(),
                     })
                     .collect(),
             };
@@ -1024,6 +1316,12 @@ impl PeerHub {
 }
 
 impl Member {
+    /// A vaga de quem veio pelo sinal.
+    fn slot(&self) -> Option<u8> {
+        let link = self.link.as_ref()?;
+        reach::slot_of(link.connection.remote_address())
+    }
+
     fn present(name: String, resume: Vec<u8>, link: Option<Link>) -> Self {
         Self {
             name,
@@ -1031,12 +1329,43 @@ impl Member {
             link,
             lost_at: None,
             rtt_ms: 0,
-            loss: 0.0,
+            loss: Loss::default(),
         }
     }
 }
 
+/// Esquece o caminho de uma entrada quando ela acaba, bem ou mal.
+struct Clear<'a>(&'a Mutex<Option<Arc<Switch>>>);
+
+impl Drop for Clear<'_> {
+    fn drop(&mut self) {
+        self.0.lock().take();
+    }
+}
+
+fn hex(print: [u8; 32]) -> String {
+    print.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 impl Room {
+    /// Por onde se fala com alguém ligado a este computador.
+    fn path(&self, member: &Member) -> CoopPath {
+        let Some(link) = &member.link else {
+            return CoopPath::Unspecified;
+        };
+        if link.connection.close_reason().is_some() {
+            return CoopPath::Unspecified;
+        }
+        let Some(slot) = member.slot() else {
+            return CoopPath::Invite;
+        };
+        match self.switch.path(slot) {
+            Path::None => CoopPath::Unspecified,
+            Path::Direct => CoopPath::Direct,
+            Path::Relay => CoopPath::Relay,
+        }
+    }
+
     fn links_except(&self, id: u32) -> Vec<Link> {
         self.members
             .iter()
@@ -1052,7 +1381,7 @@ impl Room {
         let rtt = self
             .members
             .get(&HOST_ID)
-            .map_or((0, 0.0), |m| (m.rtt_ms, m.loss));
+            .map_or((0, Loss::default()), |m| (m.rtt_ms, m.loss));
         self.members = roster
             .members
             .into_iter()
@@ -1064,7 +1393,11 @@ impl Room {
                     Vec::new(),
                     if host { link.take() } else { None },
                 );
-                (member.rtt_ms, member.loss) = if host { rtt } else { (m.rtt_ms, m.loss) };
+                (member.rtt_ms, member.loss) = if host {
+                    rtt
+                } else {
+                    (m.rtt_ms, Loss::heard(m.loss))
+                };
                 member.lost_at = (!m.ready).then(Instant::now);
                 (m.id, member)
             })
@@ -1108,7 +1441,7 @@ async fn talk(
     wait: Duration,
 ) -> Result<(Connection, Body, quinn::SendStream, quinn::RecvStream), PeerError> {
     let place = format!("{}:{}", invite.address, invite.port);
-    let unreachable = || PeerError::Unreachable(place.clone());
+    let unreachable = || PeerError::Unreachable;
     let address = tokio::net::lookup_host(&place)
         .await
         .ok()
@@ -1208,6 +1541,8 @@ fn send_poses(links: &[Link], frame: &CoopPoseFrame) {
     }
 }
 
+#[cfg(test)]
+mod meet_tests;
 #[cfg(test)]
 mod tests;
 

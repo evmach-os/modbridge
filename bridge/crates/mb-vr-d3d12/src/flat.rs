@@ -9,13 +9,14 @@
 //! não tinha como ver (atrás do que se mexe) é preenchido.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_vr::View;
 use mb_vr::math::Pose;
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::{Error, Result};
 
 use crate::ahead::Ahead;
@@ -36,6 +37,17 @@ const MAX_FAILURES: u32 = 3;
 const SLOWEST: Duration = Duration::from_millis(45);
 /// Quanto o último intervalo pesa na média: um engasgo não muda o ritmo.
 const WEIGHT: f32 = 0.15;
+
+/// A geração da NVIDIA já falhou neste computador: vale a Reprojeção até o jogo fechar.
+static NO_NVIDIA: AtomicBool = AtomicBool::new(false);
+
+/// Quem faz os quadros de verdade, para o que a pessoa pediu.
+fn maker_for(asked: MonitorFrames, no_nvidia: bool) -> MonitorFrames {
+    match asked {
+        MonitorFrames::Nvidia if no_nvidia => MonitorFrames::Reprojection,
+        other => other,
+    }
+}
 
 /// Mostrados desde o começo: os do jogo e os gerados.
 pub static SHOWN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
@@ -137,6 +149,11 @@ fn layer_of(taken: &Taken) -> Option<&ID3D12Resource> {
 /// A nossa saída está na tela e põe a camada por cima? Só então o jogo pode deixar de desenhá-la.
 pub fn takes_layer() -> bool {
     crate::over::TAKES_LAYER.load(Acquire)
+}
+
+/// A nossa saída sabe pôr uma camada por cima de uma imagem deste formato?
+pub fn paints(format: DXGI_FORMAT) -> bool {
+    crate::over::paints(format)
 }
 
 pub use crate::over::answer;
@@ -329,10 +346,20 @@ impl Show {
             std::thread::park_timeout(CALM_DOWN);
             return false;
         }
+        let frames = maker_for(frames, NO_NVIDIA.load(Relaxed));
         match step(&mut self.flat, feed, frames) {
             Ok(next) => {
                 let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
                 std::thread::sleep(rest.min(TICK));
+            }
+            // Se o problema for outro, a Reprojeção falha também, e as falhas dela são contadas.
+            Err(e) if frames == MonitorFrames::Nvidia => {
+                NO_NVIDIA.store(true, Relaxed);
+                log.line(format!(
+                    "sem a geração da NVIDIA ({}): a Reprojeção faz os quadros",
+                    e.message()
+                ));
+                stop(&mut self.flat, feed);
             }
             Err(e) => {
                 self.failures += 1;
@@ -388,6 +415,14 @@ mod tests {
         };
         let turn = views[0].pose.rotation.heading() - Quat::from_yaw(0.25).heading();
         assert!(turn.abs() < 1e-4, "{turn}");
+    }
+
+    #[test]
+    fn without_nvidia_the_reprojection_takes_over() {
+        use MonitorFrames::*;
+        assert_eq!(maker_for(Nvidia, false), Nvidia);
+        assert_eq!(maker_for(Nvidia, true), Reprojection);
+        assert_eq!(maker_for(Game, true), Game);
     }
 
     #[test]

@@ -113,6 +113,8 @@ pub mod names {
     pub const COOP_COMBAT: &str = "coop.combat";
     /// Command.coop: portas, atalhos e chefes no save de cada um (`progress_*`) e o evento coop.progress (protocolo 1.15)
     pub const COOP_PROGRESS: &str = "coop.progress";
+    /// Command.coop: convites da sala pela loja do jogo (`invite`, CONTRACTS §26.10)
+    pub const COOP_INVITE: &str = "coop.invite";
     /// Vr.GetStatus (protocolo 1.13)
     pub const VR_STATUS: &str = "vr.status";
     /// Vr.GetFrame, Vr.Watch: cabeça e mãos (protocolo 1.13)
@@ -204,6 +206,7 @@ pub const GAME_CAPABILITIES: &[&str] = &[
     names::COOP_PUPPET,
     names::COOP_COMBAT,
     names::COOP_PROGRESS,
+    names::COOP_INVITE,
     names::VR_STATUS,
     names::VR_POSE,
     names::VR_INPUT,
@@ -406,11 +409,13 @@ pub fn requirement(op: &Op) -> Requirement {
                 | CoopAction::LootTake(_)
                 | CoopAction::LootLock(_)
                 | CoopAction::LootRemove(_)
-                | CoopAction::Experience(_),
+                | CoopAction::Experience(_)
+                | CoopAction::Respawn(_),
             ) => Requirement::One(COOP_COMBAT),
             Some(CoopAction::ProgressWatch(_) | CoopAction::ProgressApply(_)) => {
                 Requirement::One(COOP_PROGRESS)
             }
+            Some(CoopAction::Invite(_)) => Requirement::One(COOP_INVITE),
             // O jogo pode dividir só o progresso, sem poses.
             Some(CoopAction::Reset(_)) => Requirement::AnyOf(&[COOP_POSE, COOP_PROGRESS]),
             _ => Requirement::One(COOP_POSE),
@@ -1065,7 +1070,7 @@ mod tests {
         for c in GAME_CAPABILITIES {
             assert!(!c.starts_with("input.") && !c.starts_with("media."));
         }
-        assert_eq!(GAME_CAPABILITIES.len(), 56);
+        assert_eq!(GAME_CAPABILITIES.len(), 57);
     }
 
     #[test]
@@ -1093,5 +1098,8 @@ mod tests {
             &caps,
             &ask(CoopAction::Stream(Default::default()))
         ));
+        let invite = ask(CoopAction::Invite(Default::default()));
+        assert!(!satisfies(&caps, &invite));
+        assert!(satisfies(&capabilities(&[names::COOP_INVITE]), &invite));
     }
 }

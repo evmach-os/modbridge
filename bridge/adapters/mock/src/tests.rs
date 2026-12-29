@@ -56,7 +56,7 @@ fn capabilities_are_all_game_capabilities() {
     // Protocolo 1.11: + coop.pose, coop.puppet, coop.combat.
     // Protocolo 1.13: + vr.status, vr.pose, vr.input, vr.haptics, vr.gesture. Protocolo 1.14: + vr.rules.
     // Protocolo 1.15: + coop.progress.
-    assert_eq!(CAPABILITIES.len(), 56);
+    assert_eq!(CAPABILITIES.len(), 57);
     assert!(CAPABILITIES.contains(&"world.objects"));
     assert!(CAPABILITIES.contains(&"player.autopilot"));
     assert!(CAPABILITIES.contains(&"player.tasks"));
@@ -1918,7 +1918,7 @@ async fn runs_as_core_session() {
 
     let info = core.session_info("").expect("sessão");
     assert_eq!(info.game, "mock");
-    assert_eq!(info.capabilities.len(), 56);
+    assert_eq!(info.capabilities.len(), 57);
 
     let r = core
         .execute("", Op::GetPlayers(GetPlayersRequest::default()))

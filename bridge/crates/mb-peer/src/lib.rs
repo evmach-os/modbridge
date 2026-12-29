@@ -4,15 +4,25 @@
 //! Esta crate não conhece jogo nem regra: leva poses (sem garantia) e mensagens opacas (com garantia, em ordem). O host é
 //! o centro: um convidado só fala com ele, e é ele que repassa.
 
+#[cfg(test)]
+mod fake_net;
 mod invite;
 mod pace;
 mod pose;
+mod reach;
+mod relay;
 mod room;
+mod rough;
+mod stun;
+mod switch;
 mod tls;
 mod wire;
 
 pub use invite::Invite;
-pub use room::{HostOptions, JoinOptions, PeerHub, Traffic};
+pub use reach::ReachOptions;
+pub use relay::RelayTicket;
+pub use room::{AttachOptions, HostOptions, INCOMPLETE, JoinOptions, Meeting, PeerHub, Traffic};
+pub use rough::Rough;
 
 /// Porta UDP padrão.
 pub const DEFAULT_PORT: u16 = 47810;
@@ -46,9 +56,12 @@ pub enum PeerError {
     Port(u16, String),
     /// Endereço do convite inalcançável.
     #[error(
-        "não consegui falar com o host em {0}: confira se os dois estão na mesma VPN e se o firewall dele libera o ModBridge"
+        "não consegui falar com o host deste convite: confira se os dois estão na mesma VPN e se o firewall dele libera o ModBridge"
     )]
-    Unreachable(String),
+    Unreachable,
+    /// Os dois computadores não se acharam pelo sinal.
+    #[error("não consegui ligar os dois computadores ({0})")]
+    NoPath(String),
     /// O host recusou.
     #[error("{0}")]
     Refused(String),
@@ -61,6 +74,18 @@ pub enum PeerError {
     /// Falha interna.
     #[error("falha interna da sala: {0}")]
     Internal(String),
+}
+
+fn random<const N: usize>() -> Result<[u8; N], PeerError> {
+    let mut out = [0u8; N];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut out)
+        .map_err(|_| PeerError::Internal("sem gerador aleatório".into()))?;
+    Ok(out)
+}
+
+fn same(a: &[u8], b: &[u8]) -> bool {
+    // Tempo constante: o tempo da resposta não conta quantos bytes do segredo acertaram.
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Endereços IPv4 deste computador que servem num convite, os de VPN primeiro, como (nome da placa, endereço).

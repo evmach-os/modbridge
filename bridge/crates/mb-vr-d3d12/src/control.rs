@@ -24,14 +24,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, Dlss, KeysConfig, Latency, Mode, MonitorConfig, StereoMode, VrConfig, Walk,
-    has_main_eye, with_main_eye, with_value,
+    ComfortConfig, Dlss, HoldWeapon, KeysConfig, Latency, Mode, MonitorConfig, Palm, Reload,
+    StereoMode, VrConfig, Walk, has_main_eye, with_main_eye, with_value,
 };
 use crate::hotkeys::{Command, Hotkeys};
 use crate::monitor::Monitor;
+use crate::notice;
 use crate::pace::{Choice, PACE};
 use crate::panel::{self, Offer};
-use crate::scope::ImageScope;
+use crate::scope::{ImageScope, ImageSpot};
 use crate::session::{self, Shared};
 use crate::stereo::{ImageDepth, ImageOverlay, ImageShot, OnStereo, StereoLocked};
 use crate::whole::ImageWhole;
@@ -105,6 +106,12 @@ pub struct Options {
     pub ground: Ground,
     /// A luneta por onde a pessoa mira, com o zoom dela.
     pub image_scope: ImageScope,
+    /// Onde o tiro cai, para o jogo sem cruz no meio da tela.
+    pub image_spot: ImageSpot,
+    /// O jogo segue [`ComfortConfig::laser`]: a escolha aparece no painel.
+    pub laser: bool,
+    /// O jogo segue [`ComfortConfig::body_items`]: a escolha aparece no painel, e aqui vai o padrão. `None` = não segue.
+    pub body_items: Option<bool>,
     /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
     pub more_frames: MoreFrames,
     /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
@@ -117,6 +124,8 @@ pub struct Options {
     pub game_frames: bool,
     /// O modo de 3D de quem não escreveu `stereo.mode` no `vr.toml`.
     pub default_stereo: StereoMode,
+    /// O jogo tem o modo `depth` ("Desempenho"). `false` = ele não é oferecido, e quem o pedir no `vr.toml` recebe `default_stereo`.
+    pub depth_mode: bool,
     /// Escutar o teclado.
     pub hotkeys: bool,
     /// Tocar os sons do Windows ao ligar, desligar e falhar.
@@ -149,15 +158,33 @@ impl Options {
             notice: Arc::new(|_| {}),
             ground: Arc::new(|| None),
             image_scope: Arc::new(|_| None),
+            image_spot: Arc::new(|_| None),
+            laser: false,
+            body_items: None,
             more_frames: Arc::new(|| false),
             dlss: false,
             latency: false,
             game_latency: false,
             game_frames: false,
             default_stereo: StereoMode::Mono,
+            depth_mode: true,
             hotkeys: true,
             sounds: true,
         }
+    }
+}
+
+/// O modo pedido, ou o do jogo se ninguém pediu ou se ele não tem o que pediram.
+fn offered(wish: Option<StereoMode>, default: StereoMode, depth: bool) -> StereoMode {
+    wish.filter(|w| depth || *w != StereoMode::Depth)
+        .unwrap_or(default)
+}
+
+/// Para qual modo o atalho e o painel passam. `None` = o jogo não tem outro.
+fn other(now: StereoMode, depth: bool) -> Option<StereoMode> {
+    match now {
+        StereoMode::Full => depth.then_some(StereoMode::Depth),
+        _ => Some(StereoMode::Full),
     }
 }
 
@@ -280,6 +307,8 @@ struct Control {
     session: Option<Session>,
     /// O que vale no monitor agora, e quem acompanha a imagem dele.
     flat: Option<MonitorConfig>,
+    /// Há avisos para pôr por cima da imagem.
+    notices: bool,
     monitor: Option<Monitor>,
     /// Terminou por um motivo que não se resolve sozinho: espera o usuário desligar e ligar.
     blocked: bool,
@@ -338,6 +367,7 @@ impl Control {
             seen: None,
             session: None,
             flat: None,
+            notices: false,
             monitor: None,
             blocked: false,
             gone: None,
@@ -421,14 +451,18 @@ impl Control {
     /// Sem VR, o que a pessoa escolheu para o monitor.
     fn follow_monitor(&mut self, may: bool) {
         let free = may && self.session.is_none() && self.stuck.is_none();
-        let wish = Some(self.config.monitor).filter(|m| free && m.any() && (self.options.ready)());
-        if wish == self.flat {
+        let free = free && (self.options.ready)();
+        let wish = Some(self.config.monitor).filter(|m| free && m.any());
+        let notices = free && notice::wanted();
+        let news = wish != self.flat;
+        if !news && notices == self.notices {
             return;
         }
+        self.notices = notices;
         let frames = |m: Option<MonitorConfig>| m.map(|m| m.frames).unwrap_or_default();
         let same = frames(wish) == frames(self.flat);
         self.flat = wish;
-        let follows = wish.is_some_and(|m| m.follows_image());
+        let follows = notices || wish.is_some_and(|m| m.follows_image());
         if !follows || !same {
             self.monitor = None;
         }
@@ -439,7 +473,9 @@ impl Control {
                 Err(e) => log.line(format!("sem VR: não criei a thread: {e}")),
             }
         }
-        (self.options.on_monitor)(wish.as_ref());
+        if news {
+            (self.options.on_monitor)(wish.as_ref());
+        }
     }
 
     fn capture(&self) -> Capture {
@@ -484,10 +520,15 @@ impl Control {
             }
             Command::TurnStep
             | Command::Walk
+            | Command::Reload
             | Command::Body
             | Command::Hud
+            | Command::Palm
+            | Command::Hold
             | Command::Vignette
-            | Command::Posture => {
+            | Command::Posture
+            | Command::Laser
+            | Command::BodyItems => {
                 return self.other_comfort(command);
             }
             Command::Enter | Command::Leave => {
@@ -543,7 +584,8 @@ impl Control {
     /// O modo pedido e, se ele está desligado por segurança, o que vale no lugar.
     fn wished_stereo(&self) -> (StereoMode, bool) {
         let default = self.options.default_stereo;
-        let wish = self.chosen.or(self.config.stereo.mode).unwrap_or(default);
+        let wish = self.chosen.or(self.config.stereo.mode);
+        let wish = offered(wish, default, self.options.depth_mode);
         let locked = |mode| (self.options.stereo_locked)(mode);
         match (locked(wish), locked(default)) {
             (false, _) => (wish, false),
@@ -570,9 +612,10 @@ impl Control {
                 .line("o atalho do modo de 3D só vale com o VR ligado");
             return self.sound(MB_ICONHAND);
         }
-        let next = match self.wished_stereo().0 {
-            StereoMode::Full => StereoMode::Depth,
-            _ => StereoMode::Full,
+        let now = self.wished_stereo().0;
+        let Some(next) = other(now, self.options.depth_mode) else {
+            (self.options.notice)("Este jogo só tem este modo de 3D");
+            return self.sound(MB_ICONHAND);
         };
         if (self.options.stereo_locked)(next) {
             self.tell_locked(next);
@@ -694,6 +737,13 @@ impl Control {
                 };
                 ("walk", format!("\"{}\"", c.walk.name()))
             }
+            Command::Reload => {
+                c.reload = match c.reload {
+                    Reload::Manual => Reload::Simple,
+                    Reload::Simple => Reload::Manual,
+                };
+                ("reload", format!("\"{}\"", c.reload.name()))
+            }
             Command::Body => {
                 c.body_tracking = !c.body_tracking;
                 ("body_tracking", c.body_tracking.to_string())
@@ -702,9 +752,32 @@ impl Control {
                 c.hud = c.hud.next();
                 ("hud", format!("\"{}\"", c.hud.name()))
             }
+            Command::Palm => {
+                c.palm = match c.palm {
+                    Palm::Button => Palm::Look,
+                    Palm::Look => Palm::Button,
+                };
+                ("palm", format!("\"{}\"", c.palm.name()))
+            }
+            Command::Hold => {
+                c.hold_weapon = match c.hold_weapon {
+                    HoldWeapon::Grip => HoldWeapon::Keep,
+                    HoldWeapon::Keep => HoldWeapon::Grip,
+                };
+                ("hold_weapon", format!("\"{}\"", c.hold_weapon.name()))
+            }
             Command::Vignette => {
                 c.vignette = panel::next(&panel::VIGNETTES, c.vignette);
                 ("vignette", format!("{:.1}", c.vignette))
+            }
+            Command::Laser => {
+                c.laser = !c.laser;
+                ("laser", c.laser.to_string())
+            }
+            Command::BodyItems => {
+                let on = !c.body_items.unwrap_or_default();
+                c.body_items = Some(on);
+                ("body_items", on.to_string())
             }
             _ => {
                 c.seated = !c.seated;
@@ -969,7 +1042,7 @@ impl Control {
         if now == self.seen && self.read {
             return;
         }
-        let config = if now.is_none() {
+        let mut config = if now.is_none() {
             VrConfig::default()
         } else {
             // Arquivo preso por quem está gravando: a data não é anotada, e a próxima volta tenta de novo.
@@ -1010,6 +1083,8 @@ impl Control {
         if config.stereo.mode != self.config.stereo.mode {
             self.chosen = None;
         }
+        let shown = config.comfort.body_items.or(self.options.body_items);
+        config.comfort.body_items = shown;
         if config.comfort != self.config.comfort {
             (self.options.on_comfort)(config.comfort);
         }
@@ -1048,9 +1123,13 @@ impl Control {
             aim: Mutex::new(None),
             ground: self.options.ground.clone(),
             scope: self.options.image_scope.clone(),
+            spot: self.options.image_spot.clone(),
             more_frames: self.options.more_frames.clone(),
             dlss: self.options.dlss,
             latency: self.options.latency,
+            laser: self.options.laser,
+            body_items: self.options.body_items.is_some(),
+            depth_mode: self.options.depth_mode,
             capture: Arc::new(self.capture()),
             log: self.options.log.clone(),
             connect: self.options.connect.clone(),
@@ -1156,4 +1235,21 @@ fn in_words(choice: Choice) -> String {
         s(made, "gerado", "gerados"),
         s(real, "real", "reais")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mode_the_game_lacks_is_never_used() {
+        use StereoMode::*;
+        assert_eq!(offered(Some(Depth), Full, false), Full);
+        assert_eq!(offered(Some(Depth), Full, true), Depth);
+        assert_eq!(offered(Some(Mono), Full, false), Mono);
+        assert_eq!(offered(None, Full, false), Full);
+        assert_eq!(other(Full, false), None);
+        assert_eq!(other(Full, true), Some(Depth));
+        assert_eq!(other(Mono, false), Some(Full));
+    }
 }

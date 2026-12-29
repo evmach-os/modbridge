@@ -35,6 +35,35 @@ public sealed class CoopApi
         }
     }
 
+    /// <summary>
+    /// O jogo desta sala abriu, fechou (sessão vazia, e a chave <c>incompleto</c> nas exigências) ou mudou. A sala continua.
+    /// </summary>
+    public Task<CoopRoom> AttachAsync(string session, IReadOnlyDictionary<string, string> requirements, CancellationToken ct = default)
+    {
+        var request = new CoopAttachRequest { Session = session };
+        foreach (var (key, value) in requirements)
+        {
+            request.Requirements[key] = value;
+        }
+
+        return _client.InvokeAsync(o => _client.Raw.Coop.AttachAsync(request, o), ct: ct);
+    }
+
+    /// <summary>O certificado (SHA-256) com que este computador vai entrar na próxima sala por <c>CoopJoinRequest.Meeting</c>. Um por entrada.</summary>
+    public async Task<string> IdentifyAsync(CancellationToken ct = default) =>
+        (await _client.InvokeAsync(o => _client.Raw.Coop.IdentifyAsync(new CoopRoomRequest(), o), ct: ct).ConfigureAwait(false)).Fingerprint;
+
+    /// <summary>Os servidores que ajudam a achar quem está em outra rede (STUN e relé).</summary>
+    public Task ReachAsync(CoopReach reach, CancellationToken ct = default) => _client.InvokeAsync(o => _client.Raw.Coop.ReachAsync(reach, o), ct: ct);
+
+    /// <summary>Host: quem já foi aprovado fora daqui, e o certificado que tem de mostrar (vazio = não é mais esperado).</summary>
+    public Task ExpectAsync(uint slot, string fingerprint, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.ExpectAsync(new CoopExpect { Slot = slot, Fingerprint = fingerprint }, o), ct: ct);
+
+    /// <summary>Entrega um sinal que veio de outra vaga. Os que saem chegam por <see cref="WatchAsync"/>.</summary>
+    public Task SignalAsync(uint slot, ReadOnlyMemory<byte> data, CancellationToken ct = default) =>
+        _client.InvokeAsync(o => _client.Raw.Coop.SignalAsync(new CoopSignal { Slot = slot, Data = ByteString.CopyFrom(data.Span) }, o), ct: ct);
+
     /// <summary>Olha uma sala pelo convite, sem entrar e sem avisar o host: quem abriu, quantos estão e as regras.</summary>
     public Task<CoopInviteInfo> PeekAsync(string invite, CancellationToken ct = default) =>
         _client.InvokeAsync(o => _client.Raw.Coop.PeekAsync(new CoopPeekRequest { Invite = invite }, o), ct: ct);
@@ -88,7 +117,7 @@ public sealed class CoopApi
 
 /// <summary>
 /// As primitivas de co-op num jogo (<c>Coop.Control</c>, §26.3). O jogo só executa: quem é dono do quê e quanto dano vale é
-/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c>, <c>coop.combat</c> e <c>coop.progress</c>.
+/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c>, <c>coop.combat</c>, <c>coop.progress</c> e <c>coop.invite</c>.
 /// </summary>
 public sealed class CoopGameApi : SessionApi
 {
@@ -122,6 +151,17 @@ public sealed class CoopGameApi : SessionApi
         return CoopProgressResult.Read(await ControlAsync(new CoopRequest { ProgressApply = apply }, ct).ConfigureAwait(false));
     }
 
+    /// <summary>Abre, dentro do jogo, a janela da loja em que a pessoa escolhe quem chamar para a sala deste convite.</summary>
+    public Task InviteAsync(string invite, CancellationToken ct = default) =>
+        ControlAsync(new CoopRequest { Invite = new CoopInvite { Send = invite } }, ct);
+
+    /// <summary>Busca o convite que a pessoa aceitou na loja; nulo = nenhum. Cada um é entregue uma vez.</summary>
+    public async Task<string?> TakeInviteAsync(CancellationToken ct = default)
+    {
+        var reply = await ControlAsync(new CoopRequest { Invite = new CoopInvite() }, ct).ConfigureAwait(false);
+        return reply.Data.TryGetValue("invite", out var invite) && invite.StringValue is { Length: > 0 } text ? text : null;
+    }
+
     /// <summary>A capacidade que a primitiva exige.</summary>
     public static string CapabilityFor(CoopRequest request)
     {
@@ -133,8 +173,10 @@ public sealed class CoopGameApi : SessionApi
                 or CoopRequest.ActionOneofCase.PuppetAction or CoopRequest.ActionOneofCase.Door => CapabilityNames.CoopPuppet,
             CoopRequest.ActionOneofCase.Life or CoopRequest.ActionOneofCase.Guard or CoopRequest.ActionOneofCase.LootRead
                 or CoopRequest.ActionOneofCase.LootTake or CoopRequest.ActionOneofCase.LootLock
-                or CoopRequest.ActionOneofCase.LootRemove or CoopRequest.ActionOneofCase.Experience => CapabilityNames.CoopCombat,
+                or CoopRequest.ActionOneofCase.LootRemove or CoopRequest.ActionOneofCase.Experience
+                or CoopRequest.ActionOneofCase.Respawn => CapabilityNames.CoopCombat,
             CoopRequest.ActionOneofCase.ProgressWatch or CoopRequest.ActionOneofCase.ProgressApply => CapabilityNames.CoopProgress,
+            CoopRequest.ActionOneofCase.Invite => CapabilityNames.CoopInvite,
             _ => CapabilityNames.CoopPose,
         };
     }

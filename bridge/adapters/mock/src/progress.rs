@@ -38,6 +38,8 @@ const fn mark(key: &'static str, kind: &'static str, name: &'static str, max: u3
 #[derive(Debug, Default)]
 pub(crate) struct Progress {
     watching: bool,
+    /// O último convite mandado: aqui, quem convida é também quem aceita.
+    invite: Option<String>,
     states: HashMap<&'static str, u32>,
 }
 
@@ -109,6 +111,14 @@ impl MockWorld {
             Some(Action::ProgressApply(a)) => reply(self.progress.apply(&a)),
             Some(Action::Reset(_)) => {
                 self.progress.watching = false;
+                reply(HashMap::new())
+            }
+            Some(Action::Invite(i)) if i.send.is_empty() => {
+                let arrived = self.progress.invite.take().map(Value::from);
+                reply(arrived.map(|v| ("invite".into(), v)).into_iter().collect())
+            }
+            Some(Action::Invite(i)) => {
+                self.progress.invite = Some(i.send);
                 reply(HashMap::new())
             }
             Some(Action::Stream(_) | Action::Share(_) | Action::Unshare(_)) => {
@@ -240,6 +250,7 @@ mod tests {
         let marks = marks.map(|(key, state)| CoopProgressMark {
             key: key.into(),
             state,
+            old: false,
         });
         let d = coop(
             &mut w,

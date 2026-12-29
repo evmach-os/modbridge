@@ -390,8 +390,8 @@ internal sealed record GameInstallDto(
 /// instalador, ex.: <c>mock</c>).</summary>
 /// <param name="Skyrim">Detalhes do Skyrim (SKSE, Plugins.txt, bAlwaysActive, "Abrir com SKSE"); nulo nos outros jogos.</param>
 /// <param name="Cyberpunk">Detalhes do Cyberpunk (VR ou monitor, outros mods, última abertura); nulo nos outros jogos.</param>
-/// <param name="DarkSouls3">Detalhes do Dark Souls III (imagem, arquivos da NVIDIA, última abertura); nulo nos outros jogos.</param>
-internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DarkSouls3CardDto? DarkSouls3 = null);
+/// <param name="DllGame">Detalhes de um jogo que entra por DLL (imagem, arquivos da NVIDIA, última abertura); nulo nos outros jogos.</param>
+internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DllGameCardDto? DllGame = null);
 
 /// <summary>Parte do cartão do Cyberpunk no painel "Jogos e mods" (<c>CyberpunkInstaller.Inspect</c>).</summary>
 /// <param name="Chosen">A pasta foi escolhida à mão.</param>
@@ -428,10 +428,14 @@ internal sealed record CyberpunkCardDto(
     double Sharpness = 0,
     string Latency = "on",
     ModBridge.Installers.MonitorPlay? Monitor = null,
-    bool FollowBody = true);
+    bool FollowBody = true,
+    bool ManualReload = true,
+    bool BodyItems = false,
+    bool PalmByLook = false,
+    bool KeepWeapon = false);
 
-/// <summary>Parte do cartão do Dark Souls III (<c>DarkSouls3Installer.Inspect</c>).</summary>
-internal sealed record DarkSouls3CardDto(
+/// <summary>Parte do cartão de um jogo que entra por DLL (<c>DllGameInstaller.Inspect</c>).</summary>
+internal sealed record DllGameCardDto(
     string? GameDirectory,
     bool Chosen,
     string? GameVersion,
@@ -443,21 +447,46 @@ internal sealed record DarkSouls3CardDto(
     CyberpunkStartDto? LastStart,
     IReadOnlyList<string> MissingNvidia,
     IReadOnlyList<string> Conflicts,
-    string OfflineNotice,
+    string Notice,
+    bool AsksBeforeInstall,
     ModBridge.Installers.MonitorPlay Monitor,
-    string? SavesDirectory);
+    string? SavesDirectory,
+    IReadOnlyList<ModBridge.Installers.GameChoice> Choices,
+    IReadOnlyDictionary<string, string> ChoiceValues,
+    DllGameVrDto? Vr = null);
 
-/// <summary><c>darksouls3/setDirectory</c> (nulo = voltar a procurar na Steam) e <c>darksouls3/findNvidia</c> (nulo = nos jogos da Steam).</summary>
-internal sealed record DarkSouls3DirectoryParams(string? Directory);
+/// <summary>O VR de um jogo que entra por DLL; nulo no cartão = o jogo não tem.</summary>
+/// <param name="Enabled">VR; senão, monitor.</param>
+/// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
+/// <param name="Play">Como se joga em VR.</param>
+internal sealed record DllGameVrDto(bool Enabled, string? OpenXr, bool OpenXrExists, ModBridge.Installers.CyberpunkVrPlay Play);
 
-/// <summary><c>cyberpunk/setMonitorPlay</c> e <c>darksouls3/setMonitorPlay</c>: nulo = não muda. <c>Fill</c> só vale no segundo.</summary>
+/// <summary><c>dllGame/setVr</c>: verdadeiro = VR; falso = monitor.</summary>
+internal sealed record DllGameVrParams(string GameId, bool Enabled);
+
+/// <summary><c>dllGame/enterVr</c>.</summary>
+internal sealed record DllGameParams(string GameId);
+
+/// <summary><c>dllGame/setVrPlay</c>: nulo = não muda.</summary>
+internal sealed record DllGameVrPlayParams(string GameId, bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null, double? Sharpness = null, bool? ManualReload = null, bool? BodyItems = null, bool? PalmByLook = null, bool? KeepWeapon = null);
+
+/// <summary><c>dllGame/setDirectory</c> (nulo = voltar a procurar na Steam) e <c>dllGame/findNvidia</c> (nulo = nos jogos da Steam).</summary>
+internal sealed record DllGameDirectoryParams(string GameId, string? Directory = null);
+
+/// <summary><c>dllGame/setChoice</c>: uma escolha que só aquele jogo tem.</summary>
+internal sealed record DllGameChoiceParams(string GameId, string Key, string Value);
+
+/// <summary><c>dllGame/setMonitorPlay</c>: nulo = não muda.</summary>
+internal sealed record DllGameMonitorParams(string GameId, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null, double? Sharpness = null);
+
+/// <summary><c>cyberpunk/setMonitorPlay</c>: nulo = não muda. <c>Fill</c> não vale nele.</summary>
 internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null, double? Sharpness = null);
 
 /// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
 internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null, double? Sharpness = null);
+internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null, double? Sharpness = null, bool? ManualReload = null, bool? BodyItems = null, bool? PalmByLook = null, bool? KeepWeapon = null);
 
 /// <summary><c>cyberpunk/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>

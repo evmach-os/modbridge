@@ -1,6 +1,8 @@
 // As regras da sala em palavras simples: o que oferecer em cada jogo e o que mostrar a quem recebeu um convite.
 // Só contas, sem tela: os testes ficam em host/tests/ModBridge.Studio.Ui/coop-rules.test.mjs.
 
+import { gameName } from './game-filter.js';
+
 /** Quantas pessoas, contando o host. */
 export const SIZES = [
   { value: 2, text: 'Até 2 pessoas' },
@@ -88,17 +90,32 @@ export function describeProgress(item) {
   return { title: `${item.name}${step}`, who: item.mine ? 'Você' : item.by || 'Um amigo', result: RESULTS[item.result] || '', wrong: item.result === 'Refused' };
 }
 
+const STAGES = { Closed: 'jogo fechado', Menu: 'no menu', Loading: 'carregando', World: 'no mundo' };
+
+// Pelo código (rede local ou VPN) não precisa dizer: foi a pessoa que montou o caminho.
+const PATHS = { Direct: 'ligação direta', Relay: 'pelo servidor de passagem' };
+
+/** Onde está o jogo de alguém e, no mundo, como ele está. */
+export function describePlayer(p) {
+  const playing = p.stage === 'World' && p.playing;
+  return [p.host ? 'host' : '', STAGES[p.stage] || '', p.stage === 'World' && !p.playing && !p.problem ? 'ainda fora do mundo do host' : '',
+    p.self ? '' : p.path === 'Direct' && p.ipv6 ? 'ligação direta (IPv6)' : PATHS[p.path] || '', p.look ? `como ${p.look}` : '', p.companion ? `com ${p.companion}` : '',
+    !playing ? '' : p.downed ? 'caído' : `${Math.round(p.health * 100)}% de vida`, playing && !p.near ? 'longe do host' : ''].filter(Boolean).join(', ');
+}
+
 /** O resumo de `coop/peek`: título, linhas e avisos. */
 export function describeRoom(peek) {
   const facts = [peek.players >= peek.maxPlayers
     ? `Sala cheia: ${peek.players} de ${peek.maxPlayers} pessoas`
     : `${peek.players} de ${peek.maxPlayers} pessoas na sala`];
-  if (peek.game) facts.unshift(`${peek.game} ${peek.gameVersion}`.trim());
+  if (peek.game) facts.unshift(`${gameName(peek.game)} ${peek.gameVersion}`.trim());
   if (peek.modBridge) facts.push(`ModBridge ${peek.modBridge}`);
+  const rules = describeRules(peek.options, peek.support);
+  if (peek.byLink) rules.push('As regras e as versões do jogo aparecem quando o host aceitar você');
   return {
     title: `Sala de ${peek.hostName || 'um amigo'}`,
     facts,
-    rules: describeRules(peek.options, peek.support),
+    rules,
     warnings: [...peek.differences],
   };
 }

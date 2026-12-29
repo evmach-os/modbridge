@@ -30,6 +30,7 @@ use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::core::{Interface, Result};
 
+use crate::board::Board;
 use crate::color::Source as Color;
 use crate::gpu;
 use crate::stereo::{Depth, Hands, ImageDepth, ImageOverlay, ImageShot, Motion, Overlay, Shot};
@@ -483,6 +484,41 @@ fn choose(copies: &[Copied]) -> Choice {
     choice
 }
 
+/// A última imagem de cada olho: qual foi, na conta de `ours`, e quando. As que servem aos dois ficam na primeira.
+#[derive(Default)]
+struct Lasts([Option<(u64, Shot, Instant)>; 2]);
+
+impl Lasts {
+    /// Quando uma imagem foi feita, e a anterior dela.
+    fn next(
+        &mut self,
+        number: u64,
+        shot: Option<Shot>,
+        at: Instant,
+    ) -> (Instant, Option<(Shot, Instant)>) {
+        let Some(shot) = shot else {
+            self.0 = [None; 2];
+            return (at, None);
+        };
+        let (which, gap, at) = match shot {
+            Shot::Half { pair, eye, .. } => {
+                // As duas do par mostram o mesmo instante do jogo.
+                let first = self.0[1 - eye.index()].filter(
+                    |(_, other, _)| matches!(other, Shot::Half { pair: p, .. } if *p == pair),
+                );
+                (eye.index(), 2, first.map_or(at, |(_, _, then)| then))
+            }
+            _ => (0, 1, at),
+        };
+        // Só vale a vizinha: é dela que os vetores de movimento falam.
+        let before = self.0[which]
+            .replace((number, shot, at))
+            .filter(|(n, ..)| n + gap == number)
+            .map(|(_, shot, at)| (shot, at));
+        (at, before)
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     stopped: bool,
@@ -493,8 +529,8 @@ struct Inner {
     overlay: Option<DepthShape>,
     warned_overlay: bool,
     motion: Option<DepthShape>,
-    /// A última imagem do jogo, copiada ou não: qual foi, na conta de `ours`, e quando.
-    last: Option<(u64, Shot, Instant)>,
+    /// As últimas imagens do jogo, copiadas ou não.
+    last: Lasts,
     source: Option<Source>,
     slots: Option<Slots>,
     /// Swapchains que vimos nascer, com a fila.
@@ -509,6 +545,21 @@ struct Inner {
     gate: Gate,
     notes: u32,
     errors: u32,
+    over: Over,
+}
+
+/// O que se escreve por cima da imagem do jogo.
+#[derive(Default)]
+struct Over {
+    board: Option<Board>,
+    /// Já foi, neste quadro.
+    written: bool,
+}
+
+/// O jogo disse que esta imagem é HDR?
+fn declared_hdr(colors: &VecDeque<(usize, DXGI_COLOR_SPACE_TYPE)>, address: usize) -> bool {
+    let declared = colors.iter().rev().find(|(a, _)| *a == address);
+    declared.is_some_and(|(_, c)| *c == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -655,7 +706,7 @@ impl Capture {
         if self.known.load(Acquire) == address {
             self.ours.fetch_add(1, Relaxed);
             mb_latency::service::before_present();
-            if !self.want.load(Acquire) {
+            if !self.want.load(Acquire) && !crate::notice::any() {
                 return;
             }
         }
@@ -666,7 +717,9 @@ impl Capture {
         if inner.stopped {
             return;
         }
-        match self.present(&mut inner, swapchain, address) {
+        let done = self.present(&mut inner, swapchain, address);
+        self.finish(&mut inner, swapchain, address);
+        match done {
             Ok(()) => inner.errors = 0,
             Err(e) if is_lost(&e) => {
                 drop(inner);
@@ -678,6 +731,49 @@ impl Capture {
                     self.fail(format!("não consegui copiar a imagem do jogo: {e}"));
                 }
             }
+        }
+    }
+
+    /// Escreve os avisos em `buffer`. Uma falha aqui não tira nada do resto.
+    fn write(&self, over: &mut Over, source: &Source, buffer: &ID3D12Resource, hdr: bool) {
+        if !crate::notice::any() || over.written {
+            return;
+        }
+        over.board.take_if(|b| !b.serves(&source.device));
+        let board = (over.board).get_or_insert_with(|| Board::new(&source.device));
+        board.draw(&source.queue, buffer, source.image, hdr);
+        over.written = true;
+        if let Some(why) = crate::notice::trouble() {
+            self.log
+                .line(format!("sem avisos por cima da imagem: {why}"));
+        }
+    }
+
+    /// Depois da nossa cópia: o que vai por cima da imagem, só no monitor.
+    fn finish(&self, inner: &mut Inner, swapchain: &IDXGISwapChain, address: usize) {
+        let Some(source) = inner.source.as_ref().filter(|s| s.swapchain == address) else {
+            return;
+        };
+        let buffer = || -> Result<ID3D12Resource> {
+            // SAFETY: a swapchain é a do jogo, dentro do `Present` dele.
+            unsafe {
+                let swapchain: IDXGISwapChain3 = swapchain.cast()?;
+                swapchain.GetBuffer(swapchain.GetCurrentBackBufferIndex())
+            }
+        };
+        let hdr = declared_hdr(&inner.colors, address);
+        if crate::notice::any()
+            && let Ok(buffer) = buffer()
+        {
+            self.write(&mut inner.over, source, &buffer, hdr);
+        }
+        inner.over.written = false;
+        #[cfg(debug_assertions)]
+        if crate::tape::is_armed()
+            && !crate::over::LIVE.load(Relaxed)
+            && let Ok(buffer) = buffer()
+        {
+            crate::tape::shown(&source.queue, &buffer);
         }
     }
 
@@ -697,13 +793,6 @@ impl Capture {
         }
         let buffer: ID3D12Resource =
             unsafe { swapchain.GetBuffer(swapchain.GetCurrentBackBufferIndex()) }?;
-        #[cfg(debug_assertions)]
-        if crate::tape::is_armed()
-            && !crate::over::LIVE.load(Relaxed)
-            && let Some(source) = &inner.source
-        {
-            crate::tape::shown(&source.queue, &buffer);
-        }
         let desc = unsafe { buffer.GetDesc() };
         let image = Image {
             width: desc.Width as u32,
@@ -727,6 +816,7 @@ impl Capture {
             motion: motion_shape,
             last,
             gate,
+            over,
             ..
         } = inner;
         let Some(source) = source else { return Ok(()) };
@@ -756,14 +846,14 @@ impl Capture {
             self.refused.fetch_add(1, Relaxed);
             return Ok(());
         }
+        // A mesma imagem para os dois olhos é uma tela, também a virtual: os avisos vão junto. Num olho só, seriam um borrão.
+        if shot.is_none() {
+            let hdr = declared == Some(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+            self.write(over, source, &buffer, hdr);
+        }
         // Os vetores de movimento falam do intervalo entre as cenas, não entre os `Present`.
         let at = (self.image_read)().unwrap_or_else(Instant::now);
-        let number = self.ours.load(Relaxed);
-        // Só vale a vizinha: é dela que os vetores de movimento falam.
-        let before = last
-            .filter(|(n, ..)| n + 1 == number)
-            .map(|(_, shot, at)| (shot, at));
-        *last = shot.map(|shot| (number, shot, at));
+        let (at, before) = last.next(self.ours.load(Relaxed), shot, at);
         // A partir daqui a thread de VR troca os lugares pelos que faltam.
         *pairs |= matches!(shot, Some(Shot::Half { .. }));
         let mut depth = (self.image_depth)();
@@ -879,6 +969,7 @@ impl Capture {
             ));
         }
         if let Ok(d) = unsafe { swapchain.GetDesc() } {
+            crate::fit::note(Window::new(d.OutputWindow));
             *self.window.lock().unwrap_or_else(PoisonError::into_inner) =
                 Window::new(d.OutputWindow);
         }
@@ -890,6 +981,8 @@ impl Capture {
             image,
             hdr_output: hdr_output(swapchain),
         });
+        #[cfg(debug_assertions)]
+        crate::lost::watch(device, &self.log);
         inner.search = None;
         inner.search_presents = 0;
         self.searching.store(false, Release);
@@ -1149,6 +1242,7 @@ impl Capture {
         self.known.store(0, Release);
         self.searching.store(false, Release);
         mb_latency::service::gpu(None);
+        inner.over.board = None;
         inner.source = None;
         inner.search = None;
         inner.search_presents = 0;
@@ -1508,6 +1602,38 @@ mod tests {
     }
 
     #[test]
+    fn each_eye_remembers_its_own_last_image() {
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        let half = |pair, eye| Shot::Half {
+            pair,
+            eye,
+            view: mb_vr::View {
+                pose: Pose::IDENTITY,
+                fov: mb_vr::math::Fov {
+                    left: -0.8,
+                    right: 0.8,
+                    up: 0.8,
+                    down: -0.8,
+                },
+            },
+        };
+        let (l, r) = (Eye::Left, Eye::Right);
+        let mut last = Lasts::default();
+        assert_eq!(last.next(1, Some(half(1, l)), at(0)), (at(0), None));
+        // O segundo olho é do mesmo instante, por mais tarde que chegue.
+        assert_eq!(last.next(2, Some(half(1, r)), at(8)), (at(0), None));
+        let left = last.next(3, Some(half(2, l)), at(16));
+        assert_eq!(left, (at(16), Some((half(1, l), at(0)))));
+        let right = last.next(4, Some(half(2, r)), at(24));
+        assert_eq!(right, (at(16), Some((half(1, r), at(0)))));
+        // Faltou um par: a de antes não é vizinha.
+        assert_eq!(last.next(7, Some(half(4, l)), at(48)), (at(48), None));
+        last.next(8, None, at(56));
+        assert_eq!(last.next(9, Some(half(5, l)), at(64)), (at(64), None));
+    }
+
+    #[test]
     fn so_pares_completos_aparecem() {
         use Eye::{Left as E, Right as D};
         let escolha = |lista: &[(u64, Option<(u64, Eye)>)]| {
@@ -1620,6 +1746,7 @@ mod tests {
 
     #[test]
     fn a_profundidade_vai_junto_com_a_cor() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         for formato in [DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT] {
             let image = Image {

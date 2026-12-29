@@ -151,6 +151,9 @@ fn point(v: &Vec3) -> Result<[f32; 3], Fault> {
         .ok_or_else(|| wrong("posição inválida"))
 }
 
+/// Sem partida aberta não há quem joga.
+const NO_GAME: &str = "entre na sua partida primeiro: o jogo está no menu ou carregando";
+
 fn person<'a>(all: &'a [Being], id: &str) -> Result<&'a Being, Fault> {
     let found = all.iter().find(|b| {
         if id.is_empty() {
@@ -159,9 +162,12 @@ fn person<'a>(all: &'a [Being], id: &str) -> Result<&'a Being, Fault> {
             world::entity_id(b.handle) == id
         }
     });
-    found.ok_or_else(|| {
-        let why = "essa entidade não está por perto";
-        (ResultCode::NotFound, why.into())
+    found.ok_or_else(|| match id {
+        "" => (ResultCode::Unavailable, NO_GAME.into()),
+        _ => (
+            ResultCode::NotFound,
+            "essa entidade não está por perto".into(),
+        ),
     })
 }
 
@@ -186,7 +192,6 @@ fn turn_to(b: &Being, to: [f32; 3], ahead: bool) -> Course {
     let [dx, dz] = [to[0] - b.position[0], to[2] - b.position[2]];
     let long = dx.hypot(dz).max(1e-3);
     let yaw = world::facing(b.position, to);
-    let turn = yaw - b.yaw;
     Course {
         ahead: if ahead {
             [dx / long, dz / long]
@@ -194,7 +199,6 @@ fn turn_to(b: &Being, to: [f32; 3], ahead: bool) -> Course {
             [0.0; 2]
         },
         yaw,
-        turn: turn.sin().atan2(turn.cos()),
         calm: true,
     }
 }
@@ -778,7 +782,7 @@ mod tests {
             Op::Jump(Default::default()),
         ] {
             let said = orders.answer(&ask(op), &[], &[]).unwrap();
-            assert_eq!((said.request_id, said.code()), (3, ResultCode::NotFound));
+            assert_eq!((said.request_id, said.code()), (3, ResultCode::Unavailable));
         }
     }
 }

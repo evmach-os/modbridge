@@ -2,6 +2,8 @@
 .SYNOPSIS
   Abre um programa numa área de trabalho separada do Windows, para testar janelas sem tocar na tela, no foco, no mouse nem no
   teclado de quem está usando o computador.
+  Abre sem som (`sem-som.ps1`), e o volume dele volta ao que era no fim; MODBRIDGE_TESTE_COM_SOM=1 deixa o som.
+  O programa começa na pasta dele; MODBRIDGE_PASTA_DO_JOGO escolhe outra (o Resident Evil 4 de 2005 começa um nível acima).
 .EXAMPLE
   $env:MODBRIDGE_HOME = "$env:TEMP\mb-teste"; $env:MODBRIDGE_TEST_INSTANCE = "1"; $env:MODBRIDGE_STUDIO_CDP_PORT = "9333"
   tools/janela-isolada.ps1 abrir ModBridge.exe --studio     # devolve o PID
@@ -55,7 +57,13 @@ switch ($Acao) {
   'abrir' {
     $exe = (Resolve-Path $Resto[0]).Path
     $argumentos = ($Resto | Select-Object -Skip 1 | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' '
-    [AreaIsolada]::Abrir("`"$exe`" $argumentos", (Split-Path $exe))
+    $pasta = if ($env:MODBRIDGE_PASTA_DO_JOGO) { $env:MODBRIDGE_PASTA_DO_JOGO } else { Split-Path $exe }
+    $processo = [AreaIsolada]::Abrir("`"$exe`" $argumentos", $pasta)
+    if ($env:MODBRIDGE_TESTE_COM_SOM -ne '1') {
+      # Na área isolada também: uma janela, mesmo escondida, tiraria o foco de quem está usando o computador.
+      $null = [AreaIsolada]::Abrir("powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\sem-som.ps1`" $processo", $PSScriptRoot)
+    }
+    $processo
   }
   'janelas' { [AreaIsolada]::Janelas([int]$Resto[0]) }
   'mensagem' { $n = $Resto | ForEach-Object { [long]$_ }; [AreaIsolada]::Mensagem($n[0], [uint32]$n[1], $n[2], $(if ($n.Count -gt 3) { $n[3] } else { 0 })) }

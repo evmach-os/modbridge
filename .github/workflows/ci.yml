@@ -30,6 +30,7 @@ jobs:
   todo-lint:
     name: TODO lint
     runs-on: windows-latest
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
 
@@ -58,11 +59,34 @@ jobs:
           exit "${bad}"
 
   # -------------------------------------------------------------------------
-  # Bridge (workspace Rust em bridge/)
+  # Bridge (workspace Rust em bridge/), dividido entre máquinas. O total de todos os builds não passa de 10 minutos: cada parte tem o seu
+  # limite, e quem passa dele falha. "resto" é o workspace menos o que as outras partes rodam: um crate novo nunca fica de fora.
   # -------------------------------------------------------------------------
-  rust:
-    name: Rust (bridge)
+  rust-partes:
+    name: Rust, ${{ matrix.parte }}
     runs-on: windows-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - parte: olhos
+            testes: -p mb-vr-d3d12 --lib
+            filtro: 'rebuild::'
+          - parte: imagem
+            testes: -p mb-vr-d3d12 --lib
+            filtro: '--skip rebuild::'
+          - parte: headset
+            testes: -p mb-vr-d3d12 --test *
+          - parte: jogos
+            testes: >-
+              -p mb-darksouls3-dll -p mb-darksouls3-coop -p mb-adapter-darksouls3 -p mb-re4-dll -p mb-adapter-re4 -p mb-re4-2005-dll
+              -p mb-adapter-re4-2005 -p mb-cyberpunk-dll -p mb-adapter-cyberpunk
+          - parte: resto
+            testes: >-
+              --workspace --exclude mb-vr-d3d12 --exclude mb-darksouls3-dll --exclude mb-darksouls3-coop --exclude mb-adapter-darksouls3
+              --exclude mb-re4-dll --exclude mb-adapter-re4 --exclude mb-re4-2005-dll --exclude mb-adapter-re4-2005
+              --exclude mb-cyberpunk-dll --exclude mb-adapter-cyberpunk
     defaults:
       run:
         working-directory: bridge
@@ -76,15 +100,45 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bridge
-
-      - name: cargo build
-        run: cargo build --workspace --locked
+          key: ${{ matrix.parte }}
+          cache-on-failure: true
 
       - name: cargo test
-        run: cargo test --workspace --locked --no-fail-fast
+        shell: bash
+        run: |
+          set -f # o * é do cargo, e não do bash
+          cargo test ${{ matrix.testes }} --locked --no-fail-fast -- ${{ matrix.filtro }}
 
-      - name: Publicar o executável do bridge
-        uses: actions/upload-artifact@v5
+  # O nome que a main exige: verde só com todas as partes verdes.
+  rust:
+    name: Rust (bridge)
+    runs-on: ubuntu-latest
+    needs: rust-partes
+    if: always()
+    steps:
+      - run: test "${{ needs.rust-partes.result }}" = success
+
+  # O bridge que os testes de integração do host sobem. Não espera os testes do Rust.
+  ponte:
+    name: Compilar o bridge
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+          cache-on-failure: true
+
+      - run: cargo build -p modbridge-bridge-app -p mb-script --locked
+        working-directory: bridge
+
+      - uses: actions/upload-artifact@v5
         with:
           name: modbridge-bridge
           path: |
@@ -94,13 +148,17 @@ jobs:
           retention-days: 7
 
   # -------------------------------------------------------------------------
-  # Host (.NET 10). Os testes de integração sobem o bridge com o adaptador mock,
-  # por isso este job usa o executável gerado no job "rust".
+  # Host (.NET 10), dividido entre máquinas (tools/testes-host.ps1). Os testes de integração sobem o bridge com o adaptador mock.
   # -------------------------------------------------------------------------
-  dotnet:
-    name: .NET (host)
+  dotnet-partes:
+    name: .NET, ${{ matrix.parte }}
     runs-on: windows-latest
-    needs: rust
+    timeout-minutes: 6
+    needs: ponte
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [unidade, exemplos, linguagens, ia, resto]
     steps:
       - uses: actions/checkout@v5
 
@@ -124,13 +182,22 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Só a parte "unidade" compila a solução inteira; as de integração, só o que usam.
       - name: dotnet build
-        run: dotnet build host/ModBridge.sln -c Release
+        run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
 
-      # global.json (raiz) ativa o modo Microsoft Testing Platform do dotnet test (.NET 10).
-      - name: dotnet test
-        # Dois conjuntos por vez: os nove juntos deixam o bridge dos testes sem resposta nos 4 núcleos do CI.
-        run: dotnet test --solution host/ModBridge.sln -c Release --no-build --max-parallel-test-modules 2
+      - name: Testes
+        shell: pwsh
+        run: ./tools/testes-host.ps1 ${{ matrix.parte }}
+
+  # O nome que a main exige: verde só com todas as partes verdes.
+  dotnet:
+    name: .NET (host)
+    runs-on: ubuntu-latest
+    needs: dotnet-partes
+    if: always()
+    steps:
+      - run: test "${{ needs.dotnet-partes.result }}" = success
 
   # -------------------------------------------------------------------------
   # Mod do Minecraft (Fabric, Java 25)
@@ -138,6 +205,7 @@ jobs:
   minecraft:
     name: Minecraft (mod Fabric)
     runs-on: windows-latest
+    timeout-minutes: 9
     defaults:
       run:
         shell: bash
@@ -163,6 +231,7 @@ jobs:
   skyrim:
     name: Skyrim (ESP e Papyrus)
     runs-on: windows-latest
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
 
@@ -185,6 +254,7 @@ jobs:
   mb-avatar:
     name: mb-avatar (Python)
     runs-on: windows-latest
+    timeout-minutes: 9
     defaults:
       run:
         working-directory: tools/mb-avatar

@@ -24,14 +24,14 @@ static PIXEL: &[u8] = include_bytes!("../shaders/tela_ps.cso");
 const IN_FLIGHT: usize = 6;
 const WAIT_MS: u32 = 1000;
 /// Texturas que um desenho lê.
-const READ: usize = 2;
+const READ: usize = 3;
 
 struct Frame {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
     done: u64,
-    /// A imagem e a camada lidas por este desenho, vivas até a GPU terminar, mesmo que a captura as solte antes.
-    source: [Option<ID3D12Resource>; 2],
+    /// A imagem, a camada e a folha lidas por este desenho, vivas até a GPU terminar, mesmo que a captura as solte antes.
+    source: [Option<ID3D12Resource>; 3],
 }
 
 /// O que vai por cima da imagem de um olho.
@@ -67,6 +67,8 @@ pub struct Over {
     pub patches: [[u32; 2]; PATCHES],
     /// Até onde o mostrador tem algo, e quanto o pedaço da esquerda anda: ver `wrist::used`.
     pub used: [f32; 2],
+    /// O que some da camada, como em `wrist::packed`: ver [`crate::wrist::Layout::hidden`]. 0 = nada.
+    pub hidden: u32,
 }
 
 /// O que muda no mostrador e é igual para os dois olhos.
@@ -85,7 +87,7 @@ pub struct Painter {
     root: ID3D12RootSignature,
     pipeline: ID3D12PipelineState,
     format: DXGI_FORMAT,
-    /// [`READ`] descritores por [`Frame`]: a imagem e a camada.
+    /// [`READ`] descritores por [`Frame`]: a imagem, a camada e a folha do mostrador.
     sources: ID3D12DescriptorHeap,
     targets: ID3D12DescriptorHeap,
     frames: Vec<Frame>,
@@ -93,6 +95,8 @@ pub struct Painter {
     sent: u64,
     /// Vale para os próximos desenhos.
     pub glow: Glow,
+    /// Idem: a folha nossa do mostrador, em `COMMON`. Ver [`crate::wrist::Layout::strip`].
+    pub strip: Option<ID3D12Resource>,
     pub(crate) news: News,
 }
 
@@ -135,7 +139,7 @@ impl Painter {
                     allocator,
                     list,
                     done: 0,
-                    source: [None, None],
+                    source: [None, None, None],
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -185,6 +189,7 @@ impl Painter {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 sent: 0,
                 glow: Glow::default(),
+                strip: None,
                 news: News::default(),
                 device: device.clone(),
                 queue: queue.clone(),
@@ -226,10 +231,10 @@ impl Painter {
             let mut output = self.targets.GetCPUDescriptorHandleForHeapStart();
             output.ptr += step(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
             self.device.CreateShaderResourceView(game, None, source);
-            source.ptr += self
+            let next = self
                 .device
-                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
-                as usize;
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            source.ptr += next as usize;
             // Sem textura, a vista é vazia e o shader não a lê.
             let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
                 Format: DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
@@ -244,6 +249,9 @@ impl Painter {
             };
             self.device
                 .CreateShaderResourceView(overlay, Some(&view), source);
+            source.ptr += next as usize;
+            self.device
+                .CreateShaderResourceView(self.strip.as_ref(), Some(&view), source);
             self.device.CreateRenderTargetView(
                 target,
                 Some(&D3D12_RENDER_TARGET_VIEW_DESC {
@@ -296,7 +304,7 @@ impl Painter {
             self.queue.Signal(&self.fence, self.sent)?;
         }
         self.frames[i].done = self.sent;
-        self.frames[i].source = [Some(game.clone()), overlay.cloned()];
+        self.frames[i].source = [Some(game.clone()), overlay.cloned(), self.strip.clone()];
         Ok(())
     }
 
@@ -334,10 +342,6 @@ mod tests {
     use crate::gpu_de_teste::{Gpu, transicao};
 
     const ALVO: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    /// Defeito do WARP (`d3d10warp.dll` 10.0.26100.10248), e não nosso: dois desenhos enviados ao mesmo tempo, com um shader
-    /// mais longo, derrubam uma thread interna dele. Acontece sem nada deste crate (49 de 300; um por vez, 0 de 300). Na placa,
-    /// nunca.
-    static UM_POR_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Uma textura em `COMMON`, com uma cor em cima e outra embaixo.
     fn faixas(gpu: &mut Gpu, (w, h): (u32, u32), cores: [[f32; 4]; 2]) -> ID3D12Resource {
@@ -401,7 +405,7 @@ mod tests {
 
     #[test]
     fn cada_olho_le_a_sua_metade_da_camada() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, std::env::var_os("MB_VR_DEPURAR").is_some()).unwrap();
         println!("placa: {}", gpu.nome.trim_end_matches('\0'));
         let fundo = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
@@ -447,7 +451,7 @@ mod tests {
     #[test]
     #[ignore = "precisa das Ferramentas de Gráficos do Windows"]
     fn a_camada_de_depuracao_ve_os_erros() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, true).unwrap();
         let formato = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
         let fonte = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
@@ -505,7 +509,7 @@ mod tests {
 
     #[test]
     fn um_marcador_na_beira_nao_vira_risco() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let azul = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 1.0, 1.0]; 2]);
         // 8 de 256 pontos, encostado no alto do painel.
@@ -538,7 +542,7 @@ mod tests {
 
     #[test]
     fn a_janela_do_pulso_vai_ate_o_fim_do_que_mostra() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let fundo = faixas(&mut gpu, (64, 64), [[1.0; 4]; 2]);
         let (vermelho, nada) = ([1.0, 0.0, 0.0, 1.0], [0.0; 4]);
@@ -595,9 +599,144 @@ mod tests {
         drop(painter);
     }
 
+    /// A folha nossa só aparece no lugar dela, e não depende do que há na camada do jogo.
+    #[test]
+    fn a_folha_nossa_aparece_no_lugar_dela_do_mostrador() {
+        let _vez = crate::um_por_vez();
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let fundo = faixas(&mut gpu, (64, 64), [[0.0, 0.0, 0.0, 1.0]; 2]);
+        let camada = faixas(&mut gpu, (64, 64), [[0.0; 4]; 2]);
+        let folha = faixas(&mut gpu, (64, 64), [[1.0, 0.0, 0.0, 1.0]; 2]);
+        let tamanho = (200, 200);
+        let mut painter =
+            Painter::new(&gpu.device, &gpu.queue, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB).unwrap();
+        // Também com os dois olhos na mesma camada, um em cima do outro.
+        for half in [0.0, 1.0, 2.0] {
+            let vista = Over {
+                panel: [0.0; 4],
+                dial: [
+                    [0.5, 0.0, 0.5, 1.0],
+                    [0.0, -0.5, 0.5, 1.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+                patches: crate::wrist::packed(&[crate::wrist::Patch {
+                    name: "nosso",
+                    taps: &[],
+                    from: [0.0; 4],
+                    to: [0.2, 0.6, 0.6, 0.2],
+                    flush: false,
+                    over: &[],
+                }]),
+                used: [0.8, 0.0],
+                ..over(tamanho, half)
+            };
+            for tem in [true, false] {
+                painter.strip = tem.then(|| folha.clone());
+                let alvo = alvo(&gpu, tamanho);
+                painter
+                    .draw(
+                        (&fundo, Part::Whole, Some(&camada)),
+                        &vista,
+                        InputColor::Linear,
+                        200.0,
+                        &alvo,
+                        tamanho,
+                    )
+                    .unwrap();
+                let rgba = gpu.ler(&alvo, false).unwrap();
+                let vermelho = |x: usize, y: usize| rgba[(y * 200 + x) * 4] > 200;
+                assert_eq!(vermelho(100, 140), tem, "{half}");
+                assert_eq!(vermelho(50, 125) && vermelho(150, 155), tem, "{half}");
+                assert!(!vermelho(100, 100) && !vermelho(20, 140) && !vermelho(180, 140));
+            }
+        }
+        drop(painter);
+    }
+
+    /// As letras do holograma aparecem de dia e de noite. Com `MB_VR_PNG`, grava as duas vistas.
+    #[test]
+    fn as_armas_do_holograma_se_leem_no_claro_e_no_escuro() {
+        let _vez = crate::um_por_vez();
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let arma = |name: &str, mark| {
+            Some(crate::wrist::Slot {
+                name: name.into(),
+                mark,
+                ..Default::default()
+            })
+        };
+        let armas = [
+            arma("Arma branca", "quadril E"),
+            arma("Pistola", "quadril D"),
+            arma("Arma longa", "ombro D"),
+        ];
+        let folha = crate::sheet::sheet_of(&gpu.device, &gpu.queue, &armas);
+        let camada = faixas(&mut gpu, (64, 64), [[0.0; 4]; 2]);
+        let tamanho = (800, 800);
+        let mut painter =
+            Painter::new(&gpu.device, &gpu.queue, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB).unwrap();
+        painter.strip = Some(folha);
+        painter.glow.hologram = 1.5;
+        for (nome, luz) in [("claro", 0.8), ("escuro", 0.002)] {
+            let fundo = faixas(&mut gpu, (64, 64), [[luz, luz, luz, 1.0]; 2]);
+            let vista = Over {
+                panel: [0.0; 4],
+                dial: [
+                    [0.5, 0.0, 0.5, 1.0],
+                    [0.0, -0.5, 0.5, 1.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+                patches: crate::wrist::packed(&[crate::wrist::Patch {
+                    name: "nosso",
+                    taps: &[],
+                    from: [0.0; 4],
+                    to: [0.037, 0.4, 0.925, 0.1],
+                    flush: false,
+                    over: &[],
+                }]),
+                used: [0.9, 0.0],
+                ..over(tamanho, 0.0)
+            };
+            let alvo = alvo(&gpu, tamanho);
+            painter
+                .draw(
+                    (&fundo, Part::Whole, Some(&camada)),
+                    &vista,
+                    InputColor::Linear,
+                    200.0,
+                    &alvo,
+                    tamanho,
+                )
+                .unwrap();
+            let rgba = gpu.ler(&alvo, false).unwrap();
+            if let Some(dir) = std::env::var_os("MB_VR_PNG") {
+                let onde = std::path::Path::new(&dir).join(format!("holograma-{nome}.png"));
+                mb_vr::png::write_rgb(&onde, tamanho.0, tamanho.1, &rgba).unwrap();
+            }
+            let brilho = |x: usize, y: usize| {
+                let ponto = &rgba[(y * 800 + x) * 4..][..3];
+                let linear = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+                0.21 * linear(ponto[0]) + 0.72 * linear(ponto[1]) + 0.07 * linear(ponto[2])
+            };
+            // O nome e o lugar da arma do meio, por dentro da moldura dela.
+            for linhas in [326..356, 364..394] {
+                let mut tudo: Vec<f32> = linhas
+                    .flat_map(|y| (290..510).map(move |x| (x, y)))
+                    .map(|(x, y)| brilho(x, y))
+                    .collect();
+                tudo.sort_by(f32::total_cmp);
+                let (atras, letra) = (tudo[tudo.len() / 4], tudo[tudo.len() * 99 / 100]);
+                let contraste = (letra + 0.05) / (atras + 0.05);
+                println!("{nome}: contraste {contraste:.1}");
+                assert!(contraste > 4.5, "{nome}: {contraste}");
+            }
+        }
+        drop(painter);
+    }
+
     #[test]
     fn um_aviso_na_camada_e_visto_no_lugar_dele() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         avisos_vistos(&mut Gpu::nova(None, false).unwrap());
     }
 
@@ -637,7 +776,7 @@ mod tests {
 
     #[test]
     fn a_luneta_amplia_so_dentro_do_vidro_e_o_ponto_mirado_fica_parado() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let (vermelho, azul) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
         // Um quadrado de 20 pontos no ponto mirado, um pouco ao lado do meio do vidro.
@@ -680,11 +819,40 @@ mod tests {
         drop(painter);
     }
 
+    #[test]
+    fn o_ponto_da_mira_aparece_sem_luneta() {
+        let _vez = crate::um_por_vez();
+        let mut gpu = Gpu::nova(None, false).unwrap();
+        let azul = [0.0, 0.0, 1.0, 1.0];
+        let tamanho = (200, 200);
+        let fundo = faixas(&mut gpu, tamanho, [azul; 2]);
+        let formato = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        let mut painter = Painter::new(&gpu.device, &gpu.queue, formato).unwrap();
+        let alvo = alvo(&gpu, tamanho);
+        let vista = Over {
+            panel: [0.0; 4],
+            glass: [0.0, 0.0, 0.05, 0.0],
+            aimed: [0.1, 0.0, 0.0],
+            dot: 1.0,
+            ..over(tamanho, 0.0)
+        };
+        let desenho = (&fundo, Part::Whole, None);
+        painter
+            .draw(desenho, &vista, InputColor::Linear, 200.0, &alvo, tamanho)
+            .unwrap();
+        let rgba = gpu.ler(&alvo, false).unwrap();
+        let ponto = |x: usize, y: usize| &rgba[(y * 200 + x) * 4..][..3];
+        assert!(ponto(110, 100)[0] > 200 && ponto(110, 100)[2] < 80);
+        assert_eq!(ponto(90, 100), [0, 0, 255], "fora do ponto");
+        assert_eq!(ponto(130, 100), [0, 0, 255], "fora do ponto");
+        drop(painter);
+    }
+
     /// `cargo test --release -p mb-vr-d3d12 --lib -- --ignored --nocapture custo`, com o jogo fechado.
     #[test]
     #[ignore = "mede a placa"]
     fn custo_da_camada_no_tamanho_do_headset() {
-        let _vez = UM_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let fundo = faixas(&mut gpu, (2560, 1440), [[0.2, 0.3, 0.4, 1.0]; 2]);
         let camada = faixas(&mut gpu, (2560, 2880), [[0.1, 0.1, 0.1, 0.3]; 2]);

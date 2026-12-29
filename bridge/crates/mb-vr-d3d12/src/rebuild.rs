@@ -890,14 +890,17 @@ pub(crate) mod tests {
     struct Mesa {
         gpu: Gpu,
         stage: Rebuild,
+        // Por último: solta a vez depois da placa.
+        _vez: std::sync::MutexGuard<'static, ()>,
     }
 
     impl Mesa {
         fn nova() -> Self {
+            let _vez = crate::um_por_vez();
             let depurar = std::env::var_os("MB_VR_DEPURAR").is_some();
             let gpu = Gpu::nova(None, depurar).unwrap();
             let stage = Rebuild::new(&gpu.device, &gpu.queue).unwrap();
-            Self { gpu, stage }
+            Self { gpu, stage, _vez }
         }
 
         fn captura(&mut self, main: Eye, fundo: bool) -> Picture {
@@ -1617,7 +1620,7 @@ pub(crate) mod tests {
             // Quem chamou já não segura nada.
             drop((eyes, picture));
         }
-        let Mesa { gpu, stage } = mesa;
+        let Mesa { gpu, stage, .. } = mesa;
         drop(stage);
         portas.into_iter().for_each(|p| p.join().unwrap());
         gpu.esperar().unwrap();
@@ -1639,7 +1642,7 @@ pub(crate) mod tests {
         vigia.enviado(&mesa.gpu, &mesa.stage, &picture);
         drop(picture);
         let porta = abrir_em(porta, u64::from(3 * WAIT_MS));
-        let Mesa { gpu, stage } = mesa;
+        let Mesa { gpu, stage, .. } = mesa;
         drop(stage);
         let cedo = vigia.cedo.load(SeqCst);
         porta.join().unwrap();

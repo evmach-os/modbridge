@@ -5,13 +5,14 @@
 //   fxc /nologo /O3 /Qstrip_debug /T vs_5_1 /E vs /Fo tela_vs.cso tela.hlsl
 //   fxc /nologo /O3 /Qstrip_debug /T ps_5_1 /E ps /Fo tela_ps.cso tela.hlsl
 
-#define RS "DescriptorTable(SRV(t0, numDescriptors=2))," \
-           "RootConstants(num32BitConstants=62, b0)," \
+#define RS "DescriptorTable(SRV(t0, numDescriptors=3))," \
+           "RootConstants(num32BitConstants=63, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP)"
 
 Texture2D<float4> jogo : register(t0);
 Texture2D<float4> camada : register(t1); // cor já multiplicada pelo alfa
+Texture2D<float4> folha : register(t2);  // o que o ModBridge desenha para o mostrador, sem sair da camada; idem
 SamplerState filtro : register(s0);
 
 cbuffer Cor : register(b0)
@@ -33,9 +34,10 @@ cbuffer Cor : register(b0)
     float curva;    // quanto os lados do vidro descem. 0 = elipse
     float ponto;    // quanto a marca do tiro aparece
     float2 raiz;    // onde o pulso fica no mostrador: dali nasce o holograma
-    float4 relogio[3];  // da direção para o mostrador do pulso. a: quanto ele aparece; b: 1 = os pedaços dele saem da tela; w: o que começa na esquerda, de 1 em diante
+    float4 relogio[3];  // da direção para o mostrador do pulso. a: quanto ele aparece; b: 1 = os pedaços dele saem da tela; w: o que começa na esquerda, de 1 em diante, e 16 vezes os que ficam apagados, um por bit
     uint4 pedacos[4];   // dois por linha: de onde, na camada, e para onde, no mostrador; canto e tamanho em 8 bits
     float2 usado;       // do mostrador: até onde há algo, e quanto o pedaço da esquerda anda
+    uint escondido;     // o que some da camada; canto e tamanho em 8 bits. 0 = nada
 };
 
 float4 em_oito(uint v)
@@ -235,7 +237,7 @@ float3 pela_luneta(float3 c, float2 uv, float2 por_ponto, float2 onde)
     return lerp(c, perto * aro, mirado.z * saturate(borda / abs(lente.z)));
 }
 
-// Este ponto da camada foi para o pulso?
+// Este ponto da camada foi para o pulso, ou o jogo o quer escondido?
 float saiu(float2 uv)
 {
     if (metade > 0)
@@ -243,7 +245,7 @@ float saiu(float2 uv)
     float foi = 0;
     [unroll] for (uint i = 0; i < 8; i++)
         foi = max(foi, dentro(uv, em_oito(pedaco(i).x)));
-    return foi * relogio[1].w;
+    return max(foi * relogio[1].w, escondido != 0 && dentro(uv, em_oito(escondido)));
 }
 
 // Os pedaços do HUD num ponto do mostrador, na escala em que foram gravados.
@@ -258,9 +260,13 @@ float4 os_pedacos(float2 uv, float2 por_x, float2 por_y)
         float4 de = em_oito(qual.x), para = em_oito(qual.y);
         if (qual.y == 0 || !dentro(uv, para))
             continue;
+        // Sem lugar na camada, o pedaço é a folha inteira.
+        bool nosso = de.z == 0;
+        if (nosso)
+            de = float4(0, 0, 1, 1);
         float2 escala = de.zw / para.zw;
         float2 fonte = de.xy + (uv - para.xy) * escala;
-        if (i + 1 == (uint)relogio[2].w)
+        if (i + 1 == ((uint)relogio[2].w & 15))
             fonte.x += usado.y;
         if (fonte.x > de.x + de.z)
             continue;
@@ -268,11 +274,14 @@ float4 os_pedacos(float2 uv, float2 por_x, float2 por_y)
         [unroll] for (int k = 0; k < 4; k++)
         {
             float2 s = fonte + ((k & 1) - 0.5) * 0.5 * por_x * escala + ((k >> 1) - 0.5) * 0.5 * por_y * escala;
-            if (metade > 0)
+            if (metade > 0 && !nosso)
                 s.y = (s.y + metade - 1) / 2;
-            float4 aqui = da_camada(s, tamanho.y);
+            float4 aqui = nosso ? folha.SampleLevel(filtro, s, 0) : da_camada(s, tamanho.y);
             soma += float4(pow(abs(aqui.rgb), 1 / 2.2), aqui.a) / 4;
         }
+        // Não responde agora: a mão que tocaria está ocupada.
+        if ((uint)relogio[2].w >> (4 + i) & 1)
+            soma *= 0.4;
         tudo = float4(soma.rgb + tudo.rgb * (1 - soma.a), soma.a + tudo.a * (1 - soma.a));
     }
     return tudo;
@@ -286,8 +295,8 @@ float toque(float2 uv, float fino)
     return dedo ? brilho : 0;
 }
 
-// Um quadro de luz fina que nasce de um facho no pulso. Quase tudo é brilho por cima da cena; só um pouco de escuro atrás das
-// letras, para elas aparecerem de dia.
+// Um quadro de luz fina que nasce de um facho no pulso. O fundo escurece a cena, para as letras aparecerem de dia; de noite, quase
+// não se nota.
 float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y)
 {
     static const float3 luz = float3(0.20, 0.85, 1.0);
@@ -311,7 +320,7 @@ float3 no_holograma(float3 c, float2 uv, float2 por_x, float2 por_y)
         float3 letra = lerp(soma.rgb, claro * float3(0.55, 1.05, 1.15), 0.35) * linhas * 1.1;
         float fundo = 0.05 + 0.08 * (1 - uv.y / fim);
         cima.rgb = luz * (fundo * linhas + traco * lerp(0.25, 0.9, canto)) * dentro_ * (1 - soma.a) + letra;
-        cima.a = max(0.30 * dentro_, soma.a * 0.85);
+        cima.a = max(0.72 * dentro_, soma.a);
         cima.rgb += float3(0.6, 1, 1) * toque(uv, fino) * dentro_;
     }
     else
@@ -362,13 +371,14 @@ float4 ps(Ponto p) : SV_Target
         c = acomodar(mul(bt2020_para_709, de_pq(c)) / branco);
     else if (modo == 3)
         c = acomodar(c * 80 / branco);
-    // Onde o tiro cai: um ponto vermelho com contorno escuro, por dentro do vidro.
+    // Onde o tiro cai: um ponto vermelho com contorno escuro, por dentro do vidro. Sem luneta, `vidro.z` é o tamanho dele.
     [branch] if (ponto > 0)
     {
         float d = distance(onde, mirado.xy);
         float fino = abs(lente.z);
-        c = lerp(c, 0, 0.7 * ponto * (1 - smoothstep(0.003, 0.003 + fino, d)));
-        c = lerp(c, float3(1, 0.05, 0.02), ponto * (1 - smoothstep(0.0018, 0.0018 + fino, d)));
+        float raio = vidro.w > 1 ? 0.0018 : vidro.z;
+        c = lerp(c, 0, 0.7 * ponto * (1 - smoothstep(raio + 0.0012, raio + 0.0012 + fino, d)));
+        c = lerp(c, float3(1, 0.05, 0.02), ponto * (1 - smoothstep(raio, raio + fino, d)));
     }
     if (vinheta > 0)
     {

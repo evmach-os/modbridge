@@ -1,10 +1,10 @@
 //! As portas e os atalhos dos mapas que o jogo tem carregados. Cada mapa diz quais objetos a pessoa usa (portas, baús, alavancas, elevadores),
-//! e a marca que liga quando ela os usa. O nome, em japonês, diz o que cada um é: só entram portas e escadas de descer, que ficam
-//! abertas para sempre. Elevador e alavanca vão e voltam, baú é saque, e a porta de um chefe se abre com a vitória.
+//! e a marca que liga quando ela os usa. O nome, em japonês, diz o que cada um é: entram portas, escadas de descer, alavancas e elevadores, e
+//! só os que ficam feitos para sempre: o que vai e volta não tem marca. Baú é saque, e a porta de um chefe se abre com a vitória.
 
 use std::collections::HashSet;
 
-use mb_loader::memory::{Memory, i32_at, u32_at, u64_at};
+use mb_loader::memory::{Memory, f32_at, i32_at, u32_at, u64_at};
 
 // O repositório dos mapas: a lista de baldes, e em cada um os mapas, encadeados.
 const BUCKETS: u64 = 0x7C;
@@ -21,14 +21,27 @@ const TABLE_LIST: u64 = 0x10;
 const EVENTS: &str = "EVENT_PARAM_ST";
 const EVENT_KIND: usize = 0x0C;
 const EVENT_DATA: usize = 0x20;
+/// As peças do mapa: onde cada uma fica e, na ficha dela, o número.
+const PARTS: &str = "PARTS_PARAM_ST";
+const PART_POSITION: usize = 0x20;
+const PART_ENTITY: usize = 0xB0;
 /// Um objeto que se usa, e a marca dele.
 const USABLE: i32 = 7;
 const USABLE_FLAG: u64 = 0x10;
 /// Mais do que isto é memória estragada.
 const MANY: usize = 20_000;
 
-const WANTED: [&str; 5] = ["扉", "門", "梯子", "はしご", "ハシゴ"];
-const UNWANTED: [&str; 5] = ["ボス", "宝箱", "エレベ", "レバー", "リフト"];
+const WANTED: [&str; 8] = [
+    "扉",
+    "門",
+    "梯子",
+    "はしご",
+    "ハシゴ",
+    "レバー",
+    "エレベ",
+    "リフト",
+];
+const UNWANTED: [&str; 2] = ["ボス", "宝箱"];
 
 fn text<M: Memory>(m: &M, at: u64) -> Option<String> {
     let mut letters = Vec::new();
@@ -73,36 +86,53 @@ fn wanted(name: &str) -> bool {
     WANTED.iter().any(|w| name.contains(w)) && !UNWANTED.iter().any(|w| name.contains(w))
 }
 
-/// As marcas das portas de um mapa.
-fn of_file<M: Memory>(m: &M, file: u64) -> Option<Vec<u32>> {
+/// As linhas de uma das tabelas do arquivo.
+fn table<M: Memory>(m: &M, file: u64, name: &str) -> Option<Vec<u64>> {
     let mut at = file + FIRST;
-    // Um mapa tem seis tabelas; os objetos que se usam ficam na segunda.
+    // Um mapa tem seis tabelas.
     for _ in 0..8 {
         let head = m.block(at, 0x10)?;
         let lines = u32_at(&head, TABLE_LINES)? as usize;
         let lines = Some(lines).filter(|n| (1..=MANY).contains(n))?;
         let list = m.block(at + TABLE_LIST, lines * 8)?;
-        if text(m, m.ptr(at + TABLE_NAME)?)? != EVENTS {
-            at = u64_at(&list, (lines - 1) * 8).filter(|n| *n != 0)?;
-            continue;
+        if text(m, m.ptr(at + TABLE_NAME)?)? == name {
+            let lines = list.as_chunks::<8>().0.iter().take(lines - 1);
+            return Some(lines.map(|e| u64::from_le_bytes(*e)).collect());
         }
-        let events = list.as_chunks::<8>().0.iter().take(lines - 1);
-        let door = |event: u64| {
-            let event = m.block(event, EVENT_DATA + 8)?;
-            if i32_at(&event, EVENT_KIND)? != USABLE || !wanted(&text(m, u64_at(&event, 0)?)?) {
-                return None;
-            }
-            let flag = m.u32(u64_at(&event, EVENT_DATA)? + USABLE_FLAG)?;
-            // As que valem para sempre começam por 6 e têm o milhar zero.
-            (flag / 10_000_000 == 6 && flag / 1000 % 10 == 0).then_some(flag)
-        };
-        return Some(
-            events
-                .filter_map(|e| door(u64::from_le_bytes(*e)))
-                .collect(),
-        );
+        at = u64_at(&list, (lines - 1) * 8).filter(|n| *n != 0)?;
     }
     None
+}
+
+/// As marcas das portas de um mapa.
+fn of_file<M: Memory>(m: &M, file: u64) -> Option<Vec<u32>> {
+    let door = |event: u64| {
+        let event = m.block(event, EVENT_DATA + 8)?;
+        if i32_at(&event, EVENT_KIND)? != USABLE || !wanted(&text(m, u64_at(&event, 0)?)?) {
+            return None;
+        }
+        let flag = m.u32(u64_at(&event, EVENT_DATA)? + USABLE_FLAG)?;
+        // As que valem para sempre começam por 6 e têm o milhar zero.
+        (flag / 10_000_000 == 6 && flag / 1000 % 10 == 0).then_some(flag)
+    };
+    let events = table(m, file, EVENTS)?;
+    Some(events.into_iter().filter_map(door).collect())
+}
+
+/// Onde fica a peça com este número, num dos mapas carregados.
+pub fn place_of<M: Memory>(m: &M, maps: u64, entity: u32) -> Option<[f32; 3]> {
+    let here = |part: u64| {
+        let part = m.block(part, PART_ENTITY + 8)?;
+        if m.u32(u64_at(&part, PART_ENTITY)?)? != entity {
+            return None;
+        }
+        let at = |i: usize| f32_at(&part, PART_POSITION + i * 4);
+        Some([at(0)?, at(1)?, at(2)?])
+    };
+    let parts = files(m, maps)
+        .into_iter()
+        .filter_map(|file| table(m, file, PARTS));
+    parts.flatten().find_map(here)
 }
 
 /// As portas que já vimos; os mapas entram e saem da memória.
@@ -179,7 +209,8 @@ mod tests {
             ("副塔_扉 1", 7, 64_000_250),
             ("ボス部屋扉（表）", 7, 64_000_260),
             ("宝箱の扉", 7, 64_000_300),
-            ("エレベータ扉", 7, 64_000_310),
+            ("塔_レバー", 7, 64_000_310),
+            ("エレベータ_レバー（下）", 7, 0),
             ("扉", 7, 0),
             ("扉", 4, 64_000_251),
         ];
@@ -187,11 +218,31 @@ mod tests {
         map(&m, b, 0, &[("ハシゴ", 7, 63_100_400)]);
         let mut doors = Doors::default();
         doors.look(&m, BASE + 0x100);
-        assert_eq!(doors.all, [63_100_400, 64_000_250]);
+        assert_eq!(doors.all, [63_100_400, 64_000_250, 64_000_310]);
         // Um mapa que saiu da memória continua na lista.
         m.pointer(a + 0x20, 0);
         doors.look(&m, BASE + 0x100);
-        assert_eq!((doors.all.len(), doors.read.len()), (2, 1));
+        assert_eq!((doors.all.len(), doors.read.len()), (3, 1));
         Doors::default().look(&Fake::new(0x100), BASE + 0x1000);
+    }
+
+    #[test]
+    fn a_part_is_found_by_its_number() {
+        let m = Fake::new(0x4000);
+        let (maps, a, bucket) = (BASE + 0x100, BASE + 0x2000, BASE + 0x800);
+        m.number(maps + BUCKETS, 1);
+        m.pointer(maps + BUCKET_LIST, bucket);
+        m.pointer(bucket, a);
+        map(&m, a, 0, &[("扉", 7, 64_000_250)]);
+        // A segunda tabela passa a ser a das peças.
+        write(&m, a + 0x840, PARTS);
+        let (part, sheet) = (a + 0x400, a + 0x600);
+        m.pointer(part + PART_ENTITY as u64, sheet);
+        m.number(sheet, 4_001_951);
+        for (i, v) in [1.0f32, 2.0, 3.0].iter().enumerate() {
+            m.put(part + PART_POSITION as u64 + i as u64 * 4, &v.to_le_bytes());
+        }
+        assert_eq!(place_of(&m, maps, 4_001_951), Some([1.0, 2.0, 3.0]));
+        assert_eq!(place_of(&m, maps, 4_001_952), None);
     }
 }

@@ -2,11 +2,12 @@
 //
 //   visto   a profundidade num formato comum e de onde cada ponto veio, no tamanho em que o jogo desenha
 //   camada  o HUD à parte, no tamanho em que a imagem é mostrada
+//   sobra   o que do HUD foi para a outra imagem, por cima do que a camada já tem
 //   estica  a imagem no tamanho em que é mostrada, quando não há o que ampliar (menus)
 //
 // O movimento sai da câmera e da profundidade. O que se mexe sozinho vem marcado pelo jogo, e segue o personagem mais próximo.
 //
-// Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta), para cada um dos três:
+// Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta), para cada um dos quatro:
 //   fxc /nologo /O3 /Qstrip_debug /T cs_5_0 /E visto /Fo visto_cs.cso entrega.hlsl
 
 Texture2D<float> fundo : register(t0);
@@ -91,6 +92,20 @@ void camada(uint3 id : SV_DispatchThreadID)
     float3 cor = pronta.Load(p).rgb;
     float3 muda = abs(cor - limpa.Load(p).rgb);
     saida[id.xy] = max(muda.r, max(muda.g, muda.b)) > DIFERENTE ? float4(cor, 1) : 0;
+}
+
+[numthreads(8, 8, 1)]
+void sobra(uint3 id : SV_DispatchThreadID)
+{
+    uint2 de;
+    bool dentro;
+    int3 p = int3(lugar(id.xy, de, dentro), 0);
+    if (!dentro)
+        return;
+    float3 cor = pronta.Load(p).rgb;
+    float3 muda = abs(cor - limpa.Load(p).rgb);
+    if (max(muda.r, max(muda.g, muda.b)) > DIFERENTE)
+        saida[id.xy] = float4(cor, 1);
 }
 
 [numthreads(8, 8, 1)]

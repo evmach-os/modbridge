@@ -29,6 +29,13 @@ pub struct Moment {
     fresh: bool,
 }
 
+impl Moment {
+    /// Comparável com [`Clock::at`].
+    pub fn ms(self) -> i64 {
+        self.ms
+    }
+}
+
 /// O relógio de um participante (um por `CoopPoseFrame.peer`).
 #[derive(Debug, Default)]
 pub struct Clock {
@@ -44,6 +51,8 @@ struct Last {
     /// Relógio daqui menos o dele, no menor atraso visto.
     offset: f64,
     here: i64,
+    /// Quanto cada quadro chegou depois do mais rápido, em média.
+    late: f64,
 }
 
 impl Clock {
@@ -65,6 +74,8 @@ impl Clock {
             }
             let ms = last.ms + i64::from(time_ms.wrapping_sub(last.time) as i32);
             let offset = (now_ms - ms) as f64;
+            let late = (offset - last.offset).max(0.0);
+            let late = last.late + (late - last.late) * 0.02;
             // Sobe devagar: acompanha a diferença entre os dois relógios sem seguir um atraso passageiro.
             let offset = if offset < last.offset {
                 offset
@@ -77,6 +88,7 @@ impl Clock {
                 ms,
                 offset,
                 here: now_ms,
+                late,
             });
             return Some(Moment { ms, fresh: false });
         }
@@ -87,8 +99,14 @@ impl Clock {
             ms,
             offset: (now_ms - ms) as f64,
             here: now_ms,
+            late: 0.0,
         });
         Some(Moment { ms, fresh: true })
+    }
+
+    /// Quanto a chegada dos quadros oscila, em ms: a média do que cada um demorou além do mais rápido.
+    pub fn jitter(&self) -> f32 {
+        self.last.map_or(0.0, |l| l.late as f32)
     }
 
     /// O instante a mostrar agora, para [`Track::sample`].

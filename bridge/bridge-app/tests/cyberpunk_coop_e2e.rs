@@ -130,7 +130,7 @@ impl Side {
         self.ok(Action::Reset(CoopReset {})).await;
         self.ok(Action::Stream(CoopStream {
             enabled: true,
-            period_ms: 30,
+            period_ms: 20,
             interpolation_ms: 0,
             unpaused_menus: true,
         }))
@@ -139,6 +139,7 @@ impl Side {
             key: me,
             entity_id: String::new(),
             every: 1,
+            appearance: String::new(),
         }))
         .await;
         let reply = self
@@ -340,6 +341,7 @@ async fn corpo_golpe_saque_e_despedida() {
         key: ENEMY,
         entity_id: id(THUG),
         every: 1,
+        appearance: String::new(),
     }))
     .await;
     let bind = |key, entity| {

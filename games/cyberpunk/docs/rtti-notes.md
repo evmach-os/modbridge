@@ -528,6 +528,19 @@ lateral sozinho e com gatilho):
 - Outros que perguntam onde está a câmera (`[objeto]+0x2E8`): 0x5EAB80, 0x607470, 0x6AEC40, 0x6DEF50, 0xB97320, 0xEA3D10,
   0x1CB0C40, 0x1F09790 e 0x1F0A150. Todos continuam com a câmera original, sem a cabeça (E). O papel de cada um é H.
 
+### Recarga da pistola
+
+Os nomes vêm dos scripts compilados do jogo (`r6/cache/final.redscripts`).
+
+- Balas: `GetSharedData()` da arma, campos `MagazineAmmoCount` e `MagazineAmmoCapacity` do quadro `Weapon`. `GetTotalAmmoCount()` conta
+  também as do carregador: 12 e 252, e 9 e 249 depois de 3 tiros (J).
+- Vazia, o jogo recarrega sozinho depois de 0,3 s (`NoAmmoDecisions.ToReload`), menos com `PlayerStateMachine.ShootState` em 4, 5 ou 6, os
+  estados em que as duas mãos atiram (E). Com 4 escrito no quadro, ela ficou vazia por 2,5 s; com o valor de antes de volta, o jogo
+  recarregou (J).
+- `StartReload()` e `StopReload()` seguidos enchem o carregador na hora, como em `HandleWeaponUnequip`. De 9 e de 0 foi a 12, com o
+  total igual (J).
+- `gamedataItemType`: pistola 82, revólver 92 (E; a pistola, J).
+
 ### Braços
 
 | O quê | Onde | |

@@ -186,8 +186,12 @@ public sealed class RulesTests
         Assert.Equal(combat, Of());
         Assert.Equal(new CoopSupport(Bodies: false, Combat: false), CoopSupport.Of(new CapabilitySet([])));
         Assert.Equal(new CoopSupport(Bodies: false, Combat: false, Progress: true), CoopSupport.Of(new CapabilitySet([new Capability { Name = CapabilityNames.CoopProgress }])));
+        var based = new Capability { Name = CapabilityNames.CoopProgress };
+        based.Params["host_base"] = Value.From(true);
+        Assert.Equal(new CoopSupport(Bodies: false, Combat: false, Progress: true, HostBase: true), CoopSupport.Of(new CapabilitySet([based])));
         Assert.Equal(new CoopSupport(Combat: false), CoopSupport.Of(new CapabilitySet([new Capability { Name = CapabilityNames.CoopPose }, new Capability { Name = CapabilityNames.CoopPuppet }])));
         Assert.Equal(new CoopSupport(true, true, false, Bodies: false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
+        Assert.Equal(combat with { WholeMap = true }, Of(("whole_map", true)));
         Assert.Equal(combat, Of(("loot_remove", "sim"), ("experience", 1.0), ("guest_quest_items", "não")));
     }
 
@@ -214,10 +218,19 @@ public sealed class RulesTests
         Assert.Equal(20, rules.Judge(1, 10, "attack", here, near, 2, T0));
         Assert.Equal(0, rules.Judge(1, 10, "attack", here, far, 1, T0));
         Assert.Equal(10, rules.Judge(1, 10, "projectile", here, far, 1, T0));
+        // O jogo de quem bateu já tirou a vida: o inimigo estar noutro ponto aqui, ou ainda sem lugar, não faz o golpe sumir.
+        Assert.Equal(10, rules.Judge(3, 10, HitRules.Landed, here, new(400, 0, 0), 1, T0));
+        Assert.Equal(10, rules.Judge(3, 10, HitRules.Landed, null, null, 1, T0));
+        Assert.Equal(0, rules.Judge(3, double.NaN, HitRules.Landed, here, near, 1, T0));
         Assert.Equal(0, rules.Judge(1, double.NaN, "attack", here, near, 1, T0));
         Assert.Equal(0, rules.Judge(1, 10, "attack", null, near, 1, T0));
         Assert.Equal(HitRules.MaxPerSecond, Enumerable.Range(0, 50).Count(_ => rules.Judge(2, 1, "attack", here, near, 1, T0) > 0));
         Assert.True(rules.Judge(2, 1, "attack", here, near, 1, T0.AddSeconds(2)) > 0);
+
+        // Um chefe de 26.000 de vida derrubado de uma vez no jogo do amigo cai também no de quem hospeda.
+        Assert.Equal(26_000, rules.Judge(4, 26_000, HitRules.Landed, here, near, 1, T0, 26_000));
+        Assert.Equal(26_000, rules.Judge(4, 1e9, HitRules.Landed, here, near, 1, T0, 26_000));
+        Assert.Equal(HitRules.MaxAmount, rules.Judge(4, 1e9, HitRules.Landed, here, near, 1, T0, 500));
     }
 
     [Fact]
@@ -262,6 +275,8 @@ public sealed class RulesTests
         Assert.False(RegionRules.Inside(host, At("Tamriel", 65), false));
         Assert.True(RegionRules.Inside(host, At("Tamriel", 65), true));
         Assert.False(RegionRules.Inside(host, At("Caverna", 0), true));
+        Assert.True(RegionRules.Inside(host, At("Tamriel", 5_000), false, wholeMap: true));
+        Assert.False(RegionRules.Inside(host, At("Caverna", 0), true, wholeMap: true));
     }
 
     [Fact]

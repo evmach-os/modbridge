@@ -4,6 +4,8 @@
 //! peito colado nos olhos, ou os olhos dentro do pescoço aberto. Aqui a coluna recua só o que falta, a partir da cintura: os
 //! pés, as mãos e o que elas seguram ficam onde estavam.
 
+use std::time::{Duration, Instant};
+
 use mb_vr::body::Part;
 use mb_vr::math::{Pose, Quat, Vec3};
 
@@ -70,6 +72,13 @@ pub struct Room {
 }
 
 impl Room {
+    /// Quanto o corpo inteiro anda, no chão, para o pescoço caber: para jogos em que basta levar a raiz. `neck` = o pescoço a partir
+    /// dos olhos, em direita, cima e frente do corpo; a resposta usa os mesmos eixos.
+    pub fn shift(&self, neck: Vec3) -> Vec3 {
+        let (side, front) = self.fit(Vec3::new(neck.x, neck.z, 0.0), Vec3::ZERO);
+        Vec3::new(side - neck.x, 0.0, front - neck.z)
+    }
+
     /// Onde o pescoço em `neck` cabe, no plano, com os olhos em `eye`.
     fn fit(&self, neck: Vec3, eye: Vec3) -> (f32, f32) {
         let most = eye.y - self.behind;
@@ -367,6 +376,51 @@ impl Torso {
     }
 }
 
+/// A altura dos olhos de quem se abaixou de verdade. O jogo também abaixa o personagem, e sem isto a vista desceria duas vezes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Height {
+    standing: Option<f32>,
+    /// Desde quando o personagem se levanta.
+    rising: Option<Instant>,
+    lowered: bool,
+}
+
+/// Perto disto, em metros, da altura em pé, ele está em pé.
+const STANDING: f32 = 0.12;
+/// Quanto do que se mede vale a cada quadro.
+const HEIGHT_LEARN: f32 = 0.02;
+/// Levantar leva menos que isto.
+const RISES: Duration = Duration::from_millis(1500);
+
+impl Height {
+    pub const fn new() -> Self {
+        Self {
+            standing: None,
+            rising: None,
+            lowered: false,
+        }
+    }
+
+    /// `seen` = a altura dos olhos do personagem agora; `lowered` = ele se abaixou com a pessoa. Devolve de que altura a cabeça da
+    /// pessoa parte.
+    pub fn step(&mut self, seen: f32, lowered: bool, now: Instant) -> f32 {
+        let standing = *self.standing.get_or_insert(seen);
+        let up = (seen - standing).abs() < STANDING;
+        if self.lowered && !lowered {
+            self.rising = Some(now);
+        }
+        self.lowered = lowered;
+        self.rising = (self.rising).filter(|t| !up && now.saturating_duration_since(*t) < RISES);
+        if lowered || self.rising.is_some() {
+            return standing;
+        }
+        if up {
+            self.standing = Some(standing + (seen - standing) * HEIGHT_LEARN);
+        }
+        seen
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,6 +711,47 @@ mod tests {
         assert!(part(now) > 0.7, "{now:?}");
         assert!((now[4].y - (eye.y - ROOM.behind)).abs() < 2e-3);
         assert!(now[0].z < was[0].z);
+    }
+
+    #[test]
+    fn who_ducks_goes_down_only_once() {
+        let mut h = Height::new();
+        let begin = Instant::now();
+        let mut at =
+            |ms: u64, seen, lowered| h.step(seen, lowered, begin + Duration::from_millis(ms));
+        assert_eq!(at(0, 1.6, false), 1.6);
+        // Abaixado pelo botão: a vista vai com ele.
+        assert_eq!(at(100, 1.1, false), 1.1);
+        assert_eq!(at(200, 1.6, false), 1.6);
+        assert_eq!([at(300, 1.4, true), at(400, 1.1, true)], [1.6; 2]);
+        assert_eq!(
+            [at(500, 1.1, false), at(600, 1.4, false)],
+            [1.6; 2],
+            "ele ainda se levanta"
+        );
+        assert!((at(700, 1.58, false) - 1.58).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_whole_body_moves_only_what_is_missing() {
+        let room = Room {
+            behind: 0.2,
+            below: 0.0,
+            slack: 0.05,
+        };
+        // Cabe: ninguém se mexe.
+        assert_eq!(room.shift(Vec3::new(0.02, -0.15, -0.22)), Vec3::ZERO);
+        let moved = room.shift(Vec3::new(0.15, -0.15, -0.08));
+        assert!(
+            moved.distance(Vec3::new(-0.10, 0.0, -0.12)) < 1e-5,
+            "{moved:?}"
+        );
+        // Longe demais para trás: volta até a folga.
+        let moved = room.shift(Vec3::new(0.0, -0.15, -0.40));
+        assert!(
+            moved.distance(Vec3::new(0.0, 0.0, 0.15)) < 1e-5,
+            "{moved:?}"
+        );
     }
 
     /// O usuário se agacha de verdade e o personagem continua em pé no jogo.

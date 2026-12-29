@@ -2,11 +2,12 @@
 //!
 //! | Movimento | Resultado |
 //! | --- | --- |
-//! | lateral num ombro ou quadril, com a mão da arma | saca a arma dali; com arma na mão, guarda |
-//! | levar a arma a um ombro ou quadril e parar, ou soltar o lateral que a sacou | guarda |
-//! | lateral no peito, lado oposto ao da arma, e abrir a mão num arremesso para a frente | lança a granada; abrir a mão parada a guarda |
-//! | lateral no peito, lado da arma, e levar ao pescoço | injetor de cura |
-//! | outra mão no quadril dela, e levar à arma | recarrega |
+//! | lateral num ombro, quadril ou lombar, com a mão da arma | saca a arma dali; com arma na mão, guarda |
+//! | o mesmo no peito, lado oposto ao da arma | saca ou guarda a faca |
+//! | levar a arma a um desses lugares e parar, ou soltar o lateral que a sacou | guarda |
+//! | lateral no peito, lado da arma, e abrir a mão num arremesso para a frente | lança a granada; abrir a mão parada a guarda |
+//! | outra mão na faixa do braço da arma, e levar ao pescoço ou à boca | cura, sem largar a arma |
+//! | outra mão na barriga, e levar à arma | recarrega, por partes conforme a arma ([`mb_vr_hands::reload`]) |
 //! | outra mão segura a frente da arma | a mira segue as duas mãos |
 //! | mão ao lado da cabeça | scanner; gatilho da mão da arma = executar, analógico direito = escolher |
 //! | golpe com arma branca ou implante de braço | ataque |
@@ -33,9 +34,10 @@ use std::time::{Duration, Instant};
 
 use mb_vr::InputState;
 use mb_vr::math::Pose;
+use mb_vr_hands::Gesture;
 use mb_vr_hands::fingers::Body as Has;
 use mb_vr_hands::moves::{self as common, Fired, Way};
-use mb_vr_hands::{Gesture, Spot};
+use mb_vr_hands::reload::{Kind, Layout, Load};
 
 use crate::body::Place;
 use crate::pad::{Gamepad, Scheme, button};
@@ -55,6 +57,8 @@ pub enum Action {
     Launcher,
     /// Largar no chão a arma da mão.
     Drop,
+    /// Pôr balas na arma, sem a animação do jogo.
+    Load(Load),
 }
 
 /// O que mudar no controle, e o que mais fazer, nesta leitura.
@@ -78,6 +82,8 @@ pub struct Out {
     pub carrying: [bool; 2],
     /// Gestos que agora são de um projeto: a regra e a mão.
     pub told: [Option<(usize, usize)>; 2],
+    /// As mãos cuidam da recarga desta arma.
+    pub by_parts: bool,
 }
 
 impl Out {
@@ -118,7 +124,8 @@ enum Do {
 }
 
 /// O que cada gesto faz neste jogo.
-fn usual(fired: Fired, item: Item, spot: Spot, scheme: Scheme) -> Do {
+fn usual(fired: Fired, load: Option<Load>, around: &Around, scheme: Scheme) -> Do {
+    let (item, spot) = (around.item, around.spot);
     let tap = |bits| Do::Press(Tap::Button(bits), TAP);
     match (fired.gesture, fired.place) {
         // Sem saber o que há na mão, ou ao volante, vale o botão do jogo.
@@ -127,6 +134,9 @@ fn usual(fired: Fired, item: Item, spot: Spot, scheme: Scheme) -> Do {
         (Gesture::Holster, _) => Do::Ask(Action::Holster),
         (Gesture::Throw, _) => Do::Press(Tap::Button(button::RB), THROW_PRESS),
         (Gesture::Heal, _) => tap(button::UP),
+        (Gesture::Reload, _) if around.gun.kind != Kind::Simple => {
+            Do::Ask(Action::Load(load.unwrap_or(Load::Fill)))
+        }
         (Gesture::Reload, _) => tap(button::X),
         (Gesture::Swing, _) if spot.in_vehicle() => tap(button::RB),
         (Gesture::Swing, _) => Do::Press(Tap::Attack, TAP),
@@ -192,6 +202,26 @@ impl Moves {
         self.moves.torso = torso;
     }
 
+    /// O mecanismo da arma na mão. Vale até a próxima chamada.
+    pub fn see_gun(&mut self, layout: Layout) {
+        self.moves.layout = layout;
+    }
+
+    /// Soltar o lateral não guarda a arma: a pessoa quer assim. Vale até a próxima chamada.
+    pub fn see_keep(&mut self, keep: bool) {
+        self.moves.keep = keep;
+    }
+
+    /// Onde está agora cada coisa à vista no corpo, no espaço do headset.
+    pub fn see_body(&mut self, seen: crate::body::Seen) {
+        self.moves.seen = seen;
+    }
+
+    /// Que lugares do corpo têm algo: sem ver, é a vibração que diz.
+    pub fn see_stock(&mut self, stock: [bool; crate::body::PLACE_COUNT]) {
+        self.moves.stock = Some(stock);
+    }
+
     pub fn step(&mut self, now: Instant, head: Pose, input: &InputState, around: &Around) -> Out {
         self.moves.off = self.rules.off();
         let seen = self.moves.step(now, head, input, around);
@@ -206,6 +236,7 @@ impl Moves {
                 .any(|f| matches!(f.gesture, Gesture::Swing | Gesture::Bash)),
             body: seen.body,
             carrying: seen.carrying,
+            by_parts: self.moves.reloads_by_parts(),
             ..Out::default()
         };
         for (on, bit) in [
@@ -246,7 +277,7 @@ impl Moves {
         }
         for (i, fired) in seen.fired().enumerate() {
             match self.rules.gestures[fired.gesture as usize] {
-                Choice::Usual => run(Some(usual(fired, around.item, around.spot, self.scheme))),
+                Choice::Usual => run(Some(usual(fired, seen.load, around, self.scheme))),
                 Choice::Game(action) => run(wanted(action, around.item, self.scheme)),
                 Choice::Project(rule) => out.told[i] = Some((rule, fired.hand)),
                 Choice::Off => {}
@@ -268,6 +299,8 @@ mod tests {
     use crate::body::Fit;
     use mb_vr::math::{Quat, Vec3};
     use mb_vr::runtime::Grip;
+    use mb_vr_hands::Spot;
+    use mb_vr_hands::reload::Gun;
 
     const HEAD: Pose = Pose {
         position: Vec3::new(0.0, 1.7, 0.0),
@@ -275,6 +308,10 @@ mod tests {
     };
     const FRONT: [f32; 3] = [0.2, -0.3, 0.4];
     const HIP: [f32; 3] = [0.22, -0.66, 0.0];
+    /// Onde ficam a munição, a lâmina curta e o injetor, com a mão da arma em [`FRONT`].
+    const BELLY: [f32; 3] = [0.0, -0.55, 0.17];
+    const KNIFE: [f32; 3] = [-0.10, -0.36, 0.12];
+    const ARM: [f32; 3] = [0.28, -0.32, 0.02];
 
     /// Um usuário de mentira: move as mãos e lê os botões a 90 por segundo.
     struct User {
@@ -286,6 +323,7 @@ mod tests {
         fit: Fit,
         claimed: [bool; 2],
         spot: Spot,
+        gun: Gun,
     }
 
     impl User {
@@ -299,6 +337,7 @@ mod tests {
                 fit: Fit::default(),
                 claimed: [false; 2],
                 spot: Spot::OnFoot,
+                gun: Gun::default(),
             };
             u.wait(200);
             u
@@ -328,6 +367,7 @@ mod tests {
                 spot: self.spot,
                 fit: self.fit,
                 claimed: self.claimed,
+                gun: self.gun,
             };
             self.moves.step(self.now, HEAD, &self.input, &around)
         }
@@ -509,12 +549,20 @@ mod tests {
         u.wait(300);
         u.item = Item::Gun;
         assert_eq!(actions(&u.wait(500)), [Action::Holster]);
-        // A que veio da roda ou de um botão não depende do lateral.
+        // A que veio da roda ou de um botão não some sozinha: a regra começa no primeiro aperto.
         let mut u = User::new(Item::Gun);
-        let mut out = u.squeeze(1, true);
-        out.extend(u.squeeze(1, false));
-        out.extend(u.wait(1000));
+        assert!(actions(&u.wait(5000)).is_empty());
+        assert!(actions(&u.squeeze(1, true)).is_empty());
+        u.squeeze(1, false);
+        assert_eq!(actions(&u.wait(500)), [Action::Holster]);
+        // "Até eu guardar": só no lugar dela.
+        let mut u = drawn();
+        u.moves.see_keep(true);
+        let mut out = u.squeeze(1, false);
+        out.extend(u.wait(3000));
         assert!(actions(&out).is_empty());
+        u.go(1, HIP, 100);
+        assert_eq!(actions(&u.squeeze(1, true)), [Action::Holster]);
     }
 
     #[test]
@@ -550,7 +598,7 @@ mod tests {
 
     #[test]
     fn a_grenade_needs_the_whole_throw() {
-        const CHEST: [f32; 3] = [-0.13, -0.36, 0.1];
+        const CHEST: [f32; 3] = [0.10, -0.36, 0.12];
         const BACK: [f32; 3] = [-0.35, 0.05, 0.0];
         const OUT: [f32; 3] = [-0.25, 0.05, 0.6];
         let rb = |outs: &[Out]| pressed(outs, button::RB);
@@ -751,14 +799,15 @@ mod tests {
 
     #[test]
     fn the_injector_only_works_on_the_neck() {
-        let mut u = User::new(Item::Empty);
-        u.go(0, [0.13, -0.36, 0.1], 400);
+        // Com a arma na outra mão, que não a solta.
+        let mut u = User::new(Item::Gun);
+        u.go(0, ARM, 400);
         assert!(!pressed(&u.squeeze(0, true), button::UP));
         let out = u.go(0, [0.0, -0.17, 0.05], 300);
         assert!(pressed(&out, button::UP));
         u.squeeze(0, false);
         u.go(0, [-0.3, -0.3, 0.4], 300);
-        u.go(0, [0.13, -0.36, 0.1], 400);
+        u.go(0, ARM, 400);
         u.squeeze(0, true);
         u.go(0, [-0.3, -0.3, 0.4], 300);
         assert!(!pressed(&u.squeeze(0, false), button::UP), "desistiu");
@@ -774,20 +823,154 @@ mod tests {
         let (hip, other_hip) = ([0.22, -0.66, 0.0], [-0.22, -0.66, 0.0]);
         assert_eq!(at(Item::Empty, 1, hip), Some(Has::Grip));
         assert_eq!(at(Item::Empty, 0, hip), None, "a outra mão não saca");
-        assert_eq!(at(Item::Empty, 0, other_hip), None);
-        assert_eq!(at(Item::Gun, 0, other_hip), Some(Has::Grip), "carregador");
+        assert_eq!(at(Item::Empty, 0, BELLY), None);
+        assert_eq!(at(Item::Gun, 0, BELLY), Some(Has::Grip), "carregador");
+        assert_eq!(
+            at(Item::Gun, 0, other_hip),
+            None,
+            "o coldre é da mão da arma"
+        );
+        assert_eq!(at(Item::Empty, 1, other_hip), Some(Has::Grip));
+        assert_eq!(at(Item::Empty, 0, ARM), Some(Has::Grip), "injetor");
+        assert_eq!(at(Item::Empty, 1, KNIFE), Some(Has::Grip));
+        assert_eq!(
+            at(Item::Gun, 1, KNIFE),
+            None,
+            "a arma de fogo só passa por ali"
+        );
         assert_eq!(at(Item::Empty, 0, [-0.13, 0.0, 0.03]), Some(Has::Temple));
         assert_eq!(at(Item::Empty, 1, FRONT), None);
     }
 
     #[test]
-    fn a_magazine_from_the_hip_reloads() {
+    fn a_magazine_from_the_belly_reloads() {
         let mut u = User::new(Item::Gun);
-        u.go(0, [-0.22, -0.66, 0.0], 400);
+        u.go(0, BELLY, 400);
         assert!(!pressed(&u.squeeze(0, true), button::X));
         assert!(pressed(&u.go(0, [0.12, -0.35, 0.4], 400), button::X));
         u.wait(150);
         assert!(!pressed(&u.squeeze(0, true), button::X), "uma vez só");
+    }
+
+    const PISTOL: Gun = Gun {
+        id: 7,
+        kind: Kind::Pistol,
+        rounds: Some(5),
+        spare: true,
+    };
+    /// Embaixo do punho e em cima da arma, com ela em [`FRONT`].
+    const BASE: [f32; 3] = [0.2, -0.41, 0.38];
+    const SLIDE: [f32; 3] = [0.2, -0.23, 0.38];
+
+    fn pistol(rounds: u32) -> User {
+        let mut u = User::new(Item::Gun);
+        u.gun = Gun {
+            rounds: Some(rounds),
+            ..PISTOL
+        };
+        u.input.hands[1].trigger = 1.0;
+        u
+    }
+
+    /// O gatilho está mudo?
+    fn blocked(u: &mut User) -> bool {
+        u.frame().triggers[1] == Some(0)
+    }
+
+    /// Da barriga ao punho com um carregador novo.
+    fn fill(u: &mut User) -> Vec<Out> {
+        u.squeeze(0, false);
+        u.go(0, BELLY, 400);
+        u.squeeze(0, true);
+        u.go(0, BASE, 500)
+    }
+
+    #[test]
+    fn a_pistol_is_reloaded_by_parts() {
+        for rounds in [0, 5] {
+            let mut u = pistol(rounds);
+            assert_eq!(blocked(&mut u), rounds == 0);
+            u.go(0, BASE, 300);
+            assert!(u.squeeze(0, true).iter().all(|o| !o.support));
+            let out = u.go(0, [0.2, -0.6, 0.38], 200);
+            assert!(out.iter().any(|o| o.pulse[0] > 0.0) && actions(&out).is_empty());
+            assert!(blocked(&mut u), "sem carregador");
+            let out = fill(&mut u);
+            assert_eq!(actions(&out), [Action::Load(Load::Fill)]);
+            assert!(!pressed(&out, button::X) && out[0].by_parts);
+            u.gun.rounds = Some(12);
+            assert_eq!(blocked(&mut u), rounds == 0, "a vazia pede o ferrolho");
+            u.squeeze(0, false);
+            u.go(0, SLIDE, 200);
+            u.squeeze(0, true);
+            u.go(0, [0.2, -0.23, 0.28], 150);
+            assert!(!blocked(&mut u));
+        }
+    }
+
+    #[test]
+    fn a_new_magazine_drops_the_old_one() {
+        let mut u = pistol(5);
+        assert_eq!(actions(&fill(&mut u)), [Action::Load(Load::Fill)]);
+        u.gun.rounds = Some(12);
+        assert!(!blocked(&mut u));
+        // Só fechar a mão na barriga e abrir ali não solta nada.
+        u.squeeze(0, false);
+        u.go(0, BELLY, 400);
+        u.squeeze(0, true);
+        u.squeeze(0, false);
+        assert!(!blocked(&mut u));
+        // Sem balas em lugar nenhum, não há carregador.
+        let mut u = pistol(0);
+        u.gun.spare = false;
+        assert!(actions(&fill(&mut u)).is_empty());
+    }
+
+    #[test]
+    fn a_pause_or_another_gun_keeps_the_magazine_out() {
+        let mut u = pistol(5);
+        u.go(0, BASE, 300);
+        u.squeeze(0, true);
+        u.go(0, [0.2, -0.6, 0.38], 200);
+        u.now += Duration::from_secs(5);
+        assert!(blocked(&mut u), "intervalo sem leitura");
+        u.gun.id = 8;
+        assert!(!blocked(&mut u), "outra arma");
+        (u.gun, u.item) = (Gun::default(), Item::Empty);
+        u.wait(100);
+        (u.gun, u.item) = (PISTOL, Item::Gun);
+        assert!(blocked(&mut u), "guardada sem carregador");
+        u.spot = Spot::Riding;
+        u.wait(100);
+        u.spot = Spot::OnFoot;
+        assert!(!blocked(&mut u), "o veículo não deixa a arma pela metade");
+    }
+
+    #[test]
+    fn a_left_handed_person_reloads_with_the_right_hand() {
+        let mut u = pistol(5);
+        u.fit.left_handed = true;
+        u.input.hands[0].trigger = 1.0;
+        let mirror = |[x, y, z]: [f32; 3]| [-x, y, z];
+        u.go(0, mirror(FRONT), 300);
+        u.go(1, mirror(BELLY), 400);
+        u.squeeze(1, true);
+        assert_eq!(
+            actions(&u.go(1, mirror(BASE), 500)),
+            [Action::Load(Load::Fill)]
+        );
+    }
+
+    #[test]
+    fn a_project_or_the_simple_choice_has_the_reload_as_before() {
+        let mut u = pistol(5);
+        u.gun.kind = Kind::Simple;
+        let out = fill(&mut u);
+        assert!(pressed(&out, button::X) && actions(&out).is_empty() && !out[0].by_parts);
+        // Desligado por uma regra: nada de recarga pela mão, e o jogo recarrega como sempre.
+        let mut u = pistol(0);
+        u.moves.rules.gestures[Gesture::Reload as usize] = Choice::Off;
+        assert!(!blocked(&mut u) && !u.frame().by_parts);
     }
 
     #[test]
@@ -903,7 +1086,12 @@ mod tests {
                     hand: 1,
                     place: None,
                 };
-                let done = usual(fired, item, Spot::OnFoot, scheme);
+                let around = Around {
+                    item,
+                    spot: Spot::OnFoot,
+                    ..Default::default()
+                };
+                let done = usual(fired, None, &around, scheme);
                 check(gesture.name(), done, action);
             }
             for (name, item, action) in [

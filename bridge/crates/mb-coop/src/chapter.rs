@@ -1,0 +1,113 @@
+//! A sala inteira no mesmo capítulo: quem entra vai para o de quem hospeda, e quando um avança, os outros avançam junto. O adaptador diz em
+//! que capítulo o jogo está e faz a troca, pelo caminho do próprio jogo; aqui se decide para qual ir e quando.
+
+/// Quem está na mesma cena chega lá sozinho: só depois disto a troca é pedida.
+const ALONE_MS: i64 = 6_000;
+/// Quanto uma troca pode demorar antes de se pedir de novo, e quantas vezes se pede.
+const AGAIN_MS: i64 = 90_000;
+const TRIES: u8 = 2;
+
+/// O capítulo é um número que cresce com a história.
+#[derive(Default)]
+pub struct Chapter {
+    wish: Option<Wish>,
+}
+
+struct Wish {
+    to: u32,
+    since: i64,
+    asked: Option<i64>,
+    tries: u8,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Go {
+    /// Nada a fazer agora.
+    Stay,
+    /// Peça a troca para este.
+    To(u32),
+    /// O jogo não foi: avise a pessoa.
+    Stuck(u32),
+}
+
+impl Chapter {
+    /// Um amigo está neste. De vários, vale o mais adiantado: os de trás já passaram.
+    pub fn friend_at(&mut self, chapter: u32, now: i64) {
+        if self.wish.as_ref().is_none_or(|w| w.to < chapter) {
+            self.wish = Some(Wish {
+                to: chapter,
+                since: now,
+                asked: None,
+                tries: 0,
+            });
+        }
+    }
+
+    /// Ainda vai trocar? Enquanto isso, o que é da história do outro capítulo espera.
+    pub fn is_going(&self) -> bool {
+        self.wish.is_some()
+    }
+
+    /// `here`: o capítulo de agora, ou `None` com o jogo carregando, em cena ou no menu.
+    pub fn step(&mut self, here: Option<u32>, now: i64) -> Go {
+        let Some((wish, here)) = self.wish.as_mut().zip(here) else {
+            return Go::Stay;
+        };
+        let to = wish.to;
+        if here == to {
+            self.wish = None;
+            return Go::Stay;
+        }
+        let since = wish.asked.map_or(wish.since + ALONE_MS, |a| a + AGAIN_MS);
+        if now < since {
+            return Go::Stay;
+        }
+        if wish.tries >= TRIES {
+            self.wish = None;
+            return Go::Stuck(to);
+        }
+        wish.tries += 1;
+        wish.asked = Some(now);
+        Go::To(to)
+    }
+
+    /// Fim da sala.
+    pub fn forget(&mut self) {
+        self.wish = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_enters_goes_to_the_chapter_of_the_room_even_back() {
+        let mut c = Chapter::default();
+        assert_eq!(c.step(Some(5), 0), Go::Stay);
+        // Quem hospeda passou pelo 1 e está no 2: a pessoa, no 5, vai ao 2.
+        c.friend_at(1, 0);
+        c.friend_at(2, 0);
+        c.friend_at(1, 0);
+        assert!(c.is_going());
+        assert_eq!(c.step(Some(5), 1_000), Go::Stay);
+        assert_eq!(c.step(None, 7_000), Go::Stay, "numa cena");
+        assert_eq!(c.step(Some(5), 8_000), Go::To(2));
+        assert_eq!(c.step(Some(5), 9_000), Go::Stay, "já pediu");
+        assert_eq!(c.step(Some(2), 30_000), Go::Stay);
+        assert!(!c.is_going());
+    }
+
+    #[test]
+    fn who_gets_there_alone_is_not_pushed_and_a_stuck_game_is_told() {
+        let mut c = Chapter::default();
+        c.friend_at(3, 0);
+        assert_eq!(c.step(Some(3), 5_000), Go::Stay);
+        assert!(!c.is_going());
+        c.friend_at(4, 10_000);
+        assert_eq!(c.step(Some(3), 16_000), Go::To(4));
+        assert_eq!(c.step(Some(3), 106_000), Go::To(4));
+        assert_eq!(c.step(Some(3), 200_000), Go::Stuck(4));
+        assert!(!c.is_going());
+    }
+}

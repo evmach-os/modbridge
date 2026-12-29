@@ -51,7 +51,7 @@ O que precisa estar coberto:
 | Progresso do co-op (§26.8, só em `127.0.0.1` e com saves de mentira) | Jogo simulado: só o que acontece com a sala aberta vira evento, nada volta atrás, o que veio de fora não gera eco. `PlayTests` (três jogadores): repasse, escolha de cada um, queda e volta, outro save, cópia que falha não grava. `SaveBackupsTests`: copiar e restaurar. `CoopProgressTests`: dois bridges de ponta a ponta |
 | Dark Souls III (`mb-darksouls3-dll`, `darksouls3_e2e`) | O código da DLL sobre um jogo de mentira, ligado a um bridge: leituras, ordens, recusas e eventos. `darksouls3_ao_vivo` só faz algo com `MODBRIDGE_AO_VIVO`, com o jogo aberto offline numa partida de teste |
 | Co-op do Cyberpunk (`mb-cyberpunk-coop`, `cyberpunk_coop_e2e`, só em `127.0.0.1`) | O código da DLL sobre um jogo de mentira, em dois bridges: corpo que anda, teleporta e volta se o jogo o apagar; golpe, morte e saque, também pela mão do VR; baús, avisos e nomes; personagem de missão que não morre nem se liga; tudo solto no fim da sala e na queda. Com as regras do C#: `CyberpunkCoopTests`, que pede `cargo build -p mb-cyberpunk-coop --example jogo_falso` e `MODBRIDGE_BRIDGE_EXE` |
-| Co-op do Dark Souls III (`mb-darksouls3-coop`, `darksouls3_coop_e2e`, só em `127.0.0.1`) | O código da DLL sobre um jogo de mentira, em dois bridges: corpo que anda, volta se cair ou se o jogo o apagar, e some no fim; vida e morte do host; a imitação de um golpe não fere; marcas que valem nos dois saves, recusadas no carregamento. Com as regras do C#: `DarkSouls3CoopTests`, que pede `cargo build -p mb-darksouls3-coop --example almas_falsas` e `MODBRIDGE_BRIDGE_EXE`. `ARealGame_ReceivesAFriend` (o jogo como convidado) e `ARealGame_HostsAFriend` (como host) usam o jogo de verdade, aberto antes por quem testa e com save de teste: só rodam com `MODBRIDGE_DS3_AO_VIVO` (a pasta das anotações) |
+| Co-op do Dark Souls III (`mb-darksouls3-coop`, `darksouls3_coop_e2e`, só em `127.0.0.1`) | O código da DLL sobre um jogo de mentira, em dois bridges: corpo que anda, volta se cair ou se o jogo o apagar, e some no fim; vida e morte do host; a imitação de um golpe não fere; marcas que valem nos dois saves, recusadas no carregamento. Com as regras do C#: `DarkSouls3CoopTests`, que pede `cargo build -p mb-darksouls3-coop --example almas_falsas` e `MODBRIDGE_BRIDGE_EXE`. `ARealGame_ReceivesAFriend` (o jogo como convidado) e `ARealGame_HostsAFriend` (como host) usam o jogo de verdade, aberto antes por quem testa e com save de teste: só rodam com `MODBRIDGE_DS3_AO_VIVO` (a pasta das anotações). `ARealGame_OverAWiredNetwork` põe o jogo de verdade como convidado de um host de verdade, com 75 ms no meio (`cargo build -p mb-peer --example fio`), e obedece a um arquivo de ordens (`filme` faz os inimigos do host repetirem uma luta gravada, e `grava` anota onde cada um esteve, para comparar os dois lados); só roda se houver um arquivo `rede-de-verdade` nessa pasta. A sala continua se o jogo fechar |
 
 Regra: testes unitários não abrem o jogo, não pedem nada ao usuário e não dependem do driver
 ViGEmBus. Testes do `mb-media` que exigem Windows ficam marcados para rodar só no Windows.
@@ -66,7 +66,13 @@ dotnet test --solution host/ModBridge.sln
 
 Os testes sobem o executável apontado por `MODBRIDGE_BRIDGE_EXE` com o adaptador mock
 (`--mock`, `--no-prompt`, portas livres) e esperam a linha `MODBRIDGE_READY ...` no stdout antes
-de começar. No CI, o job `dotnet` baixa o executável gerado no job `rust` e define a variável.
+de começar. No CI, o job `ponte` compila o executável, e as partes do host o baixam e definem a variável.
+
+**No CI, todos os builds juntos levam no máximo 10 minutos.** Os testes rodam divididos entre máquinas ao mesmo tempo, e a parte que passa do limite dela falha:
+
+- Rust: a lista `matrix` em [ci.yml](../.github/workflows/ci.yml). A parte `resto` é o workspace menos as outras, então um crate novo já entra.
+- Host: [testes-host.ps1](../tools/testes-host.ps1) (`-Listar` mostra o que cada parte roda). A parte `resto` funciona do mesmo jeito.
+- Os testes que desenham na placa por software, ou que param as threads do processo, rodam um de cada vez dentro do conjunto deles.
 
 O que precisa estar coberto:
 

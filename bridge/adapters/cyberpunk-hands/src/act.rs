@@ -6,10 +6,11 @@ use std::time::Instant;
 
 use mb_vr::math::Quat;
 
-use crate::body::Fit;
+use crate::body::{Fit, PLACE_COUNT, Place, Seen};
 use crate::fingers::Body;
 use crate::moves::{Action, Item};
 use crate::pad::Scheme;
+use mb_vr_hands::reload::{Gun, Kind, Layout};
 
 static ITEM: AtomicU8 = AtomicU8::new(0);
 static SUPPORTED: AtomicBool = AtomicBool::new(false);
@@ -62,6 +63,59 @@ pub fn set_walk_by_hand(on: bool) {
 
 pub(crate) fn walk_by_hand() -> bool {
     WALK_BY_HAND.load(Relaxed)
+}
+
+/// "Até eu guardar", em vez de "enquanto aperto": ver [`mb_vr_hands::hold`]. Vale na hora.
+static KEEP: AtomicBool = AtomicBool::new(false);
+
+pub fn set_keep_weapon(on: bool) {
+    KEEP.store(on, Relaxed);
+}
+
+pub(crate) fn keep_weapon() -> bool {
+    KEEP.load(Relaxed)
+}
+
+/// As armas de fogo se recarregam com as mãos, por partes; senão, com o gesto simples. Vale na hora.
+static MANUAL_RELOAD: AtomicBool = AtomicBool::new(true);
+
+pub fn set_manual_reload(on: bool) {
+    MANUAL_RELOAD.store(on, Relaxed);
+}
+
+/// A arma de fogo na mão, e o mecanismo dela.
+static GUN: Mutex<Option<(Gun, Layout)>> = Mutex::new(None);
+
+pub(crate) fn gun() -> (Gun, Layout) {
+    let gun = GUN.lock().unwrap_or_else(PoisonError::into_inner);
+    let (mut gun, layout) = gun.unwrap_or_default();
+    if !MANUAL_RELOAD.load(Relaxed) {
+        gun.kind = Kind::Simple;
+    }
+    (gun, layout)
+}
+
+pub(crate) fn set_gun(gun: Option<(Gun, Layout)>) {
+    *GUN.lock().unwrap_or_else(PoisonError::into_inner) = gun;
+}
+
+/// As mãos cuidam da recarga agora: o jogo não recarrega sozinho.
+static BY_PARTS: AtomicBool = AtomicBool::new(false);
+/// Até quando ele pode, porque o botão dele foi apertado, em ms do [`clock`].
+static ALLOWED: AtomicU64 = AtomicU64::new(0);
+const ALLOWED_MS: u64 = 1000;
+
+pub(crate) fn set_by_parts(on: bool) {
+    BY_PARTS.store(on, Relaxed);
+}
+
+pub(crate) fn allow_reload() {
+    ALLOWED.store(clock() + ALLOWED_MS, Relaxed);
+}
+
+/// O jogo não pode recarregar sozinho agora.
+pub(crate) fn holds_reload() -> bool {
+    BY_PARTS.load(Relaxed) && ALLOWED.load(Relaxed) <= clock()
 }
 
 pub(crate) fn turn(steps: i32) {
@@ -148,6 +202,11 @@ static SPOT: AtomicU8 = AtomicU8::new(0);
 
 pub(crate) fn spot() -> Spot {
     Spot::ALL[usize::from(SPOT.load(Relaxed))]
+}
+
+/// V está a pé, com as mãos livres e sem menu.
+pub fn on_foot() -> bool {
+    spot() == Spot::OnFoot
 }
 
 pub(crate) fn set_spot(spot: Spot) {
@@ -245,6 +304,41 @@ pub(crate) fn set_grounded(on: bool) {
     GROUNDED.store(on, Relaxed);
 }
 
+/// V está de pé no mundo, com o corpo livre: as armas guardadas podem ficar à vista.
+static DRESSED: AtomicBool = AtomicBool::new(false);
+/// Onde está cada coisa à vista no corpo, no espaço do headset.
+static SEEN: Mutex<Seen> = Mutex::new([None; PLACE_COUNT]);
+
+pub(crate) fn dressed() -> bool {
+    DRESSED.load(Relaxed)
+}
+
+pub(crate) fn set_dressed(on: bool) {
+    DRESSED.store(on, Relaxed);
+}
+
+pub fn seen() -> Seen {
+    *SEEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn set_seen(seen: Seen) {
+    *SEEN.lock().unwrap_or_else(PoisonError::into_inner) = seen;
+}
+
+/// Um bit por lugar do corpo que tem algo, na ordem de [`Place::index`]. 0 = ainda não se sabe.
+static STOCK: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn set_stock(places: impl Iterator<Item = Place>) {
+    // A têmpora é do scanner, que está sempre lá: também separa "nada" de "não sei".
+    let all = places.chain([Place::Temple]).filter_map(Place::index);
+    STOCK.store(all.fold(0, |bits, i| bits | 1 << i), Relaxed);
+}
+
+pub(crate) fn stock() -> Option<[bool; PLACE_COUNT]> {
+    let bits = STOCK.load(Relaxed);
+    (bits != 0).then(|| std::array::from_fn(|i| bits & (1 << i) != 0))
+}
+
 pub(crate) fn seat() -> Option<Quat> {
     *SEAT.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -310,6 +404,35 @@ mod tests {
         // A pé, a câmera do jogo é uma cena.
         assert!(Spot::OnFoot.playing(true, true) && !Spot::OnFoot.playing(false, true));
         assert!(!Spot::Menu.playing(true, true));
+    }
+
+    #[test]
+    fn the_reload_button_lets_the_game_reload() {
+        assert!(!holds_reload());
+        set_by_parts(true);
+        assert!(holds_reload());
+        allow_reload();
+        assert!(!holds_reload());
+        ALLOWED.store(0, Relaxed);
+        assert!(holds_reload());
+        set_by_parts(false);
+    }
+
+    #[test]
+    fn the_simple_choice_keeps_the_gun_whole() {
+        let pistol = Gun {
+            id: 1,
+            kind: Kind::Pistol,
+            ..Gun::default()
+        };
+        set_gun(Some((pistol, Layout::default())));
+        assert_eq!(gun().0.kind, Kind::Pistol);
+        set_manual_reload(false);
+        let (now, _) = gun();
+        assert_eq!((now.id, now.kind), (1, Kind::Simple));
+        set_manual_reload(true);
+        set_gun(None);
+        assert_eq!(gun().0, Gun::default());
     }
 
     #[test]

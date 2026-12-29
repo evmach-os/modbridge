@@ -180,6 +180,7 @@ async fn sessions_and_capabilities() {
         "coop.combat",
         // Protocolo 1.15.
         "coop.progress",
+        "coop.invite",
         // Protocolo 1.13.
         "vr.status",
         "vr.pose",
@@ -191,7 +192,7 @@ async fn sessions_and_capabilities() {
     ] {
         assert!(names.contains(&n), "{n}");
     }
-    assert_eq!(names.len(), 56);
+    assert_eq!(names.len(), 57);
 
     bridge.shutdown("fim do teste").await;
 }

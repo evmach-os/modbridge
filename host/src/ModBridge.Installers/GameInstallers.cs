@@ -16,6 +16,8 @@ public static class GameInstallers
         new ComingSoonInstaller("witcher3", "The Witcher 3", 10),
         new CyberpunkInstaller(),
         new DarkSouls3Installer(),
+        new ResidentEvil4Installer(),
+        new ResidentEvil4RemakeInstaller(),
     ];
 
     /// <summary>Instalador de um jogo pelo id (sem diferenciar maiúsculas), ou nulo.</summary>
@@ -52,10 +54,10 @@ public static class GameInstallers
                 dir => CyberpunkInstaller.Plan(dir).Count > 0);
         }
 
-        if (string.Equals(gameId, DarkSouls3Installer.Id, StringComparison.OrdinalIgnoreCase))
+        if (Find(gameId) is DllGameInstaller game)
         {
-            return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", "darksouls3"), Path.Combine("games", "darksouls3", "dist"),
-                dir => DarkSouls3Installer.Plan(dir).Count > 0);
+            return FindModFolder(baseDirectory, searchDevelopmentBuild, Path.Combine("mods", game.GameId), Path.Combine("games", game.GameId, "dist"),
+                dir => game.Plan(dir).Count > 0);
         }
 
         var bundled = PickModFile(Path.Combine(baseDirectory, "mods", gameId), gameId);

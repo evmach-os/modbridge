@@ -204,6 +204,7 @@ mod tests {
 
     #[test]
     fn the_layer_covers_as_much_as_its_alpha() {
+        let _vez = crate::um_por_vez();
         let mut gpu = Gpu::nova(None, false).unwrap();
         let formato = blended(DXGI_FORMAT_R8G8B8A8_UNORM).unwrap();
         let layer = Layer::new(&gpu.device, formato, 3).unwrap();

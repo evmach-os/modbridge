@@ -17,6 +17,7 @@
 
 pub mod context;
 pub mod payload;
+mod quality;
 pub mod services;
 pub mod status;
 pub mod transport;

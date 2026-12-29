@@ -71,9 +71,11 @@ Com o mod, o jogo usa `<pasta de dados>\saves\darksouls3`, com o mesmo conteúdo
 | `events.entity` | Surgiu, sumiu, levou dano, morreu e mudou de número. O jogo não diz quem causou |
 | `events.quest` | `quest.updated` com `state = completed`: chefe derrotado (`boss:<marca>`) e fogueira acesa (`bonfire:<marca>`) |
 | `events.location` | `location.changed`: mudou de área (`m40_00`), sentou numa fogueira (`bonfire:<marca>`) ou levantou |
-| `coop.pose`, `coop.puppet` | O amigo aparece com o corpo de um cavaleiro do jogo, que anda, corre e golpeia. Não veste o equipamento dele e não fere ninguém |
-| `coop.combat` | A vida e a morte dos inimigos são as do host. Cada jogo dá as próprias almas e itens |
-| `coop.progress` | Chefes, fogueiras, portas e escadas passam a valer no save de cada um |
+| `coop.pose`, `coop.puppet` | O amigo aparece com o rosto, a roupa e as armas dele, e rola, defende, dá parry, golpeia, atira e usa magia. Os inimigos o veem como veem a pessoa. Se algo impedir, vem o corpo de um cavaleiro |
+| `coop.combat` | A vida e a morte dos inimigos são as do host. As almas vão para todos que lutaram, uma vez para cada um; o que um inimigo comum larga é de cada jogo |
+| `coop.progress` | Chefes, fogueiras, portas, escadas, paredes falsas e alavancas passam a valer no save de cada um; o ponto da história dos personagens, também, a partir do próximo carregamento. Elevadores e pontes que giram seguem quem mexeu por último. A vitória do amigo vale como a da pessoa: o item, as almas (uma vez por chefe) e as marcas que a história espera, também em saves antigos. O item do chão, de baú ou item-chave que um pega, cada um recebe uma vez. Quem entra recebe o que o host já fez. Uma porta aberta pelo amigo só aparece aberta quando a área carrega de novo. Missões de NPCs não são divididas |
+
+Os avisos e a vida dos amigos somem nas cenas, no carregamento e com o HUD do jogo desligado. O aviso que chega nessas horas aparece depois.
 
 As marcas do jogo (chefes, fogueiras e portas), para o co-op: [docs/MARCAS.md](docs/MARCAS.md).
 

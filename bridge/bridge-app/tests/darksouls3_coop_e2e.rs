@@ -11,7 +11,7 @@ mod falso;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::{Duration, Instant};
 
-use falso::{BOSS, DOOR, FAR_DOOR, FIRE, Game, HOLLOW, ME, start};
+use falso::{BOSS, DOOR, FAR_DOOR, FIRE, Game, HOLLOW, ITEM, KNIGHT, ME, OTHER_ITEM, start};
 use mb_adapter_darksouls3::CAPABILITIES;
 use mb_proto::v1::coop_client::CoopClient;
 use mb_proto::v1::coop_request::Action;
@@ -98,7 +98,7 @@ impl Side {
         self.ok(Action::Reset(CoopReset {})).await;
         let stream = CoopStream {
             enabled: true,
-            period_ms: 30,
+            period_ms: 20,
             interpolation_ms: 0,
             unpaused_menus: true,
         };
@@ -140,6 +140,7 @@ impl Side {
 
     async fn apply(&mut self, marks: &[u32]) -> Result<CommandReply, tonic::Status> {
         let marks = marks.iter().map(|id| CoopProgressMark {
+            old: false,
             key: format!("flag:{id}"),
             state: 1,
         });
@@ -159,6 +160,7 @@ fn share(key: u32, entity: &str) -> Action {
         key,
         entity_id: entity.into(),
         every: 1,
+        appearance: String::new(),
     })
 }
 
@@ -345,6 +347,55 @@ async fn corpo_inimigo_golpe_e_despedida() {
     let loot = a.ok(Action::LootRead(read)).await;
     assert!(texts(&loot, "items").is_empty(), "cada um tem o seu saque");
 
+    // As almas dele: o jogo da Bia também as quer dar, e ela recebe uma vez só, com a conta do jogo dela. No da Ana, só a sala paga.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(b.game.fake.world().souls, 0, "espera a sala");
+    let pay = Action::Experience(CoopExperience {
+        entity_id: id(HOLLOW),
+        amount: 50.0,
+    });
+    b.ok(pay.clone()).await;
+    b.ok(pay.clone()).await;
+    a.ok(pay).await;
+    until("as almas dos dois", || {
+        (a.game.fake.world().souls, b.game.fake.world().souls) == (50, 60)
+    })
+    .await;
+    // Um inimigo que não é da sala paga na hora.
+    b.game.fake.world().strike(KNIGHT, 9_999);
+    until("as almas do outro", || b.game.fake.world().souls == 120).await;
+
+    // Um corpo que o jogo não consegue fazer vira o de sempre; o que ele consegue toma o lugar.
+    let other = 3 << 24 | 1;
+    let odd = CoopPuppetSpawn {
+        key: other,
+        position: Some(Vec3::default()),
+        body: "impossivel".into(),
+        ..CoopPuppetSpawn::default()
+    };
+    b.ok(Action::PuppetSpawn(odd)).await;
+    let theirs = b.game.fake.clone();
+    let bodies = || {
+        let world = theirs.world();
+        let made = world.people.values().filter(|p| p.made);
+        let mut all: Vec<_> = made.map(|p| p.body.clone()).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(bodies(), ["", ""]);
+    let dressed = CoopPuppetEquip {
+        key: HOST,
+        body: "jogo-1:aa".into(),
+        ..CoopPuppetEquip::default()
+    };
+    b.ok(Action::PuppetEquip(dressed)).await;
+    until("nasceu de novo com o corpo dele", || {
+        bodies() == ["", "jogo-1:aa"]
+    })
+    .await;
+    b.ok(Action::PuppetRemove(CoopPuppetRemove { key: other }))
+        .await;
+
     // Um inimigo que a Bia não tem nasce igual, e some no fim.
     let copy = CoopPuppetSpawn {
         key: ENEMY + 1,
@@ -416,10 +467,41 @@ async fn progresso_de_um_vale_no_save_do_outro() {
     assert_eq!(texts(&done, "applied"), [key(BOSS), key(FAR_DOOR)]);
     assert_eq!(texts(&done, "refused"), [key(6_001), key(63_100_252)]);
     assert!(b.game.fake.world().marks[&BOSS].2 && b.game.fake.world().far[&FAR_DOOR]);
+    until("o jogo soube o que veio do amigo", || {
+        b.game.fake.world().raised == [BOSS, FAR_DOOR]
+    })
+    .await;
+    b.apply(&[BOSS]).await.expect("de novo");
     // O que veio do amigo não volta; o que ela faz, sim.
     b.game.fake.world().marks.get_mut(&DOOR).expect("porta").2 = true;
     let news = next(&mut told_b, "coop.progress").await;
     assert_eq!(text(&news, "key"), key(DOOR));
+
+    // Um item que a Ana pega: a Bia recebe um também, uma vez, por mais que a sala pergunte. O que não existe no jogo dela, não.
+    a.game.fake.world().items.insert(ITEM, (true, 1));
+    let news = next(&mut told_a, "coop.progress").await;
+    assert_eq!(text(&news, "key"), format!("item:{ITEM}"));
+    assert_eq!(text(&news, "kind"), "loot");
+    let give = |id| {
+        Action::ProgressApply(CoopProgressApply {
+            marks: vec![CoopProgressMark {
+                key: format!("item:{id}"),
+                state: 1,
+                old: false,
+            }],
+        })
+    };
+    let on_the_way = b.ok(give(ITEM)).await;
+    assert!(texts(&on_the_way, "applied").is_empty() && texts(&on_the_way, "refused").is_empty());
+    until("o item", || b.game.fake.world().items[&ITEM].0).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(texts(&b.ok(give(ITEM)).await, "applied").len(), 1);
+    assert_eq!(texts(&b.ok(give(7)).await, "refused").len(), 1);
+    assert_eq!(b.game.fake.world().items[&ITEM].1, 1);
+    // O que ela mesma pega é novidade, e a dela é a próxima: a do item da Ana não voltou.
+    b.game.fake.world().items.insert(OTHER_ITEM, (true, 1));
+    let news = next(&mut told_b, "coop.progress").await;
+    assert_eq!(text(&news, "key"), format!("item:{OTHER_ITEM}"));
 
     // Carregando, nada é gravado: a sala tenta de novo.
     b.game.fake.world().loading = true;
@@ -441,4 +523,73 @@ async fn progresso_de_um_vale_no_save_do_outro() {
         next(&mut told_b, "coop.progress"),
     );
     assert!(quiet.await.is_err(), "nada disso aconteceu jogando");
+    let raised = b.game.fake.world().raised.clone();
+    let again = raised.iter().filter(|id| **id == BOSS).count();
+    assert_eq!(again, 1, "um chefe só paga uma vez");
+}
+
+fn respawn(place: Option<&str>, fallen: &[u32]) -> Action {
+    Action::Respawn(CoopRespawn {
+        hold: true,
+        release: place.is_some(),
+        place: place.unwrap_or_default().into(),
+        fallen: fallen.to_vec(),
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn quem_morre_assiste_e_volta_na_fogueira() {
+    let mut a = Side::open("Ana", 0.0).await;
+    let mut b = Side::open("Bia", 1.0).await;
+    meet(&mut a, &mut b).await;
+    let in_a = a.begin(HOST, GUEST).await;
+    b.begin(GUEST, HOST).await;
+    a.ok(respawn(None, &[])).await;
+    b.ok(respawn(None, &[])).await;
+    let (mut from_a, mut from_b) = (a.events().await, b.events().await);
+
+    b.game.fake.world().me().health[0] = 0;
+    let fell = next(&mut from_b, "coop.fell").await;
+    assert_eq!(text(&fell, "place"), "4002951");
+    a.ok(respawn(None, &[GUEST])).await;
+    until("a Bia cai no jogo da Ana", || a.health(in_a) == 0).await;
+    until("a câmera atrás da Ana", || {
+        a.game.fake.world().me().at[0] += 0.02;
+        let at = a.at(ME);
+        let view = b.game.fake.world().view;
+        view.is_some_and(|v| at > 1.0 && (v.look[0] - at).abs() < 1.0)
+    })
+    .await;
+    assert_eq!(b.game.fake.world().back, None);
+
+    a.game.fake.world().resting = Some("3002950".into());
+    let rested = next(&mut from_a, "coop.rested").await;
+    b.ok(respawn(Some(&text(&rested, "place")), &[])).await;
+    {
+        let world = b.game.fake.world();
+        assert_eq!((world.back.as_deref(), world.view), (Some("3002950"), None));
+    }
+    b.game.fake.world().me().health[0] = 454;
+    next(&mut from_b, "coop.returned").await;
+
+    // Um corpo novo da Bia no jogo da Ana.
+    a.ok(respawn(None, &[])).await;
+    a.ok(Action::Life(CoopLife {
+        key: GUEST,
+        health: 100.0,
+        max_health: 100.0,
+        ..CoopLife::default()
+    }))
+    .await;
+    until("a Bia de pé no jogo da Ana", || {
+        (a.game.fake.world().friend()).is_some_and(|(id, p)| id != in_a && p.health[0] > 0)
+    })
+    .await;
+
+    // A sala acaba com alguém morto: volta como no jogo.
+    b.game.fake.world().me().health[0] = 0;
+    next(&mut from_b, "coop.fell").await;
+    b.ok(Action::Reset(CoopReset {})).await;
+    let world = b.game.fake.world();
+    assert_eq!((world.back.as_deref(), world.held), (Some(""), false));
 }

@@ -33,6 +33,8 @@ mb-adapter-bg3.workspace = true
 mb-adapter-witcher3.workspace = true
 mb-adapter-cyberpunk.workspace = true
 mb-adapter-darksouls3.workspace = true
+mb-adapter-re4.workspace = true
+mb-adapter-re4-2005.workspace = true
 mb-adapter-vrchat.workspace = true
 anyhow.workspace = true
 clap.workspace = true
@@ -51,6 +53,7 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diag
 futures.workspace = true
 tokio-util = { workspace = true, features = ["codec"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+mb-peer.workspace = true
 
 # Os jogos de mentira do co-op.
 [target.'cfg(windows)'.dev-dependencies]

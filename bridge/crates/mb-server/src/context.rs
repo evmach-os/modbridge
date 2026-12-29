@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status};
 
 use crate::payload;
+use crate::quality;
 use crate::status::status_from_core;
 
 /// Core + mídia (opcional). Barato de clonar.
@@ -51,7 +52,7 @@ impl ControlContext {
                 room.poses(session, frame);
             }
         }));
-        // Sem jogo não há sala: fechou o jogo, a porta fecha junto.
+        // Fechou o jogo: a sala espera ele voltar.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let room = Arc::downgrade(&peers);
             let mut closed = core.events().subscribe(EventFilter {
@@ -62,6 +63,20 @@ impl ControlContext {
                 while let Some(event) = closed.recv().await {
                     let Some(room) = room.upgrade() else { break };
                     room.session_closed(&event.session);
+                }
+            });
+            let room = Arc::downgrade(&peers);
+            let mut told = core.events().subscribe(EventFilter {
+                types: vec![quality::TYPE.to_string()],
+                ..EventFilter::all()
+            });
+            runtime.spawn(async move {
+                let mut lines = quality::Lines::default();
+                while let Some(event) = told.recv().await {
+                    let Some(room) = room.upgrade() else { break };
+                    if let Some(line) = lines.line(&event, &room.state()) {
+                        tracing::info!("{line}");
+                    }
                 }
             });
         }

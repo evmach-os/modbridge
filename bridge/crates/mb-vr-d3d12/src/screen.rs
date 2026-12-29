@@ -1,5 +1,7 @@
 //! Onde a tela virtual fica. Espaço da sessão sentada: a origem é a cabeça na hora de recentralizar, -Z é a frente.
 
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
 use mb_vr::math::{Fov, Pose, Quat, Vec3};
 use mb_vr::{Alpha, Layer, QuadId, QuadSpace};
 
@@ -67,6 +69,22 @@ pub fn camera_fov(vertical: f32, size: (u32, u32)) -> Fov {
         up,
         down: -up,
     }
+}
+
+/// O tamanho que o headset pediu por olho na última sessão: largura nos 32 bits altos. Zero = nenhuma ainda.
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// Anota o que o runtime recomenda, já com o ajuste que a pessoa fez no app do headset.
+pub(crate) fn asked(recommended: (u32, u32), max: (u32, u32)) {
+    let (w, h) = (recommended.0.min(max.0), recommended.1.min(max.1));
+    ASKED.store(u64::from(w) << 32 | u64::from(h), Relaxed);
+}
+
+/// Em que tamanho desenhar cada olho: o que o headset pede. `None` = ainda não houve sessão, e vale o
+/// [`EYE_SIZE`](crate::config::EYE_SIZE).
+pub fn headset_eye() -> Option<(u32, u32)> {
+    let size = ASKED.load(Relaxed);
+    (size != 0).then_some(((size >> 32) as u32, size as u32))
 }
 
 /// Tamanho da imagem no headset: o do jogo, reduzido até caber em `max`, sem mudar a proporção.

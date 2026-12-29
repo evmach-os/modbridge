@@ -1,0 +1,15 @@
+[package]
+name = "mb-coop"
+description = "ModBridge: o co-op dentro do jogo (o corpo do amigo e a aparência dele, inimigos, vida e progresso), para qualquer jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+mb-coop-pose.workspace = true
+mb-shim.workspace = true

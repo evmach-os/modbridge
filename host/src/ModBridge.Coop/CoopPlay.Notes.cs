@@ -29,10 +29,11 @@ public sealed partial class CoopPlay
             EquipNote n => mine(n.Key) && n.Worn is { Count: <= 32 } ? n : null,
             ActionNote n => mine(n.Key) ? n : null,
             HitNote n => mine(n.By) ? n : null,
-            ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "" },
+            ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "", Body = Fine(n.Body) },
             WhereNote n => double.IsFinite(n.X + n.Y + n.Z) && n.World is not null ? n : null,
             ChatNote n => Clean(n.Text) is { Length: > 0 } text ? n with { Text = text } : null,
-            ProgressNote or DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote => note,
+            ProgressNote or DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote
+                or DiedNote or RestedNote or ReturnedNote => note,
             _ => null, // só o host diz isto
         };
     }
@@ -51,11 +52,15 @@ public sealed partial class CoopPlay
             case ProfileNote n:
                 var before = _profiles.GetValueOrDefault(n.From);
                 _profiles[n.From] = n;
-                if (n.From != Self && before is not null && before with { From = n.From, Hands = n.Hands } != n)
+                if (n.From != Self && before is not null && before with { From = n.From, Hands = n.Hands, Body = n.Body } != n)
                 {
                     // Pôr ou tirar o headset não troca o boneco: as mãos vêm (ou deixam de vir) nas poses.
                     await RemovePuppetAsync(CoopKeys.Player(n.From), ct).ConfigureAwait(false);
                     await RemovePuppetAsync(CoopKeys.Companion(n.From), ct).ConfigureAwait(false);
+                }
+                else if (n.From != Self && before?.Body != n.Body)
+                {
+                    await DressAsync(n.From, ct).ConfigureAwait(false);
                 }
 
                 break;
@@ -91,6 +96,9 @@ public sealed partial class CoopPlay
                 break;
 
             // ---- do host, para cada um
+            case LooksNote n when !IsHost:
+                TakeLooks(n);
+                break;
             case NoticeNote n:
                 await SayAsync(n.Text, ct).ConfigureAwait(false);
                 break;
@@ -137,6 +145,15 @@ public sealed partial class CoopPlay
                 break;
             case HurtNote n:
                 await HurtAsync(n, ct).ConfigureAwait(false);
+                break;
+            case DeadNote n:
+                await DeadAsync(n, ct).ConfigureAwait(false);
+                break;
+            case BackNote n:
+                await BackAsync(n.Place, ct).ConfigureAwait(false);
+                break;
+            case DiedNote or RestedNote or ReturnedNote when IsHost:
+                await HostRespawnAsync(note, ct).ConfigureAwait(false);
                 break;
             case DownedNote n:
                 await DownedAsync(n, ct).ConfigureAwait(false);
@@ -185,6 +202,9 @@ public sealed partial class CoopPlay
                 var worn = e.Data.TryGetValue("worn", out var list) ? list.AsStringList() : [];
                 await ToAllAsync(new EquipNote(key, [.. worn.Take(32)], Text(e.Data, "main_hand"), Text(e.Data, "off_hand")), ct).ConfigureAwait(false);
                 break;
+            case EventTypes.CoopBody when e.SourceId == _playerId:
+                _body = Fine(Text(e.Data, "body")); // vai no próximo perfil
+                break;
             case EventTypes.CoopAction when _keys.TryGetValue(e.SourceId, out var key) && Mine(key):
                 await ToAllAsync(new ActionNote(key, Text(e.Data, "action"), Text(e.Data, "hand")), ct).ConfigureAwait(false);
                 break;
@@ -203,6 +223,15 @@ public sealed partial class CoopPlay
                 break;
             case EventTypes.CoopDowned:
                 await ToHostAsync(new FellNote(), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopFell:
+                await DiedAsync(Text(e.Data, "place"), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopReturned:
+                await ReturnedAsync(ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopRested:
+                await ToHostAsync(new RestedNote(Text(e.Data, "place")), ct).ConfigureAwait(false);
                 break;
             case EventTypes.CoopGotoRequested:
                 await AskVisitAsync(ct).ConfigureAwait(false);
@@ -236,6 +265,11 @@ public sealed partial class CoopPlay
         if (!IsHost)
         {
             Line(NameOf(Self), text); // o host repassa aos outros, não de volta
+        }
+
+        if (IsHost && _room.Peers.Count == 1)
+        {
+            await SendAsync(0, new ChatNote(text) { From = Self }, ct).ConfigureAwait(false); // na sala pode haver quem ainda não está na partida
         }
 
         await ToAllAsync(new ChatNote(text), ct).ConfigureAwait(false);
@@ -357,7 +391,9 @@ public sealed partial class CoopPlay
         }
 
         var world = _where.GetValueOrDefault(Self)?.World;
-        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && e.World == world).ToList();
+        // Quem falhou há mais tempo vai antes, e quem nunca falhou, antes de todos: o que este jogo não sabe criar não segura a fila.
+        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && e.World == world)
+            .OrderBy(e => _stillborn.GetValueOrDefault(e.Key)).ToList();
         if (missing.Count == 0)
         {
             return;
@@ -373,19 +409,28 @@ public sealed partial class CoopPlay
                 Map(e.Key, e.Id);
             }).ConfigureAwait(false);
 
-            // O que devia existir aqui ganha alguns segundos para o jogo carregar.
-            if (!linked && (e.Dynamic || (here.TryGetValue(e.Id, out var body) && !body.Alive) || (_bindTries[e.Key] = _bindTries.GetValueOrDefault(e.Key) + 1) > 8))
+            // O que devia existir aqui ganha alguns segundos para o jogo carregar. O morto no mundo do host não ganha corpo novo.
+            if (!linked && !e.Dead && (e.Dynamic || (here.TryGetValue(e.Id, out var body) && !body.Alive) || (_bindTries[e.Key] = _bindTries.GetValueOrDefault(e.Key) + 1) > 8))
             {
-                linked = await TryAsync($"criar {e.Name}", () => SpawnAsync(
-                    new CoopPuppetSpawn { Key = e.Key, Name = e.Name, Base = e.Base, Position = new Vec3(e.X, e.Y, e.Z) }, ct)).ConfigureAwait(false);
+                Spawn(
+                    $"criar {e.Name}", new CoopPuppetSpawn { Key = e.Key, Name = e.Name, Base = e.Base, Position = new Vec3(e.X, e.Y, e.Z) },
+                    c => LinkedAsync(e.Key, c));
             }
 
             if (linked)
             {
-                _bindTries.Remove(e.Key);
-                await TryAsync("dano do host", () => DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[e.Key], Enabled = true } }, ct)).ConfigureAwait(false);
-                await LifeAsync(e, ct).ConfigureAwait(false);
+                await LinkedAsync(e.Key, ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task LinkedAsync(uint key, CancellationToken ct)
+    {
+        _bindTries.Remove(key);
+        await TryAsync("dano do host", () => DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = _entities[key], Enabled = true } }, ct)).ConfigureAwait(false);
+        if (_enemyInfo.TryGetValue(key, out var e))
+        {
+            await LifeAsync(e, ct).ConfigureAwait(false);
         }
     }
 
@@ -397,6 +442,7 @@ public sealed partial class CoopPlay
     private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
     {
         _bindTries.Remove(key);
+        Forgo(key);
         if (_entities.TryGetValue(key, out var entity) && _puppets.Contains(key))
         {
             await TryAsync("dano local", () => DoAsync(new CoopRequest { Guard = new CoopGuard { EntityId = entity, Enabled = false } }, ct)).ConfigureAwait(false);

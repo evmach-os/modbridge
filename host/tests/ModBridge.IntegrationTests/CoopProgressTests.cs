@@ -68,6 +68,19 @@ public sealed class CoopProgressTests
         Assert.Equal(0u, await bia.StateAsync("mock:shortcut:tower"));
     }
 
+    [Fact]
+    public async Task AnInvite_GoesOutByTheGame_AndIsTakenOnce()
+    {
+        await using var ana = new Side("Ana");
+        await ana.OpenAsync();
+        var coop = ana.Session.Coop;
+        Assert.Null(await coop.TakeInviteAsync(Ct));
+        await coop.InviteAsync("MB1-ABC", Ct);
+        Assert.Equal("MB1-ABC", await coop.TakeInviteAsync(Ct));
+        Assert.Null(await coop.TakeInviteAsync(Ct));
+        await Assert.ThrowsAsync<ModBridgeInvalidArgumentException>(() => coop.InviteAsync(new string('A', 256), Ct));
+    }
+
     private static async Task UntilAsync(string what, Func<Task<bool>> done, params CoopPlay[] plays)
     {
         var clock = Stopwatch.StartNew();

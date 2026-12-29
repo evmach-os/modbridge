@@ -57,7 +57,8 @@ pub struct Depth {
     pub motion: Option<Motion>,
 }
 
-/// Os vetores de movimento da mesma imagem, com o movimento da câmera incluído. Por ponto, de onde ele veio.
+/// Os vetores de movimento da mesma imagem, com o movimento da câmera incluído. Por ponto, de onde ele veio. Com uma imagem
+/// por olho, desde a anterior do mesmo olho.
 #[derive(Debug, Clone)]
 pub struct Motion {
     /// Como em [`Depth`]: textura, estado e parte usada.

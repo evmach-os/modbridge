@@ -3,12 +3,13 @@
 //!
 //! | Movimento | Resultado |
 //! | --- | --- |
-//! | lateral num ombro ou quadril, com a mão da arma | `Draw`; com arma na mão, `Holster` |
-//! | levar a arma a um ombro ou quadril, e parar ali | `Holster` |
-//! | soltar o lateral que sacou a arma | `Holster` |
-//! | lateral no peito, lado oposto ao da arma, e abrir a mão num arremesso para a frente | `Throw`; abrir a mão parada guarda |
-//! | lateral no peito, lado da arma, e levar ao pescoço | `Heal` |
-//! | outra mão no quadril dela, e levar à arma | `Reload` |
+//! | lateral num ombro, quadril ou lombar, com a mão da arma | `Draw`; com arma na mão, `Holster` |
+//! | o mesmo no peito, lado oposto ao da arma | a lâmina curta que fica ali |
+//! | levar a arma a um desses lugares, e parar ali | `Holster`; no peito, só arma branca |
+//! | soltar o lateral que segura a arma, em qualquer ponto ([`Moves::keep`]) | `Holster` |
+//! | lateral no peito, lado da arma, e abrir a mão num arremesso para a frente | `Throw`; abrir a mão parada guarda |
+//! | outra mão na faixa do braço da arma, e levar ao pescoço ou à boca | `Heal`, sem largar a arma |
+//! | outra mão na barriga, e levar à arma | `Reload`; numa arma que se recarrega por partes, veja [`crate::reload`] |
 //! | outra mão segura a frente da arma | [`Out::support`] |
 //! | mão ao lado da cabeça | [`Out::scan`]; o gatilho e o analógico da mão da arma valem lá |
 //! | golpe com arma branca ou com o próprio braço | `Swing` |
@@ -17,6 +18,8 @@
 //! | mãos vazias: fechar as **duas** (lateral e gatilho) e juntar os punhos à frente do peito | `FistMain` |
 //! | mãos vazias: fechar as duas, e o botão de baixo da outra mão por 0,5 s | `FistOther` |
 //! | mão da arma abaixo do quadril e à frente, lateral apertado e botão de cima por 1 s ([`Fit::can_drop`]) | `Drop` |
+//!
+//! O que há em cada lugar está em [`KEPT`]: cada tipo de coisa vibra de um jeito quando a mão chega.
 //!
 //! Fechar a mão no ar é natural e não faz nada: nem o lateral, nem, sem arma na mão, o gatilho. Só fere alguém o que é
 //! claramente de propósito: um golpe rápido, um arremesso, o gatilho de uma arma sacada.
@@ -34,11 +37,16 @@
 use std::time::{Duration, Instant};
 
 use crate::fingers::Body::{self as Has, Grip as TakeIt, Temple as AtTemple};
+use crate::hold::LetGo;
+use mb_vr::hands::FULL;
 use mb_vr::math::{Pose, Vec3};
 use mb_vr::{HandInput, InputState};
 
-use crate::body::{Body, Fit, Place, at_floor, at_front, at_neck, place};
+use crate::body::{
+    Body, Fit, PLACE_COUNT, Place, Seen, arm_band, at_floor, at_front, at_neck, place_seen,
+};
 use crate::pad::{SQUEEZE_OFF, SQUEEZE_ON};
+use crate::reload::{self, Gun, Layout, Load, Part, Pulled, Reload, Shown};
 use crate::{Gesture, Item, Spot};
 
 /// O que há em volta das mãos nesta leitura.
@@ -49,6 +57,8 @@ pub struct Around {
     pub fit: Fit,
     /// Outra parte quer essa mão: nenhum movimento novo começa nela.
     pub claimed: [bool; 2],
+    /// A arma de fogo na mão, para a recarga por partes. O padrão é o gesto simples.
+    pub gun: Gun,
 }
 
 /// Um gesto que acabou de sair.
@@ -102,6 +112,12 @@ pub struct Out {
     /// O que o lugar onde cada mão está tem para ela, e se ela carrega algo dali. Só para desenhar os dedos.
     pub body: [Option<Has>; 2],
     pub carrying: [bool; 2],
+    /// Junto com [`Gesture::Reload`], numa arma que se recarrega por partes: as balas que o jogo põe agora.
+    pub load: Option<Load>,
+    /// As peças da arma que a mão mexeu.
+    pub shown: Shown,
+    /// Os cartuchos gastos que caem nesta leitura, ao abrir a arma ou puxar a telha.
+    pub spent: u32,
     /// Houve um intervalo sem leituras e tudo recomeçou: solte o que ainda estiver apertado.
     pub restarted: bool,
 }
@@ -125,7 +141,7 @@ impl Out {
 }
 
 /// O que a mão que fechou está fazendo, até abrir.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum Grab {
     /// Nada.
     #[default]
@@ -136,11 +152,65 @@ enum Grab {
     Grenade(Option<Instant>),
     Injector,
     Magazine,
+    /// Uma parte da arma, e onde a mão a agarrou.
+    Part(Part, Vec3),
     Support,
     /// Ao volante, com a mão fora dele: saca ou guarda.
     Ride(Instant),
     /// Pronta para largar a arma; o botão de cima está apertado desde quando.
     Drop(Option<Instant>),
+}
+
+/// O que se guarda no corpo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Thing {
+    /// A que está ali agora quem sabe é o jogo: [`crate::holster::stow`].
+    Weapon,
+    /// Só a lâmina curta: ali uma arma de fogo passa perto a toda hora.
+    Knife,
+    Grenade,
+    Injector,
+    Ammo,
+    Scanner,
+}
+
+/// O que há em cada lugar. Para mudar uma coisa de lugar, é só aqui.
+const KEPT: [(Place, Thing); PLACE_COUNT] = [
+    (Place::Temple, Thing::Scanner),
+    (Place::Shoulder, Thing::Weapon),
+    (Place::OtherShoulder, Thing::Weapon),
+    (Place::Back, Thing::Weapon),
+    (Place::Hip, Thing::Weapon),
+    (Place::OtherHip, Thing::Weapon),
+    (Place::OtherChest, Thing::Knife),
+    (Place::Chest, Thing::Grenade),
+    (Place::Belly, Thing::Ammo),
+    (Place::Arm, Thing::Injector),
+];
+
+fn thing(place: Place) -> Option<Thing> {
+    KEPT.iter().find(|k| k.0 == place).map(|k| k.1)
+}
+
+impl Thing {
+    /// A vibração `since` depois de a mão chegar: dá para saber no escuro o que há ali.
+    fn feel(self, since: Duration, has: bool) -> f32 {
+        let ms = since.as_millis();
+        if !has {
+            return crate::feel::empty(since);
+        }
+        match self {
+            // Um toque firme.
+            Self::Weapon | Self::Knife => crate::feel::full(since),
+            // Dois curtos.
+            Self::Grenade if ms < 40 || (100..140).contains(&ms) => 0.3,
+            // Um leve.
+            Self::Ammo if ms < 30 => 0.15,
+            // Um longo e fraco.
+            Self::Injector if ms < 200 => 0.12,
+            _ => 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -175,13 +245,9 @@ const THROW_LATE: Duration = Duration::from_millis(150);
 const HOLD_TEMPLE: Duration = Duration::from_millis(250);
 /// Largar a arma perde-a de vista: tem de ser de propósito.
 const HOLD_DROP: Duration = Duration::from_secs(1);
-/// Quanto o lateral que sacou a arma precisa ficar solto para guardá-la: um dedo que escorrega não a perde.
-const LET_GO: Duration = Duration::from_millis(150);
 /// Quanto a mão fica parada (m/s) no coldre para guardar sem apertar nada: passar por ele não conta.
 const PUT_BACK: Duration = Duration::from_millis(300);
 const PUT_STILL: f32 = 0.5;
-/// O saque que não virou uma arma até aqui falhou.
-const DRAWN: Duration = Duration::from_secs(2);
 const HOLD_RIDE: Duration = Duration::from_millis(400);
 const HOLD_GUARD: Duration = Duration::from_millis(120);
 /// Depois de sacar ou guardar, o próprio movimento não é um golpe.
@@ -217,16 +283,22 @@ impl Off {
         self.gestures[gesture as usize]
     }
 
-    /// O que esta mão faria neste lugar está desligado?
-    fn at(&self, place: Place, free: bool, item: Item) -> bool {
-        match place {
-            Place::Temple => self.scan,
-            Place::Chest => self.has(Gesture::Heal),
-            Place::OtherChest => self.has(Gesture::Throw),
-            Place::OtherHip if free => self.has(Gesture::Reload),
-            Place::Neck => false,
-            _ => self.has(weapon(item)),
-        }
+    /// O que há neste lugar para esta mão. `None` = nada, ou está desligado.
+    fn offers(&self, place: Place, free: bool, item: Item) -> Option<Thing> {
+        let thing = thing(place)?;
+        let (mine, off) = match thing {
+            Thing::Scanner => (true, self.scan),
+            Thing::Injector => (free, self.has(Gesture::Heal)),
+            // Com a arma na mão, quem pega é a outra.
+            Thing::Grenade => (
+                free || !matches!(item, Item::Gun | Item::Blade),
+                self.has(Gesture::Throw),
+            ),
+            Thing::Ammo => (free && item == Item::Gun, self.has(Gesture::Reload)),
+            Thing::Weapon => (!free, self.has(weapon(item))),
+            Thing::Knife => (!free && item != Item::Gun, self.has(weapon(item))),
+        };
+        (mine && !off).then_some(thing)
     }
 }
 
@@ -241,9 +313,7 @@ fn weapon(item: Item) -> Gesture {
 /// A arma na mão, desde o saque.
 #[derive(Debug, Clone, Copy, Default)]
 struct Held {
-    /// Quando este aperto do lateral a sacou. `None` = ela veio de outro jeito (roda, botão), e soltar não a guarda.
-    drawn: Option<Instant>,
-    opened: Option<Instant>,
+    let_go: LetGo,
     /// Já esteve fora dos coldres.
     away: bool,
 }
@@ -253,6 +323,14 @@ pub struct Moves {
     pub off: Off,
     /// Para onde o tronco está virado, se alguém o vê: [`mb_vr::body::Body::yaw`].
     pub torso: Option<(f32, f32)>,
+    /// Onde se vê no corpo o que está preso nele, no espaço do headset. `None` = as medidas comuns.
+    pub seen: Seen,
+    /// Que lugares têm algo, na ordem de [`Place::index`]. `None` = o jogo não sabe, e todos valem como cheios.
+    pub stock: Option<[bool; PLACE_COUNT]>,
+    /// O que mais se sabe da arma na mão, para a recarga por partes. Vale até ser trocado.
+    pub layout: Layout,
+    /// A arma fica na mão até ser guardada no lugar dela: ver [`crate::hold`].
+    pub keep: bool,
     last: Option<Instant>,
     body: Body,
     hands: [HandState; 2],
@@ -266,9 +344,22 @@ pub struct Moves {
     dropping: bool,
     /// O gatilho da mão da arma está apertado: `true` = é um tiro ao volante. Decide-se quando ele aperta.
     pull: Option<bool>,
+    reload: Reload,
+    /// O gatilho sem bala já foi sentido neste aperto.
+    clicked: bool,
 }
 
 impl Moves {
+    /// A arma na mão se recarrega por partes: o jogo não pode recarregá-la sozinho.
+    pub fn reloads_by_parts(&self) -> bool {
+        self.reload.by_parts()
+    }
+
+    /// O carregador da arma na mão está fora dela.
+    pub fn magazine_out(&self) -> bool {
+        self.reload.is_out()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -284,6 +375,7 @@ impl Moves {
             spot,
             ref fit,
             claimed,
+            gun,
         } = *around;
         let dt = self.last.map(|t| (now - t).as_secs_f32());
         let restarted = dt.is_some_and(|dt| dt > GAP);
@@ -291,6 +383,11 @@ impl Moves {
             *self = Self {
                 off: self.off,
                 torso: self.torso,
+                seen: self.seen,
+                stock: self.stock,
+                layout: self.layout,
+                keep: self.keep,
+                reload: std::mem::take(&mut self.reload),
                 ..Self::new()
             };
         }
@@ -325,6 +422,25 @@ impl Moves {
             let grip = input.hands[h].grip?;
             Some(self.body.local(head, grip.pose.position))
         });
+        let mut places = self.seen.map(|p| Some(self.body.local(head, p?)));
+        if let Some(arm) = Place::Arm.index()
+            && places[arm].is_none()
+        {
+            places[arm] = local[armed].map(|hand| arm_band(hand, fit));
+        }
+
+        let by_hand = item == Item::Gun && spot == Spot::OnFoot && !off.has(Gesture::Reload);
+        self.reload.layout = self.layout;
+        self.reload
+            .see(now, by_hand.then_some(gun), spot.in_vehicle());
+        let seen = reload::from_gun(&input.hands[armed], &input.hands[free]);
+        let flick = (self.reload).flick(dt, input.hands[armed].aim.map(|a| a.rotation));
+        if let Some(flick) = flick {
+            out.pulse[armed] = 0.8;
+            if flick == Pulled::Open {
+                out.spent = self.reload.spent();
+            }
+        }
 
         let mut closed_now = [false; 2];
         for h in [0, 1] {
@@ -334,14 +450,19 @@ impl Moves {
             s.claimed = claimed[h] && !scanning && s.grab == Grab::None;
             let at = local[h]
                 .filter(|_| !s.claimed)
-                .and_then(|p| place(p, fit, s.place));
+                .and_then(|p| place_seen(p, fit, s.place, &places))
+                // O braço da arma não alcança a própria faixa.
+                .filter(|p| *p != Place::Arm || h == free);
             if at != s.place {
                 (s.place, s.since) = (at, Some(now));
-                if at.is_some_and(|p| p != Place::Temple && !off.at(p, h == free, item))
-                    && s.grab == Grab::None
-                {
-                    out.pulse[h] = 0.15;
-                }
+            }
+            if s.grab == Grab::None
+                && let Some(thing) = at.and_then(|p| off.offers(p, h == free, item))
+                && let Some(since) = s.since
+            {
+                let stocked = at.and_then(Place::index).zip(self.stock);
+                let has = stocked.is_none_or(|(i, stock)| stock[i]);
+                out.pulse[h] = thing.feel(now - since, has);
             }
             let squeeze = input.hands[h].squeeze;
             let closed = squeeze > if s.closed { SQUEEZE_OFF } else { SQUEEZE_ON };
@@ -356,24 +477,33 @@ impl Moves {
             }
             let near = local[h].zip(local[1 - h]);
             let place = self.hands[h].place;
-            let grab = match place {
+            let offered = place.and_then(|p| off.offers(p, h == free, item));
+            let grab = match offered {
                 _ if h == armed && spot.at_the_wheel() && local[h].is_some() => Grab::Ride(now),
                 _ if h == armed && spot.in_vehicle() => Grab::None,
-                Some(p) if off.at(p, h == free, item) => Grab::None,
-                Some(Place::OtherChest) if spot == Spot::OnFoot => Grab::Grenade(None),
-                Some(Place::Chest) if !spot.in_vehicle() => Grab::Injector,
-                Some(Place::OtherHip) if !spot.in_vehicle() && h == free && item == Item::Gun => {
-                    Grab::Magazine
+                // Junto da arma, vale a arma, mesmo com ela encostada no peito.
+                t if h == free && t != Some(Thing::Ammo) && self.reload.part(seen).is_some() => {
+                    let part = self.reload.part(seen).zip(seen);
+                    part.map_or(Grab::None, |(part, at)| {
+                        Grab::Part(part, self.reload.grabbed(part, at))
+                    })
                 }
-                Some(Place::Shoulder | Place::OtherShoulder | Place::Hip | Place::OtherHip)
-                    if h == armed =>
-                {
+                Some(Thing::Grenade) if spot == Spot::OnFoot => Grab::Grenade(None),
+                Some(Thing::Injector) if !spot.in_vehicle() => Grab::Injector,
+                Some(Thing::Ammo) if !spot.in_vehicle() => {
+                    if self.reload.by_parts() && !self.reload.has_load() {
+                        Grab::None
+                    } else {
+                        Grab::Magazine
+                    }
+                }
+                Some(Thing::Weapon | Thing::Knife) => {
                     self.calm = Some(now + CALM);
                     out.fire(weapon(item), h, place);
-                    self.held = Held {
-                        drawn: (weapon(item) == Gesture::Draw).then_some(now),
-                        ..Held::default()
-                    };
+                    self.held = Held::default();
+                    if weapon(item) == Gesture::Draw {
+                        self.held.let_go.drew(now);
+                    }
                     Grab::Done
                 }
                 _ if h == free
@@ -384,7 +514,8 @@ impl Moves {
                 {
                     Grab::Support
                 }
-                None if h == armed
+                None if place.is_none()
+                    && h == armed
                     && fit.can_drop
                     && !off.has(Gesture::Drop)
                     && spot == Spot::OnFoot
@@ -399,6 +530,13 @@ impl Moves {
                 out.pulse[h] = 0.5;
             }
             self.hands[h].grab = grab;
+        }
+
+        // A mão que já firma a arma puxa a telha sem soltar.
+        let firm = self.hands[free].grab == Grab::Support && self.reload.under_hand();
+        if let Some(at) = seen.filter(|_| firm) {
+            let from = self.reload.grabbed(Part::Slide, at);
+            self.hands[free].grab = Grab::Part(Part::Slide, from);
         }
 
         // Enquanto ela segura, e quando solta.
@@ -427,6 +565,52 @@ impl Moves {
                 }
                 Grab::Injector if local[h].is_some_and(at_neck) => {
                     self.done(h, Gesture::Heal, &mut out);
+                }
+                Grab::Magazine if self.reload.by_parts() => {
+                    // Ainda ali, dá para desistir.
+                    let away = self.hands[h].place.and_then(thing) != Some(Thing::Ammo);
+                    if away && self.reload.eject() {
+                        out.pulse[armed] = 0.35;
+                    }
+                    if (away || self.reload.is_out()) && self.reload.fits(seen) {
+                        out.load = Some(self.reload.insert(now));
+                        self.done(h, Gesture::Reload, &mut out);
+                        out.pulse[armed] = 0.8;
+                    }
+                }
+                Grab::Part(part, from) => {
+                    let Some(at) = seen else { continue };
+                    if self.reload.swapped() || !self.reload.can(part) {
+                        // Trocou de arma, ou o jogo a recarregou.
+                        self.hands[h].grab = Grab::Done;
+                        continue;
+                    }
+                    if part == Part::Slide {
+                        let from = self.reload.drift(from, at, dt);
+                        self.hands[h].grab = Grab::Part(part, from);
+                        out.support = !off.support
+                            && self.reload.firm()
+                            && supports(&input.hands[armed], &input.hands[free]);
+                    }
+                    match self.reload.pull(part, from, at) {
+                        Some(Pulled::Out) => {
+                            self.hands[h].grab = Grab::Done;
+                            (out.pulse[h], out.pulse[armed]) = (0.6, 0.35);
+                        }
+                        // A mesma mão a leva de volta.
+                        Some(Pulled::Open) => {
+                            out.spent = self.reload.spent();
+                            (out.pulse[h], out.pulse[armed]) = (0.6, 0.35);
+                        }
+                        Some(Pulled::Ready) => {
+                            // Na telha, ela continua firmando a arma.
+                            let holds =
+                                !off.support && supports(&input.hands[armed], &input.hands[free]);
+                            self.hands[h].grab = if holds { Grab::Support } else { Grab::Done };
+                            (out.pulse[h], out.pulse[armed]) = (0.7, 1.0);
+                        }
+                        None => {}
+                    }
                 }
                 Grab::Magazine
                     if local[0]
@@ -469,6 +653,8 @@ impl Moves {
                     out.pulse[h] = 0.1 + 0.4 * part.min(1.0);
                     if part >= 1.0 {
                         self.hands[h].grab = Grab::Done;
+                        // Já largada: este aperto não a larga nem a guarda de novo.
+                        self.held = Held::default();
                         self.calm = Some(now + CALM);
                         out.fire(Gesture::Drop, h, None);
                         out.pulse[h] = 0.9;
@@ -477,7 +663,7 @@ impl Moves {
                 // A arma sacada já vem com o lateral apertado.
                 Grab::Done
                     if h == armed
-                        && self.held.drawn.is_some()
+                        && self.held.let_go.holds()
                         && self.held.away
                         && fit.can_drop
                         && !off.has(Gesture::Drop)
@@ -496,20 +682,41 @@ impl Moves {
 
         self.putting_away(now, input, around, armed, &mut out);
 
+        if self.reload.blocked() {
+            out.mute[1] = true;
+            // Sem bala, o gatilho dá um toque seco.
+            let pull = input.hands[armed].trigger > SQUEEZE_ON;
+            if pull && !self.clicked {
+                out.pulse[armed] = out.pulse[armed].max(0.25);
+            }
+            self.clicked = pull;
+        }
+
+        let held = match self.hands[free].grab {
+            Grab::Part(part, from) => seen.map(|at| (part, from, at)),
+            _ => None,
+        };
+        out.shown = self.reload.shown(held);
+
         for h in [0, 1] {
             let s = &self.hands[h];
-            out.carrying[h] = matches!(s.grab, Grab::Grenade(_) | Grab::Injector | Grab::Magazine);
-            out.body[h] = match s.place {
-                Some(p) if off.at(p, h == free, item) => None,
-                Some(Place::Temple) => Some(AtTemple),
-                _ if spot.in_vehicle() => None,
-                Some(Place::Chest) => Some(TakeIt),
-                Some(Place::OtherChest) => (spot == Spot::OnFoot).then_some(TakeIt),
-                Some(Place::OtherHip) if h == free => (item == Item::Gun).then_some(TakeIt),
-                Some(Place::Neck) | None => None,
-                Some(_) => (h == armed).then_some(TakeIt),
+            out.carrying[h] = matches!(
+                s.grab,
+                Grab::Grenade(_) | Grab::Injector | Grab::Magazine | Grab::Part(..)
+            );
+            let part = h == free && self.reload.part(seen).is_some();
+            out.body[h] = match s.place.and_then(|p| off.offers(p, h == free, item)) {
+                t if part && t != Some(Thing::Ammo) => Some(TakeIt),
+                Some(Thing::Scanner) => Some(AtTemple),
+                Some(Thing::Grenade) => (spot == Spot::OnFoot).then_some(TakeIt),
+                Some(_) => (!spot.in_vehicle()).then_some(TakeIt),
+                None => None,
             };
         }
+
+        // O painel da palma não abre por cima do que as mãos fazem.
+        let full = |h: usize| !matches!(self.hands[h].grab, Grab::None | Grab::Done);
+        FULL.mark([full(0), full(1)]);
 
         // O botão que largou, ou quase, não agacha: só volta a valer depois de solto.
         self.dropping &= input.hands[armed].secondary;
@@ -530,7 +737,7 @@ impl Moves {
         out.pulse[h] = 0.8;
     }
 
-    /// Guarda a arma ao soltar o lateral que a sacou, ou ao parar com ela num coldre.
+    /// Guarda a arma ao soltar o lateral que a segura, ou ao parar com ela num coldre.
     fn putting_away(
         &mut self,
         now: Instant,
@@ -546,23 +753,17 @@ impl Moves {
         let s = &self.hands[armed];
         let seen = input.hands[armed].grip.is_some();
         let has = matches!(around.item, Item::Gun | Item::Blade);
-        if s.closed || !seen {
-            self.held.opened = None;
-        } else if self.held.drawn.is_some() {
-            self.held.opened.get_or_insert(now);
-        }
+        let closed = seen.then_some(s.closed);
+        let let_go = self.held.let_go.step(now, self.keep, has, closed);
         if !has {
             self.held.away = false;
-            // Ela ainda pode estar a caminho da mão.
-            if self.held.drawn.is_some_and(|t| now - t > DRAWN) {
-                self.held.drawn = None;
-            }
             return;
         }
-        let holster = matches!(
-            s.place,
-            Some(Place::Shoulder | Place::OtherShoulder | Place::Hip | Place::OtherHip)
-        );
+        let holster = match s.place.and_then(thing) {
+            Some(Thing::Weapon) => true,
+            Some(Thing::Knife) => around.item == Item::Blade,
+            _ => false,
+        };
         self.held.away |= seen && !holster;
         let still = s.speed.length() < PUT_STILL;
         let back = self.held.away
@@ -570,7 +771,6 @@ impl Moves {
             && !s.claimed
             && still
             && s.since.is_some_and(|t| now - t >= PUT_BACK);
-        let let_go = self.held.opened.is_some_and(|t| now - t >= LET_GO);
         if back || let_go {
             let place = s.place;
             self.held = Held::default();

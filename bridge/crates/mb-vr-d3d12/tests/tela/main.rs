@@ -7,6 +7,7 @@ mod apoio;
 #[path = "../../../mb-vr/examples/vr-teste/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
+mod hud;
 mod jogo;
 mod parada;
 mod queda;
@@ -349,6 +350,8 @@ fn sem_runtime_ou_em_outra_placa_o_jogo_segue() {
     // SAFETY: device vivo.
     let luid = unsafe { jogo.device.GetAdapterLuid() };
     runtime::zerar((luid.LowPart, luid.HighPart));
+    // Com a validação na placa o teste demora, e um botão preso viraria o pedido de sair.
+    estado().soltos = true;
     mesa.configurar(LIGADO);
     mesa.mostrando(&vr, &jogo);
     drop(vr);
@@ -1811,4 +1814,95 @@ fn sem_vr_aparece_um_quadro_nosso_para_cada_um_do_jogo() {
     drop(falhas);
     drop(vr);
     *mesa.profundidade.lock().unwrap() = None;
+}
+
+/// Sem headset e sem quadros gerados: quem joga junto e os avisos aparecem na imagem do jogo, sem mudar o resto dela.
+#[cfg(debug_assertions)]
+#[test]
+fn os_amigos_aparecem_por_cima_da_imagem_do_jogo() {
+    use mb_vr_d3d12::notice::{self, Mate};
+    let mesa = Mesa::nova("amigos");
+    mesa.configurar(DESLIGADO);
+    let jogo = Jogo::abrir(Video {
+        tamanho: (1280, 720),
+        ..Video::default()
+    });
+    let vr = mesa.iniciar();
+    let pasta = mesa.arquivo.with_file_name("fita");
+    let guardar = std::env::var_os("MB_VR_PNG").map(std::path::PathBuf::from);
+    let gravar = |nome: &str| -> Vec<u8> {
+        let para = guardar.as_ref().unwrap_or(&pasta).join(nome);
+        mb_vr_d3d12::tape::record(para.clone(), 1, 1, prazo(20)).unwrap();
+        let mut feitos: Vec<_> = (std::fs::read_dir(&para).unwrap())
+            .map(|f| f.unwrap().path())
+            .filter(|f| f.extension().is_some_and(|e| e == "bin"))
+            .collect();
+        feitos.sort();
+        std::fs::read(&feitos[0]).unwrap()
+    };
+    let amigos = |vida| {
+        notice::mates(vec![Mate {
+            name: "Ana".into(),
+            life: vida,
+        }])
+    };
+    amigos(0.6);
+    ate("os ganchos", || hooks::installed() > 0);
+    jogo.andar(60);
+    let vivo = gravar("vivo");
+    amigos(0.0);
+    jogo.andar(10);
+    let caido = gravar("caido");
+    assert!(vivo != caido);
+    // Fora da caixa, a imagem é a do jogo, ponto a ponto.
+    for imagem in [&vivo, &caido] {
+        for (x, y, certa) in [
+            (5, 5, CORES_8[0]),
+            (1270, 5, CORES_8[1]),
+            (5, 710, CORES_8[2]),
+        ] {
+            assert_eq!(imagem[(y * 1280 + x) * 4..][..3], certa);
+        }
+    }
+    amigos(1.0);
+    jogo.andar(200);
+    notice::close();
+    ate("os ganchos saírem", || hooks::installed() == 0);
+    assert!(!mesa.disse("sem avisos por cima"));
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
+}
+
+/// Na tela virtual os avisos vão com a imagem do jogo, e são os mesmos do monitor.
+#[test]
+fn os_amigos_aparecem_na_tela_virtual() {
+    use mb_vr_d3d12::notice::{self, Mate};
+    let mut mesa = Mesa::nova("amigos-tela");
+    let video = Video {
+        tamanho: (1280, 720),
+        ..Video::default()
+    };
+    let jogo = Jogo::abrir(video);
+    mesa.configurar("enabled = true\nmode = \"screen\"\n");
+    let vr = mesa.iniciar();
+    mesa.mostrando(&vr, &jogo);
+    notice::mates(vec![Mate {
+        name: "Ana".into(),
+        life: 0.6,
+    }]);
+    jogo.andar(60);
+    let foto = mesa.foto();
+    foto.gravar("amigos-tela.png");
+    // Sem caixa: a barra é verde até onde há vida, e entre o nome e a borda da imagem é o jogo.
+    let barra = foto.ponto(40, 234);
+    assert!(barra[1] > 0xA0 && barra[1] > barra[0], "{barra:?}");
+    assert_eq!(foto.ponto(5, 234), CORES_8[0]);
+    assert_eq!(foto.ponto(5, 5), CORES_8[0]);
+    notice::close();
+    jogo.andar(60);
+    mesa.foto().conferir((1280, 720), CORES_8, 1);
+    drop(vr);
+    jogo.conferir();
+    mesa.conferir_limpo();
 }

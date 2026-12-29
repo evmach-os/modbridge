@@ -1,7 +1,7 @@
 //! Ganchos próprios: localizar funções do jogo por assinatura e desviar a execução.
 //!
 //! - [`HookSpec`] + [`resolve`]: acham a função pela assinatura, nunca por endereço fixo.
-//! - [`InlineHook`]: troca o começo da função por um salto (x86-64).
+//! - [`InlineHook`]: troca o começo da função por um salto (x86-64 e x86; em 32 bits o salto curto sempre alcança).
 //! - [`VtableHook`]: troca um ponteiro numa tabela virtual (objetos COM do D3D12 e do DXGI).
 //!
 //! ## Gancho inline
@@ -129,10 +129,10 @@ pub fn resolve(spec: &HookSpec, text_base: usize, text: &[u8]) -> Result<usize, 
         .ok_or_else(|| HookError::OutOfRange(spec.name.to_string()))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub use install::{InlineHook, Reach, VtableHook};
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 mod install {
     use std::ffi::c_void;
     use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -144,7 +144,11 @@ mod install {
     /// `jmp rel32`.
     const NEAR_JUMP: usize = 5;
     /// `jmp [rip+0]` seguido do endereço de 64 bits.
+    #[cfg(target_arch = "x86_64")]
     const FAR_JUMP: usize = 14;
+    /// `push endereço ; ret`.
+    #[cfg(target_arch = "x86")]
+    const FAR_JUMP: usize = 6;
     /// Onde o trampolim começa na página; antes dele fica o salto para o desvio.
     const TRAMPOLINE_OFFSET: usize = 16;
     /// Bytes da função olhados na análise, quando o tamanho não é conhecido.
@@ -157,10 +161,22 @@ mod install {
         PATCHING.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(target_arch = "x86_64")]
     fn far_jump(to: usize) -> [u8; FAR_JUMP] {
         let mut code = [0xFF, 0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         code[6..].copy_from_slice(&(to as u64).to_le_bytes());
         code
+    }
+
+    #[cfg(target_arch = "x86")]
+    fn far_jump(to: usize) -> [u8; FAR_JUMP] {
+        let [a, b, c, d] = to.to_le_bytes();
+        [0x68, a, b, c, d, 0xC3]
+    }
+
+    /// A distância de um salto curto, se ele alcançar. Em 32 bits a conta dá a volta e sempre alcança.
+    fn near_distance(from: usize, to: usize) -> Option<i32> {
+        i32::try_from(to.wrapping_sub(from).cast_signed()).ok()
     }
 
     impl From<FreezeError> for HookError {
@@ -183,7 +199,7 @@ mod install {
         Far,
     }
 
-    /// Gancho inline x86-64. Ver a documentação do módulo.
+    /// Gancho inline. Ver a documentação do módulo.
     ///
     /// O `drop` remove o gancho; guarde-o enquanto ele deve valer.
     #[derive(Debug)]
@@ -262,8 +278,8 @@ mod install {
             unsafe { win::seal_code(page, &content) }.map_err(HookError::Memory)?;
 
             let mut patch = if jump == NEAR_JUMP {
-                let distance = (page as i64) - (target + NEAR_JUMP) as i64;
-                let distance = i32::try_from(distance).map_err(|_| HookError::NoMemory)?;
+                let distance =
+                    near_distance(target + NEAR_JUMP, page).ok_or(HookError::NoMemory)?;
                 let mut p = vec![0xE9];
                 p.extend_from_slice(&distance.to_le_bytes());
                 p

@@ -361,6 +361,123 @@ impl Pulls {
     }
 }
 
+/// Quem puxa o gatilho quer atirar, mesmo sem ter erguido a arma com a lateral: ela sobe primeiro, e o tiro sai em seguida. Sem isto,
+/// há jogos em que o gatilho sozinho golpeia com a faca.
+#[derive(Debug, Default)]
+pub struct Raise {
+    /// Até quando ela fica erguida.
+    until: Option<Instant>,
+    down: bool,
+    /// O aperto que ainda não virou tiro, desde quando.
+    pulled: Option<Instant>,
+    /// Este aperto já passou da hora: não atira mais, nem com o dedo ainda no gatilho.
+    late: bool,
+    /// Um toque curto, solto antes de ela subir: o tiro ainda sai, a partir de quando.
+    owed: Option<Option<Instant>>,
+}
+
+/// O gatilho apertado de verdade, num controle de Xbox.
+const PULLED: u8 = 100;
+/// Erguida por este tempo depois do último tiro.
+const RAISED: Duration = Duration::from_millis(900);
+/// Um tiro que não saiu até aqui não sai mais: a mão já aponta para outro lugar.
+const LATE: Duration = Duration::from_millis(450);
+
+impl Raise {
+    pub const fn new() -> Self {
+        Self {
+            until: None,
+            down: false,
+            pulled: None,
+            late: false,
+            owed: None,
+        }
+    }
+
+    /// Há um tiro esperando a arma subir?
+    pub fn waits(&self) -> bool {
+        self.pulled.is_some()
+    }
+
+    /// Com uma arma de fogo na mão. `up` = ela já está erguida no jogo. Devolve quanto esperou o tiro que foi descartado agora.
+    pub fn step(&mut self, now: Instant, pad: &mut Gamepad, up: bool) -> Option<Duration> {
+        let down = pad.right_trigger > PULLED;
+        if down && !self.down {
+            (self.pulled, self.late) = (Some(now), false);
+            self.owed = (!up).then_some(None);
+        }
+        self.down = down;
+        if down {
+            self.until = Some(now + RAISED);
+        }
+        self.until = self.until.filter(|until| now < *until);
+        if self.until.is_some() {
+            pad.left_trigger = u8::MAX;
+        }
+        let waited = self.pulled.map(|at| now.saturating_duration_since(at));
+        let lost = waited.filter(|t| *t > LATE);
+        if lost.is_some() {
+            (self.pulled, self.owed, self.late) = (None, None, true);
+        }
+        if !up || self.late {
+            pad.right_trigger = 0;
+            return lost;
+        }
+        self.pulled = None;
+        if let Some(since) = &mut self.owed {
+            let since = *since.get_or_insert(now);
+            pad.right_trigger = u8::MAX;
+            if now.saturating_duration_since(since) >= PRESS {
+                self.owed = None;
+            }
+        }
+        None
+    }
+}
+
+/// Apertar um botão várias vezes, para se soltar de alguém: quem sacode as mãos não pode ter os toques emendados num só, ou o jogo
+/// contaria um. Quanto mais a pessoa sacode, mais tempo ele é apertado, e sempre no mesmo passo.
+#[derive(Debug, Default)]
+pub struct Mash {
+    from: Option<Instant>,
+    until: Option<Instant>,
+}
+
+/// Quanto dura uma sacudida: a seguinte chega antes, com a mão indo e voltando.
+const SHAKEN: Duration = Duration::from_millis(300);
+/// Quanto cada toque fica apertado, e quanto fica solto.
+const TOUCH: Duration = Duration::from_millis(50);
+
+impl Mash {
+    pub const fn new() -> Self {
+        Self {
+            from: None,
+            until: None,
+        }
+    }
+
+    /// Mais uma sacudida.
+    pub fn shake(&mut self, now: Instant) {
+        if !self.on(now) {
+            self.from = Some(now);
+        }
+        self.until = Some(now + SHAKEN);
+    }
+
+    fn on(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+
+    /// O botão está apertado agora?
+    pub fn pressed(&self, now: Instant) -> bool {
+        let from = self.from.filter(|_| self.on(now));
+        from.is_some_and(|from| {
+            let times = now.saturating_duration_since(from).as_millis() / TOUCH.as_millis();
+            times.is_multiple_of(2)
+        })
+    }
+}
+
 /// O giro em passos: um por toque do analógico direito.
 #[derive(Debug, Default)]
 pub struct Snap {
@@ -733,6 +850,35 @@ fn trigger(v: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shot_comes_out_at_once_or_not_at_all() {
+        let (mut raise, begin) = (Raise::new(), Instant::now());
+        let mut at = |ms, trigger, up| {
+            let mut pad = Gamepad {
+                right_trigger: trigger,
+                ..Gamepad::default()
+            };
+            let lost = raise.step(begin + Duration::from_millis(ms), &mut pad, up);
+            (pad.left_trigger, pad.right_trigger, lost.is_some())
+        };
+        // Já erguida: o tiro sai no mesmo quadro.
+        assert_eq!(at(0, 255, true), (255, 255, false));
+        assert_eq!(at(500, 255, true).1, 255, "segurar continua atirando");
+        assert_eq!(at(600, 0, true).1, 0);
+        assert_eq!(at(1600, 0, true), (0, 0, false));
+        // Subindo: o tiro espera um pouco, também o de um toque já solto.
+        assert_eq!(at(2000, 255, false), (255, 0, false));
+        assert_eq!(at(2100, 0, false), (255, 0, false));
+        assert_eq!(at(2130, 0, true).1, 255);
+        assert_eq!([at(2230, 0, true).1, at(2250, 0, true).1], [255, 0]);
+        // Demorou: não sai mais, nem com o dedo no gatilho, até ele apertar de novo.
+        assert_eq!(at(5000, 255, false), (255, 0, false));
+        assert_eq!(at(5460, 255, false), (255, 0, true));
+        assert_eq!(at(5470, 255, true), (255, 0, false));
+        assert_eq!(at(5480, 0, true).1, 0);
+        assert_eq!(at(5500, 255, true).1, 255);
+    }
 
     const KEYS: Keys = Keys {
         both_sticks: button::LB | button::RB,
@@ -1259,5 +1405,27 @@ mod tests {
         assert_eq!(both.buttons, button::A | button::B);
         assert_eq!((both.left_trigger, both.right_trigger), (200, 90));
         assert_eq!((both.left, both.right), (real.left, vr.right));
+    }
+
+    #[test]
+    fn shaking_fast_presses_many_times() {
+        let start = Instant::now();
+        let mut mash = Mash::new();
+        let (mut presses, mut was) = (0, false);
+        // Um segundo a 60 leituras, sacudindo a cada 70 ms: mais depressa do que um toque dura.
+        for frame in 0..60u64 {
+            let now = start + Duration::from_millis(frame * 1000 / 60);
+            if frame.is_multiple_of(4) {
+                mash.shake(now);
+            }
+            let is = mash.pressed(now);
+            presses += u32::from(is && !was);
+            was = is;
+        }
+        assert!((9..=11).contains(&presses), "{presses}");
+        let later = start + Duration::from_secs(2);
+        assert!(!mash.pressed(later), "parou de sacudir");
+        mash.shake(later);
+        assert!(mash.pressed(later), "o primeiro toque sai na hora");
     }
 }
