@@ -26,7 +26,7 @@ Você vê pelos olhos de Leon, e cada olho é desenhado na resolução que o hea
   Um toque curto no Y, fora dessa pose, continua abrindo a maleta.
 - **Mira:** pela alça e pela massa da própria arma, como numa arma de verdade: leve-a à altura do olho. Quem preferir um ponto vermelho liga
   o **Laser na arma** na tela **Jogar** ou no painel; o laser comprado no jogo aparece de qualquer jeito.
-- **Tiro:** a bala cai onde a mira aponta. Com a arma erguida, o tiro sai na hora; com ela baixa, uns 0,2 s depois. A outra mão firma a arma longa.
+- **Tiro:** a bala cai onde a mira aponta. Com a arma erguida, o tiro sai na hora; com ela baixa, uns 0,04 s depois. A outra mão firma a arma longa.
 - **Lanterna:** fica na cintura, do lado esquerdo (do direito, para canhotos). Pegue-a com qualquer mão vazia, em qualquer lugar: ela aponta para onde a mão aponta, e o gatilho dessa mão liga e desliga. Guardada e acesa, ilumina para onde você olha, ou para onde a arma erguida aponta. Nos lugares escuros ela se acende sozinha, a não ser que você a tenha apagado.
 - **Luneta:** leve-a ao olho. O analógico direito, para cima ou para baixo, troca o zoom.
 - **Recarga manual:** depende da arma, e a munição sai sempre da barriga.
@@ -37,16 +37,35 @@ Você vê pelos olhos de Leon, e cada olho é desenhado na resolução que o hea
   - *Revólver:* abra o tambor ou o cano, ponha as balas e feche.
   - *Lança-foguetes:* é de um tiro só; não tem recarga.
   - Uma arma que o ModBridge ainda não conhece fica com a recarga **simples**, de um gesto só. Quem preferir usa a simples em todas.
+- **Faca:** golpeie de verdade, passando a lâmina pelo inimigo: ela acerta quem estiver no caminho da sua mão.
 - **Aparar com a faca:** leve a lâmina, atravessada, ao caminho do golpe. Na hora certa é o aparar perfeito do jogo, e o inimigo cambaleia;
   parada no caminho, é a defesa comum. A faca se desgasta como no jogo, e agarrão não se apara.
 - **Morte pelas costas:** com a faca na mão, crave num inimigo que não viu você. Só vale quando o jogo oferece; de frente, é um golpe comum.
+- **Agarrado:** a vista continua nos seus olhos. Leve a mão da arma ao peito, aperte o lado do controle (ele vibra: você pegou a faca) e crave
+  para a frente; se a faca já estava na mão, só crave. Ou sacuda uma das mãos, ou as duas, indo e voltando em qualquer direção.
 - **Granada:** pegue no peito, continue apertando e abra a mão no meio do arremesso: mais rápida a mão, mais longe ela vai. Abrir com a mão parada a devolve ao corpo.
 - **Cura:** com a outra mão, aperte no braço da mão da arma, entre o ombro e o cotovelo, e, sem soltar, leve-a ao pescoço: usa o que cura menos primeiro.
-- **Com o corpo:** empurre um inimigo tonto para dar o golpe; sacuda as mãos para se soltar de quem agarrou (a vista continua nos seus olhos); abaixe-se de verdade para Leon se
+- **Com o corpo:** empurre um inimigo tonto para dar o golpe; abaixe-se de verdade para Leon se
   abaixar; feche a mão vazia para pegar um item ou abrir uma porta; com a Ashley, mostre a palma aberta para ela esperar; feche a mão e puxe para ela vir.
+- **Menus:** maleta, mapa, pausa e opções aparecem numa tela à sua frente. Aponte a mão da arma: um laser sai do controle até a tela, e o gatilho escolhe.
+  O analógico e os botões continuam valendo; quem você usar por último manda.
 - **Golpes, escadas e portas:** os braços são os da animação do jogo.
 
 Na tela **Jogar** ficam a recarga, o giro em passos, a altura, a largura, jogar sentado e as **cenas do jogo**: em volta de você ou numa tela parada.
+
+## Jogar com amigos
+
+Cada um precisa ter o jogo, **a mesma versão dele e a mesma versão do ModBridge**. Um pode jogar em VR e o outro no monitor.
+
+1. Um abre a sala em **Jogar com amigos** e manda o convite. O outro o abre, e quem abriu a sala aceita.
+2. Cada um abre o jogo pelo ModBridge e carrega o save. A partida começa sozinha.
+
+- Vale o mundo de quem abriu a sala: inimigos, chefes, portas, caixas e capítulo. O save de cada um tem cópia antes de começar.
+- Itens-chave, munição e dinheiro: um para cada.
+- Quem se afasta não é puxado. Um aviso oferece voltar para perto: segure os dois analógicos apertados, ou a tecla **H**.
+
+> Testado com um jogo de verdade e um simulado no mesmo computador, e com o convite pela internet. Ainda não foi testado entre duas casas,
+> nem na campanha inteira.
 
 ## Mods e IA
 

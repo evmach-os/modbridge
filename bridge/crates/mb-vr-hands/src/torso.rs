@@ -402,7 +402,7 @@ impl Height {
     }
 
     /// `seen` = a altura dos olhos do personagem agora; `lowered` = ele se abaixou com a pessoa. Devolve de que altura a cabeça da
-    /// pessoa parte.
+    /// pessoa parte. Em pé, é a altura aprendida: o balanço do passo é da animação, e não da pessoa.
     pub fn step(&mut self, seen: f32, lowered: bool, now: Instant) -> f32 {
         let standing = *self.standing.get_or_insert(seen);
         let up = (seen - standing).abs() < STANDING;
@@ -415,9 +415,42 @@ impl Height {
             return standing;
         }
         if up {
-            self.standing = Some(standing + (seen - standing) * HEIGHT_LEARN);
+            let learned = standing + (seen - standing) * HEIGHT_LEARN;
+            self.standing = Some(learned);
+            return learned;
         }
         seen
+    }
+}
+
+/// A vista sobe e desce sem solavanco: o corpo que vem atrás da pessoa pisa num degrau ou num entulho, e ela não saiu do lugar.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Level(Option<(f32, Instant)>);
+
+/// Quanto tempo a vista leva para acompanhar a maior parte de uma subida, em segundos.
+const LEVELS: f32 = 0.15;
+/// Nunca fica mais longe que isto, em metros: numa queda ela vai junto.
+const LAG: f32 = 0.25;
+/// Mais que isto num quadro só, em metros: o personagem foi levado a outro lugar.
+const ELSEWHERE: f32 = 1.0;
+
+impl Level {
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// `to` = a altura no mundo em que a vista deveria estar. Devolve onde ela fica neste quadro.
+    pub fn step(&mut self, to: f32, now: Instant) -> f32 {
+        let at = match self.0 {
+            Some((at, then)) if (to - at).abs() < ELSEWHERE => {
+                let dt = now.saturating_duration_since(then).as_secs_f32();
+                let at = at + (to - at) * (1.0 - (-dt / LEVELS).exp());
+                at.clamp(to - LAG, to + LAG)
+            }
+            _ => to,
+        };
+        self.0 = Some((at, now));
+        at
     }
 }
 
@@ -729,7 +762,32 @@ mod tests {
             [1.6; 2],
             "ele ainda se levanta"
         );
-        assert!((at(700, 1.58, false) - 1.58).abs() < 1e-5);
+        assert!((at(700, 1.58, false) - 1.6).abs() < 0.001);
+        // O balanço do passo não chega à vista.
+        for i in 0..200u64 {
+            let bob = 1.6 + 0.05 * (i as f32 * 0.175).sin();
+            let seen = at(711 + i * 11, bob, false);
+            assert!((seen - 1.6).abs() < 0.012, "{seen}");
+        }
+    }
+
+    #[test]
+    fn a_step_under_the_body_does_not_shake_the_view() {
+        let begin = Instant::now();
+        let at = |ms: u64| begin + Duration::from_millis(ms);
+        let mut level = Level::new();
+        assert_eq!(level.step(1.6, at(0)), 1.6);
+        // Um degrau de 15 cm: nenhum quadro sobe mais que 1,2 cm, e em meio segundo ela chegou.
+        let mut was = 1.6;
+        for i in 1..=46 {
+            let now = level.step(1.75, at(i * 11));
+            assert!(now >= was && now - was < 0.012, "{was} {now}");
+            was = now;
+        }
+        assert!(was > 1.74, "{was}");
+        // Numa queda ela vai junto, e num salto para outro lugar já chega lá.
+        assert!((level.step(1.0, at(520)) - 1.25).abs() < 1e-5);
+        assert_eq!(level.step(9.0, at(530)), 9.0);
     }
 
     #[test]

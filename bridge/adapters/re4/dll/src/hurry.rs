@@ -1,4 +1,4 @@
-//! A pressa de quem puxou o gatilho com a arma baixa. O jogo só atira em mira, e gasta 150 ms na animação de erguer (e mais a de baixar, se
+//! A pressa de quem puxou o gatilho com a arma baixa, ou abriu a mão para lançar a granada. O jogo só atira em mira, e gasta 150 ms na animação de erguer (e mais a de baixar, se
 //! ela ainda corria). Em VR a mão já está onde a pessoa quer: enquanto há um tiro esperando, essas animações correm mais depressa.
 
 use std::sync::Mutex;
@@ -8,8 +8,9 @@ use mb_re_types::engine::Object;
 
 use crate::player::Player;
 
-/// Quantas vezes mais depressa. 1 = desligada: falta provar no jogo que o corpo não dá um salto ao andar.
-const TIMES: f32 = 1.0;
+/// Quantas vezes mais depressa. Medido no jogo com a arma baixa: 170 a 450 ms do gatilho ao tiro sem isto, 35 a 42 com 12. Mais que 12 não
+/// ganha nada.
+const TIMES: f32 = 12.0;
 
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type Count = extern "system-unwind" fn(Object, Object) -> u32;
@@ -64,7 +65,7 @@ impl Hurry {
         })
     }
 
-    /// Uma vez por quadro. `waits` = há um tiro esperando a arma subir.
+    /// Uma vez por quadro. `waits` = há um tiro esperando a arma subir, ou uma granada que já devia ter saído.
     pub fn step(&self, player: &Player, waits: bool) {
         let mut was = (self.was.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let times = times();

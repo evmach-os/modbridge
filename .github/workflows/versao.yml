@@ -43,13 +43,16 @@ jobs:
   testes:
     name: Testes
     needs: numero
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/ci.yml
 
   pacote:
     name: Pacote
     needs: numero
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: 40 # sem cache, leva uns 20
     env:
       MODBRIDGE_VERSAO: ${{ needs.numero.outputs.versao }}
       DOTNET_NOLOGO: "true"

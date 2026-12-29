@@ -23,6 +23,7 @@ use mb_vr_hands::gadget::{Did as Lamp, Reach};
 use mb_vr_hands::hand::Hand;
 use mb_vr_hands::limb::{Bone, Limb, hanging, mix, model, quat, reach_toward};
 use mb_vr_hands::mirror;
+use mb_vr_hands::slash::Slash;
 use mb_vr_hands::torso::Room;
 
 use crate::acts::{self, Acts};
@@ -111,6 +112,8 @@ pub struct Hands {
     owner: Get,
     transform: Get,
     is_gun: Is,
+    /// No meio de um golpe da faca.
+    combating: Is,
     carry: Carry,
     acts: Acts,
     magazine: Magazine,
@@ -156,6 +159,7 @@ struct State {
     lamp: Option<usize>,
     /// Canhoto: o que pusemos na outra mão, e como o jogo o prendia.
     lent: Option<Lent>,
+    slash: Slash,
     /// Para onde o corpo da pessoa está virado, e quando se viu isso.
     body: Body,
     seen: Option<Instant>,
@@ -322,6 +326,7 @@ impl Hands {
             owner: function!("via.Component", "get_GameObject", Get),
             transform: function!("via.GameObject", "get_Transform", Get),
             is_gun: function!("chainsaw.Equipment", "get_IsEquipGun", Is),
+            combating: function!("chainsaw.PlayerBaseContext", "get_IsCombating", Is),
             carry: Carry::find(types)?,
             acts: Acts::new(Bag::find(types)?, Offers::find(types)?),
             magazine: Magazine::find(types)?,
@@ -339,6 +344,7 @@ impl Hands {
                 other_full: false,
                 lamp: None,
                 lent: None,
+                slash: Slash::default(),
                 body: Body::new(),
                 seen: None,
                 turned: false,
@@ -418,8 +424,8 @@ impl Hands {
     }
 
     /// Fora do mundo: só quem foi agarrado se mexe.
-    pub fn caught(&self, player: &Player) {
-        self.acts.caught(player);
+    pub fn caught(&self, player: &Player, held: bool) {
+        self.acts.caught(player, held);
     }
 
     /// A junta da cabeça, no mundo.
@@ -437,6 +443,17 @@ impl Hands {
         let whole = some((self.body)(context, player.who))?;
         let whole = some((self.transform)(context, whole))?;
         Some(pose(self.joints.whole(context, whole)))
+    }
+
+    /// Onde o tronco está (embaixo do pescoço, na altura do chão), e para onde o corpo está virado.
+    pub fn trunk(&self, player: &Player) -> Option<Pose> {
+        let context = player.context;
+        let whole = some((self.body)(context, player.who))?;
+        let whole = some((self.transform)(context, whole))?;
+        let neck = *(self.joints.of(context, whole, &[NECK]))?.first()?;
+        let neck = pose(self.joints.world(context, neck)).position;
+        let Pose { position, rotation } = pose(self.joints.whole(context, whole));
+        Some(Pose::new(Vec3::new(neck.x, position.y, neck.z), rotation))
     }
 
     /// Devolve o corpo ao jogo: numa cena, ou fora do VR.
@@ -701,6 +718,10 @@ impl Hands {
             });
             (self.carry).hold(held.transform.expose_provenance(), to);
         }
+        match held.as_ref().filter(|_| carry::holding() == Holding::Knife) {
+            Some(held) => self.slash(player, state, held, now, did.swung),
+            None => state.slash.rest(),
+        }
         trace!(
             "feito: gestos {did:?}, arma {}, juntas {}, pedido {asked:?}, estava {other:?} {main:?}",
             gun.is_some(),
@@ -709,6 +730,36 @@ impl Hands {
         // Com a granada, a mira do jogo segue a mão; ao lançar, o arremesso.
         let grenade = asked[armed].filter(|_| carry::holding() == Holding::Grenade);
         did.thrown.or(aim).or(grenade.map(|(_, way)| way))
+    }
+
+    /// O jogo só conta o golpe da faca no meio da animação dele: para essa conta, ela refaz o caminho da mão.
+    fn slash(&self, player: &Player, state: &mut State, held: &Held, now: Instant, swung: bool) {
+        let context = player.context;
+        let hand = self.joints.whole(context, held.transform);
+        let counts = (self.combating)(context, player.who);
+        #[cfg(debug_assertions)]
+        let counts = counts && !crate::carry::asked("sem-golpe.txt");
+        let Some(to) = state.slash.step(now, pose(hand), swung, counts) else {
+            return;
+        };
+        let Pose {
+            position: p,
+            rotation: q,
+        } = to;
+        let to = Place {
+            position: [p.x, p.y, p.z],
+            rotation: [q.x, q.y, q.z, q.w],
+        };
+        // Antes do desenho ela volta para a mão: é lá que o quadro seguinte a encontra.
+        let there = self.joints.within(context, held.transform);
+        state.lent.get_or_insert(Lent {
+            object: held.transform.addr(),
+            back: there,
+            ours: there,
+        });
+        self.joints.set_whole(context, held.transform, &to);
+        // A que se vê fica na mão.
+        (self.carry).hold(held.transform.expose_provenance(), hand);
     }
 
     /// Logo antes de o motor fechar a pose para o desenho.

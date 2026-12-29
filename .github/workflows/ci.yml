@@ -1,10 +1,16 @@
 # CI do ModBridge: bridge (Rust), host (.NET 10), mod do Minecraft (Gradle/Java 25), Skyrim (ESP e Papyrus) e mb-avatar (Python).
-# Tudo roda em windows-latest porque o mb-media e o named pipe do Control API são do Windows.
+# Os testes rodam em windows-latest porque o mb-media e o named pipe do Control API são do Windows.
+#
+# - Pull request: só as partes que os arquivos alterados podem afetar (tools/partes-ci.py), em até 5 minutos.
+# - Push na main: nenhum teste, porque o PR já rodou. Só compila as dependências que mudaram e guarda o cache que os PRs usam.
+# - Versão (versao.yml) ou à mão: tudo.
 name: CI
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '0 6 * * 1,4' # o GitHub apaga o cache parado por 7 dias, e um Rust novo pede outro
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -16,21 +22,60 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read # as partes do host baixam o bridge assim que ele fica pronto
 
 env:
   CARGO_TERM_COLOR: always
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  CARGO_PROFILE_DEV_DEBUG: "0" # ninguém depura na CI, e compila mais rápido
 
 jobs:
+  mudou:
+    name: O que mudou
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      cache: ${{ steps.partes.outputs.cache }}
+      limite: ${{ steps.partes.outputs.limite }}
+      rust: ${{ steps.partes.outputs.rust }}
+      dotnet: ${{ steps.partes.outputs.dotnet }}
+      ponte: ${{ steps.partes.outputs.ponte }}
+      minecraft: ${{ steps.partes.outputs.minecraft }}
+      skyrim: ${{ steps.partes.outputs.skyrim }}
+      avatar: ${{ steps.partes.outputs.avatar }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - run: python3 tools/partes-ci.py --conferir
+
+      - id: partes
+        shell: bash
+        env:
+          # Também é "push" quando a tag de uma versão chama este arquivo: ali roda tudo.
+          SO_CACHE: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+        run: |
+          echo "cache=$SO_CACHE" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "limite=5" >> "$GITHUB_OUTPUT"
+            # o commit de um PR é a junção com a main: o primeiro pai é a main
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/arquivos"
+            python3 tools/partes-ci.py < "$RUNNER_TEMP/arquivos" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "limite=20" >> "$GITHUB_OUTPUT"
+            python3 tools/partes-ci.py --tudo | tee -a "$GITHUB_OUTPUT"
+          fi
+
   # -------------------------------------------------------------------------
   # Confere que todo "TODO(" segue o formato TODO(fase-N, jogo): descrição
   # (jogo: comum | minecraft | skyrim | bg3 | witcher3 | cyberpunk | darksouls3). Ver docs/CONTRACTS.md §11.
   # -------------------------------------------------------------------------
   todo-lint:
     name: TODO lint
-    runs-on: windows-latest
-    timeout-minutes: 9
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
 
@@ -59,34 +104,18 @@ jobs:
           exit "${bad}"
 
   # -------------------------------------------------------------------------
-  # Bridge (workspace Rust em bridge/), dividido entre máquinas. O total de todos os builds não passa de 10 minutos: cada parte tem o seu
-  # limite, e quem passa dele falha. "resto" é o workspace menos o que as outras partes rodam: um crate novo nunca fica de fora.
+  # Bridge (workspace Rust em bridge/), dividido entre máquinas por tools/partes-ci.py. Um crate novo cai na parte "resto".
   # -------------------------------------------------------------------------
   rust-partes:
     name: Rust, ${{ matrix.parte }}
+    needs: mudou
+    if: needs.mudou.outputs.rust != '[]'
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - parte: olhos
-            testes: -p mb-vr-d3d12 --lib
-            filtro: 'rebuild::'
-          - parte: imagem
-            testes: -p mb-vr-d3d12 --lib
-            filtro: '--skip rebuild::'
-          - parte: headset
-            testes: -p mb-vr-d3d12 --test *
-          - parte: jogos
-            testes: >-
-              -p mb-darksouls3-dll -p mb-darksouls3-coop -p mb-adapter-darksouls3 -p mb-re4-dll -p mb-adapter-re4 -p mb-re4-2005-dll
-              -p mb-adapter-re4-2005 -p mb-cyberpunk-dll -p mb-adapter-cyberpunk
-          - parte: resto
-            testes: >-
-              --workspace --exclude mb-vr-d3d12 --exclude mb-darksouls3-dll --exclude mb-darksouls3-coop --exclude mb-adapter-darksouls3
-              --exclude mb-re4-dll --exclude mb-adapter-re4 --exclude mb-re4-2005-dll --exclude mb-adapter-re4-2005
-              --exclude mb-cyberpunk-dll --exclude mb-adapter-cyberpunk
+        include: ${{ fromJSON(needs.mudou.outputs.rust) }}
     defaults:
       run:
         working-directory: bridge
@@ -97,86 +126,100 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      # Só a main grava: o cache gravado num PR não serve para os outros e tira o lugar dos que servem.
       - uses: Swatinem/rust-cache@v2
+        id: cache
         with:
           workspaces: bridge
-          key: ${{ matrix.parte }}
-          cache-on-failure: true
+          shared-key: ${{ matrix.parte }}
+          save-if: ${{ needs.mudou.outputs.cache == 'true' }}
 
-      - name: cargo test
+      - name: Compilar para o cache
+        if: needs.mudou.outputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -f # o * é do cargo, e não do bash
-          cargo test ${{ matrix.testes }} --locked --no-fail-fast -- ${{ matrix.filtro }}
+          cargo test ${{ matrix.testes }} --locked --no-run
 
-  # O nome que a main exige: verde só com todas as partes verdes.
+      - name: cargo test
+        if: needs.mudou.outputs.cache != 'true'
+        shell: bash
+        run: |
+          set -f
+          cargo test ${{ matrix.testes }} --locked --no-fail-fast
+
+  # O nome que a main exige: verde só com todas as partes verdes, ou sem nenhuma parte para rodar.
   rust:
     name: Rust (bridge)
     runs-on: ubuntu-latest
-    needs: rust-partes
+    needs: [mudou, rust-partes]
     if: always()
     steps:
-      - run: test "${{ needs.rust-partes.result }}" = success
+      - run: >-
+          test "${{ needs.mudou.result }}" = success &&
+          case "${{ needs.rust-partes.result }}" in success|skipped) ;; *) false ;; esac
 
-  # O bridge que os testes de integração do host sobem. Não espera os testes do Rust.
+  # O bridge que os testes de integração do host sobem. Sem mudança em bridge/ e proto/, vale o que já foi compilado.
   ponte:
     name: Compilar o bridge
+    needs: mudou
+    if: needs.mudou.outputs.ponte == 'true'
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     steps:
       - uses: actions/checkout@v5
 
+      - uses: actions/cache@v5
+        id: pronto
+        with:
+          path: |
+            bridge/target/debug/modbridge-bridge.exe
+            bridge/target/debug/mb_script.dll
+          key: ponte-${{ hashFiles('bridge/**', 'proto/**') }}
+
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.pronto.outputs.cache-hit != 'true'
         with:
           targets: x86_64-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.pronto.outputs.cache-hit != 'true'
         with:
           workspaces: bridge
-          cache-on-failure: true
+          shared-key: ponte
+          save-if: ${{ needs.mudou.outputs.cache == 'true' }}
 
       - run: cargo build -p modbridge-bridge-app -p mb-script --locked
+        if: steps.pronto.outputs.cache-hit != 'true'
         working-directory: bridge
 
       - uses: actions/upload-artifact@v5
+        if: needs.mudou.outputs.cache != 'true'
         with:
           name: modbridge-bridge
           path: |
             bridge/target/debug/modbridge-bridge.exe
             bridge/target/debug/mb_script.dll
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   # -------------------------------------------------------------------------
   # Host (.NET 10), dividido entre máquinas (tools/testes-host.ps1). Os testes de integração sobem o bridge com o adaptador mock.
+  # Compila ao mesmo tempo que o bridge, em vez de esperar por ele.
   # -------------------------------------------------------------------------
   dotnet-partes:
     name: .NET, ${{ matrix.parte }}
+    needs: mudou
+    if: needs.mudou.outputs.dotnet != '[]' && needs.mudou.outputs.cache != 'true'
     runs-on: windows-latest
-    timeout-minutes: 6
-    needs: ponte
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     strategy:
       fail-fast: false
       matrix:
-        parte: [unidade, exemplos, linguagens, ia, resto]
+        parte: ${{ fromJSON(needs.mudou.outputs.dotnet) }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Baixar o executável do bridge
-        uses: actions/download-artifact@v5
-        with:
-          name: modbridge-bridge
-          path: artifacts/bridge
-
-      - name: Exportar MODBRIDGE_BRIDGE_EXE
-        shell: pwsh
-        run: |
-          $exe = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\modbridge-bridge.exe'
-          if (-not (Test-Path $exe)) { throw "Executável do bridge não encontrado: $exe" }
-          "MODBRIDGE_BRIDGE_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $dll = Join-Path $env:GITHUB_WORKSPACE 'artifacts\bridge\mb_script.dll'
-          if (-not (Test-Path $dll)) { throw "Motor de scripts não encontrado: $dll" }
-          "MODBRIDGE_SCRIPT_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -186,26 +229,47 @@ jobs:
       - name: dotnet build
         run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
 
+      - name: Esperar o bridge
+        if: matrix.parte != 'unidade'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          until gh run download "$GITHUB_RUN_ID" -n modbridge-bridge -D artifacts/bridge 2>/dev/null; do
+            fim=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name | endswith("Compilar o bridge")) | .conclusion // ""' || true)
+            case "$fim" in ''|success) sleep 5 ;; *) echo "::error::o bridge não compilou ($fim)"; exit 1 ;; esac
+          done
+          for par in MODBRIDGE_BRIDGE_EXE=modbridge-bridge.exe MODBRIDGE_SCRIPT_DLL=mb_script.dll; do
+            test -f "artifacts/bridge/${par#*=}"
+            echo "${par%%=*}=$GITHUB_WORKSPACE\\artifacts\\bridge\\${par#*=}" >> "$GITHUB_ENV"
+          done
+
       - name: Testes
         shell: pwsh
         run: ./tools/testes-host.ps1 ${{ matrix.parte }}
 
-  # O nome que a main exige: verde só com todas as partes verdes.
+  # O nome que a main exige: verde só com todas as partes verdes, ou sem nenhuma parte para rodar.
   dotnet:
     name: .NET (host)
     runs-on: ubuntu-latest
-    needs: dotnet-partes
+    needs: [mudou, dotnet-partes]
     if: always()
     steps:
-      - run: test "${{ needs.dotnet-partes.result }}" = success
+      - run: >-
+          test "${{ needs.mudou.result }}" = success &&
+          case "${{ needs.dotnet-partes.result }}" in success|skipped) ;; *) false ;; esac
 
   # -------------------------------------------------------------------------
   # Mod do Minecraft (Fabric, Java 25)
   # -------------------------------------------------------------------------
   minecraft:
     name: Minecraft (mod Fabric)
+    needs: mudou
+    if: needs.mudou.outputs.minecraft == 'true'
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     defaults:
       run:
         shell: bash
@@ -230,8 +294,10 @@ jobs:
   # -------------------------------------------------------------------------
   skyrim:
     name: Skyrim (ESP e Papyrus)
+    needs: mudou
+    if: needs.mudou.outputs.skyrim == 'true' && needs.mudou.outputs.cache != 'true'
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -253,8 +319,10 @@ jobs:
   # -------------------------------------------------------------------------
   mb-avatar:
     name: mb-avatar (Python)
+    needs: mudou
+    if: needs.mudou.outputs.avatar == 'true' && needs.mudou.outputs.cache != 'true'
     runs-on: windows-latest
-    timeout-minutes: 9
+    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
     defaults:
       run:
         working-directory: tools/mb-avatar

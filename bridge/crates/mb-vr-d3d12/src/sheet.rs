@@ -100,6 +100,17 @@ pub fn texture(
     upload(device, (queue, kind), canvas.size, format, canvas.pixels())
 }
 
+/// Uma cor só.
+pub fn plain(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    color: [u8; 4],
+) -> Result<ID3D12Resource> {
+    let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    let format = DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
+    upload(device, (queue, kind), (4, 4), format, &color.repeat(16))
+}
+
 /// Uma textura nova com `pixels`, de 4 bytes por ponto e sem sobra nas linhas. Fica em `COMMON`.
 fn upload(
     device: &ID3D12Device,

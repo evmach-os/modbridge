@@ -26,10 +26,11 @@ use mb_vr_d3d12::config::StereoMode;
 use mb_vr_d3d12::stereo::Shot;
 use mb_vr_hands::seized::Seized;
 use mb_vr_hands::stroll::Stroll;
-use mb_vr_hands::torso::Height;
+use mb_vr_hands::torso::{Height, Level};
 
 use crate::acts;
 use crate::bars::Bars;
+use crate::dummies::{Dummies, Hidden};
 use crate::effects::{Before, Effects};
 use crate::gaze::{Facing, Gaze};
 use crate::hands::Hands;
@@ -85,6 +86,8 @@ struct Game {
     cameras: Cameras,
     players: Players,
     effects: Effects,
+    /// Sem isto, sobra a caixa lilás.
+    dummies: Option<Dummies>,
     menus: Menus,
     bars: Bars,
     gaze: Gaze,
@@ -131,6 +134,9 @@ impl Made {
     };
 }
 
+/// O corpo acompanha a vista até esta altura, em metros; mais que isto, os pés sairiam do chão.
+const BOB: f32 = 0.12;
+
 /// Só a thread do motor usa.
 struct State {
     blend: Blend,
@@ -141,6 +147,7 @@ struct State {
     pair: u64,
     /// Os efeitos que a pessoa tinha, enquanto estão desligados.
     effects: Option<Before>,
+    hidden: Hidden,
     headless: bool,
     /// As faixas pretas das cenas estão escondidas.
     bare: bool,
@@ -159,9 +166,12 @@ struct State {
     in_head: Option<Vec3>,
     /// Onde os olhos do personagem estariam neste quadro sem o recuo do corpo.
     eyes: Option<Vec3>,
-    /// Os últimos olhos da pessoa no mundo, e quando.
-    own_eyes: Option<(Vec3, Instant)>,
+    /// Dos pés do personagem aos olhos da pessoa, na última vez em que ela o comandou.
+    own_eyes: Option<Vec3>,
     height: Height,
+    /// E ela sem os solavancos do chão; e quanto o corpo sobe junto, para a gola não chegar aos olhos.
+    level: Level,
+    lift: f32,
     /// O limite de quadros da pessoa, enquanto vale o nosso.
     limit: Option<f32>,
     /// O olho que vai ser desenhado, para os avisos.
@@ -189,6 +199,7 @@ impl State {
             moved: None,
             pair: 0,
             effects: None,
+            hidden: Hidden::new(),
             headless: false,
             bare: false,
             aside: None,
@@ -201,6 +212,8 @@ impl State {
             eyes: None,
             own_eyes: None,
             height: Height::new(),
+            level: Level::new(),
+            lift: 0.0,
             limit: None,
             seen: None,
             stroll: Stroll::new(),
@@ -208,9 +221,6 @@ impl State {
         }
     }
 }
-
-/// Quanto tempo os últimos olhos ainda servem para quem acabou de ser agarrado.
-const JUST: Duration = Duration::from_secs(1);
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
@@ -261,6 +271,9 @@ fn find() -> Result<String, String> {
         cameras: Cameras::find(engine, &types)?,
         players: Players::find(&types)?,
         effects: Effects::find(&types)?,
+        dummies: Dummies::find(&types)
+            .map_err(|e| crate::arms::tell(&format!("sem esconder os cubos do jogo: {e}")))
+            .ok(),
         menus: Menus::find(&types)?,
         bars: Bars::find(&types)?,
         gaze: Gaze::find(&types)?,
@@ -464,15 +477,24 @@ fn arms() {
         taken = front.rotate(state.stroll.taken());
         under = front.rotate(state.stroll.under(head.position));
     }
+    under.y = state.lift;
     let known = SLOT.read().zip(state.in_head);
     let seen = known.and_then(|(head, eyes)| game.hands.face(&player, front, (head, eyes), under));
     state.eyes = seen.map(|(eyes, floor)| {
-        let height = (state.height).step(eyes.y - floor, acts::lowered(), Instant::now());
-        Vec3::new(eyes.x, floor + height, eyes.z) - taken
+        let now = Instant::now();
+        let height = (state.height).step(eyes.y - floor, acts::lowered(), now);
+        let y = (state.level).step(floor + height, now);
+        // Quem se abaixou de verdade desce sozinho: o corpo fica onde o jogo o pôs.
+        state.lift = if acts::lowered() {
+            0.0
+        } else {
+            (y - eyes.y).clamp(-BOB, BOB)
+        };
+        Vec3::new(eyes.x, y, eyes.z) - taken
     });
     acts::aimed(game.players.holding(&player));
     if let Some(hurry) = &game.hurry {
-        hurry.step(&player, acts::is_waiting());
+        hurry.step(&player, acts::is_waiting() || crate::grenade::is_waiting());
     }
     if let Some(ms) = acts::take_late() {
         let why = game.players.shoots(&player);
@@ -555,6 +577,13 @@ fn take() {
     coming.push_back(made.unwrap_or(Made::PLAIN));
 }
 
+/// Onde ficam os olhos num corpo que o jogo está movendo. `own` = do pescoço aos olhos, com a pessoa olhando para a frente.
+fn over(trunk: Pose, own: Vec3) -> Option<Vec3> {
+    let front = Quat::from_yaw(trunk.rotation.heading() + PI);
+    let at = trunk.position + front.rotate(own);
+    at.x.is_finite().then_some(at)
+}
+
 /// Move a câmera para a cabeça, ou para um dos olhos. `None` = a imagem é a do jogo.
 fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     let was = game.cameras.read(camera);
@@ -564,31 +593,35 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     #[cfg(debug_assertions)]
     note(game, camera, &was, player.as_ref());
     let on = ON.load(Acquire);
-    // Agarrada, ela continua no mundo pelos próprios olhos, mesmo com a câmera do jogo do lado de fora.
+    // Agarrada, ou dando um golpe, ela continua no mundo pelos próprios olhos, mesmo com a câmera do jogo do lado de fora. O jogo leva a
+    // câmera embora um segundo antes de dizer que a pessoa foi agarrada.
     let now = Instant::now();
-    let gripped = player.filter(|p| on && state.entered && game.players.gripped(p));
-    let outside = gripped.filter(|p| !game.players.has_camera(p) && game.players.in_scene(p));
+    let caught = |p: &Player| game.players.gripped(p) || game.players.in_blow(p);
+    let outside = player.filter(|p| {
+        on && state.entered && !game.players.has_camera(p) && game.players.in_scene(p) && caught(p)
+    });
     if state.second.is_none() {
-        // O jogo leva a câmera embora um pouco antes de dizer que a pessoa foi agarrada: os olhos são os de logo antes.
-        if let Some(eyes) = state.eyes {
-            state.own_eyes = Some((eyes, now));
+        if let Some(eyes) = state.eyes
+            && outside.is_none()
+            && let Some(trunk) = player.and_then(|p| game.hands.trunk(&p))
+        {
+            // Aqui o corpo olha para onde a pessoa olha.
+            let turned = Quat::from_yaw(state.front.heading()).conjugate();
+            state.own_eyes = Some(turned.rotate(eyes - trunk.position));
         }
-        let eyes = state
-            .own_eyes
-            .filter(|(_, at)| now - *at < JUST)
-            .map(|e| e.0);
-        let feet = outside.and_then(|p| game.hands.feet(&p));
+        let trunk = outside.and_then(|p| game.hands.trunk(&p));
+        let eyes = state.eyes.or_else(|| over(trunk?, state.own_eyes?));
         #[cfg(debug_assertions)]
-        if state.grip.is_some() != feet.is_some() {
+        if state.grip.is_some() != trunk.is_some() {
             let kind = player.map(|p| game.players.camera_kind(&p));
             crate::carry::note(format!(
                 "agarrado, pelos próprios olhos: {} (câmera {kind:?}, olhos {eyes:?})",
-                feet.is_some()
+                trunk.is_some()
             ));
         }
-        state.grip = match (state.grip.take(), feet, eyes) {
+        state.grip = match (state.grip.take(), trunk, eyes) {
             (Some(grip), Some(_), _) => Some(grip),
-            (None, Some(feet), Some(eyes)) => Some(Seized::new(feet.position, eyes, now)),
+            (None, Some(_), Some(eyes)) => Some(Seized::new(eyes, now)),
             _ => None,
         };
     }
@@ -613,23 +646,27 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     if !on || playing.is_none() {
         state.facing.forget();
         (state.in_head, state.eyes, state.height) = (None, None, Height::new());
+        (state.level, state.lift) = (Level::new(), 0.0);
         game.hands.rest();
         if let Some(player) = &player {
             game.hands.straighten(player);
             if on && state.second.is_none() {
-                game.hands.caught(player);
+                game.hands.caught(player, false);
             }
         }
     }
     if let (true, None, Some(player)) = (gripped, state.second, &player) {
         game.hands.rest();
         game.hands.straighten(player);
-        game.hands.caught(player);
+        game.hands.caught(player, true);
     }
     if on && state.effects.is_none() {
         state.effects = game.effects.turn_off(camera.context);
     } else if !on && let Some(before) = state.effects.take() {
         game.effects.give_back(camera.context, &before);
+    }
+    if let Some(dummies) = &game.dummies {
+        dummies.step(camera.context, on, &mut state.hidden);
     }
     // Nas cenas e fora do VR, a cabeça volta a aparecer.
     let watching = crate::coop::watching().filter(|_| playing.is_some());
@@ -714,10 +751,12 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
             let look = state.front.heading() + part.rotation.heading();
             state.front = match state.grip.as_mut() {
                 Some(grip) => {
-                    let feet = game.hands.feet(player);
-                    let turn = feet.map_or(0.0, |f| {
+                    let trunk = game.hands.trunk(player);
+                    let turn = trunk.map_or(0.0, |t| {
+                        let eyes = state.own_eyes.and_then(|own| over(t, own));
+                        let eyes = eyes.unwrap_or_else(|| grip.eyes());
                         // O corpo do jogo olha para +Z; a vista, para −Z.
-                        grip.step(f.position, f.rotation.heading() + PI, look, now)
+                        grip.step(eyes, t.rotation.heading() + PI, look, now)
                     });
                     #[cfg(debug_assertions)]
                     if turn != 0.0 {
@@ -1038,6 +1077,7 @@ mod tests {
         let all = [
             Players::find(&types).map(drop),
             Effects::find(&types).map(drop),
+            Dummies::find(&types).map(drop),
             Menus::find(&types).map(drop),
             Bars::find(&types).map(drop),
             Gaze::find(&types).map(drop),

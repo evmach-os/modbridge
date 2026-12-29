@@ -151,6 +151,11 @@ impl Players {
         SCENES.contains(&(self.kind)(player.context, player.chooser))
     }
 
+    /// A câmera de um golpe: agarrão, chute, golpe final. As das cenas da história são outras.
+    pub fn in_blow(&self, player: &Player) -> bool {
+        (self.kind)(player.context, player.chooser) == SCENES[0]
+    }
+
     /// Está com a arma erguida?
     pub fn holding(&self, player: &Player) -> bool {
         (self.holding)(player.context, player.who)
