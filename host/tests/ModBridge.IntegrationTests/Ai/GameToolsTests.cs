@@ -101,15 +101,26 @@ public sealed class GameToolsTests
     {
         var session = Bridge.Session;
         var tools = GameToolset.ForPlayer(session);
-        var before = await session.Player.GetLocalAsync(Ct);
+        var found = await session.Player.GetLocalAsync(Ct);
+        try
+        {
+            // Outro teste pode ter deixado o jogador de cara para a parede do mundo simulado: começa num lugar livre.
+            await session.Player.TeleportAsync(new Vec3(0, 64, 0), ct: Ct);
+            await session.Player.LookAsync(0, 0, ct: Ct);
+            var before = await session.Player.GetLocalAsync(Ct);
 
-        Assert.StartsWith("ok", await tools.InvokeAsync("pular", "{}", null, Ct));
-        var walk = await tools.InvokeAsync("andar", """{"forward":1,"strafe":0,"durationMs":1000,"sprint":null}""", null, Ct);
-        Assert.StartsWith("ok: andou 1000 ms", walk);
-        Assert.StartsWith("ok", await tools.InvokeAsync("virar", """{"yawDelta":30,"pitchDelta":0}""", null, Ct));
+            Assert.StartsWith("ok", await tools.InvokeAsync("pular", "{}", null, Ct));
+            var walk = await tools.InvokeAsync("andar", """{"forward":1,"strafe":0,"durationMs":1000,"sprint":null}""", null, Ct);
+            Assert.StartsWith("ok: andou 1000 ms", walk);
+            Assert.StartsWith("ok", await tools.InvokeAsync("virar", """{"yawDelta":30,"pitchDelta":0}""", null, Ct));
 
-        var after = await session.Player.GetLocalAsync(Ct);
-        Assert.True(after.Position.DistanceTo(before.Position) > 0.2, $"o jogador deveria ter andado (antes {before.Position.Format()}, depois {after.Position.Format()})");
+            var after = await session.Player.GetLocalAsync(Ct);
+            Assert.True(after.Position.DistanceTo(before.Position) > 0.2, $"o jogador deveria ter andado (antes {before.Position.Format()}, depois {after.Position.Format()})");
+        }
+        finally
+        {
+            await session.Player.TeleportAsync(found.Position, ct: CancellationToken.None);
+        }
     }
 
     [Fact]

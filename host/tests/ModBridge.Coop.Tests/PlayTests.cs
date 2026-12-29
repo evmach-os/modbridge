@@ -428,7 +428,8 @@ public sealed partial class PlayTests
             Ref = new EntityRef { Id = "jogador" }, Position = new Vec3(0, 0, 0), World = "mapa", Health = 100, MaxHealth = 100, Alive = true,
         });
 
-        public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([.. Npcs]);
+        // Uma cópia, como no jogo de verdade: o que muda depois da leitura só aparece na próxima.
+        public Task<IReadOnlyList<EntityState>> NpcsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([.. Npcs.Select(e => e.Clone())]);
 
         public Task<IReadOnlyList<EntityState>> CompanionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EntityState>>([]);
 
