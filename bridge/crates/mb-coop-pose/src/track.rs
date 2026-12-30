@@ -220,7 +220,7 @@ fn hand(a: Option<Hand>, b: Option<Hand>, k: f32) -> Option<Hand> {
     }
 }
 
-fn limb(a: &Limb, b: &Limb, k: f32) -> Limb {
+pub(crate) fn limb(a: &Limb, b: &Limb, k: f32) -> Limb {
     // q e -q são o mesmo giro: vai pelo lado mais curto.
     let dot: f32 = a.turn.iter().zip(b.turn).map(|(a, b)| a * b).sum();
     let to = if dot < 0.0 {

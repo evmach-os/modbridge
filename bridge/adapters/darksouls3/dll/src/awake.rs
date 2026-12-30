@@ -202,7 +202,7 @@ pub fn hook(at: u64, code: [u8; 16], to: usize, original: &'static AtomicUsize) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn only_friends_out_of_the_list_enter_it() {

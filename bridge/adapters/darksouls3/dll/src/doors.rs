@@ -164,7 +164,7 @@ impl Doors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     fn write(m: &Fake, at: u64, text: &str) {
         let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();

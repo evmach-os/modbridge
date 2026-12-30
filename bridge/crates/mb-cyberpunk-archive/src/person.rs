@@ -869,7 +869,7 @@ pub fn build(read: Read, order: &Order, model: &mut Model) -> Result<Vec<(u64, R
     if let Some(Value::Class(parameters)) = look.get_mut("parametersBuffer")
         && let Some(Value::Raw(list) | Value::Plain(list)) = parameters.get_mut("parameterBuffers")
     {
-        for slot in list.get_mut(4..).unwrap_or_default().chunks_exact_mut(2) {
+        for slot in list.get_mut(4..).unwrap_or_default().as_chunks_mut::<2>().0 {
             let old = usize::from(u16::from_le_bytes([slot[0], slot[1]]));
             let old = old.checked_sub(1).and_then(|i| app_file.buffers.get(i));
             buffers.push(old.context("parâmetros fora do arquivo")?.0.clone());

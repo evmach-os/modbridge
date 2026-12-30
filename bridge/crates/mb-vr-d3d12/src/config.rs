@@ -6,6 +6,9 @@
 use mb_vr::Eye;
 use toml::{Table, Value};
 
+pub use mb_menu::code::Key;
+pub use mb_menu::settings::with_value;
+
 use crate::pace::Choice;
 use crate::wrist::{Look, Place};
 
@@ -137,11 +140,6 @@ impl Latency {
         }
     }
 
-    pub fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|r| *r == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
-    }
-
     /// `None` = o do jogo.
     #[cfg(windows)]
     pub fn ours(self) -> Option<mb_latency::Mode> {
@@ -182,14 +180,6 @@ impl Dlss {
             Self::Balanced => "balanced",
             Self::Performance => "performance",
             Self::Ultra => "ultra",
-        }
-    }
-
-    /// Depois do último, de volta ao do menu do jogo.
-    pub fn next(now: Option<Self>) -> Option<Self> {
-        match now {
-            None => Some(Self::ALL[0]),
-            Some(d) => Self::ALL.iter().skip_while(|o| **o != d).nth(1).copied(),
         }
     }
 }
@@ -276,11 +266,6 @@ impl Hud {
             Self::Watch => "watch",
             Self::Screen => "screen",
         }
-    }
-
-    pub fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|h| *h == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
     }
 
     /// `None` = na tela.
@@ -539,33 +524,6 @@ pub enum HdrMode {
     ScRgb,
 }
 
-/// Tecla de atalho: o código virtual do Windows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Key(pub u16);
-
-impl Key {
-    /// `A` a `Z`, `F1` a `F24`, `Home`, `End`, `Insert`, `Delete`, `PageUp` ou `PageDown`.
-    pub fn parse(name: &str) -> Option<Self> {
-        let name = name.trim().to_ascii_lowercase();
-        let code = match name.as_str() {
-            "pageup" => 0x21,
-            "pagedown" => 0x22,
-            "end" => 0x23,
-            "home" => 0x24,
-            "insert" => 0x2D,
-            "delete" => 0x2E,
-            l if l.len() == 1 && l.as_bytes()[0].is_ascii_lowercase() => {
-                l.as_bytes()[0].to_ascii_uppercase() as u16
-            }
-            f => match f.strip_prefix('f')?.parse::<u16>().ok()? {
-                n @ 1..=24 => 0x6F + n,
-                _ => return None,
-            },
-        };
-        Some(Self(code))
-    }
-}
-
 /// O arquivo diz qual é o olho principal?
 pub fn has_main_eye(text: &str) -> bool {
     text.trim_start_matches('\u{feff}')
@@ -580,31 +538,6 @@ pub fn with_main_eye(text: &str, eye: Eye) -> String {
         Eye::Right => "\"right\"",
     };
     with_value(text, "stereo", "main_eye", value)
-}
-
-/// O mesmo texto com uma chave trocada. `value` já no formato do TOML. O resto do arquivo fica como está.
-pub fn with_value(text: &str, section: &str, name: &str, value: &str) -> String {
-    let line = format!("{name} = {value}");
-    let title = format!("[{section}]");
-    let mut lines: Vec<&str> = text.lines().collect();
-    let header = |l: &str| l.trim_start().starts_with('[');
-    let section = lines
-        .iter()
-        .position(|l| l.split('#').next().is_some_and(|l| l.trim() == title));
-    match section {
-        Some(at) => {
-            let end = (at + 1..lines.len())
-                .find(|i| header(lines[*i]))
-                .unwrap_or(lines.len());
-            let key = |l: &str| l.split('=').next().is_some_and(|k| k.trim() == name);
-            match (at + 1..end).find(|i| key(lines[*i])) {
-                Some(i) => lines[i] = &line,
-                None => lines.insert(at + 1, &line),
-            }
-        }
-        None => lines.extend([title.as_str(), &line]),
-    }
-    lines.join("\n") + "\n"
 }
 
 struct Reader<'a> {
@@ -1210,16 +1143,10 @@ mod tests {
             let text = format!("[frames]\nratio = \"{}\"\n", choice.name());
             assert_eq!(read(&text).0, choice);
         }
-        let mut now = None;
         for dlss in Dlss::ALL {
-            now = Dlss::next(now);
-            assert_eq!(now, Some(dlss));
-            assert_eq!(
-                read(&format!("[dlss]\nmode = \"{}\"\n", dlss.name())).1,
-                now
-            );
+            let text = format!("[dlss]\nmode = \"{}\"\n", dlss.name());
+            assert_eq!(read(&text).1, Some(dlss));
         }
-        assert_eq!(Dlss::next(now), None);
         assert_eq!(read("[dlss]\nmode = \"game\"\n").1, None);
         let own = |text: &str| VrConfig::parse(text).unwrap().0.own_dlss;
         assert!(own(""));
@@ -1253,15 +1180,10 @@ mod tests {
         let read = |text: &str| VrConfig::parse(text).unwrap().0.latency;
         assert_eq!(read(""), Latency::On);
         assert_eq!(read("[latency]\nmode = \"outro\"\n"), Latency::On);
-        let mut now = Latency::On;
-        for _ in Latency::ALL {
-            assert_eq!(
-                read(&format!("[latency]\nmode = \"{}\"\n", now.name())),
-                now
-            );
-            now = now.next();
+        for mode in Latency::ALL {
+            let text = format!("[latency]\nmode = \"{}\"\n", mode.name());
+            assert_eq!(read(&text), mode);
         }
-        assert_eq!(now, Latency::On);
     }
 
     #[test]

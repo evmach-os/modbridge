@@ -50,22 +50,13 @@ pub fn label(gun: i32, left_handed: bool) -> &'static str {
 pub struct Places(Option<Racks>);
 
 impl Places {
-    /// `guns`: as que a pessoa tem, na ordem do jogo. Devolve a de cada lugar de [`ROOM`], e o erro de gravar a escolha, se houver.
-    pub fn step(
-        &mut self,
-        guns: &[(i32, Size)],
-        in_hand: i32,
-    ) -> ([Option<i32>; 4], Option<std::io::Error>) {
+    /// `guns`: as que a pessoa tem, na ordem do jogo. Devolve a de cada lugar de [`ROOM`]. A escolha é gravada fora do quadro.
+    pub fn step(&mut self, guns: &[(i32, Size)], in_hand: i32) -> [Option<i32>; 4] {
         let taps = std::mem::take(&mut *TAPPED.lock().unwrap_or_else(PoisonError::into_inner));
         self.settle(guns, in_hand, &taps)
     }
 
-    fn settle(
-        &mut self,
-        guns: &[(i32, Size)],
-        in_hand: i32,
-        taps: &[i32],
-    ) -> ([Option<i32>; 4], Option<std::io::Error>) {
+    fn settle(&mut self, guns: &[(i32, Size)], in_hand: i32, taps: &[i32]) -> [Option<i32>; 4] {
         let file = || FILE.get().cloned().unwrap_or_default();
         let racks = self.0.get_or_insert_with(|| Racks::open(file()));
         let owned: Vec<_> = (guns.iter())
@@ -92,7 +83,12 @@ impl Places {
                 .is_some();
             now = rack.places(&owned, &auto);
         }
-        let failed = changed.then(|| racks.save().err()).flatten();
+        if changed {
+            let (path, text) = racks.kept();
+            mb_loader::later::write(path, text, |e| {
+                crate::arms::tell(&format!("não gravei os lugares das armas: {e}"));
+            });
+        }
         let at = |place| {
             now.iter()
                 .position(|n| *n == Some(place))
@@ -101,7 +97,7 @@ impl Places {
         *SHOWN.lock().unwrap_or_else(PoisonError::into_inner) = (guns.iter().zip(&now))
             .filter_map(|(g, p)| Some((g.0, (*p)?)))
             .collect();
-        (ROOM.map(at), failed)
+        ROOM.map(at)
     }
 }
 
@@ -123,18 +119,19 @@ mod tests {
         ];
         let mut places = open();
         // Sem escolha: a arrumação de sempre, com as três primeiras.
-        let (now, _) = places.settle(&guns, 4000, &[]);
+        let now = places.settle(&guns, 4000, &[]);
         assert_eq!(now, [Some(4100), None, Some(4000), Some(4001)]);
         // A quarta vai para o ombro livre; a quinta tira a pistola que não está na mão.
-        let (now, failed) = places.settle(&guns, 4000, &[4400, 4500]);
-        assert!(failed.is_none());
+        let now = places.settle(&guns, 4000, &[4400, 4500]);
         assert_eq!(now, [Some(4100), Some(4400), Some(4000), Some(4500)]);
         // A da mão não sai do lugar dela, e o que a pessoa não tem não muda nada.
-        let (now, _) = places.settle(&guns, 4000, &[4000, 9999]);
+        let now = places.settle(&guns, 4000, &[4000, 9999]);
         assert_eq!(now, [Some(4100), Some(4400), Some(4000), Some(4500)]);
         // Fechar e abrir o jogo mantém a escolha; de novo na mesma arma, ela sai do corpo.
-        let (now, _) = open().settle(&guns, -1, &[4100]);
+        mb_loader::later::wait();
+        let now = open().settle(&guns, -1, &[4100]);
         assert_eq!(now, [None, Some(4400), Some(4000), Some(4500)]);
+        mb_loader::later::wait();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -22,6 +22,7 @@ mb-darksouls3-coop.workspace = true
 mb-dlss.workspace = true
 mb-latency.workspace = true
 mb-loader.workspace = true
+mb-menu = { workspace = true, features = ["link"] }
 mb-shim.workspace = true
 mb-steam.workspace = true
 mb-vr.workspace = true

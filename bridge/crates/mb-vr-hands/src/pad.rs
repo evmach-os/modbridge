@@ -7,7 +7,8 @@
 //! | lateral esquerdo, direito | num menu, LB e RB; jogando, nada: fechar a mão no ar é natural |
 //! | apertar os dois analógicos juntos | [`Keys::both_sticks`] |
 //! | menu, toque | Start |
-//! | menu segurado | Back |
+//! | menu segurado por meio segundo | Back, ao soltar |
+//! | menu segurado por 1 s | nada: abre o menu do ModBridge (`mb-vr-d3d12`), que o marca com `menu_taken` |
 //! | menu segurado + analógico esquerdo | direcional |
 //! | menu segurado + apertar o analógico direito | [`Keys::menu_and_stick`] |
 //! | menu segurado + apertar o analógico esquerdo | nada: é do painel do `mb-vr-d3d12` |
@@ -70,7 +71,7 @@ pub struct Keys {
     pub stick_picks: u16,
 }
 
-/// Menu solto antes disto é um toque.
+/// Menu solto antes disto é um toque. Mais tarde é o Back, a não ser que o ModBridge já o tenha usado.
 const HOLD: Duration = Duration::from_millis(500);
 /// Quanto dura um aperto que nós damos: dá para o jogo ver em qualquer taxa de quadros.
 const PRESS: Duration = Duration::from_millis(100);
@@ -651,6 +652,7 @@ impl Mapper {
             set(now - t < CHOICE, bit);
         }
         let menu_down = left.menu || right.menu;
+        let taken = left.menu_taken || right.menu_taken;
         let clicks = self.sticks_pressed(now, [left.stick_click && !menu_down, right.stick_click]);
         set(clicks & 1 != 0, button::L3);
         set(clicks & 2 != 0, button::R3);
@@ -659,7 +661,7 @@ impl Mapper {
             true,
             self.menu(
                 now,
-                menu_down,
+                (menu_down, taken),
                 [left.stick_click, right.stick_click],
                 &mut sticks[0],
             ),
@@ -780,7 +782,7 @@ impl Mapper {
     fn menu(
         &mut self,
         now: Instant,
-        down: bool,
+        (down, taken): (bool, bool),
         [panel, click]: [bool; 2],
         stick: &mut [f32; 2],
     ) -> u16 {
@@ -804,14 +806,16 @@ impl Mapper {
                     (false, _, true) => button::UP,
                     (false, _, false) => button::DOWN,
                 };
-            } else if !menu.used && now - menu.since >= HOLD {
-                menu.used = true;
-                self.press = Some((button::BACK, now + PRESS));
             }
+            menu.used |= taken;
         } else if let Some(menu) = self.menu.take()
             && !menu.used
+            && !taken
         {
-            self.press = Some((button::START, now + PRESS));
+            // Só ao soltar se sabe: mais um pouco, e o aperto seria do ModBridge.
+            let long = now - menu.since >= HOLD;
+            let bit = if long { button::BACK } else { button::START };
+            self.press = Some((bit, now + PRESS));
         }
         self.press = self.press.filter(|&(_, until)| now < until);
         out | self.press.map_or(0, |(bit, _)| bit)
@@ -1309,8 +1313,13 @@ mod tests {
         assert_eq!(h.run(50).0, 0);
 
         h.input.hands[0].menu = true;
-        assert_eq!(h.run(800).0, button::BACK);
+        assert_eq!(
+            h.run(800).0,
+            0,
+            "segurado, ainda pode virar o menu do ModBridge"
+        );
         h.input.hands[0].menu = false;
+        assert_eq!(h.run(300).0, button::BACK);
         assert_eq!(h.run(300).0, 0);
 
         h.input.hands[0].menu = true;
@@ -1343,6 +1352,32 @@ mod tests {
         assert_eq!(h.run(300).0, 0);
         (h.input.hands[0].menu, h.input.hands[0].stick_click) = (false, false);
         assert_eq!(h.run(800).0, 0);
+    }
+
+    /// O aperto que abriu o menu do ModBridge não é Start nem Back, dure quanto durar para quem lê aqui.
+    #[test]
+    fn a_press_taken_by_the_mod_menu_is_nothing_for_the_game() {
+        for left_handed in [false, true] {
+            for ms in [100, 700, 990, 1500] {
+                let mut h = Hands::new();
+                h.mapper.left_handed = left_handed;
+                h.input.hands[0].menu = true;
+                assert_eq!(h.run(ms).0, 0);
+                // O jogo lê de vez em quando: pode só ver isto com o botão já solto.
+                for hand in &mut h.input.hands {
+                    (hand.menu, hand.menu_taken) = (false, true);
+                }
+                assert_eq!(h.run(500).0, 0, "{ms} ms");
+                // O aperto seguinte vale de novo.
+                for hand in &mut h.input.hands {
+                    hand.menu_taken = false;
+                }
+                h.input.hands[0].menu = true;
+                h.run(700);
+                h.input.hands[0].menu = false;
+                assert_eq!(h.run(500).0, button::BACK);
+            }
+        }
     }
 
     /// O aperto espera o outro analógico por 80 ms. Sem isto, um clique de 90 ms chegava ao jogo com 10 e se perdia.

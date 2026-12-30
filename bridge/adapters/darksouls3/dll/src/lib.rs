@@ -14,8 +14,6 @@ mod camera;
 mod console;
 mod doors;
 mod events;
-#[cfg(test)]
-mod fake;
 mod fallen;
 mod flags;
 mod frame;
@@ -47,8 +45,6 @@ mod victory;
 mod video;
 mod wake;
 mod walk;
-#[cfg(debug_assertions)]
-mod who_writes;
 mod won;
 mod world;
 
@@ -81,7 +77,8 @@ fn start() -> u32 {
     let Ok(exe) = std::env::current_exe() else {
         return OFF;
     };
-    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "darksouls3");
+    let log =
+        FileLog::open(exe.parent().unwrap_or(Path::new(".")), "darksouls3").in_background();
     match turn_on(&exe, &log) {
         Ok(()) => ON,
         Err(reason) => {
@@ -133,6 +130,7 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     if let Err(e) = mb_steam::start(&home, move |text| steam_log.line(text)) {
         log.line(format!("sem os convites pela Steam: {e}"));
     }
+    mb_menu::link::serve();
     session::start(&dir, version)?;
     let dlss_log = log.clone();
     mb_dlss::service::configure(folders, move |text| dlss_log.line(text));
@@ -143,13 +141,17 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
         head: scene::HEAD_M,
     };
     let to_log = Log::new(move |text| vr_log.line(text));
-    if let Err(e) = mb_d3d11::service::start(&dir, options, to_log) {
+    let mods = mb_menu::settings::of_manifest(MANIFEST, &[]);
+    if let Err(e) = mb_d3d11::service::start(&dir, options, mods, true, to_log) {
         log.line(format!("sem os quadros gerados e a baixa latência: {e}"));
     }
     #[cfg(debug_assertions)]
     console::start(log, &dir);
     Ok(())
 }
+
+/// As escolhas da tela Jogar são as mesmas do menu dentro do jogo.
+const MANIFEST: &str = include_str!("../../../../../conectores/darksouls3/manifest.json");
 
 fn check(version: Option<&Version>) -> Result<&'static str, String> {
     let version = version.ok_or("o executável não informa a versão")?;

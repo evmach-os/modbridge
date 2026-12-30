@@ -1,0 +1,6 @@
+<Project>
+  <!-- Os testes leem só estes conectores: o que houver em modbridge-conectores, ao lado, não muda o resultado (Connectors.FolderSwitch). -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="ModBridge.Conectores" Value="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'conectores'))" />
+  </ItemGroup>
+</Project>

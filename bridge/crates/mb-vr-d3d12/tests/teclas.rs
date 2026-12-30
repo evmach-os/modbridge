@@ -1,4 +1,4 @@
-//! Os atalhos com teclas de verdade: abre uma janelinha, põe ela na frente e aperta F8 + T.
+//! Os atalhos com teclas de verdade: abre uma janelinha, põe ela na frente e aperta F8 + T, um toque no F8 e o F8 segurado.
 //!
 //! Mexe no teclado do PC, então só roda pedindo: `cargo test -p mb-vr-d3d12 --test teclas -- --ignored`.
 #![cfg(windows)]
@@ -78,7 +78,7 @@ fn tecla(codigo: VIRTUAL_KEY, sobe: bool) {
 
 #[test]
 #[ignore = "mexe no teclado e na janela da frente"]
-fn f8_e_t_pedem_a_tela_e_o_jogo_nao_ve_o_t() {
+fn o_f8_de_verdade_e_o_que_o_jogo_ve() {
     let h = unsafe {
         let classe = WNDCLASSW {
             lpfnWndProc: Some(janela),
@@ -150,5 +150,42 @@ fn f8_e_t_pedem_a_tela_e_o_jogo_nao_ve_o_t() {
     tecla(VK_T, false);
     tecla(VK_T, true);
     assert_eq!(T_NO_JOGO.get(), 2);
+    assert!(!mb_menu::is_open(), "com uma letra, o F8 não abre o menu");
+
+    // Um toque abre o menu, e o teclado é dele até fechar.
+    let toca = |c| {
+        tecla(c, false);
+        tecla(c, true);
+    };
+    let w = W_NO_JOGO.get();
+    toca(VK_F8);
+    andar(100);
+    assert!(mb_menu::is_open(), "o toque abre");
+    toca(VK_W);
+    toca(VK_DOWN);
+    // SAFETY: consulta sem ponteiros.
+    let segurada = || unsafe { GetAsyncKeyState(i32::from(VK_W.0)) } < 0;
+    tecla(VK_W, false);
+    assert!(!segurada(), "nem perguntando o jogo vê a tecla");
+    tecla(VK_W, true);
+    assert_eq!(W_NO_JOGO.get(), w, "o menu está aberto");
+    toca(VK_ESCAPE);
+    andar(400);
+    assert!(!mb_menu::is_open(), "Esc fecha");
+    toca(VK_W);
+    assert_eq!(W_NO_JOGO.get(), w + 1, "o teclado voltou para o jogo");
+
+    // Solto antes da hora, nada; até o fim, a troca, uma vez só.
+    let segura = |ms| {
+        tecla(VK_F8, false);
+        andar(ms);
+        tecla(VK_F8, true);
+        andar(200);
+    };
+    let trocas = || pedidos("atalho: ligar o VR");
+    segura(1500);
+    assert!(!mb_menu::is_open() && trocas() == 0, "soltar antes cancela");
+    segura(4500);
+    assert_eq!(trocas(), 1);
     drop(vr);
 }

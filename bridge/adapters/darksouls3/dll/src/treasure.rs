@@ -59,7 +59,7 @@ pub fn take(items: u64, numbers: impl IntoIterator<Item = u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn everything_with_a_mark_is_found_once() {

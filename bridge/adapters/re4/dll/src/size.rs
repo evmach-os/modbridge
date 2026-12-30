@@ -10,7 +10,7 @@ use mb_vr_d3d12::{fit, screen};
 
 /// A pessoa quer a resolução do headset (`stereo.resolution`).
 pub static SHARP: AtomicBool = AtomicBool::new(true);
-/// Os dois olhos estão sendo desenhados.
+/// O mundo está sendo desenhado em volta da cabeça: um olho e depois o outro, ou uma imagem só para os dois.
 static WORLD: AtomicBool = AtomicBool::new(false);
 
 /// De quanto em quanto tempo olhar.

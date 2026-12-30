@@ -20,9 +20,9 @@ que as frentes de implementação seguem.
 e compila o SKSE (`skse64_1_7_104.dll`, `skse64_loader.exe`). O `skse64_license.txt` só proíbe o uso por
 um projeto específico e não traz permissão expressa para redistribuir: por isso nada do Skyrim vai nos pacotes prontos. Ele também monta `plugin/.deps/skse-dist/` no layout do arquivo oficial (loader, DLL, licença e, com o Creation Kit
 instalado, os scripts Papyrus do SKSE em `Data/Scripts`), que o Studio usa ao rodar
-a partir do código. `tools/publish.ps1 -ComSkyrim` põe tudo num pacote **só para uso próprio**.
+a partir do código. Quem compila usa o ModBridge compilado ao lado.
 
-**`dist/` (saída do build, ignorada pelo git).** O instalador do Studio e o `tools/publish.ps1` pegam os arquivos do
+**`dist/` (saída do build, ignorada pelo git).** O instalador do Studio pega os arquivos do
 ModBridge em `games/skyrim/dist/`, no layout da pasta do jogo: `Data/SKSE/Plugins/ModBridge.dll`,
 `Data/SKSE/Plugins/ModBridge.toml`, `Data/Scripts/MB_*.pex`, `Data/ModBridge.esp`, `Data/Meshes/ModBridge/...`,
 `Data/Textures/ModBridge/...`. Arquivos soltos na raiz também são aceitos (DLL/toml → `Data/SKSE/Plugins`, `.pex` →

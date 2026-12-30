@@ -164,10 +164,15 @@ impl Db {
 
     /// Um tipo pelo nome inteiro. De um genérico, qualquer um deles.
     pub fn find(&self, name: &str) -> Option<Type> {
-        let last = name.rsplit('.').next()?;
-        let same = self.names.get(last)?.iter().map(|i| Type(*i));
-        same.into_iter()
-            .find(|t| self.name(*t).as_deref() == Some(name))
+        self.named(name).next()
+    }
+
+    /// Todos os tipos com este nome: uma classe genérica tem um para cada coisa que guarda, e o nome não diz qual.
+    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = Type> + 'a {
+        let last = name.rsplit('.').next().unwrap_or_default();
+        let same = self.names.get(last).into_iter().flatten();
+        same.map(|i| Type(*i))
+            .filter(move |t| self.name(*t).as_deref() == Some(name))
     }
 
     /// O endereço da linha do tipo na tabela. É por ela que um objeto do jogo diz o que ele é.
@@ -197,6 +202,13 @@ impl Db {
             .u32(table - 8)
             .map(u64::from)
             .filter(|at| *at < 0x10000)
+    }
+
+    /// O número de uma função na tabela da classe, para [`crate::virtuals::entry`]. `None` = não existe, ou não é virtual.
+    pub fn slot(&self, class: &str, name: &str) -> Option<i16> {
+        let all = self.methods(self.find(class)?);
+        let found = all.into_iter().find(|m| m.name == name)?.slot;
+        (found >= 0).then_some(found)
     }
 
     /// As funções declaradas no tipo, sem as das classes de cima.

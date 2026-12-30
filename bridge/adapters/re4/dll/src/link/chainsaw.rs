@@ -11,9 +11,9 @@ type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type By = extern "system-unwind" fn(Object, Object, i32) -> Object;
 type Number = extern "system-unwind" fn(Object, Object) -> i32;
 type NumberBy = extern "system-unwind" fn(Object, Object, i32) -> i32;
-type Do = extern "system-unwind" fn(Object, Object);
-type Hand = extern "system-unwind" fn(Object, Object, Object);
+pub type Hand = extern "system-unwind" fn(Object, Object, Object);
 type Is = extern "system-unwind" fn(Object, Object) -> bool;
+type Turn = extern "system-unwind" fn(Object, Object, bool);
 type Set = extern "system-unwind" fn(Object, Object, i32);
 type SetTwo = extern "system-unwind" fn(Object, Object, i32, i32);
 type GetFour = extern "system-unwind" fn(*mut Four, Object, Object) -> *mut Four;
@@ -36,6 +36,13 @@ macro_rules! table {
             pub enemies: Family,
             /// Criar inimigos usa muito do jogo por dentro: se falta algo, só isto fica de fora.
             pub births: Result<Births, String>,
+            /// O número de `onDead` na tabela da classe: cada inimigo morre do seu jeito.
+            pub dead: i16,
+            /// Só para as provas: a queda sem baixa que o mod pedia antes.
+            #[cfg(debug_assertions)]
+            pub old_fall: extern "system-unwind" fn(Object, Object),
+            /// O chefe que o jogo só conta na segunda metade da luta, e em que metade ele está (0 = a primeira).
+            pub halves: (Family, Slot),
             /// Os itens de verdade: a lista da maleta e o item em cada lugar dela.
             pub stored: [Slot; 2],
         }
@@ -48,6 +55,18 @@ macro_rules! table {
                     weapons: Family::of(types, "chainsaw.WeaponItem")?,
                     enemies: Family::of(types, "chainsaw.EnemyBaseContext")?,
                     births: Births::find(types),
+                    dead: types
+                        .slot("chainsaw.CharacterHeadUpdater", "onDead")
+                        .ok_or("não achei a morte dos inimigos")?,
+                    #[cfg(debug_assertions)]
+                    // SAFETY: como as de cima.
+                    old_fall: unsafe {
+                        function(types, "chainsaw.CharacterHeadUpdater", "entryDeadAction", &[])
+                    }?,
+                    halves: (
+                        Family::of(types, "chainsaw.Ch1f7z0Context")?,
+                        Slot::of(types, "chainsaw.Ch1f7z0Context", "ThinkType")?,
+                    ),
                     stored: [
                         Slot::of(types, "chainsaw.gui.inventory.CsInventory", "_InventoryItems")?,
                         Slot::of(types, "chainsaw.InventoryItemBase", "<Item>k__BackingField")?,
@@ -81,10 +100,17 @@ table! {
 
     life: Number = "chainsaw.HitPoint", "get_CurrentHitPoint", [];
     whole_life: Number = "chainsaw.HitPoint", "get_DefaultHitPoint", [];
+    set_life: Set = "chainsaw.HitPoint", "set_CurrentHitPoint", [];
+    set_whole_life: Set = "chainsaw.HitPoint", "set_DefaultHitPoint", [];
     heal: Set = "chainsaw.HitPoint", "recovery", [];
     hurt: Set = "chainsaw.HitPoint", "addDamage", [];
-    /// Sem um golpe do jogo, a vida chega a zero e ele continua de pé: é isto que o derruba.
-    fall: Do = "chainsaw.CharacterHeadUpdater", "entryDeadAction", [];
+    /// O jogo já registrou esta morte: a baixa, os desafios e a marca que a história espera.
+    set_counted: Turn = "chainsaw.CharacterContext", "set_IsProcessedCharacterOnDead", [];
+    /// `EnemyHeadUpdater.onDead` já passou inteiro por ele.
+    seen_dead: Is = "chainsaw.EnemyBaseContext", "get_IsAutopsied", [];
+    /// O último golpe que ele levou neste jogo, e de quem foi: é a quem o jogo dá a baixa.
+    last_blow: Get = "chainsaw.CharacterContext", "get_LastDamageInfo", [];
+    set_striker: Hand = "chainsaw.CharacterDamageInfo", "set_AttackOwnerGameObject", [];
 
     /// O que ele sabe do alvo (`HateTargetInfo.FindStateType`).
     awareness: Number = "chainsaw.EnemyHeadUpdater", "get_TargetFindState", [];

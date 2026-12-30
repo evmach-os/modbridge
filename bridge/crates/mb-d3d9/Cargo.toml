@@ -9,6 +9,7 @@ publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 mb-loader.workspace = true
+mb-menu.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D9",

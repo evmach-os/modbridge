@@ -77,6 +77,7 @@ export async function openSettingsPage(page, { focus = null } = {}) {
       setRow('Versão', state.version, h('button', { type: 'button', class: 'btn', text: 'Ver as novidades', onclick: () => rpc.request('app/openExternal', { url: 'https://github.com/evmach-os/modbridge/releases' }).catch((e) => toast(errorMessage(e), 'error')) })),
       setRow('Atalhos na área de trabalho', 'Um para jogar, outro para criar', h('button', { type: 'button', class: 'btn', text: 'Criar', onclick: () => commands.createShortcuts() })),
       setRow('Diagnóstico', 'Confere jogos, IA e conexão', h('button', { type: 'button', class: 'btn', text: 'Conferir', onclick: () => go('diagnostico') })),
+      setRow('Desempenho', 'Quanto o ModBridge e o jogo gastam', h('button', { type: 'button', class: 'btn', text: 'Medir', onclick: () => go('desempenho') })),
       studio
         ? setRow('Só jogar', 'Fecha o editor e usa menos memória', h('button', { type: 'button', class: 'btn', text: 'Abrir o ModBridge', onclick: () => commands.switchMode('jogar') }))
         : setRow('Criar mods', 'Abre o editor, os exemplos e as ferramentas', h('button', { type: 'button', class: 'btn', text: 'Abrir o Studio', onclick: () => commands.switchMode('studio') })),

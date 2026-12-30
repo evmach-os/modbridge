@@ -169,7 +169,7 @@ fn is_one_of<M: Memory>(m: &M, at: u64, base: u64, tables: &[u32]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn an_object_counts_only_with_its_own_class() {

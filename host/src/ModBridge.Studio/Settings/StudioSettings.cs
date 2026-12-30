@@ -84,30 +84,59 @@ public sealed class StudioSettings
     /// <summary>Pasta do Cyberpunk 2077 escolhida à mão (vazia = procurar na Steam).</summary>
     public string CyberpunkDirectory { get; set; } = string.Empty;
 
-    /// <summary>Pasta do Dark Souls III escolhida à mão (vazia = procurar na Steam).</summary>
-    public string DarkSouls3Directory { get; set; } = string.Empty;
-
-    /// <summary>Pastas escolhidas à mão dos outros jogos que entram por DLL, pelo id (sem o jogo = procurar na Steam).</summary>
+    /// <summary>Pastas escolhidas à mão dos jogos que entram por DLL, pelo id (sem o jogo = procurar na Steam).</summary>
     public Dictionary<string, string> GameDirectories { get; set; } = [];
 
     /// <summary>A pasta escolhida de um jogo que entra por DLL, ou nulo.</summary>
     public string? GetGameDirectory(string gameId) =>
-        gameId == ModBridge.Installers.DarkSouls3Installer.Id ? DarkSouls3Directory : GameDirectories.GetValueOrDefault(gameId);
+        GameDirectories.GetValueOrDefault(gameId);
+
+    /// <summary>O que o arquivo tem e este ModBridge não conhece: a pasta de um jogo já teve um campo só dela (<c>&lt;jogo&gt;Directory</c>).</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, JsonElement>? Others { get; set; }
+
+    /// <summary>
+    /// Lê a pasta guardada num campo só do jogo. Se o arquivo tem o campo, ele vale: a versão que o usa pode ter gravado por último.
+    /// O campo continua lá e em dia (<see cref="SetGameDirectory"/>), porque a pessoa pode voltar para essa versão.
+    /// </summary>
+    internal void BringOldDirectories(IEnumerable<string> games)
+    {
+        foreach (var game in games)
+        {
+            if (OldFieldOf(game) is not { } old || Others![old] is not { ValueKind: JsonValueKind.String } value)
+            {
+                continue;
+            }
+
+            if (value.GetString()!.Trim() is { Length: > 0 } directory)
+            {
+                GameDirectories[game] = directory;
+            }
+            else
+            {
+                GameDirectories.Remove(game);
+            }
+        }
+    }
+
+    private string? OldFieldOf(string gameId) =>
+        Others?.Keys.FirstOrDefault(k => string.Equals(k, gameId + "Directory", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Guarda a pasta escolhida; nulo = esquecer.</summary>
     public void SetGameDirectory(string gameId, string? directory)
     {
-        if (gameId == ModBridge.Installers.DarkSouls3Installer.Id)
-        {
-            DarkSouls3Directory = directory ?? string.Empty;
-        }
-        else if (directory is null)
+        if (directory is null)
         {
             GameDirectories.Remove(gameId);
         }
         else
         {
             GameDirectories[gameId] = directory;
+        }
+
+        if (OldFieldOf(gameId) is { } old)
+        {
+            Others![old] = JsonSerializer.SerializeToElement(directory ?? string.Empty);
         }
     }
 
@@ -291,8 +320,8 @@ internal sealed class SettingsStore
         s.ControlAddress = (s.ControlAddress ?? string.Empty).Trim();
         s.ActiveProject = (s.ActiveProject ?? string.Empty).Trim();
         s.CyberpunkDirectory = (s.CyberpunkDirectory ?? string.Empty).Trim();
-        s.DarkSouls3Directory = (s.DarkSouls3Directory ?? string.Empty).Trim();
         s.GameDirectories ??= [];
+        s.BringOldDirectories(ModBridge.Installers.Connectors.All.Select(c => c.Game));
         s.MotorLlmPath = (s.MotorLlmPath ?? string.Empty).Trim().Trim('"');
         s.AiDefaultModel = StudioAiDefaults.Normalize(s.AiDefaultModel);
         var autoOpen = (s.AutoOpenAiTool ?? string.Empty).Trim().ToLowerInvariant();

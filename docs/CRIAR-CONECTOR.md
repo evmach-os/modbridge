@@ -4,6 +4,9 @@ O conector liga um jogo ao que é compartilhado. Ele responde "onde está a câm
 a instalação já existem e não se escrevem de novo. Este guia serve a pessoas e a IA. As regras obrigatórias estão em
 [AGENTS.md](../AGENTS.md), e a lista do que já existe, em [COMPARTILHADO.md](COMPARTILHADO.md).
 
+O conector mora em [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores), baixado ao lado deste: `conectores/<id>`, com o código, o manifesto e as notas do jogo. A pasta por
+dentro e como compilar estão no [CONECTOR.md](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/CONECTOR.md) de lá. Os caminhos `bridge/crates` e `tools` deste guia são do ModBridge.
+
 ```text
  jogo ─► proxy (mb-proxy) ─► modbridge_<jogo>.dll ─► bridge/crates (imagem, VR, saves…)
                               o conector               o compartilhado
@@ -11,7 +14,7 @@ a instalação já existem e não se escrevem de novo. Este guia serve a pessoas
                                     └─► mb-shim ─► bridge ─► mods e IA (opcional)
 ```
 
-| Fica no conector (`bridge/adapters/<jogo>`) | Fica no compartilhado (`bridge/crates`) |
+| Fica no conector (`modbridge-conectores/conectores/<id>`) | Fica no compartilhado (`bridge/crates`) |
 | --- | --- |
 | Nome do executável, versões conhecidas, endereços e assinaturas | Achar por assinatura, pôr e tirar ganchos |
 | Ler a câmera, o corpo, a arma, o menu | Toda conta feita com isso |
@@ -21,7 +24,7 @@ a instalação já existem e não se escrevem de novo. Este guia serve a pessoas
 
 ## 1. Conhecer o jogo
 
-Antes de escrever, descubra e anote em `games/<jogo>/README.md`:
+Antes de escrever, descubra e anote no `README.md` do conector:
 
 | Pergunta | Muda o quê |
 | --- | --- |
@@ -48,7 +51,7 @@ Copie a forma de um conector que já funciona e troque o que é do jogo:
 | DirectX 9, 32 bits | `adapters/re4-2005/dll` |
 | DirectX 12 com VR | `adapters/re4/dll` (RE Engine) ou `adapters/cyberpunk` |
 
-O `Cargo.toml` é um `cdylib` chamado `modbridge_<jogo>`, e o caminho entra em `members` do `bridge/Cargo.toml`. A DLL exporta uma função só:
+O `Cargo.toml` é um `cdylib` chamado `modbridge_<jogo>`, e o caminho entra em `members` do `Cargo.toml` dos conectores. A DLL exporta uma função só:
 
 ```rust
 /// Chamada pela proxy, fora do `DllMain`.
@@ -100,11 +103,30 @@ let options = mb_d3d11::feed::Options {
     scene: scene::look, // fn() -> Option<Scene>; None = no menu
     marks: None,        // onde o jogo marca quem é personagem, se marcar
 };
-mb_d3d11::service::start(&dir, options, log)?;
+let mods = mb_menu::settings::of_manifest(MANIFEST, &[]); // as escolhas do jogo, também no menu do F8
+mb_d3d11::service::start(&dir, options, mods, true, log)?; // true = ele tem co-op
 ```
 
 Medidas do `Scene`: em **metros**, Y para cima e a frente em -Z. Converta no conector. Sinal ou escala errados aparecem como rastro atrás do que
 se mexe: confira girando a câmera devagar e olhando a imagem.
+
+### O menu do F8
+
+Todo jogo tem o mesmo menu dentro dele (`mb-menu`): um toque no F8 abre, e 3 s trocam entre o monitor e o VR. O conector só diz o que o jogo
+tem; as linhas, o teclado, o mouse, o controle e o desenho já existem.
+
+| Jogo em | O que o conector faz |
+| --- | --- |
+| DirectX 11 | nada além do `mods` e do `true` acima |
+| DirectX 12 | `options.mods` (com `of_manifest`) e `options.room = true`, se tiver co-op |
+| DirectX 9 | `mb_menu::setup`, `keys::Listener::start(..)` e, em cada quadro, `mb_d3d9::menu::draw` antes de `send::frame` |
+
+- `MANIFEST` é o `manifest.json` do conector, com `include_str!`. Uma escolha cuja dica termina com "Precisa reabrir o jogo" avisa isso no menu. A dica é uma frase curta com o que a
+  pessoa ganha: um teste do `mb-menu` falha se ela não couber na folha.
+- Com co-op, chame `mb_menu::link::serve()` antes de ligar o Game Link: a página **Sala** aparece sozinha.
+- Confira no jogo: as setas e o clique não mexem no personagem com o menu aberto, e tudo volta ao fechar. Se ele lê o teclado por outro
+  caminho que não a fila de mensagens, a entrada direta, o DirectInput ou o XInput, ensine-o ao `mb_loader::quiet`, e não ao conector.
+- Confira também o **Shift+Tab** da Steam, com o DLSS e os quadros gerados ligados e desligados.
 
 ## 5. VR, se o jogo tiver
 
@@ -173,26 +195,28 @@ de ligação: `adapters/re4-2005/dll/src/control.rs`.
 
 ## 7. Instalar e aparecer em Jogar
 
-1. Uma classe que herda de `DllGameInstaller` (`host/src/ModBridge.Installers`), só com nomes, versão e textos. Modelo: `ResidentEvil4Installer.cs`; com VR (`HasVr`), `ResidentEvil4RemakeInstaller.cs`.
-2. O jogo em `GameInstallers.All` e em `GameStatusMonitor`.
-3. Em `wwwroot/js`: os textos em `DLL_GAMES` (`games.js`), o nome em `game-filter.js` e o desenho em `game-art.js`.
-   O que só ele tem a escolher (como "controles clássicos") vai em `Choices`: a tela aparece sozinha, e a DLL lê com `mb_loader::choices::read`.
-4. Em `tools/publish.ps1`: compilar a proxy com `MODBRIDGE_PROXY_DLL` e `MODBRIDGE_PROXY_PAYLOAD`, e copiar para `mods/<jogo>/`.
-5. Testes: um arquivo como `ResidentEvil4InstallerTests.cs`, e o jogo em `screens-data.mjs`.
+**Nenhuma linha de código no programa.** Um teste falha se o nome do jogo aparecer nele ou no bridge.
+
+1. `conectores/<id>/manifest.json`. O `id` é o nome completo do jogo, tudo junto e em minúsculas (`residentevil4remake`). Copie o de `conectores/residentevil4remake` (com VR) ou o de
+   `conectores/darksouls3` (só offline, com pergunta antes de instalar). Todos os campos estão em [CONTRACTS.md](CONTRACTS.md) §28.
+2. `conectores/<id>/faixa.svg`: o desenho da tela **Jogar**, feito por nós, sem nada copiado do jogo.
+3. O que só ele tem a escolher (como "controles clássicos") vai em `choices`: a tela aparece sozinha, e a DLL lê com `mb_loader::choices::read`.
+4. A DLL é o crate `mb-<jogo>-dll`, com `<jogo>` igual ao `game` do manifesto (ou ao `id`, sem `game`). Como compilá-la vai em `compilar.json`, também para 32 bits.
+5. `python ferramentas/conferir.py --modbridge`, no repositório dos conectores, lê o manifesto com o código deste programa. Um que não vale aparece em **Diagnóstico**, com o motivo.
+6. `python ferramentas/pacote.py <id>` compila em `dist`, e o ModBridge compilado ao lado já mostra o jogo. Publicar é uma tag `<id>-v1.0.0`; quem joga aperta **Preparar**.
 
 O instalador nunca troca nem apaga arquivo que não seja nosso, e remover deixa a pasta como era. Nenhum arquivo da NVIDIA vai no pacote: o
 ModBridge copia o de outro jogo da pessoa.
 
 ## 8. Mods e IA, se fizer sentido
 
-Um crate `adapters/<jogo>` com o `GameAdapter` (`mb-core`), que declara o que o jogo sabe fazer, registrado em `default_registry()`
-(`bridge/bridge-app/src/lib.rs`). A DLL fala com ele pelo `mb-shim`. Modelo: `adapters/darksouls3`. O contrato está em
-[CONTRACTS.md](CONTRACTS.md).
+O bridge não precisa de nada novo: o `GenericAdapter` (`mb-core`) atende qualquer jogo, com o que a DLL anunciar ao conectar pelo `mb-shim`. Escreva a mesma lista em
+`supports.abilities`, no manifesto: é por ela que a IA sabe o que o jogo faz quando ele está fechado. O contrato está em [CONTRACTS.md](CONTRACTS.md).
 
 ## 9. Co-op, se fizer sentido
 
 A sala (que existe até com o jogo fechado), a conexão, os convites por link e pela Steam, as regras e as contas já existem (`mb-coop`, `mb-peer`, `mb-steam` e `ModBridge.Coop`, no host).
-O conector só lê o mundo e mexe nele, e o instalador do jogo devolve `HasCoop = true` para ele aparecer na tela. Modelos: `adapters/darksouls3/dll` (corpos que andam pelo jogo) e `adapters/re4/dll/src/coop.rs`
+O conector só lê o mundo e mexe nele, e o manifesto diz `supports.coop` para ele aparecer na tela. Modelos: `adapters/darksouls3/dll` (corpos que andam pelo jogo) e `adapters/re4/dll/src/coop.rs`
 (corpos postos no lugar, quadro a quadro).
 
 1. **As regras do jogo** (`mb_coop::Rules`): nome, arquivos de save, e duas escolhas. `guided` = dá para pôr o corpo do amigo no lugar a cada
@@ -204,7 +228,7 @@ O conector só lê o mundo e mexe nele, e o instalador do jogo devolve `HasCoop 
 | Declare | Para |
 | --- | --- |
 | `coop.pose`, com `max_speed_mps` | Ver os amigos |
-| `coop.puppet`, com `looks` se houver aparências prontas | O corpo do amigo, e a troca de aparência |
+| `coop.puppet`, com `looks` se houver aparências prontas e `allies` se o jogo der um aliado a quem joga | O corpo do amigo, a troca de aparência, e o aliado que é um só na sala |
 | `coop.combat`: `whole_map`, `respawn`, `loot_remove`, `experience`, `guest_quest_items` | Inimigos do mapa inteiro, morrer e assistir, saque e experiência |
 | `coop.progress`, com `host_base` | Portas, chefes, itens-chave e a base do mundo do host |
 
@@ -250,6 +274,9 @@ se apresenta como outro jogo. Fotografe **o lado de quem assiste**, antes e depo
 
 - Testes sem o jogo: versão recusada, contas e saves. `cargo clippy -- -D warnings`, em 32 bits também se for o caso.
 - No jogo: só com um conjunto de mudanças pronto, até 5 minutos por vez, na área isolada (`tools/janela-isolada.ps1`).
+- Meça o conector com `modbridge medir --segundos 120`, ou **Ajustes › Desempenho › Gravar**: 0,1% low, quadros abaixo de 20 ms e o tempo do conector por quadro.
+  Para isso, a DLL chama `mb_shim::frames::RING.frame(cost::spent(&TRECHOS), fora)` no começo de cada quadro do jogo e `session.report_frames(nomes, look)` ao ligar;
+  `fora` é menu, carregamento ou cena. O exemplo é `adapters/re4/dll/src/pace.rs`.
 - Compare a imagem com e sem cada opção, em mais de uma cena. Um log dizendo "ligado" não é prova.
 - Saves e opções da pessoa idênticos no fim, e a pasta do jogo como estava.
 

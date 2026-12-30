@@ -2,23 +2,43 @@
 //! segue as poses e os movimentos dele. Os inimigos são os de quem hospeda: o mesmo tem o mesmo número nos dois computadores, e o daqui
 //! faz o que o de lá faz. O saque é o de cada jogo.
 
+pub mod ally;
 pub mod area;
+mod boats;
 mod body;
+#[cfg(debug_assertions)]
+mod catalog;
+mod dress;
 mod fallen;
-mod foes;
+pub mod foes;
+mod grips;
 mod ground;
 mod hurt;
+mod lamp;
+pub mod limbs;
+#[cfg(debug_assertions)]
+pub mod mirror;
 mod moves;
+pub mod nests;
+mod pieces;
+mod scenes;
+pub mod stand;
 mod story;
+pub mod terms;
 mod things;
+pub mod veil;
 mod weapon;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use mb_coop::{Act, Engine, Gaze, Ground, Make, Mark, Pose, Rules, Someone, View, offered};
+use mb_coop::{
+    Act, Ally, AllyOrder, AllyState, Engine, Gaze, Grab, Ground, Hold, Led, Line, Make, Mark, Nest,
+    Pose, Rules, Someone, Summoned, Tempo, View, Write, offered,
+};
 use mb_loader::filelog::FileLog;
+use mb_loader::laps;
 use mb_re_types::db::Db;
 use mb_shim::session::{Fault, capability};
 use mb_shim::v1::{
@@ -31,7 +51,7 @@ use mb_vr_hands::pad::button;
 use crate::link::{Being, GAME, Is, Remake, yaw};
 use body::Body;
 pub use fallen::watching;
-use moves::Tracker;
+use moves::{Teller, Tracker};
 
 /// `CoopPoseFlag`: mirando e agachado.
 const AIMING: u32 = 32;
@@ -42,6 +62,16 @@ const WHOLE: i32 = 1000;
 const FASTEST: f64 = 25.0;
 /// H, a tecla de voltar para o lado de quem hospeda.
 const CALL_KEY: u16 = b'H' as u16;
+/// No barco, com um amigo a bordo: trocar quem dirige. É a tecla e o botão de recarregar, que lá não têm uso.
+const SWAP_KEY: u16 = b'R' as u16;
+static TIE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// Um número à sorte, nunca zero.
+fn draw() -> u32 {
+    use std::hash::{BuildHasher, Hasher};
+    let lots = std::collections::hash_map::RandomState::new();
+    (lots.build_hasher().finish() as u32) >> 1 | 1
+}
 
 const RULES: Rules = Rules {
     game: GAME,
@@ -49,7 +79,8 @@ const RULES: Rules = Rules {
     unlisted: |id| things::is_from_elsewhere(id) || story::is_story(id),
     guided: true,
     mirrored: true,
-    around: 0.0,
+    // O jogo move os inimigos de toda área carregada, a qualquer distância de quem joga.
+    around: f32::INFINITY,
 };
 
 pub fn capabilities() -> Vec<Capability> {
@@ -66,10 +97,16 @@ pub fn capabilities() -> Vec<Capability> {
         ("guest_quest_items", is(false)),
         ("respawn", is(true)),
         ("whole_map", is(true)),
+        ("foe_health", is(true)),
+        ("difficulty", is(true)),
+        ("confirmed", is(true)),
     ];
     vec![
         capability("coop.pose", &[("max_speed_mps", number(FASTEST))]),
-        capability("coop.puppet", &[("looks", offered(&body::looks()))]),
+        capability(
+            "coop.puppet",
+            &[("looks", offered(&body::looks())), ("allies", is(true))],
+        ),
         capability("coop.combat", &combat),
         // Quem entra recebe o que quem hospeda já abriu.
         capability("coop.progress", &[("host_base", is(true))]),
@@ -82,10 +119,43 @@ pub fn log(to: &FileLog) {
     _ = LOG.set(to.clone());
 }
 
-fn tell(text: &str) {
+pub fn tell(text: &str) {
     if let Some(log) = LOG.get() {
         log.line(format!("co-op: {text}"));
     }
+}
+
+/// Só para as provas: `sem-<parte>.txt`, ao lado do arquivo de `MODBRIDGE_PERGUNTA`, desliga essa parte, para se ver a diferença.
+#[cfg(debug_assertions)]
+pub fn without(part: &str) -> bool {
+    has_beside(&format!("sem-{part}.txt"))
+}
+
+/// Só para as provas: há um arquivo com este nome ao lado do de `MODBRIDGE_PERGUNTA`? Quem olha a pasta é outra thread: perguntar ao disco
+/// dentro do quadro já o parou por 29 ms.
+#[cfg(debug_assertions)]
+pub fn has_beside(name: &str) -> bool {
+    use std::sync::{Mutex, PoisonError};
+    static HERE: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    let look = || -> Option<Vec<String>> {
+        let file = std::path::PathBuf::from(std::env::var_os("MODBRIDGE_PERGUNTA")?);
+        let all = std::fs::read_dir(file.parent()?).ok()?.flatten();
+        let names = all.map(|f| f.file_name().to_string_lossy().into_owned());
+        Some(names.filter(|n| n.ends_with(".txt")).collect())
+    };
+    let here = HERE.get_or_init(|| {
+        std::thread::spawn(move || {
+            while let Some(names) = look() {
+                if let Some(here) = HERE.get() {
+                    *here.lock().unwrap_or_else(PoisonError::into_inner) = names;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        Mutex::default()
+    });
+    let here = here.lock().unwrap_or_else(PoisonError::into_inner);
+    here.iter().any(|n| n == name)
 }
 
 /// As funções do jogo que o co-op usa.
@@ -97,7 +167,64 @@ pub struct Tools {
     story: story::Calls,
     fallen: fallen::Calls,
     hurt: hurt::Calls,
+    grips: Result<grips::Calls, String>,
+    pieces: Result<pieces::Calls, String>,
+    /// Sem isto, cada amigo aparece com o corpo que o jogo lhe deu.
+    dress: Result<dress::Calls, String>,
     rays: ground::Rays,
+    /// Sem uma destas, só ela falta: o resto do co-op segue, e o registro diz qual.
+    ally: Result<ally::Calls, String>,
+    clock: Result<foes::Clock, String>,
+    lamp: Result<lamp::Calls, String>,
+    terms: Result<terms::Calls, String>,
+    /// Sem isto, cada um vê as cenas da história na hora em que chega a elas.
+    scenes: Result<scenes::Calls, String>,
+    /// Sem isto, cada um tem o seu barco no lago.
+    boats: Result<boats::Calls, String>,
+}
+
+impl Tools {
+    fn foes(&self) -> foes::Tools<'_> {
+        foes::Tools {
+            moves: &self.moves,
+            clock: self.clock.as_ref().ok(),
+            hurt: &self.hurt,
+        }
+    }
+
+    fn lacks(&self) {
+        if let Err(why) = &self.ally {
+            tell(&format!("a Ashley fica a de cada jogo: {why}"));
+        }
+        if let Err(why) = &self.terms {
+            tell(&format!(
+                "a vida dos inimigos e a dificuldade ficam as de cada jogo: {why}"
+            ));
+        }
+        if let Err(why) = &self.lamp {
+            tell(&format!("a lanterna do amigo não aparece: {why}"));
+        }
+        if let Err(why) = &self.pieces {
+            tell(&format!("sem os movimentos das peças do cenário: {why}"));
+        }
+        if let Err(why) = &self.grips {
+            tell(&format!("o amigo agarrado não aparece preso: {why}"));
+        }
+        if let Err(why) = &self.dress {
+            tell(&format!("cada um fica com a aparência que tem: {why}"));
+        }
+        if let Err(why) = &self.clock {
+            tell(&format!("os golpes não se acertam no tempo: {why}"));
+        }
+        if let Err(why) = &self.scenes {
+            tell(&format!(
+                "as cenas da história não esperam os amigos: {why}"
+            ));
+        }
+        if let Err(why) = &self.boats {
+            tell(&format!("cada um tem o seu barco: {why}"));
+        }
+    }
 }
 
 /// O que a sala mudou neste jogo: os corpos dos amigos, pelo número que o jogo deu a cada um, os inimigos divididos, o mundo e a queda.
@@ -112,7 +239,35 @@ struct Friends {
     things: things::Things,
     story: story::Story,
     fallen: fallen::Fallen,
+    /// A roupa de quem joga aqui.
+    clothes: dress::Wardrobe,
     hurt: mb_coop::Hurt,
+    terms: terms::Terms,
+    veils: veil::Veils,
+    scenes: scenes::Scenes,
+    /// A pessoa leu que uma cena espera os amigos.
+    told_to_wait: bool,
+    boats: boats::Boats,
+    /// Quem hospeda: na dúvida, o leme é dele. E se o botão de trocar já estava apertado.
+    hosts: bool,
+    swaps: bool,
+    /// Os agarrões que o jogo daqui não aceitou, para o registro dizer cada um uma vez.
+    refused: HashSet<u32>,
+    /// Os inimigos de outro jogo que já estavam apanhando na última olhada.
+    reeling: HashSet<u32>,
+    begun: Option<Instant>,
+    /// Como a Ashley está no jogo de quem hospeda.
+    ally: Option<AllyState>,
+    /// O jogo daqui deixava que a levassem: devolver, quando ela voltar a ser dele.
+    kept: bool,
+}
+
+/// De quem é a roupa que a pessoa daqui veste; zero = a dela.
+static WORN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// A parte da malha do corpo que é o chapéu da roupa vestida agora.
+pub fn hat() -> Option<u64> {
+    body::hat(WORN.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// A sala e tudo o que é dela.
@@ -121,16 +276,25 @@ pub struct Club {
     tools: Tools,
     friends: Friends,
     /// Os movimentos de quem joga e dos inimigos, para notar os que recomeçam.
-    mine: Tracker,
+    mine: Teller,
     gun: mb_coop::Gun,
     theirs: HashMap<u32, Tracker>,
     warm: bool,
+    #[cfg(debug_assertions)]
+    mirror: mirror::Mirror,
+    #[cfg(debug_assertions)]
+    villagers: mirror::Villagers,
 }
 
 type Said = Result<Option<Payload>, Fault>;
 
 impl Club {
     pub fn find(types: &Db) -> Result<Self, String> {
+        limbs::find(types)?;
+        #[cfg(debug_assertions)]
+        mirror::find(types)?;
+        #[cfg(debug_assertions)]
+        catalog::find(types);
         Ok(Self {
             room: mb_coop::Club::new(RULES),
             tools: Tools {
@@ -141,13 +305,26 @@ impl Club {
                 story: story::Calls::find(types)?,
                 fallen: fallen::Calls::find(types)?,
                 hurt: hurt::Calls::find(types)?,
+                grips: grips::Calls::find(types),
+                pieces: pieces::Calls::find(types),
+                dress: dress::Calls::find(types),
                 rays: ground::Rays::find(types)?,
+                ally: ally::Calls::find(types),
+                clock: foes::Clock::find(types),
+                lamp: lamp::Calls::find(types),
+                terms: terms::Calls::find(types),
+                scenes: scenes::Calls::find(types),
+                boats: boats::Calls::find(types),
             },
             friends: Friends::default(),
-            mine: Tracker::default(),
+            mine: moves::teller(),
             gun: mb_coop::Gun::default(),
             theirs: HashMap::new(),
             warm: false,
+            #[cfg(debug_assertions)]
+            mirror: mirror::Mirror::default(),
+            #[cfg(debug_assertions)]
+            villagers: mirror::Villagers::default(),
         })
     }
 
@@ -162,6 +339,7 @@ impl Club {
         request: &CoopRequest,
     ) -> Option<Said> {
         let all = self.people(game);
+        laps::lap("pedidos: ler");
         let mut hands = Hands::new(game, &self.tools, &mut self.friends);
         self.room.answer(&mut hands, command, request, &all)
     }
@@ -172,23 +350,122 @@ impl Club {
             let begun = Instant::now();
             game.warm(body::sheet(""));
             tell(&format!("corpo preparado em {:?}", begun.elapsed()));
+            self.tools.lacks();
         }
         // Uma cena é do jogo: a lista dos amigos sai da frente, e os avisos novos esperam ela acabar.
+        if self.friends.told_to_wait && !self.friends.scenes.waits() {
+            self.friends.told_to_wait = false;
+            notice::unsay(scenes::WAITING);
+        }
         notice::hold(game.in_scene());
         let free = self.is_open() && game.is_playing() && !game.in_scene();
         notice::mates(if free { self.seen() } else { Vec::new() });
         let waiting = self.friends.making.is_some();
+        limbs::want(self.tells());
+        #[cfg(debug_assertions)]
+        self.reflect(game);
+        #[cfg(debug_assertions)]
+        if mirror::foes_on() && game.is_playing() {
+            self.villagers.step(game, &game.everyone(), &self.tools);
+        }
+        // Também depois do fim da sala: a roupa da pessoa volta a ser a dela.
+        if let Ok(calls) = &self.tools.dress
+            && !self.friends.clothes.is_idle()
+            && game.is_playing()
+            && !game.in_scene()
+            && let Some(me) = game.everyone().iter().find(|b| b.is == Is::Player)
+        {
+            self.friends.clothes.in_headset = crate::image::is_in_vr();
+            self.friends.clothes.follow(game.context(), calls, me.who);
+        }
+        let worn = self.friends.clothes.worn();
+        WORN.store(worn.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        if !self.is_open() {
+            self.friends.unveil(game);
+        }
         if !self.is_open() && self.friends.all.is_empty() && !waiting {
+            if self.room.owes() {
+                let all = self.people(game);
+                let mut hands = Hands::new(game, &self.tools, &mut self.friends);
+                self.room.settle(&mut hands, &all);
+            }
             return Vec::new();
         }
         let all = self.people(game);
         // As áreas se ligam, e quem está noutra continua sendo visto.
         let place = game.region();
         game.friends = self.friends.areas(&self.room);
+        game.hosts = self.room.is_host();
+        game.beside = self.room.beside();
+        self.friends.hosts = game.hosts;
+        laps::lap("sala: ler");
         let mut hands = Hands::new(game, &self.tools, &mut self.friends);
         let late = self.room.step(&mut hands, &all, &place);
-        self.friends.step(game, &self.tools);
+        laps::lap("sala: regras");
+        if let Some(calls) = game.veil.as_ref().ok().filter(|_| game.is_playing()) {
+            calls.look(game.context());
+        }
+        laps::lap("áreas");
+        if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
+            nests.look(game.context());
+        }
+        laps::lap("fichas");
+        self.friends.unveil(game);
+        laps::lap("esconder");
+        self.friends.step(game, &self.tools, &self.room);
         late
+    }
+
+    /// Há quem ouça o que o corpo de quem joga faz?
+    fn tells(&self) -> bool {
+        #[cfg(debug_assertions)]
+        if mirror::on() || mirror::foes_on() {
+            return true;
+        }
+        self.is_open()
+    }
+
+    /// Só para as provas: o amigo de mentira ao lado, com o que o Leon faz agora ([`mirror`]).
+    #[cfg(debug_assertions)]
+    fn reflect(&mut self, game: &Remake) {
+        if !mirror::on() || !game.is_playing() {
+            return;
+        }
+        let all = game.everyone();
+        let Some(me) = all.iter().find(|b| b.is == Is::Player) else {
+            return;
+        };
+        let Some(one) = self.someone(game, me) else {
+            return;
+        };
+        // O corpo pedido leva alguns quadros para nascer: só outro o substitui.
+        let old = self.mirror.code();
+        if let Some((code, body)) = self.mirror.step(game, &all, &one) {
+            if let Some(old) = old {
+                self.friends.all.remove(&old);
+            }
+            self.friends.all.insert(code, body);
+        }
+        let other = self.mirror.code();
+        let other = other.and_then(|code| Some((code, all.iter().find(|b| b.code == code)?)));
+        if let (true, Ok(lamps)) = (crate::carry::asked("lanterna-minha.txt"), &self.tools.lamp) {
+            lamps.force(game.context(), me.who, true);
+        }
+        let papers = crate::carry::written("papeis.txt");
+        let mut looks = papers.split_whitespace().map(body::clothes);
+        self.friends.clothes.wants = looks.next().flatten();
+        if let Some((code, b)) = other
+            && let Some(body) = self.friends.all.get_mut(&code)
+        {
+            body.clothes.wants = looks.next().flatten();
+            self.mirror.send(&one, body);
+            let c = game.context();
+            self.mirror.compare(c, &self.tools, me.who, b.who, &one);
+            catalog::step(
+                c,
+                [me.who, b.who].map(|who| self.tools.moves.motion_of(c, who)),
+            );
+        }
     }
 
     /// Os amigos, como aparecem na tela.
@@ -222,6 +499,7 @@ impl Club {
         notice::close();
         let mut hands = Hands::new(game, &self.tools, &mut self.friends);
         self.room.close(&mut hands);
+        (game.hosts, game.beside) = (false, None);
         self.friends.end(game, &self.tools);
     }
 
@@ -235,6 +513,12 @@ impl Club {
         let mut people = Vec::new();
         for b in &all {
             people.extend(self.someone(game, b));
+        }
+        if self.is_open() {
+            self.friends.feel(game, &all, &self.tools);
+            if let Some(one) = people.iter_mut().find(|p| p.player) {
+                one.scene = held(game, &all, &self.tools);
+            }
         }
         people
     }
@@ -266,19 +550,71 @@ impl Club {
                 if self.friends.fallen.down {
                     one.health[0] = 0;
                 }
-                if self.room.is_open() {
-                    let seen = self.tools.moves.seen(c, b.who, u32::MAX);
-                    one.asks = moves::write(&self.mine.follow(seen));
+                if self.tells() {
+                    let moves = &self.tools.moves;
+                    let (seen, kind) = (moves.seen(c, b.who, u32::MAX), moves.kind(c, b.who));
+                    one.asks = (self.mine)
+                        .tell(seen, kind, moves.values(c, b.who), Instant::now())
+                        .into();
+                    one.pitch = if crate::camera::in_world() {
+                        let q = crate::camera::looking();
+                        body::up([q.x, q.y, q.z, q.w])
+                    } else {
+                        self.tools.body.pitch(c, b.who)
+                    }
+                    .unwrap_or_default();
+                    if let Some(shown) = limbs::shown() {
+                        (one.yaw, one.body) = (shown.yaw, Some(shown.body));
+                        // Em VR as mãos dele já dizem onde a arma está.
+                        one.blend = limbs::Points::default().write();
+                        if shown.left_handed {
+                            one.asks = format!("{} {}", one.asks, body::left_handed());
+                        }
+                    } else {
+                        let guns = &self.tools.weapon;
+                        let gun = guns.in_hand(c, b.who);
+                        let force = Some(guns.grip(c, b.who)).filter(|f| *f > 0.0);
+                        // Com as duas mãos na arma, ela aponta para onde o jogo quer também sem mirar.
+                        let holds = force.is_some_and(|f| f > 0.5);
+                        let aims = gun.filter(|_| doing.aiming || !doing.running && holds);
+                        let ahead = aims.and_then(|gun| limbs::ahead(c, gun));
+                        let grip = force.zip(gun.and_then(|gun| limbs::grip_at(c, gun)));
+                        one.blend = limbs::Points::of(ahead, [one.yaw, one.pitch], grip).write();
+                    }
                     if let Some(doors) = self.friends.things.doors_text() {
                         one.asks = format!("{} {doors}", one.asks);
+                    }
+                    if self.tools.lamp.as_ref().is_ok_and(|l| l.is_lit(c, b.who)) {
+                        one.asks = format!("{} {}", one.asks, lamp::word());
+                    }
+                    if let Some(rides) = self.friends.boats.text() {
+                        one.asks = format!("{} {rides}", one.asks);
+                    }
+                    if let Some(file) = moves.lent(c, b.who) {
+                        one.asks = format!("{} {}", one.asks, mb_re_types::layers::lent(file));
                     }
                     one.asks = format!("{} {}", one.asks, area::write(game.area(b)));
                 }
             }
-            Is::Foe => {
-                one.alert = game.aware(b);
+            Is::Partner if self.tools.ally.is_err() => {}
+            Is::Foe | Is::Partner => {
+                if b.is == Is::Foe {
+                    one.foe = true;
+                    one.alert = game.aware(b);
+                    // Quem outro jogo move não dá golpes daqui.
+                    one.attacking = self.room.is_open()
+                        && !self.friends.foes.follows(b.code)
+                        && self.tools.hurt.attacks(c, b.who);
+                } else if let Ok(calls) = &self.tools.ally
+                    && calls.state(c, b.who) == AllyState::Down
+                {
+                    // No chão ela ainda pode ser salva.
+                    one.health[0] = one.health[0].max(1);
+                }
                 if self.room.is_open() {
                     let seen = self.tools.moves.seen(c, b.who, 1);
+                    one.phase = seen.first().map(|s| s.frame);
+                    one.blend = self.tools.moves.foe_values(c, b.who);
                     let now = self.theirs.entry(b.code).or_default().follow(seen);
                     // Todo movimento dele conta: o do outro jogo o repete.
                     let which = now.first().and_then(moves::number);
@@ -286,13 +622,57 @@ impl Club {
                     one.blow = which.unwrap_or_default().to_string();
                 }
             }
-            Is::Partner | Is::Person => {}
+            Is::Person => {}
         }
         Some(one)
     }
 }
 
 impl Friends {
+    /// Esconde e devolve quem a sala mandou.
+    fn unveil(&mut self, game: &Remake) {
+        #[cfg(debug_assertions)]
+        if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
+            nests.list(game.context());
+        }
+        if self.veils.is_idle() || !game.is_playing() {
+            return;
+        }
+        if let Ok(calls) = &game.veil {
+            let foes = game.everyone().into_iter().filter(|b| b.is == Is::Foe);
+            let foes: Vec<_> = foes.map(|b| (b.code, b.who)).collect();
+            self.veils.step(game.context(), calls, &foes);
+        }
+    }
+
+    /// Só para as provas: a cada dois segundos, onde a sala diz que cada amigo está e onde o corpo dele está.
+    #[cfg(debug_assertions)]
+    fn trace(&self, game: &Remake, all: &[Being], room: &mb_coop::Club) {
+        static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+        if std::env::var_os("MODBRIDGE_PROVA_TRECHOS").is_none() {
+            return;
+        }
+        let mut last = LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_some_and(|at| at.elapsed().as_secs() < 2) {
+            return;
+        }
+        *last = Some(Instant::now());
+        for (id, body) in &self.all {
+            let here = all.iter().find(|b| b.code == *id);
+            tell(&format!(
+                "amigo {id:#x}: a sala diz {:.1?}, a pose {:.1?}, o corpo {:.1?}, área {:?}, preso {}, {}",
+                room.whereabouts(*id),
+                body.pose.at,
+                here.map(|b| game.place(b).0),
+                body.area,
+                body.is_taken(),
+                body.about()
+            ));
+        }
+    }
+
     /// Onde está cada amigo no jogo dele, e a área, se ele já a disse. O corpo daqui pode ter ficado para trás.
     fn areas(&self, room: &mb_coop::Club) -> Vec<([f32; 3], Option<i32>)> {
         let at = |id: &u32, b: &Body| room.whereabouts(*id).unwrap_or(b.pose.at);
@@ -300,7 +680,7 @@ impl Friends {
     }
 
     /// Um quadro.
-    fn step(&mut self, game: &Remake, tools: &Tools) {
+    fn step(&mut self, game: &Remake, tools: &Tools, room: &mb_coop::Club) {
         if !game.is_playing() {
             return;
         }
@@ -308,28 +688,170 @@ impl Friends {
         let Some(me) = all.iter().find(|b| b.is == Is::Player) else {
             return;
         };
+        #[cfg(debug_assertions)]
+        self.trace(game, &all, room);
+        self.hold(game, &all, tools);
+        laps::lap("agarrões");
+        self.ride(game, tools, me);
+        laps::lap("barcos");
+        let mut jobs = Vec::new();
+        let others = all.iter().filter(|b| matches!(b.is, Is::Foe | Is::Partner));
+        let others: Vec<_> = others.map(|b| b.who).collect();
         for (code, body) in &mut self.all {
-            if let Some(b) = all.iter().find(|b| b.code == *code) {
-                body.follow(c, tools, me.who, b.who);
+            if let Some(b) = all.iter().find(|b| b.code == *code && !body.is_taken()) {
+                let job = body.follow(c, tools, me.who, b.who, &others);
+                jobs.extend(job.map(|job| limbs::Job { code: *code, ..job }));
             }
         }
+        limbs::ask(jobs);
+        laps::lap("corpo do amigo");
         let up = self.all.values().filter(|b| !b.is_down());
         let friends: Vec<_> = up.map(|b| b.pose.at).collect();
         let standing = (!self.fallen.down).then_some(me);
-        (self.foes).step(game, &all, standing, &friends, &tools.moves, |b, pose| {
+        (self.foes).step(game, &all, standing, &friends, &tools.foes(), |b, pose| {
             _ = tools.body.put_who(c, b.who, pose);
         });
-        let opened: Vec<u32> = (self.all.values().filter(|b| !b.is_down()))
+        laps::lap("inimigos");
+        let opened: Vec<_> = (self.all.values().filter(|b| !b.is_down()))
             .flat_map(|b| b.doors.iter().copied())
             .collect();
-        self.things.push(c, &tools.things, &friends, &opened);
-        let free = !self.fallen.down && !game.in_scene();
+        let here = standing.map(|me| game.place(me).0);
+        self.things.step(c, &tools.things, here, &opened);
+        laps::lap("peças: o fim");
+        // Onde cada amigo está no jogo dele: o corpo daqui para quando ele vai longe, e a cena o esperaria à toa.
+        let up = self.all.iter().filter(|(_, b)| !b.is_down());
+        let truly: Vec<_> = up
+            .map(|(id, b)| room.whereabouts(*id).unwrap_or(b.pose.at))
+            .collect();
+        if let Ok(calls) = &tools.scenes
+            && let Some(what) = self.scenes.step(c, calls, here, &truly)
+        {
+            tell(what);
+            notice::say(what);
+            self.told_to_wait = true;
+        }
+        laps::lap("cenas");
+        let free = !self.fallen.down && !game.in_scene() && !self.scenes.waits();
         if let Some(what) = self.story.step(c, &tools.story, free) {
             tell(&what);
             notice::say(&what);
         }
+        laps::lap("história");
         self.fallen.step(game, &tools.fallen, &tools.moves, me);
         self.share_out(game, &all, me);
+    }
+
+    /// O inimigo de outro jogo que começou a apanhar aqui sem perder vida foi aparado pela pessoa daqui: a luta é dela.
+    fn feel(&mut self, game: &Remake, all: &[Being], tools: &Tools) {
+        let Ok(grips) = &tools.grips else { return };
+        let old = std::mem::take(&mut self.reeling);
+        for b in all.iter().filter(|b| self.foes.follows(b.code)) {
+            if grips.is_hurt(game.context(), b.who) {
+                self.reeling.insert(b.code);
+            }
+        }
+        for new in self.reeling.difference(&old) {
+            self.foes.staggers(*new);
+        }
+    }
+
+    /// Quem está agarrado no jogo dele fica agarrado aqui, pelo mesmo inimigo. O jogo daqui move os dois até o de lá dizer que acabou.
+    fn hold(&mut self, game: &Remake, all: &[Being], tools: &Tools) {
+        let Ok(grips) = &tools.grips else { return };
+        let (c, now) = (game.context(), self.now());
+        for (code, body) in &mut self.all {
+            let Some(b) = all.iter().find(|b| b.code == *code) else {
+                continue;
+            };
+            let foe = |id: u32| all.iter().find(|b| b.code == id && b.is == Is::Foe);
+            let with = body.holding.with().and_then(foe);
+            let together = with.is_some_and(|foe| grips.holds(c, foe.who, b.who));
+            match body.holding.step(together, now) {
+                Hold::Free => {}
+                // O golpe do amigo num inimigo vai pelo movimento copiado dos dois. Pedido ao jogo com o corpo dele, a facada nas costas
+                // derruba o jogo (visto em 30/12/2026).
+                Hold::Try(grab) if grab.holds => {
+                    if self.refused.insert(grab.number) {
+                        let Grab { number, kind, .. } = grab;
+                        tell(&format!(
+                            "golpe {number} do amigo em {kind}: pelo movimento"
+                        ));
+                    }
+                }
+                Hold::Try(grab) => {
+                    let foes = all.iter().filter(|b| b.is == Is::Foe);
+                    let foes = foes.map(|b| (b, grips.kind(c, b.who), game.place(b).0));
+                    let other = grab.other(body.pose.at, grips::REACH_M, foes);
+                    let done = other.filter(|foe| {
+                        self.foes.taken(game, foe, &tools.foes());
+                        body.taken(c, tools, b.who);
+                        grips.start(c, foe.who, b.who, grab).is_some()
+                    });
+                    if let Some(foe) = done {
+                        body.holding.started(foe.code, now);
+                        tell(&format!(
+                            "agarrão {} de {} no amigo",
+                            grab.number, grab.kind
+                        ));
+                    } else {
+                        body.freed(game.place(b).0);
+                        if self.refused.insert(grab.number) {
+                            let why = other.map_or("ninguém perto", |_| "o jogo recusou");
+                            tell(&format!("agarrão {} de {}: {why}", grab.number, grab.kind));
+                        }
+                    }
+                }
+                Hold::Kept(_) => {
+                    if let Some(foe) = with {
+                        self.foes.taken(game, foe, &tools.foes());
+                        body.taken(c, tools, b.who);
+                    }
+                }
+                Hold::LetGo(_) => {
+                    if let Some(foe) = with.filter(|_| together) {
+                        _ = tools.hurt.wince(c, foe.who, true);
+                    }
+                    body.freed(game.place(b).0);
+                    tell("o amigo se soltou");
+                }
+            }
+        }
+    }
+
+    /// Com um amigo no mesmo barco, os dois jogos têm um barco só.
+    fn ride(&mut self, game: &Remake, tools: &Tools, me: &Being) {
+        let Ok(calls) = &tools.boats else { return };
+        let (c, now) = (game.context(), self.now());
+        let others: Vec<_> = self.all.values().filter_map(|b| b.rides).collect();
+        let (at, turn) = game.place(me);
+        // Um número que quem hospeda não tem, e que dois amigos não têm igual.
+        let tie = if self.hosts {
+            0
+        } else {
+            *TIE.get_or_init(draw)
+        };
+        let (things, all) = (&mut self.things, &tools.things);
+        let loaded = || things.boats(c, all);
+        self.boats
+            .step(c, calls, loaded, (at, -yaw(turn)), tie, &others, now);
+        let asks = crate::pad::now().buttons & button::X != 0 || mb_loader::keys::pressed(SWAP_KEY);
+        if asks && !std::mem::replace(&mut self.swaps, asks) {
+            self.boats.swap(&others);
+        }
+        self.swaps = asks;
+        let mut bodies: Vec<_> = self.all.iter_mut().collect();
+        bodies.sort_unstable_by_key(|(code, _)| **code);
+        let mut n = 0;
+        for (_, body) in bodies {
+            let pose = body.pose;
+            body.seat = body.rides.and_then(|(r, _)| self.boats.seat(&r, n, &pose));
+            n += usize::from(body.seat.is_some());
+        }
+    }
+
+    fn now(&mut self) -> i64 {
+        let begun = *self.begun.get_or_insert_with(Instant::now);
+        i64::try_from(begun.elapsed().as_millis()).unwrap_or(i64::MAX)
     }
 
     /// Os inimigos que são deste jogo vão atrás de quem está mais perto. O jogo só os manda atrás de quem joga aqui.
@@ -361,12 +883,33 @@ impl Friends {
         }
     }
 
+    /// A Ashley volta a ser só do jogo daqui.
+    fn free_ally(&mut self, game: &Remake, tools: &Tools, who: Option<&Being>) {
+        self.ally = None;
+        let kept = std::mem::take(&mut self.kept);
+        if let (true, Some(b), Ok(calls)) = (kept, who, &tools.ally) {
+            calls.give_back(game.context(), b.who);
+        }
+    }
+
     /// Fim da sala: o jogo volta a ser só de quem joga aqui.
     fn end(&mut self, game: &Remake, tools: &Tools) {
         let all = game.everyone();
-        self.foes.end(game, &all, &tools.moves);
+        self.veils.end();
+        self.unveil(game);
+        if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
+            nests.end(game.context());
+        }
+        self.foes.end(game, &all, &tools.foes());
+        let ashley = all.iter().find(|b| b.is == Is::Partner);
+        self.free_ally(game, tools, ashley);
+        self.things.let_go();
         self.things.forget();
         self.story.forget();
+        self.scenes.forget();
+        if let Ok(calls) = &tools.boats {
+            self.boats.end(game.context(), calls);
+        }
         if let Some(me) = all.iter().find(|b| b.is == Is::Player) {
             self.fallen.end(game, &tools.fallen, &tools.moves, me);
             for (foe, _) in self.prey.drain() {
@@ -376,6 +919,14 @@ impl Friends {
             }
         }
     }
+}
+
+/// O golpe em que a pessoa daqui está presa, para os amigos.
+fn held(game: &Remake, all: &[Being], tools: &Tools) -> String {
+    let me = all.iter().find(|b| b.is == Is::Player);
+    let grab = (me.zip(tools.grips.as_ref().ok()))
+        .and_then(|(me, grips)| grips.of(game.context(), all, me.who));
+    grab.map_or_else(String::new, mb_coop::Grab::text)
 }
 
 struct Hands<'a> {
@@ -397,6 +948,15 @@ impl<'a> Hands<'a> {
             friends,
             ground,
         }
+    }
+
+    /// Um amigo acertou este inimigo. Se ele segurava a pessoa daqui, solta.
+    fn wince(&self, foe: &Being) {
+        let (c, all) = (self.game.context(), self.game.everyone());
+        let me = all.iter().find(|b| b.is == Is::Player);
+        let frees = (self.tools.grips.as_ref().ok().zip(me))
+            .is_some_and(|(grips, me)| grips.grabs(c, foe.who, me.who));
+        _ = self.tools.hurt.wince(c, foe.who, frees);
     }
 
     fn being(&self, id: u32) -> Option<Being> {
@@ -421,7 +981,9 @@ impl Engine for Hands<'_> {
                 yaw: make.yaw,
                 ..Pose::default()
             };
-            self.friends.all.insert(made, Body::new(pose));
+            let mut body = Body::new(pose);
+            body.clothes.wants = body::clothes(&make.look);
+            self.friends.all.insert(made, body);
         }
         Ok(())
     }
@@ -439,6 +1001,10 @@ impl Engine for Hands<'_> {
     }
 
     fn befriend(&mut self, _: u32) {}
+
+    fn wear(&mut self, look: &str) {
+        self.friends.clothes.wants = body::clothes(look);
+    }
 
     fn remove(&mut self, id: u32) {
         let ours = self.friends.all.remove(&id).is_some();
@@ -484,9 +1050,145 @@ impl Engine for Hands<'_> {
         }
     }
 
+    fn tempo(&mut self, id: u32, tempo: Tempo) {
+        self.friends.foes.tempo(id, tempo);
+    }
+
+    fn places(&mut self) -> Vec<String> {
+        let calls = self.game.veil.as_ref().ok();
+        let [open, _] = calls.and_then(|v| v.places()).unwrap_or_default();
+        open
+    }
+
+    fn place_of(&self, id: u32) -> Option<String> {
+        let (b, calls) = (self.being(id)?, self.game.veil.as_ref().ok()?);
+        Some(calls.home(self.game.context(), b.who))
+    }
+
+    fn spares(&self, id: u32) -> bool {
+        let (Some(b), Ok(calls)) = (self.being(id), &self.game.veil) else {
+            return true;
+        };
+        let c = self.game.context();
+        calls.is_boss(c, b.who)
+            || calls.is_held(c, b.who)
+            || self.friends.veils.acts(id, || self.game.acting(&b))
+    }
+
+    fn lap(&self, part: &'static str) {
+        laps::lap(part);
+    }
+
+    fn sees(&self, id: u32) -> bool {
+        let all = self.game.everyone();
+        let me = all.iter().find(|b| b.is == Is::Player);
+        let (Some(me), Some(b), Ok(calls)) = (me, self.being(id), &self.game.veil) else {
+            return true;
+        };
+        let looks = if crate::camera::in_world() {
+            let q = crate::camera::looking();
+            Some([q.x, q.y, q.z, q.w])
+        } else {
+            calls.looking(self.game.context(), me.who)
+        };
+        let (eye, at) = (self.game.place(me).0, self.game.place(&b).0);
+        looks.is_none_or(|looks| veil::in_view(eye, looks, at))
+    }
+
+    fn veil(&mut self, id: u32, on: bool) {
+        if on {
+            tell(&format!("escondido até quem hospeda o ter: {id:#010x}"));
+        }
+        self.friends.veils.set(id, on);
+        // Quem volta por ordem da sala recebe outra logo a seguir: já tem de estar inteiro.
+        self.friends.unveil(self.game);
+    }
+
+    fn birth(&self, id: u32) -> Option<Nest> {
+        let nests = self.game.nests.as_ref().ok()?;
+        nests.birth(self.game.context(), id)
+    }
+
+    fn stands(&self, id: u32) -> Option<[f32; 3]> {
+        let nests = self.game.nests.as_ref().ok()?;
+        nests.nest(self.game.context(), id)
+    }
+
+    fn summon(&mut self, id: u32, birth: Option<&Nest>) -> Result<Summoned, String> {
+        let done = (self.game.nests.as_ref())
+            .map_err(Clone::clone)
+            .and_then(|n| n.summon(self.game.context(), id, birth));
+        tell(&format!(
+            "um amigo fez nascer {id:#010x}: {done:?} {birth:?}"
+        ));
+        done
+    }
+
+    fn blend(&mut self, id: u32, values: &[f32]) {
+        // Os de uma pessoa têm outra ordem ([`limbs::Points`]): nunca vão para a tabela dos inimigos.
+        if let Some(f) = self.friends.all.get_mut(&id) {
+            f.point(values);
+            return;
+        }
+        self.friends.foes.blend(id, values);
+    }
+
+    fn lead(&mut self, id: u32, led: Led) {
+        self.friends.foes.lead(id, led);
+        if led == Led::Back
+            && let Some(b) = self.being(id).filter(|b| b.is == Is::Partner)
+        {
+            self.friends.free_ally(self.game, self.tools, Some(&b));
+        }
+    }
+
+    fn fights(&self, id: u32) -> Option<bool> {
+        Some(self.friends.foes.fights(id))
+    }
+
+    fn allies(&mut self) -> Vec<Ally> {
+        let Ok(calls) = &self.tools.ally else {
+            return Vec::new();
+        };
+        let all = self.game.everyone();
+        calls.read(self.game, &all).into_iter().collect()
+    }
+
+    fn order(&mut self, id: u32, order: AllyOrder) {
+        let who = self.being(id).filter(|b| b.is == Is::Partner);
+        if let (Some(b), Ok(calls)) = (who, &self.tools.ally)
+            && !self.game.in_scene()
+        {
+            let done = calls.order(self.game.context(), b.who, order);
+            let how = if done.is_some() {
+                "dada"
+            } else {
+                "sem quem ouça"
+            };
+            tell(&format!("ordem {}: {how}", order.name()));
+        }
+    }
+
+    fn attend(&mut self, id: u32, state: AllyState) {
+        if let (Ok(calls), Some(b)) = (&self.tools.ally, self.being(id)) {
+            self.friends.kept |= calls.keep(self.game.context(), b.who);
+        }
+        if self.friends.ally.replace(state) != Some(state) {
+            tell(&format!("a Ashley de quem hospeda: {}", state.name()));
+        }
+    }
+
     fn ask(&mut self, id: u32, what: &str) {
         if let Some(f) = self.friends.all.get_mut(&id) {
             f.ask(what);
+        }
+    }
+
+    /// O amigo ficou preso num golpe, ou se soltou.
+    fn perform(&mut self, id: u32, what: &str) {
+        let now = self.friends.now();
+        if let Some(f) = self.friends.all.get_mut(&id) {
+            f.holding.hear(what, now);
         }
     }
 
@@ -537,7 +1239,7 @@ impl Engine for Hands<'_> {
 
     fn calling(&mut self) -> bool {
         const BOTH: u16 = button::L3 | button::R3;
-        crate::pad::now().buttons & BOTH == BOTH || crate::pad::key(CALL_KEY)
+        crate::pad::now().buttons & BOTH == BOTH || mb_loader::keys::pressed(CALL_KEY)
     }
 
     fn call_button(&self) -> &'static str {
@@ -555,14 +1257,57 @@ impl Engine for Hands<'_> {
         Some(&self.ground)
     }
 
+    fn toughen(&mut self, id: u32, life: [i32; 2], own: i32) -> bool {
+        let Ok(calls) = &self.tools.terms else {
+            return false;
+        };
+        let Some(b) = self.being(id).filter(|b| b.is == Is::Foe) else {
+            return false;
+        };
+        if !(self.friends.terms).grow(calls, id, own, life[1]) || !self.game.resize(&b, life) {
+            return false;
+        }
+        self.friends.foes.told(id, life[0]);
+        true
+    }
+
+    fn difficulty(&self) -> Option<String> {
+        self.friends.terms.own(self.game.context())
+    }
+
+    fn play_at(&mut self, difficulty: Option<&str>) {
+        if let Ok(calls) = &self.tools.terms {
+            (self.friends.terms).play_at(self.game.context(), calls, difficulty);
+        }
+    }
+
     fn set_health(&mut self, id: u32, health: i32) {
         if let Some(b) = self.being(id) {
             self.friends.foes.told(id, health);
+            // Emprestado ao jogo daqui, é aqui que ele sente o golpe de um amigo.
+            let before = self.game.life(&b).map_or(0, |l| l[0]);
+            let hurt = (1..before).contains(&health) && b.is == Is::Foe;
+            if hurt && self.friends.foes.leads(id) && self.friends.hurt.may(id, Instant::now()) {
+                self.wince(&b);
+            }
             if health <= 0 && b.is == Is::Foe {
                 // Para cair, ele precisa das próprias ações de volta.
                 (self.tools.moves).think(self.game.context(), b.who, true);
             }
             _ = self.game.change(&b, "health", health.into());
+            // O jogo pode não aceitar (há quem não possa morrer numa cena): a sala pede de novo, e o registro diz quem foi.
+            let left = self.game.life(&b).map_or(0, |l| l[0]);
+            if health <= 0 && left > 0 && b.is == Is::Foe && self.friends.foes.stood(id) {
+                tell(&format!(
+                    "0x{id:08x} não caiu com a ordem da sala: vida {left}"
+                ));
+            }
+        }
+    }
+
+    fn uncounted(&mut self, id: u32) {
+        if let Some(b) = self.being(id) {
+            self.game.uncounted(&b);
         }
     }
 
@@ -576,18 +1321,52 @@ impl Engine for Hands<'_> {
         let hurt = by < 0 && now + by > 0 && !self.friends.foes.knows(id);
         if hurt && self.friends.hurt.may(id, Instant::now()) {
             let foe = self.being(id).filter(|b| b.is == Is::Foe);
-            foe.map(|b| self.tools.hurt.wince(self.game.context(), b.who));
+            if let Some(b) = foe {
+                self.wince(&b);
+            }
         }
     }
 
     fn marks(&mut self) -> Option<Vec<Mark>> {
         let (c, game) = (self.game.context(), &mut *self.game);
         let (friends, tools) = (&mut *self.friends, self.tools);
-        game.is_playing().then(|| {
+        // Outra partida, ou um ponto anterior desta: o que se sabia era da de antes.
+        if !game.is_playing() {
+            friends.things.forget();
+            friends.scenes.forget();
+            return None;
+        }
+        // Contado agora, o que o pedido da cena mudou apagaria o gatilho dela no jogo dos amigos.
+        if friends.scenes.waits() {
+            return Some(Vec::new());
+        }
+        let is_ready = !friends.things.is_new() || !game.region().is_empty();
+        // As duas andam juntas, um pedaço por quadro; até lá, a sala pergunta de novo.
+        let is_ready = is_ready
+            && friends.things.begin(c, &tools.things) & friends.story.begin(c, &tools.story);
+        is_ready.then(|| {
             let mut all = (friends.things).marks(c, &tools.things, |item| game.name_of(item));
+            laps::lap("marcas: peças");
             all.extend(friends.story.marks(c, &tools.story));
+            laps::lap("marcas: história");
             all
         })
+    }
+
+    fn lines(&mut self) -> Vec<Line> {
+        let c = self.game.context();
+        match &self.tools.scenes {
+            Ok(calls) if self.game.is_playing() => self.friends.scenes.lines(c, calls),
+            _ => Vec::new(),
+        }
+    }
+
+    fn write(&mut self, writes: &[Write]) -> Result<Vec<bool>, String> {
+        Ok(self.friends.scenes.write(writes))
+    }
+
+    fn apart(&mut self) -> Option<String> {
+        self.friends.story.apart()
     }
 
     fn waits(&self, id: u32) -> bool {

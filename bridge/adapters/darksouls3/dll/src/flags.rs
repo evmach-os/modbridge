@@ -146,7 +146,7 @@ pub fn is_boss(flag: u32, kind: u32) -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     pub const MAN: u64 = BASE + 0x100;
     pub const FIELD: u64 = BASE + 0x400;

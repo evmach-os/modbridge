@@ -7,6 +7,7 @@ mod asks;
 mod born;
 mod chainsaw;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -14,10 +15,13 @@ use std::time::{Duration, Instant};
 
 use mb_coop::entity_id;
 use mb_loader::filelog::FileLog;
+use mb_loader::laps;
+use mb_loader::memory::{Memory, ProcessMemory};
 use mb_re_types::db::Db;
 use mb_re_types::engine::{Engine, Object};
 use mb_re_types::object::{Four, Guid, Maybe, list, some};
 use mb_re_types::stages::{self, Around};
+use mb_re_types::virtuals;
 use mb_shim::link::string_value;
 use mb_shim::session::{
     self, Fault, Game, Reply, Session, Whereabouts, Who, capability, int, missing, point, texts,
@@ -29,7 +33,7 @@ use mb_shim::v1::{
 };
 
 use crate::coop::{self, Club};
-use chainsaw::{Calls, four};
+use chainsaw::{Calls, Hand, four};
 
 pub const GAME: &str = "re4";
 /// Antes de os personagens decidirem o quadro. A câmera refaz só etapas do desenho: esta roda uma vez.
@@ -153,6 +157,7 @@ fn join(dir: &std::path::Path, version: &str) -> Result<Option<String>, String> 
     };
     let missing = game.calls.births.as_ref().err().cloned();
     let session = Session::start(&who, capabilities(game.calls.births.is_ok()));
+    crate::pace::report(&session);
     let talk = Mutex::new((session, game));
     let shared = Shared {
         engine,
@@ -173,6 +178,7 @@ fn join(dir: &std::path::Path, version: &str) -> Result<Option<String>, String> 
 }
 
 fn frame() {
+    let _time = crate::pace::MODS.start();
     let Some(shared) = SHARED.get() else { return };
     // SAFETY: `frame` só é chamada dentro de uma etapa do motor.
     let Some(context) = (unsafe { shared.engine.context() }) else {
@@ -183,11 +189,16 @@ fn frame() {
     let mut talk = shared.talk.lock().unwrap_or_else(PoisonError::into_inner);
     let (session, game) = &mut *talk;
     game.context = Some(Context(context));
+    game.read.forget();
     #[cfg(debug_assertions)]
     if let Some(asks) = &shared.asks {
         asks.answer(context, game);
     }
+    laps::begin();
     session.frame(game);
+    for told in laps::end() {
+        coop::tell(&told);
+    }
 }
 
 /// O ambiente da thread, que só vale durante a etapa.
@@ -195,12 +206,34 @@ struct Context(Object);
 // SAFETY: é trocado no começo de cada etapa e usado só nela, pela thread que a roda.
 unsafe impl Send for Context {}
 
+/// Quem está no mundo nesta etapa. Vários perguntam no mesmo quadro, e o jogo só é lido uma vez.
+#[derive(Default)]
+struct Read(RefCell<Option<Vec<Being>>>);
+// SAFETY: idem: some no começo de cada etapa.
+unsafe impl Send for Read {}
+
+impl Read {
+    fn get(&self, read: impl FnOnce() -> Vec<Being>) -> Vec<Being> {
+        self.0.borrow_mut().get_or_insert_with(read).clone()
+    }
+
+    fn forget(&self) {
+        self.0.take();
+    }
+}
+
 /// Alguém no mundo, durante a etapa.
+#[derive(Clone, Copy)]
 pub struct Being {
-    id: String,
     pub code: u32,
     pub who: Object,
     pub is: Is,
+}
+
+impl Being {
+    fn id(&self) -> String {
+        entity_id(self.code)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -239,6 +272,7 @@ enum Goal {
 pub struct Remake {
     calls: Calls,
     context: Option<Context>,
+    read: Read,
     /// Número → nome dos itens, dos tipos de personagem e dos capítulos.
     items: HashMap<i32, String>,
     kinds: HashMap<i32, String>,
@@ -251,10 +285,17 @@ pub struct Remake {
     /// Emprestado enquanto trabalha: aí é `None`.
     club: Option<Club>,
     areas: coop::area::Calls,
+    /// Sem isto, o convidado vê também os inimigos que só o jogo dele tem.
+    pub veil: Result<coop::veil::Calls, String>,
+    pub nests: Result<coop::nests::Nests, String>,
     /// Onde estão os amigos da sala, e em que área.
     pub friends: Vec<([f32; 3], Option<i32>)>,
+    /// Quem joga aqui hospeda a sala: os inimigos em volta dos amigos são deste jogo.
+    pub hosts: bool,
     /// O lugar que a sala espera carregar.
     pub wanted: Option<[f32; 3]>,
+    /// Onde está o amigo que quem caiu assiste: o mundo em volta dele carrega como se a pessoa estivesse lá.
+    pub beside: Option<[f32; 3]>,
 }
 
 fn constants(types: &Db, of: &str) -> Result<HashMap<i32, String>, String> {
@@ -320,6 +361,7 @@ impl Remake {
         Ok(Self {
             calls: Calls::find(types)?,
             context: None,
+            read: Read::default(),
             items: constants(types, "chainsaw.ItemID")?,
             kinds: constants(types, "chainsaw.CharacterKindID")?,
             chapters: constants(types, "chainsaw.ChapterID")?,
@@ -329,8 +371,12 @@ impl Remake {
             chapter: None,
             club: Some(Club::find(types)?),
             areas: coop::area::Calls::find(types)?,
+            veil: coop::veil::Calls::find(types),
+            nests: coop::nests::Nests::find(types),
             friends: Vec::new(),
+            hosts: false,
             wanted: None,
+            beside: None,
         })
     }
 
@@ -340,6 +386,10 @@ impl Remake {
     }
 
     pub fn everyone(&self) -> Vec<Being> {
+        self.read.get(|| self.look())
+    }
+
+    fn look(&self) -> Vec<Being> {
         let (c, at) = (self.context(), &self.calls);
         let Some(all) = some((at.characters)(c)) else {
             return Vec::new();
@@ -360,8 +410,7 @@ impl Remake {
             some((at.body)(c, who))?;
             let code = (at.code)(c, some((at.id)(c, who))?);
             let code = code as u32;
-            let id = entity_id(code);
-            Some(Being { id, code, who, is })
+            Some(Being { code, who, is })
         };
         found.into_iter().filter_map(being).collect()
     }
@@ -375,13 +424,13 @@ impl Remake {
         let life = points.map_or(0, |p| (at.life)(c, p));
         let tags: &[&str] = match b.is {
             Is::Player => &["player", "local"],
-            Is::Partner => &["npc", "friendly"],
+            Is::Partner => &["npc", "friendly", "ally"],
             Is::Foe => &["npc", "hostile"],
             Is::Person => &["npc"],
         };
         let mut state = EntityState {
             r#ref: Some(EntityRef {
-                id: b.id.clone(),
+                id: b.id(),
                 ..EntityRef::default()
             }),
             name: known(&kind).into(),
@@ -400,6 +449,17 @@ impl Remake {
         };
         let mut set = |name: &str, value| _ = state.parameters.insert(name.into(), value);
         set("health", int(life));
+        if b.is == Is::Foe && is_made(b.code) {
+            // Mesmo número, mesmo tipo e por perto: é o mesmo nos dois jogos, e não ganha cópia ao lado.
+            let kind = string_value(&state.r#type);
+            state.extra.insert("record".into(), kind);
+            state.extra.insert("dynamic".into(), yes(true));
+        } else if b.is == Is::Foe
+            && self.hosts
+            && let Some(birth) = self.nests.as_ref().ok().and_then(|n| n.birth(c, b.code))
+        {
+            state.extra.insert("birth".into(), birth.value());
+        }
         match b.is {
             Is::Player => {
                 if let Some(purse) = some((at.purse)(c)) {
@@ -451,7 +511,24 @@ impl Remake {
         });
         let area = asked.or(self.wanted);
         let area = area.and_then(|to| coop::area::of(to, &self.friends));
-        self.areas.load(self.context(), area);
+        let mut all: Vec<_> = area.into_iter().collect();
+        let (mut own, mut beside) = (None, None);
+        if (self.hosts || self.beside.is_some()) && self.is_playing() {
+            let everyone = self.everyone();
+            let me = everyone.iter().find(|b| b.is == Is::Player);
+            own = me.map(|b| (self.area(b), self.place(b).0));
+            beside = coop::area::beside(self.beside, &self.friends);
+            #[cfg(debug_assertions)]
+            if coop::without("vizinhas") {
+                beside = None;
+            }
+        }
+        if self.hosts && self.is_playing() {
+            all.extend(coop::area::theirs(&self.friends, own.map(|o| o.0)));
+            all.sort_unstable();
+            all.dedup();
+        }
+        self.areas.load(self.context(), &all, beside, own);
     }
 
     pub fn area(&self, who: &Being) -> i32 {
@@ -542,7 +619,7 @@ impl Remake {
             .position(|a| Some(self.calls.guid(c, *a)) == hand);
         let mut all = InventoryState {
             player: Some(EntityRef {
-                id: me.id.clone(),
+                id: me.id(),
                 ..EntityRef::default()
             }),
             selected_slot: held.map_or(-1, |i| i as i32),
@@ -593,6 +670,52 @@ impl Remake {
         Ok(())
     }
 
+    /// Sem um golpe do jogo, a vida chega a zero e ele continua de pé. Isto o derruba como o próprio jogo faz com quem morre sem golpe
+    /// (`EnemyHeadUpdater.onIntoKillZone` e `externalDead`): vida em zero e `onDead` sem golpe nenhum. É também o que registra a baixa,
+    /// uma vez por inimigo, e o que decide se um chefe de duas fases já conta.
+    fn fall(&self, who: &Being) {
+        let (c, at) = (self.context(), &self.calls);
+        let Ok(head) = self.foe(who) else {
+            return;
+        };
+        #[cfg(debug_assertions)]
+        if coop::without("baixa") {
+            coop::tell("queda pelo caminho antigo, sem baixa");
+            return (at.old_fall)(c, head);
+        }
+        if self.goes_on(who) {
+            return;
+        }
+        // Parte do que o jogo faz ali se repete a cada chamada: se ele já cuidou desta morte, não há o que pedir.
+        if (at.seen_dead)(c, who.who) {
+            return;
+        }
+        // Sem golpe, o jogo dá a baixa a quem deu o último: na sala ela é de quem joga, mate quem matar.
+        let me = some((at.player)(c, (at.characters)(c))).and_then(|me| some((at.body)(c, me)));
+        if let Some((blow, me)) = some((at.last_blow)(c, who.who)).zip(me) {
+            (at.set_striker)(c, blow, me);
+        }
+        if let Some((_, dead)) = virtuals::entry(head, at.dead) {
+            // SAFETY: é a função que o banco diz ter este número, na classe de que todas estas descendem; o vazio é "sem golpe".
+            let dead = unsafe { std::mem::transmute::<usize, Hand>(dead as usize) };
+            dead(c, head, std::ptr::null_mut());
+        }
+    }
+
+    /// Com a vida em zero, a luta com ele ainda continua: o jogo não o contaria agora, e marcá-lo tiraria a baixa do fim.
+    fn goes_on(&self, who: &Being) -> bool {
+        let (kind, half) = &self.calls.halves;
+        let half = || half.at(who.who).and_then(|at| ProcessMemory.u32(at));
+        kind.has(who.who) && half() == Some(0)
+    }
+
+    /// Esta morte o jogo daqui já contou, ou não é dele: ele cai sem entrar de novo na conta.
+    pub fn uncounted(&self, who: &Being) {
+        if self.foe(who).is_ok() && !self.goes_on(who) {
+            (self.calls.set_counted)(self.context(), who.who, true);
+        }
+    }
+
     pub fn change(&self, who: &Being, name: &str, value: f64) -> Result<(), Fault> {
         let (c, at) = (self.context(), &self.calls);
         let value = value.round().clamp(-1e9, 1e9) as i32;
@@ -612,10 +735,8 @@ impl Remake {
                     more @ 1.. => (at.heal)(c, points, more),
                     less @ ..0 => {
                         (at.hurt)(c, points, -less);
-                        if (at.life)(c, points) <= 0
-                            && let Ok(head) = self.foe(who)
-                        {
-                            (at.fall)(c, head);
+                        if (at.life)(c, points) <= 0 {
+                            self.fall(who);
                         }
                     }
                     0 => {}
@@ -652,10 +773,26 @@ impl Remake {
         Ok(())
     }
 
+    /// Outra vida, `[a de agora, a cheia]`, sem golpe nem cura.
+    pub fn resize(&self, who: &Being, [now, most]: [i32; 2]) -> bool {
+        let (c, at) = (self.context(), &self.calls);
+        let Some(points) = some((at.hit_points)(c, who.who)) else {
+            return false;
+        };
+        (at.set_whole_life)(c, points, most);
+        (at.set_life)(c, points, now);
+        true
+    }
+
     pub fn warp(&self, who: &Being, to: [f32; 3], yaw: Option<f32>) {
+        self.warp_into(who, None, to, yaw);
+    }
+
+    /// `area`: a do lugar, de quem já a sabe; senão, a do amigo que está nele.
+    pub fn warp_into(&self, who: &Being, area: Option<i32>, to: [f32; 3], yaw: Option<f32>) {
         let (c, at) = (self.context(), &self.calls);
         // Sem a área, o jogo põe a pessoa lá e não carrega o lugar.
-        let area = coop::area::of(to, &self.friends)
+        let area = (area.or_else(|| coop::area::of(to, &self.friends)))
             .filter(|a| who.is == Is::Player && *a != self.area(who));
         let area = area.and_then(|a| self.areas.name(c, a));
         let [x, y, z] = to;
@@ -695,17 +832,24 @@ impl Remake {
         if let Some((chapter, difficulty)) = self.campaign() {
             let chapter = self.chapters.get(&chapter);
             set("chapter", string_value(chapter.map_or("", |c| c)));
-            let difficulty = match difficulty {
-                10 => "assisted",
-                20 => "standard",
-                30 => "hardcore",
-                40 => "professional",
-                _ => "",
-            };
-            set("difficulty", string_value(difficulty));
+            set(
+                "difficulty",
+                string_value(coop::terms::level_name(difficulty)),
+            );
         }
         if let Some(screens) = some((at.screens)(c)) {
             set("in_scene", yes((at.in_scene)(c, screens)));
+        }
+        if self.hosts
+            && self.is_playing()
+            && let Some(places) = self.veil.as_ref().ok().and_then(|v| v.places())
+        {
+            let [open, coming] = places.map(|all| {
+                let all: Vec<_> = all.iter().map(String::as_str).collect();
+                texts(&all)
+            });
+            set("places", open);
+            set("coming", coming);
         }
         world
     }
@@ -817,13 +961,21 @@ impl Remake {
         let me = one(&all, "")?;
         let stage = (at.stage)(c, me.who);
         let made = (self.births()?).of(c, me.who, sheet, to, &turn(yaw), stage);
+        self.read.forget();
         made.ok_or_else(|| unavailable("o jogo não criou ninguém"))
+    }
+
+    /// Uma cena da história está com ele?
+    pub fn acting(&self, who: &Being) -> bool {
+        self.births()
+            .is_ok_and(|b| b.acting(self.context(), who.who))
     }
 
     pub fn dismiss(&self, who: &Being) {
         if let Ok(births) = self.births() {
             births.end(self.context(), who.who);
         }
+        self.read.forget();
     }
 
     /// Uma ordem para um inimigo: a cabeça dele, que decide o que ele faz.
@@ -836,12 +988,17 @@ impl Remake {
     }
 }
 
+/// Criado na partida: o jogo põe 5 nos três bits de cima do número, e cada computador conta os seus. Os do mapa são iguais em todos.
+fn is_made(code: u32) -> bool {
+    code >> 29 == 5
+}
+
 fn one<'a>(all: &'a [Being], id: &str) -> Result<&'a Being, Fault> {
     let found = all.iter().find(|b| {
         if id.is_empty() {
             b.is == Is::Player
         } else {
-            b.id == id
+            b.id() == id
         }
     });
     found.ok_or_else(|| missing("essa entidade não está por perto"))
@@ -850,7 +1007,9 @@ fn one<'a>(all: &'a [Being], id: &str) -> Result<&'a Being, Fault> {
 impl Game for Remake {
     fn beings(&mut self) -> Vec<EntityState> {
         let all = self.everyone();
-        all.iter().filter_map(|b| self.state(b)).collect()
+        let told = all.iter().filter_map(|b| self.state(b)).collect();
+        laps::lap("contar quem está");
+        told
     }
 
     fn act(&mut self, command: &Command, _: &[EntityState]) -> Result<Reply, Fault> {
@@ -878,7 +1037,7 @@ impl Game for Remake {
                 (self.calls.draw)(c, head, place);
                 self.waits.push(Wait {
                     ask: command.request_id,
-                    who: who.id.clone(),
+                    who: who.id(),
                     goal: Goal::Arm(guid),
                     until: Instant::now() + DRAWS,
                 });
@@ -910,7 +1069,7 @@ impl Game for Remake {
                 };
                 self.waits.push(Wait {
                     ask: command.request_id,
-                    who: who.id.clone(),
+                    who: who.id(),
                     goal,
                     until: Instant::now() + wait,
                 });
@@ -939,6 +1098,7 @@ impl Game for Remake {
                 let stage = (self.calls.stage)(c, me.who);
                 let births = self.births()?;
                 let made = births.like(c, like.who, to, &turn(yaw), stage);
+                self.read.forget();
                 let made = made.ok_or_else(|| unavailable("o jogo não criou ninguém"))?;
                 self.waits.push(Wait {
                     ask: command.request_id,
@@ -962,7 +1122,7 @@ impl Game for Remake {
                 }
                 self.waits.push(Wait {
                     ask: command.request_id,
-                    who: who.id.clone(),
+                    who: who.id(),
                     goal: Goal::Leaving,
                     until: Instant::now() + DRAWS,
                 });
@@ -983,7 +1143,9 @@ impl Game for Remake {
                 let Some(mut club) = self.club.take() else {
                     return Err(unavailable(GONE));
                 };
+                laps::lap("antes do pedido");
                 let said = club.answer(self, command, request);
+                laps::lap("pedidos da sala");
                 self.club = Some(club);
                 match said {
                     Some(done) => Reply::Done(done?),
@@ -995,11 +1157,19 @@ impl Game for Remake {
     }
 
     fn quick(&self) -> bool {
+        // O amigo de mentira das provas não abre sala, e tem de ser posto em todo quadro como um de verdade.
+        #[cfg(debug_assertions)]
+        if coop::mirror::on() || coop::mirror::foes_on() {
+            return true;
+        }
         self.club.as_ref().is_some_and(Club::is_open)
     }
 
     fn poses(&mut self, arrived: Vec<CoopPoseFrame>) -> Option<CoopPoseFrame> {
-        self.club.as_mut()?.poses(&arrived)
+        laps::lap("avisos");
+        let poses = self.club.as_mut()?.poses(&arrived);
+        laps::lap("poses");
+        poses
     }
 
     fn late(&mut self) -> Vec<(u64, Result<Option<Payload>, Fault>)> {
@@ -1008,6 +1178,7 @@ impl Game for Remake {
             done = club.step(self);
             self.club = Some(club);
         }
+        laps::lap("sala: o fim");
         self.fetch();
         if let Ok(births) = &self.calls.births {
             births.step(self.context());
@@ -1015,11 +1186,13 @@ impl Game for Remake {
         if self.waits.is_empty() {
             return done;
         }
+        // A sala e os nascimentos podem ter posto ou tirado alguém agora.
+        self.read.forget();
         let all = self.everyone();
         let (c, now) = (self.context(), Instant::now());
         let mut left = false;
         for mut wait in std::mem::take(&mut self.waits) {
-            let who = all.iter().find(|b| b.id == wait.who);
+            let who = all.iter().find(|b| b.id() == wait.who);
             if let (Goal::Leaving, Some(b), Ok(births)) = (&wait.goal, who, &self.calls.births) {
                 // Enquanto esperava, uma cena pode ter chamado este.
                 if !left && births.acting(c, b.who) && !may_break() {
@@ -1028,6 +1201,7 @@ impl Game for Remake {
                 }
                 if !left {
                     births.end(c, b.who);
+                    self.read.forget();
                     wait.goal = Goal::Gone;
                     wait.until = now + DRAWS;
                     left = true;
@@ -1074,8 +1248,16 @@ impl Game for Remake {
                 let told = born.and_then(|b| self.state(b)).map(Payload::Entity);
                 done.push((wait.ask, Ok(told)));
             } else if now >= wait.until || who.is_none() && !matches!(wait.goal, Goal::Born(..)) {
-                if matches!(wait.goal, Goal::Load(..)) {
+                if let Goal::Load(to, _) = wait.goal {
                     mb_vr_d3d12::notice::say(mb_coop::NOT_THERE);
+                    // Se nem onde a pessoa pisa há chão, o defeito é da pergunta, e não do lugar.
+                    let here = who.map(|b| self.place(b).0);
+                    coop::tell(&format!(
+                        "o lugar {to:.1?} não carregou: área {:?}, chão lá {}, chão em {here:.1?} {}",
+                        coop::area::of(to, &self.friends),
+                        self.has(to),
+                        here.is_some_and(|at| self.has(at)),
+                    ));
                 }
                 let why = match wait.goal {
                     Goal::Load(..) => "o lugar não carregou",
@@ -1134,6 +1316,27 @@ impl Game for Remake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_world_is_read_once_in_each_stage() {
+        let one = Being {
+            code: 7,
+            who: std::ptr::null_mut(),
+            is: Is::Player,
+        };
+        let (read, times) = (Read::default(), std::cell::Cell::new(0));
+        let look = || {
+            times.set(times.get() + 1);
+            vec![one]
+        };
+        assert_eq!(read.get(look)[0].id(), entity_id(7));
+        read.get(look);
+        assert_eq!(times.get(), 1);
+        // Outra etapa, ou alguém entrou ou saiu no meio dela.
+        read.forget();
+        read.get(look);
+        assert_eq!(times.get(), 2);
+    }
 
     #[test]
     fn a_whole_region_is_one_map() {

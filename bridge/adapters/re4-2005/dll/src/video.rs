@@ -1,5 +1,7 @@
 //! A imagem do jogo: pela peça comum do DirectX 9.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use mb_d3d9::device::{self, Options};
 use mb_d3d9::send::{self, Look};
 use mb_loader::filelog::FileLog;
@@ -23,6 +25,7 @@ const VIEW: u64 = 0x0087_02D0 + 0x60;
 pub fn start(log: &FileLog) -> Result<(), String> {
     let to_log = log.clone();
     let sends = log.clone();
+    let menu_told = AtomicBool::new(false);
     device::start(Options {
         borderless: true,
         own_pace: true,
@@ -33,6 +36,11 @@ pub fn start(log: &FileLog) -> Result<(), String> {
             }
             #[cfg(debug_assertions)]
             proof::photo(device);
+            if let Err(why) = mb_d3d9::menu::draw(device)
+                && !menu_told.swap(true, Ordering::Relaxed)
+            {
+                sends.line(format!("o menu do ModBridge não aparece na tela: {why}"));
+            }
             if let Err(why) = send::frame(device) {
                 sends.line(why);
             }

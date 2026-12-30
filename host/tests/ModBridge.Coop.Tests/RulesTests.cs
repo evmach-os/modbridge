@@ -11,6 +11,16 @@ public sealed class RulesTests
     private static readonly LootRef Chest = new(0, "0x1");
 
     [Fact]
+    public void TheModOfTheGame_HasToBeTheSame_OnBothSides()
+    {
+        var session = new ModBridge.Protocol.V1.SessionInfo { Game = "jogo", GameVersion = "1.0" };
+        var host = CoopRequirements.Of(session, "0.10.0", "1.1.0");
+        Assert.Empty(CoopRequirements.Differences(host, CoopRequirements.Of(session, "0.10.0", "1.1.0")));
+        Assert.Equal(["mod (host: 1.1.0; você: 1.0.0)"], CoopRequirements.Differences(host, CoopRequirements.Of(session, "0.10.0", "1.0.0")));
+        Assert.Empty(CoopRequirements.Differences(host, CoopRequirements.Closed("jogo", "0.10.0"))); // fechado, ainda não se sabe
+    }
+
+    [Fact]
     public void Loot_EachPlayerTakesTheirCopyOnce_EvenAfterReload()
     {
         var ledger = new LootLedger();
@@ -151,6 +161,17 @@ public sealed class RulesTests
     }
 
     [Fact]
+    public void EnemyHealth_IsFifteenPercentMore_WithinReason_AndOnlyWhereItWorks()
+    {
+        Assert.Equal(1.15, new CoopOptions().EnemyHealth);
+        Assert.Equal((0.5, 5, 1.15), (Clean(0), Clean(99), Clean(double.NaN)));
+        Assert.Equal(1.4, new CoopSupport(FoeHealth: true).Fit(new() { EnemyHealth = 1.4 }).EnemyHealth);
+        Assert.Equal(new CoopOptions(), new CoopSupport().Fit(new() { EnemyHealth = 1.4 }));
+
+        static double Clean(double health) => new CoopOptions { EnemyHealth = health }.Clean().EnemyHealth;
+    }
+
+    [Fact]
     public void RoomSize_GoesInSteps()
     {
         Assert.Equal([4u, 2, 2, 4, 4, 8, 8, 8], new uint[] { 0, 1, 2, 3, 4, 5, 8, 99 }.Select(CoopRoomSizes.Clean));
@@ -192,6 +213,10 @@ public sealed class RulesTests
         Assert.Equal(new CoopSupport(Combat: false), CoopSupport.Of(new CapabilitySet([new Capability { Name = CapabilityNames.CoopPose }, new Capability { Name = CapabilityNames.CoopPuppet }])));
         Assert.Equal(new CoopSupport(true, true, false, Bodies: false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
         Assert.Equal(combat with { WholeMap = true }, Of(("whole_map", true)));
+        Assert.Equal(combat with { FoeHealth = true, Difficulty = true }, Of(("foe_health", true), ("difficulty", true)));
+        var puppet = new Capability { Name = CapabilityNames.CoopPuppet };
+        puppet.Params["allies"] = Value.From(true);
+        Assert.True(CoopSupport.Of(new CapabilitySet([puppet])).Allies);
         Assert.Equal(combat, Of(("loot_remove", "sim"), ("experience", 1.0), ("guest_quest_items", "não")));
     }
 
@@ -224,8 +249,12 @@ public sealed class RulesTests
         Assert.Equal(0, rules.Judge(3, double.NaN, HitRules.Landed, here, near, 1, T0));
         Assert.Equal(0, rules.Judge(1, double.NaN, "attack", here, near, 1, T0));
         Assert.Equal(0, rules.Judge(1, 10, "attack", null, near, 1, T0));
-        Assert.Equal(HitRules.MaxPerSecond, Enumerable.Range(0, 50).Count(_ => rules.Judge(2, 1, "attack", here, near, 1, T0) > 0));
+        Assert.Equal(HitRules.MaxPerSecond, Enumerable.Range(0, 500).Count(_ => rules.Judge(2, 1, "attack", here, near, 1, T0) > 0));
         Assert.True(rules.Judge(2, 1, "attack", here, near, 1, T0.AddSeconds(2)) > 0);
+
+        // Uma granada no meio de quarenta, e uma automática em cada um: nenhum golpe some. E o dilúvio tem fim.
+        Assert.All(Enumerable.Range(1, 200), n => Assert.Equal(5, rules.Judge(5, 5, HitRules.Landed, here, near, 1, T0, key: (uint)(n % 40) + 1)));
+        Assert.Equal(HitRules.MaxPerSecondInAll - 200, Enumerable.Range(0, 2000).Count(n => rules.Judge(5, 5, HitRules.Landed, here, near, 1, T0, key: (uint)n) > 0));
 
         // Um chefe de 26.000 de vida derrubado de uma vez no jogo do amigo cai também no de quem hospeda.
         Assert.Equal(26_000, rules.Judge(4, 26_000, HitRules.Landed, here, near, 1, T0, 26_000));

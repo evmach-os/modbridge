@@ -3,13 +3,15 @@
 
 #![cfg(windows)]
 
+mod manifesto;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
-use mb_adapter_darksouls3::{CAPABILITIES, GAME_ID};
+use manifesto::CAPABILITIES;
 use mb_proto::v1::events_client::EventsClient;
 use mb_proto::v1::npc_client::NpcClient;
 use mb_proto::v1::player_client::PlayerClient;
@@ -29,6 +31,7 @@ use modbridge_bridge_app::{BridgeOptions, RunningBridge, start_bridge};
 use tonic::Code;
 use tonic::transport::{Channel, Endpoint};
 
+const GAME_ID: &str = "darksouls3";
 const SESSION: &str = "darksouls3-1";
 const WAIT: Duration = Duration::from_secs(15);
 
@@ -203,7 +206,7 @@ async fn commands_events_and_a_bridge_that_falls() {
         .await
         .expect("capacidades")
         .into_inner();
-    for name in CAPABILITIES {
+    for name in CAPABILITIES.iter() {
         let there = said.capabilities.iter().any(|c| c.name == *name);
         assert!(there, "falta {name}");
     }

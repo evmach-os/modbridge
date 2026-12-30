@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use mb_darksouls3_coop::{about, coop};
+use mb_darksouls3_coop::{Fights, about, coop};
 use mb_loader::choices;
 use mb_loader::memory::ProcessMemory;
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
@@ -13,7 +13,7 @@ use mb_shim::reading::{self, Tracker};
 use mb_shim::v1::{Capability, Event, Side, Value, ValueList, command::Op, value::Kind};
 use mb_shim::{config, log};
 
-use crate::friends::{self, Fights, Friends};
+use crate::friends::{self, Friends};
 use crate::orders::Orders;
 use crate::story::{Sources, Story};
 use crate::world::{self, Being, GAME_ID};
@@ -235,7 +235,7 @@ fn publish(link: &Link, dir: &Path) {
         let time = spent::READING.start();
         let captured_us = unix_us();
         let mut beings = beings();
-        fights.see(&mut beings, Instant::now());
+        friends::fight(&mut fights, &mut beings, Instant::now());
         ears.see(&mut beings, began.elapsed().as_millis() as i64);
         friends.see(&beings);
         crate::prey::see(&beings);

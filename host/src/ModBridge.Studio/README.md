@@ -31,11 +31,11 @@ dotnet run --project host/src/ModBridge.Studio -- --project D:\Projetos\MeuProje
 ```powershell
 ./tools/publish.ps1             # dist/ModBridge.exe + .sha256 + ModBridge-portatil.cmd (build rápido, sem compressão)
 ./tools/publish.ps1 -Compress   # .exe menor (build e primeira execução mais lentos; é o que a release usa)
-./tools/publish.ps1 -SkipBridge -SkipMod   # reaproveita bridge/target/release e o jar já compilados
+./tools/publish.ps1 -SkipBridge  # reaproveita o bridge já compilado
 ```
 
 - Etapas (com o tempo de cada uma): bridge em release (`cargo build --release`), mod do Minecraft (`gradlew build`,
-  JDK 25), montagem em `host/obj/publish/bundle/{bridge/*.exe, mods/minecraft/<jar>, drivers/<instalador ViGEmBus>}`
+  JDK 25), montagem em `host/obj/publish/bundle/{bridge/*.exe, catalogo.json, drivers/<instalador ViGEmBus>}`
   (o instalador oficial é baixado uma vez para `tools/.cache/`, com o SHA-256 conferido) e `dotnet publish -r win-x64
   --self-contained -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true
   -p:EnableCompressionInSingleFile=<-Compress> -p:ModBridgeBundleDir=<montagem>` (sem ReadyToRun, sem trimming).

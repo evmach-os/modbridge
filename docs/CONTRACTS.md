@@ -18,6 +18,7 @@ modbridge/
 │   │   ├── mb-gamelink/       servidor TCP do Game Link (protobuf delimitado por varint)
 │   │   ├── mb-server/         servidor gRPC do Control API (named pipe + TCP)
 │   │   ├── mb-media/          input virtual (SendInput, ViGEmBus), captura de tela (WGC) e áudio (WASAPI)
+│   │   ├── mb-menu/           menu do ModBridge dentro do jogo e a tecla dele (§26.14 para a sala)
 │   │   ├── mb-steam/          convite da sala pela Steam que o jogo já usa (§26.10)
 │   │   ├── mb-coop-pose/      cabeça e mãos do co-op: compactar, conferir e deslizar entre poses (1.13, §26.7); sem dependências
 │   │   ├── mb-gesture/        poses do VR no tempo → gestos (1.13, §27); sem dependências
@@ -30,6 +31,7 @@ modbridge/
 │   │   ├── witcher3/          stub: DLL própria + WitcherScript (TODO fase-9)
 │   │   └── cyberpunk/         stub: DLL própria + RTTI da REDengine 4 (TODO fase-10)
 │   └── bridge-app/            binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)
+├── conectores/<id>/           manifesto e desenho de cada jogo que chega por conector (§28)
 ├── games/                     shims que rodam dentro de cada jogo
 │   ├── minecraft/             mod Fabric (Java 25, Minecraft 26.4.1, nomes oficiais Mojang)
 │   ├── skyrim/                plugin SKSE64 (C++ + mb-shim), Papyrus, ModBridge.esp, scripts/ (fase 8, em implementação)
@@ -125,10 +127,11 @@ CLI do bridge (`modbridge-bridge`, também `modbridge bridge`):
 
 ```
 modbridge-bridge [--control-pipe <nome>] [--control-tcp <host:porta>] [--no-control-pipe]
-                 [--gamelink <host:porta>] [--mock] [--no-prompt] [--no-media]
+                 [--gamelink <host:porta>] [--mock] [--no-prompt] [--no-media] [--no-slow-log]
                  [--log-level <error|warn|info|debug|trace>]
 modbridge setup gamepad [--yes]
 modbridge status [--control <pipe://nome|tcp://host:porta>]
+modbridge medir [--segundos <n>] [--json] [--ao-vivo] [--guardar] [--sem-placa] [--pid <pid>]... [--control <...>]
 ```
 
 - `include_entity_updates = true` em `Subscribe` entrega `entity.updated` mesmo que `types` não o
@@ -136,6 +139,7 @@ modbridge status [--control <pipe://nome|tcp://host:porta>]
 - `--mock` cria a sessão `mock-1` (adaptador mock em processo) logo ao iniciar.
 - `--no-prompt` nunca pergunta nada no console (testes/CI). `--no-media` não inicializa o mb-media
   (Input/Media respondem `UNAVAILABLE`).
+- `--no-slow-log` não grava o registro dos quadros lentos (§29).
 - Quando todos os listeners estiverem abertos, o bridge escreve **uma** linha no stdout e dá flush:
   `MODBRIDGE_READY control_pipe=<nome ou -> control_tcp=<host:porta> gamelink=<host:porta>`
   (portas reais, mesmo quando pedidas como `:0`). Os testes esperam essa linha.
@@ -144,7 +148,7 @@ modbridge status [--control <pipe://nome|tcp://host:porta>]
 Identificadores:
 - Rust: crates `mb-proto` (módulo `mb_proto::v1` reexporta `modbridge.v1`), `mb-core`, `mb-gamelink`,
   `mb-server`, `mb-media`, `mb-loader`, `mb-adapter-mock`, `mb-adapter-minecraft`, `mb-adapter-bg3`,
-  `mb-adapter-witcher3`, `mb-adapter-cyberpunk`, `mb-adapter-darksouls3`, `modbridge-bridge-app`; `mb-shim` (cliente Game Link dos shims
+  `mb-adapter-witcher3`, `mb-adapter-cyberpunk`, `modbridge-bridge-app` (um jogo que chega por conector, §28, usa o `GenericAdapter`); `mb-shim` (cliente Game Link dos shims
   nativos, staticlib com API C em `bridge/crates/mb-shim/include/mb_shim.h`; versão própria, 0.5.0).
 - Java: pacote `com.evmach.modbridge`, mod id `modbridge`, protos em `com.evmach.modbridge.protocol.v1`.
 - C#: namespaces `ModBridge.Protocol.V1` (gerado), `ModBridge.Sdk`, `ModBridge.Scripting`, `ModBridge.Host`,
@@ -194,6 +198,7 @@ O core rejeita com `UNIMPLEMENTED` um comando cuja capacidade a sessão não dec
 | `coop.pose` · `coop.puppet` · `coop.combat` | Coop.Control: poses, bonecos e portas, vida e loot (1.11, §26) |
 | `coop.progress` | Coop.Control: `progress_watch` e `progress_apply`; evento coop.progress (1.15, §26.8) |
 | `coop.invite` | Coop.Control: `invite` (§26.10) |
+| `coop.menu` | Coop.Control: `menu`; evento coop.menu (§26.14) |
 | `vr.status` · `vr.pose` · `vr.input` · `vr.haptics` | Vr.*: estado, cabeça e mãos, botões, vibração (1.13, §27) |
 | `vr.gesture` | evento vr.gesture (1.13, §27) |
 | `vr.rules` | Vr.SetRules, ClearRules e GetRules; evento vr.rule (1.14, §27.6). `params`: `actions` (lista) e `gestures` (mapa do gesto padrão para a ação dele) |
@@ -252,6 +257,7 @@ Capacidade exigida × sessão:
 | `host.work_finished` / `host.work_progress` | **host** (sintético, não passa pelo bridge) | (1.8) trabalhos de `ModBridge.Voxels`: `action`, `success`, `reason`, `message`, `count`, `elapsed_ms`, `cancelled` / `action`, `detail`, `progress` (§21.7) |
 
 Eventos `coop.*` (1.11; `coop.progress`, 1.15; só com a sala aberta): §26.4. Evento `vr.gesture` (1.13): §27.4. Evento `vr.rule` (1.14): §27.6.
+Evento `performance.frames` (só para quem assina por este nome exato): §29.
 
 `timestamp_ms` é Unix epoch em ms. O filtro de `Subscribe` aceita prefixo com `*` (`entity.*`).
 
@@ -2188,7 +2194,7 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 ### 26.2 Chaves
 
 `participante << 24 | número`, iguais em todos. Participante 1 = host da sala. Número 1 = o jogador, 2 = a companheira dele,
-`0x000100`+ = inimigos (só do host), `0x800000`+ = itens no chão (só do host).
+`0x000010`+ = aliados do jogo (só do host), `0x000100`+ = inimigos (só do host), `0x800000`+ = itens no chão (só do host).
 
 ### 26.3 Primitivas (`CoopRequest`)
 
@@ -2210,12 +2216,62 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 | `experience` | Dá ao jogador `amount` de experiência por um inimigo derrotado (`entity_id`; vazio = ele não está neste jogo). Ver §26.5 |
 | `progress_watch` · `progress_apply` | O progresso no save de cada um (1.15): §26.8 |
 | `respawn` | Quem morre espera a sala: §26.9 |
+| `terms` | A vida dos inimigos com mais gente e a dificuldade de quem hospeda: §26.13 |
+| `menu` | A sala, para o menu do ModBridge dentro do jogo: §26.14 |
+| `confirmed` | Num convidado: que inimigos existem no jogo de quem hospeda. O que sobra aqui se esconde (abaixo) |
+| `summon` | Este inimigo do mapa nasce aqui também, com o mesmo número e, com `birth`, no lugar e do jeito em que o outro jogo o pôs. `data.refused` = já foi derrotado aqui; `data.waiting` = ainda não dá, peça de novo |
 | `reset` | Fim da sala: para o `progress_watch`; poses, bonecos, `guard`, travas e jogador caído voltam ao normal. Sempre seguro repetir |
 
 **Inimigos**: valem como estão no mundo de quem hospeda. `COOP_POSE_FLAG_CALM` = ele ainda não viu ninguém lá, e no dos outros segue o de lá em
 vez de atacar. Se viu alguém no jogo dessa pessoa, a pose dela diz qual em `CoopPose.seen_by`, e o de lá passa a vê-la também. No jogo que os espelha (`Rules::mirrored`, no `mb-coop`), a cópia
 também anda por onde o de lá anda e repete cada golpe dele (`CoopPose.blow` e `blows`), até 60 m de quem hospeda; além disso, decide o
 jogo de quem está perto.
+
+**26.3.3 O convidado só vê os inimigos que existem no jogo de quem hospeda** (só com `confirmed` em `coop.combat`). Quem hospeda publica em
+`WorldState.extra` os lugares que o jogo dele tem com os inimigos no mundo (`places`) e os que ainda carrega (`coming`), em nomes que são do
+jogo. O host só repassa um lugar depois de 2 s aberto e depois de anunciar os inimigos dele; com a lista de inimigos cortada pelo limite, nenhum.
+
+- Vai a cada convidado em `confirmed`, a cada segundo e quando muda. Sem notícia por 3 s, com `enabled = false`, na queda e no fim da sala, todos voltam.
+- **Sobra** num lugar confirmado: some por inteiro (imagem, som, corpo, golpe, inteligência), sem morrer, sem ir para o save e sem a
+  história notar. Volta no instante em que é anunciado, antes de ser ligado. Num lugar que ainda chega, espera escondido por até 5 s.
+- Nunca some: chefe, quem está numa cena ou preso a alguém, quem a pessoa feriu há pouco. Quem já apareceu só some calmo, fora da vista e a 25 m ou mais.
+  Depois de uma queda, só com 5 s de notícia sem falha.
+- **Nasceu de um gatilho do convidado** (mais de 5 s depois de o lugar abrir): fica à vista e vira `coop.stray`; quem hospeda recebe `summon`. Só some se ele
+  responder que já o derrotou. Mesmo recusado, o pedido volta a cada 10 s: se quem hospeda carregou um save em que ele vive, a recusa é retirada.
+- **Quem hospeda morto**, à espera da sala (`leads`): a fase é de quem segue vivo. Ninguém fica escondido, nem as ondas novas; tudo o que nasce é pedido a ele e,
+  quando ele volta, nada some por isso.
+- **Falta** no convidado: ele recebe `summon` primeiro, a cada 2 s (10 s depois de dez vezes), e só se não nascer é que se cria a cópia. Quem nasceu na partida (`dynamic`) é sempre cópia.
+- **De onde ele nasceu** (`CoopBirth`, nos dois sentidos): o jogo pode mudar a ficha antes de autorizar o nascimento (um reforço longe da câmera, um
+  bicho que sai de um corpo). O adaptador guarda o lugar, o giro e o resto (`sheet`, um texto só dele) naquele instante. Vai em `extra["birth"]`
+  da leitura do inimigo e em `data["birth"]` do `coop.stray`: uma lista com x, y, z, giro, lugar e ficha. Quem recebe confere se o lugar está
+  carregado e tem chão; se não, responde `waiting` e nada nasce. Quem o jogo daqui já autorizou fica como está: é um só.
+- **À espera** (`extra["waiting"]` = true): o jogo já o criou, mas uma peça do cenário o segura fora do mundo (armário, porta, duto). Quem hospeda não o anuncia
+  e o convidado não o esconde nem o pede. Quando sai num jogo, sai no outro: o convidado o pede (`coop.stray`), e o `summon` acorda o de quem hospeda;
+  ligado ao de quem hospeda, o do convidado acorda. Insiste a cada segundo, e acordar quem já saiu não faz nada.
+- **Caiu no convidado antes de ser ligado** (`coop.stray` com `data["fell"]`, `summon` com `fell`): cai também em quem hospeda, repetido a cada 2 s até ele responder que já caiu,
+  no máximo dez vezes. O que caiu com a rede fora não vale.
+- "Derrotado" é só o que os dados guardados do jogo dizem. Lugar fechado ou cena desligada é `waiting`.
+- Quem hospeda, ou o convidado, com versão antiga: nada se esconde. Um `summon` sem `birth` vale como antes: a ficha daqui, onde ela está.
+
+**A luta emprestada** (só com `guided` e `mirrored`): o inimigo que luta com um convidado é movido pelo jogo desse convidado. Ele manda a pose
+do inimigo com o próprio participante na chave, o mesmo número e `CoopPose.fight`: `ASKS` (peço), `LEADS` (movo) ou `GIVES_BACK` (devolvo). Quem
+hospeda decide, diz com quem o inimigo está em `led_by` e, quando ele é de um convidado, segue as poses dele e as repassa a todos.
+
+- Um só de cada vez. Quem o tem fica com ele; entre os que pedem, vai para o mais perto e, no empate, o de número menor. Se quem hospeda está
+  a até 3 m e é o mais perto, o inimigo não sai do jogo dele. Quem leva um aliado do jogo nunca é emprestado.
+- 500 ms sem pose, ou 1 s sem assumir, e ele volta a quem hospeda. A vida é sempre a do jogo de quem hospeda.
+- `led_by` 0 = um conector antigo: não se pede, e corpo a corpo cada jogo luta com a cópia dele, como antes.
+
+`CoopPose.phase` e `pace` dizem em que ponto o golpe está e quanto ele anda por segundo, na unidade do jogo: a cópia chega ao mesmo ponto na
+mesma hora. `pace` 0 = não se sabe.
+
+`CoopPose.blend` (`CoopBlend`) traz os valores que escolhem a mistura do movimento de um inimigo ou aliado, em milésimos, numa ordem que é do
+jogo e só cresce no fim. O que falta não se sabe, e nem toda pose os traz: valem os últimos. Quem não conhece o campo toca o movimento sem eles.
+
+**O aliado do jogo** (`allies` em `coop.puppet`): o personagem com a marca `ally` vai na sala como um inimigo vai, mas é um só, o de quem hospeda, de
+qualquer distância. Quem não o tem no mundo não ganha outro. O estado e as ordens são gestos (`puppet_action` e `coop.action`) com a chave dele:
+`ally`, de quem hospeda, com `hand` = estado (`following`, `waiting`, `hidden`, `carried`, `down`, `dead`) e ordem (`near`, `away` ou `-`); e `order`, de um
+convidado, com `near` ou `away`. Vale a última ordem que chega a quem hospeda. No jogo de um convidado ele nunca morre.
 
 Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro mundo ficam escondidos. Sem pose nova por 1 s, param.
 
@@ -2226,15 +2282,18 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 | `coop.message` | — | — | só dentro de projetos, criado pelo host: `name`, `value`, `peer`, `player`. Mensagem de `ctx.Coop.SendAsync` do mesmo projeto no computador de um amigo (tópico `mod:<projeto>`, até 16 KiB e 20 por segundo) |
 | `coop.hit` | quem levou (com `guard`) | quem bateu | `amount` (antes da armadura de quem levou, se for boneco de jogador), `cause` (`attack`, `bash`, `projectile`, `magic`; `hit` = o jogo já tirou a vida, e quem hospeda não confere o alcance), `power_attack`, `sneak_attack`, `blocked` |
 | `coop.loot_requested` | quem ativou | o objeto travado | – (só se ele abriria: destrancado) |
+| `coop.stray` | o inimigo | o jogador | `birth`, se o jogo souber; `fell`, se já caiu aqui (só num convidado: um gatilho o fez nascer, e quem hospeda não o tem; §26.3.3) |
 | `coop.item_dropped` | o jogador | o item no chão, que já nasce travado | `id`, `name`, `count`, `money`, `position` (Vec3) |
 | `coop.equipment` | entidade compartilhada (jogador ou companheira) | – | `worn` (lista de formas), `main_hand`, `off_hand`; no `share` e a cada troca |
 | `coop.body` | o jogador | – | `body`: o corpo criado pela pessoa e a roupa dele, num texto que só o mesmo jogo entende (até 4096 letras, algarismos e `+/=-_.:,`); no `share` e a cada troca. Volta em `CoopPuppetSpawn.body` e `CoopPuppetEquip.body` no jogo dos amigos |
-| `coop.action` | entidade compartilhada | – | `action`, `hand` (os nomes de `CoopPuppetAction`) |
+| `coop.action` | entidade compartilhada, ou o aliado do jogo | – | `action`, `hand` (os nomes de `CoopPuppetAction`) |
 | `coop.quality` | – | – | a cada 30 s, por amigo que anda pelo jogo: `key`, `apart_p95` (m), `jitter_ms`, `jumps`, `why`. O bridge junta ping e perda e escreve uma linha no log, só se algo mudou |
 | `coop.door` | a porta | quem usou | `open`; só porta que não carrega outra área |
 | `coop.downed` | o jogador | – | – (a vida chegaria a 0: fica caído, com `DOWNED` na pose) |
 | `coop.goto_requested` | o jogador | – | – (atalho no jogo) |
 | `coop.fell` · `coop.rested` · `coop.returned` | o jogador | – | `place` nos dois primeiros (§26.9) |
+| `coop.difficulty` | – | – | `difficulty`: a que a pessoa escolheu, no nome que o jogo dá; ao abrir a sala e quando muda (§26.13) |
+| `coop.apart` | – | – | `place`: o nome do capítulo da sala a que o jogo daqui não pôde ir; os amigos são avisados (§26.8) |
 | `coop.progress` | o jogador | – | `key`, `kind` (`world` ou `milestone`), `name`, `state` e, se o jogo disser, `act` e `detail` (§26.8) |
 
 ### 26.5 O que o jogo informa
@@ -2246,7 +2305,8 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
   estiverem a menos de 30 m; senão, nasce uma cópia.
 - `WorldObject.extra`: `owned` (tem dono), `storage` (de guardar coisas: não repõe ou é do jogador), `dynamic` e `quest` (de missão:
   só o host abre). **Sem `owned` e `storage`, o baú não é dividido**: cada um usa o do próprio save.
-- `WorldState.extra`: `interior`, `cell_form` (aceito pelo `Teleport.world`) e `weather_form` (aceito pelo `SetWeather`).
+- `WorldState.extra`: `interior`, `cell_form` (aceito pelo `Teleport.world`) e `weather_form` (aceito pelo `SetWeather`). `places` e
+  `coming` (só em quem hospeda): §26.3.3.
 - `companion.voice` aceita o id de um boneco.
 - `EntityState.extra["experience"]`: quanto vale derrotar este inimigo. Quem informa deixa a experiência com a sala: enquanto ela
   estiver aberta, o jogo não a dá sozinho e espera o `experience`. **Sem o campo**, cada jogo cuida da própria e a opção não vale.
@@ -2261,14 +2321,19 @@ não vale volta ao padrão. Todos são booleanos.
 | `experience` | falso | Informa `extra["experience"]` e sabe fazer `experience`: libera `xp`. Quem faz os dois sem declarar divide sempre com todos que lutaram |
 | `guest_quest_items` | verdadeiro | O convidado recebe da sala os itens de missão do próprio save. Falso: a história é só a do host, e o item de missão do convidado fica no corpo ou baú dele |
 | `whole_map` | falso | A região do host é o mapa inteiro em que ele está. Falso: só até 60 m dele |
+| `foe_health` | falso | Sabe dar outra vida aos inimigos, ou tem equilíbrio próprio para mais de um jogador (§26.13) |
+| `difficulty` | falso | Conta a dificuldade daqui e sabe jogar na de quem hospeda sem mudar o save da pessoa (§26.13) |
+| `confirmed` | falso | Sabe dizer que lugares tem carregados, esconder um inimigo por inteiro e fazer nascer um do mapa pelo número (§26.3.3) |
 
 **Parâmetro `looks` da capacidade `coop.puppet`**: as aparências que o jogo oferece, uma lista de mapas `id` e `name` (até 64 letras cada,
 até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`. Sem ele, ninguém troca de aparência.
 
+**Parâmetro `allies` da mesma capacidade** (falso sem ele): o aliado do jogo é um só na sala (§26.3).
+
 ### 26.6 As regras (`ModBridge.Coop`)
 
-- **Golpe**: o convidado calcula; o host confere quem bateu, o alcance (7 m corpo a corpo, 90 m à distância), até 20 golpes por
-  segundo e 10 000 por golpe, e tira a vida no jogo dele. Com `cause` = `hit`, o alcance não é conferido (§26.4). Vida e morte novas vão a todos em até 100 ms.
+- **Golpe**: o convidado calcula; o host confere quem bateu, o alcance (7 m corpo a corpo, 90 m à distância), até 120 golpes por
+  segundo em cada alvo (600 em todos) e 10 000 por golpe, e tira a vida no jogo dele. Com `cause` = `hit`, o alcance não é conferido (§26.4). Vida e morte novas vão a todos em até 100 ms.
 - **Dano em convidado**: o inimigo do host acerta o boneco; o host manda o dano e o jogo do convidado aplica a armadura.
 - **Aparência**, em jogo que oferece `looks`: a do herói fica com o host, e as outras com quem chega, na ordem da lista, sem repetir
   enquanto houver uma livre. Cada um pode pedir outra. O host conta a todos (`LooksNote`), e cada jogo mostra a mesma: no boneco,
@@ -2286,6 +2351,8 @@ até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`.
   | `loot` | **`Each`** uma cópia para cada um · `First` quem pegar primeiro leva · `Raffle` sorteio entre quem participou |
   | `money` | **`Each`** o valor inteiro para cada um · `Split` dividido · `First` quem pegar primeiro leva |
   | `xp` | **`Fighters`** todos que participaram do combate · `Killer` só quem deu o último golpe |
+
+  `enemyHealth` (padrão **1,15**, de 0,5 a 5): quanto da própria vida cada inimigo tem com mais alguém na sala (§26.13).
 
   - Participou: acertou o inimigo, ou estava em combate na região do host quando ele morreu. Num baú, quem está na região.
   - O sorteio é feito quando alguém abre. O que era de quem saiu da sala é sorteado de novo na próxima abertura.
@@ -2353,8 +2420,8 @@ do próximo carregamento. O que vai e volta, como um elevador, não é progresso
 - **Conflito: vale o maior estado.** Por isso repetir ou chegar fora de ordem não muda nada, e nada volta atrás.
 - O convidado conta ao host; o host confere a chave e o estado na lista do jogo dele e repassa só o que é novidade. O que chegou de fora
   não é contado de novo.
-- **Quem cai e volta** à mesma sala recebe o que perdeu, e manda o que fez. Quem entra depois não recebe o que veio antes dele. A sala
-  acabou: o registro acaba com ela.
+- **Quem cai e volta** à mesma sala recebe o que perdeu, e manda o que fez. Quem entra depois não recebe o que veio antes dele. O registro
+  continua no outro dia (abaixo, "A campanha").
 - **Cada um escolhe** (`CoopSelf.ShareWorld` e `ShareMilestones`, ligados por padrão), nos dois sentidos e a qualquer hora. O host que
   desliga continua repassando entre os outros. O que passou desligado não é recuperado ao ligar.
 - **Cópia antes de gravar**: na primeira gravação da sala, os saves são copiados para `coop/copias/<jogo>/<data>` e conferidos
@@ -2365,7 +2432,66 @@ do próximo carregamento. O que vai e volta, como um elevador, não é progresso
 - **Outro save carregado**: nada sai nem entra até voltar ao da sala. Carregou um save anterior do mesmo: o que veio dos amigos é gravado
   de novo em até 15 s; o que a própria pessoa fez, não.
 
-Para testar sem jogo: o simulado (`--mock`) tem quatro marcas e `/mb progress <chave> [estado]`.
+#### As seis formas
+
+Tudo acima continua valendo para o conector que não as conhece. O que quer mais diz `shape` em cada mapa de `data.marks` e em cada
+`coop.progress`. Os campos são novos e opcionais: a versão do protocolo não mudou.
+
+| `shape` | Estado | Quem vence |
+| --- | --- | --- |
+| `mark` | `state` 0 ou 1 | Feito vence |
+| `stage` | `state` até `max`, e `round` | A maior passagem; dentro dela, a maior etapa |
+| `grant` | `state` 0 ou 1 (já entregue a esta pessoa) | Cada um recebe um, uma vez |
+| `choice` | `choice`: o caminho tomado; `paths`: os que há (`id`, `name`) | A primeira que chega ao host, contando a do save dele. Nunca troca |
+| `value` | `value`, `low`, `high`; no evento, `delta` | Soma o que cada um fez. O host guarda o total |
+| `group` | `members`: `id`, `name`, `state`, `owner` | O do host |
+
+| Campo | O que diz |
+| --- | --- |
+| `topic` | `world`, `boss`, `main`, `side`, `karma`, `reputation`, `allies` ou `items`: o que a pessoa liga e desliga |
+| `apply` | `now` (padrão), `reload`, `there` ou `never` (fica só no mundo do host) |
+| `needs` | O que precisa estar feito antes: `chave`, `chave=etapa` ou `chave=caminho`. Até lá, o pedido espera |
+| `closes` | As chaves que a escolha fecha: a sala avisa antes de gravar |
+| `seen` | A cena que a pessoa precisa ter visto para o nome aparecer |
+| `jump` | A etapa vai direto. Sem ele, a sala pede **uma por vez** |
+| `together` | Só deveria começar com todos prontos: uma cena, a porta de um chefe |
+| `ready` | Com `together`: a pessoa chegou, e o jogo daqui segura a cena agora |
+
+- **Todos prontos.** Com a sala aberta, o jogo segura a cena quando a pessoa chega a ela, e avisa por `coop.progress` com `key` e `ready`
+  (falso = ela se afastou) e **sem** `state`. O host espera os outros por até 60 s, menos quem está caído, quem já a viu e quem tem um conector
+  que não segura cenas. Depois todos que a seguram recebem o `progress_apply` dela: **soltar**. Quando começa, o jogo avisa a marca como sempre. Quem não
+  veio recebe a marca, e não vê a cena. O conector solta sozinho com 90 s sem resposta (`mb-coop`) e no `CoopReset` (por conta do adaptador).
+- **O lugar ainda não carregou:** o jogo deixa a chave fora de `applied` e de `refused`, e a sala pede de novo até dar. Se ele nem mostra a linha, a sala guarda o pedido até ela aparecer. `refused` é só para o que o jogo
+  nunca vai ter: não se pede outra vez.
+- `kind` continua como antes em `mark` e `stage`, e pode faltar: sai do assunto. Num programa anterior às formas, as linhas `choice`, `value` e `group` ficam de fora.
+- **`round`, a passagem da história:** cresce quando o host volta a um capítulo, e o jogo a conta desde o último `CoopReset`. Só o host
+  começa outra. O que chega de uma passagem anterior não vale mais. Nas outras formas ela é opcional, e a marca espera o jogo chegar lá.
+- A lista diz **o que o save já tem**, mesmo o que só aparece depois de carregar (`reload`, `there`).
+- `progress_apply` recebe em cada marca, conforme a forma: `round`, `choice`, `delta` com `once`, ou `members`. Em escolha, valor e grupo, `state` é 1. **O mesmo `once` não soma de
+  novo.** O jogo nunca troca um caminho já tomado: recusa.
+- Um valor nunca é igualado ao de outro: cada save guarda o seu e recebe só as **mudanças** dos amigos desde que entrou.
+- Um membro é `in`, `out`, ou está nas palavras do aliado (`following`, `waiting`, `hidden`, `carried`, `down`, `dead`). O corpo e as ordens
+  do aliado seguem por §26.3; a tela junta os dois.
+
+**Regras da sala** (`CoopOptions`, só o host muda):
+
+- `Advance`: `Together` (padrão), vale no save de todos; `HelpHost`, só o do host avança, e cada um ainda recebe as entregas (`grant`).
+- `ShareKarma` e `ShareReputation`: desligadas. Só valem em `Together`.
+- De cada um: `CoopSelf.TopicsOff`, os assuntos que a pessoa não divide.
+
+**A campanha** (`Campaign`, `CampaignFile`): o registro fica em `coop/campanhas/<jogo>/<save>.json`, sem save, conta nem endereço, e o código
+de cada pessoa vai embaralhado. Guarda cada chave, quem fez, quando, e como estava antes. Apagar não mexe no jogo.
+
+- O host diz de que campanha a sala é, e cada um acha a sua. No outro dia, quem ficou para trás recebe só o que falta.
+- **Quem manda é o save do jogo.** Aberto um save anterior, o que falta aparece (`CoopProgressView.Missing`) e só é gravado quando a pessoa pede
+  (`CoopPlay.RecoverProgress`). Os valores não entram nisso: não se sabe o que a pessoa desfez.
+- **Gravar e reler:** dois segundos depois o jogo é lido de novo. Se não ficou como pedido, tenta mais uma vez; depois, **quarentena** até o fim da sala, com aviso.
+  Num valor vale a resposta do jogo.
+- **Ao entrar**, as campanhas são comparadas (`CoopProgressView.Comparison`). Com escolhas diferentes, o que depende delas fica só no mundo do host.
+
+Para testar sem jogo: o simulado (`--mock`) tem quatro marcas antigas e uma campanha pelas formas novas, com `/mb progress <chave> [estado]`:
+`mock:story 2`, `mock:choice:giant spare`, `mock:karma -5`, `mock:party ana=dead`. A campanha inteira, de 2 a 8 pessoas, está em
+`CampaignPlayTests`.
 
 ### 26.9 Quem morre espera
 
@@ -2453,6 +2579,40 @@ e o convite por código continua. Uma instância de teste começa sem endereço:
 - **A janela não some com uma sala aberta** (`OnGameConnected`), e o pedido para entrar também aparece no jogo do host.
 - **Serviço fora do ar**: quem já está ligado continua. O host reabre a mesma sala sozinho.
 - **Só em compilação de desenvolvimento**, `MODBRIDGE_PING_DE_TESTE=75` atrasa o que cada lado manda, sem trocar a ordem. O teste com dois bridges é o `CoopMeetingTests`.
+
+### 26.13 A luta com mais gente
+
+`terms { foe_health, players, difficulty }`, só para o jogo que declara `foe_health` ou `difficulty` em `coop.combat`. Vai a cada jogo da
+sala quando algo muda, e `reset` desfaz tudo.
+
+- **O equilíbrio do próprio jogo vem primeiro.** O adaptador recebe quantos jogam juntos em `Engine::balance` e responde se o jogo tem um
+  equilíbrio e se ele está valendo. Se está, `foe_health` não vale. Nunca os dois.
+- **`foe_health`**: 1,15 = 15% a mais. Vale com duas pessoas ou mais, uma vez para cada inimigo, também nos que nascem depois, e mantém a
+  proporção da vida que ele tem. Um chefe que recebe outra vida cheia no meio da luta cresce a partir dela. Jogadores, amigos e aliados, não.
+- **Todos os jogos aumentam os seus**, e só quem hospeda decide quanto e quem morreu. O golpe de um convidado vai como uma parte da vida cheia:
+  se só o jogo de quem hospeda aumentasse, o convidado derrubaria o inimigo com os mesmos golpes de antes. Com os dois, a escala é 1 e nada
+  conta duas vezes.
+- **Fim da sala, ou ficar sozinho nela**: cada um volta à vida do jogo, na proporção. Quem estava numa área descarregada volta quando aparecer.
+  A vida que vai para um save é sempre a que o jogo deu.
+- **`difficulty`**: o jogo de quem hospeda conta a dele em `coop.difficulty`, o host a repassa (`DifficultyNote`), também a quem chega depois, e
+  o do convidado joga nela enquanto a sala estiver aberta. O save, o cartão do save e os recordes do convidado continuam com a dele.
+- Um nome que o jogo não conhece não muda nada, e vai uma vez para o log.
+
+### 26.14 A sala no menu do jogo
+
+Só no jogo que declara `coop.menu`: o menu do ModBridge (F8) mostra a sala, e a pessoa cuida dela sem sair do jogo.
+
+- `menu { open, people, asks, can_open, can_invite, can_copy, notice }`: a sala como está. O host manda quando algo muda e de novo a cada 5 s; o jogo
+  esquece a sala quando a ligação cai. Até 64 pessoas e 64 pedidos, e 128 bytes em cada texto.
+  `notice` é uma frase para aparecer por cima do jogo, uma vez.
+- Evento `coop.menu`: o que a pessoa escolheu, em `action`: `open`, `invite`, `copy`, `accept`, `refuse` ou `leave`. `accept` e `refuse`
+  trazem em `peer` o mesmo texto que veio em `asks`. Uma ação desconhecida é ignorada. Ao contrário dos outros, vale sem sala.
+- **O convite nunca vai ao jogo**, nem em `people`, nem no log: `copy` faz o ModBridge pôr o link (ou o código) na área de transferência, e
+  `invite` abre a janela da loja (§26.10).
+- Quem responde é o `mb-shim` (`menu::serve`), sem esperar o quadro do jogo: vale no menu dele e carregando.
+- **No host C#** (`MenuDesk`): cada pedido passa pelas mesmas regras da tela "Jogar com amigos", e a recusa aparece como aviso no jogo.
+- **Mod antigo com ModBridge novo:** sem a capacidade, nada é mandado. **Mod novo com ModBridge antigo:** a página Sala diz para abrir o
+  ModBridge, e o resto do menu funciona.
 
 ## 27. Realidade virtual (protocolo 1.13)
 
@@ -2574,3 +2734,85 @@ aperta o lateral. `TODO(fase-7, comum)`: conferir o lugar `back` com pessoas no 
 (`XR_FB_body_tracking`, com `XR_META_body_tracking_full_body`, `_fidelity` e `_calibration`) ou por rastreadores
 (`XR_HTCX_vive_tracker_interaction`). O que ninguém vê sai das contas do ModBridge; sem nenhuma fonte, a opção não muda nada. Vale na hora.
 Nenhuma mensagem do protocolo muda: o corpo fica no processo do jogo (`mb_vr::body::BODY`), em medidas relativas, e não vai ao host nem aos mods.
+
+## 28. Manifesto do conector
+
+Um jogo que chega por conector é uma pasta, `conectores/<id>/`, com o `manifest.json` e o desenho dele. Mora no repositório
+[modbridge-conectores](https://github.com/evmach-os/modbridge-conectores) e **nunca vai no pacote do ModBridge** (`tools/conferir-pacote.ps1`): ele o baixa (§28.1). O programa não
+cita o jogo: lê isto. Quem lê é o `ConnectorReader`; quem instala, o `ConnectorInstaller`. Os arquivos do jogo ficam em `mod/<to>` no que foi baixado e em `dist/<to>` no
+desenvolvimento. O bridge atende o jogo pelo `GenericAdapter`: valem as capacidades que a DLL anuncia no `Hello`.
+
+- **Só dados.** Nada do arquivo roda. Todo caminho fica dentro da pasta do jogo; todo nome de arquivo é só um nome, e os nossos começam com `modbridge`.
+- **Campo desconhecido** é ignorado. **Campo errado** recusa o manifesto inteiro, com o nome do campo e o motivo, que aparecem em **Diagnóstico**. Um recusado não atrapalha os outros.
+- **`format`, `needs` ou `install.kind` que este ModBridge não conhece:** "Atualize o ModBridge para jogar com este mod".
+- **Versão desconhecida do jogo:** mostra o motivo e não instala.
+
+| Campo | O que é |
+| --- | --- |
+| `format` | `1` |
+| `id` | Nome completo do jogo, só letras minúsculas e números. É o nome da pasta, e não muda depois de publicado |
+| `game` | Nome curto já em uso nas sessões, nos mods e nas pastas de dados. Jogo novo não preenche: vale o `id`. Nenhum dos dois se repete |
+| `name`, `connector` | Nome para mostrar; versão do conector (`1.0.0`) |
+| `needs` | `protocol` e, se precisar, `modbridge`: o mínimo que serve |
+| `find` | `steam` (app id), `folder` (em `steamapps/common`) e `exe` |
+| `versions` | Lista de `{ label, stamp? }`. Com `stamp` (data da compilação e tamanho, em hexadecimal), a versão é reconhecida por ele; sem, pela versão do arquivo. A primeira é a recomendada |
+| `install` | `kind`: `dll`, `fabric`, `skse` ou `none` (o jogo não recebe arquivos). `asks`: só instala com o sim da pessoa. `noPackage`: a frase que diz por que o mod não pode ser baixado; a tela a mostra, e não oferece versão. No `dll`: `to` (pasta do executável, dentro da do jogo), `proxy` e `files` (a proxy, uma DLL nossa e, se houver, programas nossos) |
+| `saves.pattern` | Extensão dos saves: `*.sav` |
+| `supports` | `vr`, `coop`, `progress` (0 a 4) e `abilities` (as capacidades, §4) |
+| `choices` | `{ key, name, hint?, values \| usualKey, group?, section? }`. `values`: `"3d"` ou `{ value, name }`, e o primeiro é o padrão. `usualKey`: uma tecla que a pessoa troca. `section`: `comfort`, quando o painel do VR muda a mesma escolha |
+| `notice` | O que saber antes de instalar |
+| `texts` | Opcionais: `noticeTitle`, `installed`, `removed`, `kept` (algo nosso mudou e ficou na pasta) |
+| `screen` | `note`, `dlss`, `frames` e os opcionais `play`, `installAndPlay`, `dlssFill`, `removing`, `fill` (a janela sem bordas é uma escolha), `latency` (padrão `true`) e `art` (um `.svg` ou `.png` da mesma pasta, até 128 KB, mostrado numa `<img>`) |
+| `words`, `gallery` | Palavras que, no código de um projeto, indicam o jogo; e se ele aparece sempre nos filtros das galerias |
+
+### 28.1 Catálogo, pacote e troca
+
+**Só o repositório oficial.** O endereço é montado pelo programa (`ConnectorSource`): nenhum vem do catálogo nem de uma resposta. O jogo instalado é procurado só no computador; o
+único pedido que sai é o do arquivo.
+
+**`catalogo.json`** (ramo `catalogo` do repositório, feito pela CI dele):
+
+| Campo | O que é |
+| --- | --- |
+| `format` | `1`. Outro número: recusado |
+| `number` | Só cresce. Um número menor que o já visto é recusado: ninguém volta a lista no tempo |
+| `games[]` | `id`, `game`, `name` e `versions[]` |
+| `versions[]` | `version`, `at`, `file`, `size`, `sha256`, `needs` (`format`, `protocol`, `modbridge`, `kind`), `notes` (texto puro) e `manifest`, com o desenho em `data:` |
+
+- Um jogo errado é recusado sozinho, com o motivo em **Diagnóstico**; os outros continuam.
+- Cada ModBridge vê a **mais nova que serve a ele**. Nenhuma serve: "atualize o ModBridge". Uma versão com `-beta` só aparece num ModBridge de teste ou compilado em casa.
+- Vale o de maior número entre o guardado e a **cópia que vem com o programa**, só dados: por ela os jogos aparecem sem internet, e quem vem da 0.9.2 joga com o que já tinha.
+- **Reserva:** sem catálogo, as releases `<id>-v<versão>` são lidas, com a ficha `<id>-<versão>.json` (um catálogo de uma versão só) e o `SHA256SUMS.txt`.
+
+**Pacote** `modbridge-<id>-<versão>.zip`: `manifest.json`, o desenho, licenças, os arquivos em `mod/` e o `PACOTE.txt`: `# <id> <versão>` e, por linha, `soma  caminho`. A soma do zip é
+conferida com a do catálogo; dentro, cada arquivo com a do `PACOTE.txt`. É recusado o zip com caminho para fora, nome repetido, arquivo que não está na lista ou tamanho além do limite
+(`SafeZip`), e o de manifesto que não é o do jogo e da versão pedidos.
+
+**No computador:** `<dados>/conectores/<id>` vale; `<id>.nova` está chegando; `<id>.anterior` é para onde se volta; `<id>.saindo` só existe durante a troca. `ConnectorStore.Recover`, na
+abertura, termina ou desfaz a que parou no meio. Com o jogo aberto nada é trocado. Voltar de versão segura as atualizações daquele jogo até sair uma mais nova que a recusada.
+
+**Testes:** `MODBRIDGE_TEST_CONNECTORS=http://127.0.0.1:<porta>` troca o repositório por um servidor local; outro endereço é ignorado. No desenvolvimento valem primeiro as pastas de
+`../modbridge-conectores/conectores`; `ModBridge.Conectores`, no `runtimeconfig.json`, aponta outra (é a dos testes do host).
+
+**Co-op:** a sala compara também a versão do mod do jogo (chave `mod`, `CoopRequirements`). Diferentes, a entrada é recusada com o motivo.
+
+## 29. Medidas de desempenho
+
+O conector guarda o começo de cada quadro num anel em memória (`mb-measure::Ring`, sem trava nem alocação) e, uma vez por segundo, fora da thread do jogo, manda um evento
+`performance.frames`. Ele não entra em `*`, `performance.*` nem na assinatura sem tipos: só recebe quem pede por este nome.
+
+| `data` | O que é |
+| --- | --- |
+| `frames` | bytes, 8 por quadro, do mais velho para o mais novo (`Frame::pack`, little-endian) |
+| `hooks` | nomes dos trechos do conector, na ordem dos índices em `frames` |
+| `connector`, `missed` | versão do conector; quadros que ninguém leu a tempo |
+| `width`, `height`, `vr`, `upscaler`, `generated`, `quality`, `background` | o que estava ligado neste segundo. Vazio ou zero = o jogo não diz |
+
+**Registro dos quadros lentos.** O bridge assina o evento e grava, no máximo uma vez por minuto e ao fechar, `<pasta de dados>/desempenho/quadros-lentos-AAAA-MM-DD.csv`: um por
+dia, separado por `;`, com a explicação das colunas no começo. Entram os 10 piores do minuto, de 16 ms ou mais, até 1.000 por dia; as linhas `minuto` e `resumo` contam todos e
+continuam depois disso. Arquivos com mais de 30 dias são apagados. Se existir `desempenho/registro-desligado`, nada é gravado; a tela cria e apaga esse arquivo.
+
+**`modbridge medir`.** Olha de fora: processador, memória privada e placa de vídeo por processo, a resposta do bridge e do jogo a cada 50 ms, e os quadros do evento. Sem o bridge,
+mede só os processos. `--pid` diz quais processos (com os filhos) são o ModBridge; sem ele, valem os nomes dos programas. `--ao-vivo` escreve uma linha de JSON por segundo
+(`"kind":"now"`) e o resultado no fim (`"kind":"result"`); uma linha na entrada, ou fechá-la, termina a medida. `--guardar` põe o resultado em `desempenho/medidas/AAAA-MM-DD-HHMMSS.json`.
+O JSON usa nomes em inglês e frases em português; `null` é "não medido", e nunca zero. Não há nome de pessoa, de computador nem caminho.

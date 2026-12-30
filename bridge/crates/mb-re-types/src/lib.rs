@@ -24,6 +24,10 @@
 #[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 pub mod ask;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod beat;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod blend;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod camera;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod cost;
@@ -37,6 +41,7 @@ pub mod joints;
 pub mod layers;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod list;
+pub mod morphs;
 pub mod name;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod object;

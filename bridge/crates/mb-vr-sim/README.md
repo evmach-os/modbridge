@@ -19,7 +19,7 @@ o headset na cabeça. **Só para testes: não entra no pacote do ModBridge.**
 
 | Comando (um por linha) | Efeito |
 | --- | --- |
-| `cabeca X Y Z GIRO INCLINACAO` | Metros e graus. Giro positivo = esquerda; inclinação positiva = cima |
+| `cabeca X Y Z GIRO INCLINACAO [MS]` | Metros e graus. Giro positivo = esquerda; inclinação positiva = cima. Com MS, vai até ali nesse tempo, sem salto |
 | `balanco GRAUS HZ` | Gira a cabeça de um lado para o outro |
 | `parado` | Para o balanço |
 | `mao e\|d X Y Z GIRO INCLINACAO [MS]` | Leva a mão até ali em MS (sem MS, na hora). Só `mao d`: volta para a frente da cabeça. A velocidade que o jogo recebe sai do movimento; na hora = sem velocidade |
@@ -32,7 +32,9 @@ o headset na cabeça. **Só para testes: não entra no pacote do ModBridge.**
 | `pe e\|d DIREITA CIMA FRENTE` | Tira o pé de baixo do quadril, em metros. Para agachar, desça a cabeça com `cabeca` |
 | `atraso X Y Z GIRO INCLINACAO VEZES` | A mão direita salta entre onde está e ali; `atraso.csv` traz, por salto: se foi visto, ms até a imagem mudar, quanto mudou, o ruído de antes, o maior intervalo entre dois quadros do headset e o maior tempo com a imagem igual |
 | `gravar N [PULO]` | Grava N quadros, um a cada `PULO`, sem segurar o headset. Começa uns 0,4 s depois; acima de 24 a memória é criada na hora e pode atrasar |
+| `gravar N PULO 1` | Um filme: cada olho pela metade do tamanho, sem comprimir (`NNNN-filme-e\|d-LxA.rgb`, 3 bytes por ponto), com a hora de cada quadro em `filme.csv`. Aguenta 15 quadros por segundo |
 | `travar MS` | O headset para uma vez por esse tempo |
 
-Saídas: `estado.txt` (a cada segundo, com as últimas vibrações), `NNNN-olhos.png` (os dois olhos, como no headset), `NNNN-imagem-e.png` e
+Saídas: `estado.txt` (a cada segundo, com as últimas vibrações), `NNNN-olhos.png` (os dois olhos, como no headset, com 900 pontos
+cada; com `MODBRIDGE_SIM_INTEIRO=1`, no tamanho que o jogo entregou), `NNNN-imagem-e.png` e
 `-d.png` (o que o jogo entregou) e `quadros.csv` (a pose da cabeça e a da imagem em cada quadro gravado).

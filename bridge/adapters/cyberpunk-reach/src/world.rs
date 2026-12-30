@@ -462,7 +462,7 @@ impl Reach {
         input: &InputState,
         dt: f32,
     ) {
-        for i in 0..2 {
+        for (i, side) in HANDS_ORDER.into_iter().enumerate() {
             let grip = input.hands[i].grip.map(|g| g.pose);
             let at = grip.map(|g| g.position);
             let before = std::mem::replace(&mut self.grips[i], at);
@@ -492,7 +492,7 @@ impl Reach {
                 match bump(inside, player, id, palm, self.moving[i]) {
                     Ok(true) => {
                         PUSHES.fetch_add(1, Relaxed);
-                        RUMBLE.pulse(HANDS_ORDER[i], 0.7, Duration::from_millis(60));
+                        RUMBLE.pulse(side, 0.7, Duration::from_millis(60));
                     }
                     Ok(false) => {}
                     Err(e) => *ERROR.lock().unwrap_or_else(PoisonError::into_inner) = e,

@@ -20,9 +20,8 @@ use mb_vr_hands::walk::Walk;
 use windows_sys::Win32::Foundation::{ERROR_DEVICE_NOT_CONNECTED, HWND};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_TAB};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
 
 use crate::acts;
@@ -175,21 +174,6 @@ fn pressed() -> u16 {
 /// O que o jogo leu do controle por último, o de verdade junto com o do headset.
 pub fn now() -> Gamepad {
     MINE.lock().unwrap_or_else(PoisonError::into_inner).last
-}
-
-/// A tecla Tab, com o jogo na frente.
-pub fn tab() -> bool {
-    key(VK_TAB)
-}
-
-/// Uma tecla qualquer, com o jogo na frente.
-pub fn key(code: u16) -> bool {
-    // SAFETY: só leituras; o número do processo é nosso.
-    unsafe {
-        let mut owner = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-        owner == GetCurrentProcessId() && GetAsyncKeyState(i32::from(code)) < 0
-    }
 }
 
 /// A pessoa está girando pelo analógico? A câmera do jogo ainda anda um pouco depois que ele volta ao meio.
@@ -347,8 +331,10 @@ fn joined(real: State) -> State {
                 }
                 let waits = carry::holding() == Holding::Gun && mine.raise.waits();
                 acts::wait(waits);
-                // De mão vazia, o gatilho faria o jogo sacar a faca e golpear. E não atrapalha a arma que está voltando.
-                if carry::holding() == Holding::Nothing || carry::returning() {
+                // De mão vazia, o gatilho faria o jogo sacar a faca e golpear; com ela na mão, ele vira a lâmina, e quem golpeia é o
+                // movimento. E não atrapalha a arma que está voltando.
+                let bare = matches!(carry::holding(), Holding::Nothing | Holding::Knife);
+                if bare || carry::returning() {
                     pad.right_trigger = 0;
                 }
                 acts::apply(&mut pad);

@@ -11,7 +11,7 @@ namespace ModBridge.Installers;
 /// <c>steamapps/common/VRChat/VRChat.exe</c>) e devolve <see cref="InstallState.NotRequired"/> (encontrado) ou
 /// <see cref="InstallState.NotDetected"/>. Instalar/remover não fazem nada (sucesso: "nada a instalar").
 /// </summary>
-public sealed class VRChatInstaller : IGameModInstaller
+public sealed class VRChatInstaller : IConnectorGame
 {
     /// <summary>Id do jogo.</summary>
     public const string Id = "vrchat";
@@ -38,9 +38,13 @@ public sealed class VRChatInstaller : IGameModInstaller
 
     /// <summary>Instalador padrão: acha a Steam pelo registro do Windows (ou na pasta padrão).</summary>
     public VRChatInstaller()
-        : this(null)
+        : this((Func<string?>?)null)
     {
     }
+
+    /// <summary>Instalador de um conector.</summary>
+    public VRChatInstaller(ConnectorManifest manifest)
+        : this((Func<string?>?)null) => Manifest = manifest;
 
     /// <summary>Instalador com localizador da pasta da Steam próprio (testes, instalações fora do padrão).</summary>
     /// <param name="steamDirectoryLocator">
@@ -51,6 +55,12 @@ public sealed class VRChatInstaller : IGameModInstaller
     {
         _steamDirectoryLocator = steamDirectoryLocator ?? (() => FindSteamDirectory());
     }
+
+    /// <inheritdoc />
+    public ConnectorManifest Manifest { get; init; } = Connectors.Find(Id)!;
+
+    /// <inheritdoc />
+    public string? FindPayload(string folder) => null;
 
     /// <inheritdoc />
     public string GameId => Id;

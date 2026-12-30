@@ -77,14 +77,18 @@ public sealed partial class CoopPlay : IAsyncDisposable
     /// <param name="ledgerPath">Onde o host guarda o livro do loot deste save (nulo = só na memória).</param>
     /// <param name="clock">O relógio.</param>
     /// <param name="saves">Quem copia o save antes de o progresso dos amigos entrar nele (nulo = ele nunca entra).</param>
+    /// <param name="campaignPath">Onde fica o registro das campanhas deste save (<see cref="CampaignFile.PathOf"/>); nulo = acaba com a sala.</param>
     public CoopPlay(
-        ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null, ICoopSaves? saves = null)
+        ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null, ICoopSaves? saves = null, string? campaignPath = null)
     {
         (_saves, _shareWorld, _shareMilestones) = (saves, me.ShareWorld, me.ShareMilestones);
         _avatar = me.Avatar;
         (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, game.About.Support.Fit(options), ledgerPath, clock ?? TimeProvider.System);
         IsHost = room.Role == CoopRole.Host;
         Self = room.SelfPeer;
+        (_progress, _values, _campaigns) = (new() { IsHost = IsHost }, new() { IsHost = IsHost }, new CampaignFile(campaignPath));
+        _topicsOff = [.. me.TopicsOff];
+        OpenCampaign();
         _ledger = LootLedger.Load(IsHost && ledgerPath is not null && File.Exists(ledgerPath) ? File.ReadAllText(ledgerPath) : null);
         _view = BuildView();
     }
@@ -425,6 +429,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         SaveLedger();
+        SaveCampaign();
         Closed?.Invoke(reason);
     }
 
@@ -544,6 +549,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         if (!IsHost && !hostBack)
         {
             _arrived.Remove(CoopKeys.Host); // caiu: quando voltar, pede tudo de novo
+            await HostLostAsync(ct).ConfigureAwait(false);
         }
 
         foreach (var peer in room.Peers.Where(p => p.Ready && _arrived.Add(p.Id)).ToList())
@@ -574,6 +580,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
 
         if (IsHost)
         {
+            _gathering.Forget(peer);
             await HostForgetAsync(peer, ct).ConfigureAwait(false);
         }
     }
@@ -618,6 +625,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private async Task BeginAsync(CancellationToken ct)
     {
         await DoAsync(new CoopRequest { Reset = new CoopReset() }, ct).ConfigureAwait(false); // resto de uma partida que caiu
+        _terms = null;
         if (!_game.About.Support.Bodies)
         {
             return; // divide só o progresso
@@ -641,6 +649,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
             await TryAsync("posição", () => WhereAmIAsync(ct)).ConfigureAwait(false);
         }
 
+        await TryAsync("condições da luta", () => TermsAsync(ct)).ConfigureAwait(false);
         var support = _game.About.Support;
         if (support.Progress && Due("progresso", 1))
         {
@@ -667,9 +676,13 @@ public sealed partial class CoopPlay : IAsyncDisposable
         {
             await HostCycleAsync(ct).ConfigureAwait(false);
         }
-        else if (support.Bodies && Due("inimigos", 0.5))
+        else
         {
-            await LinkEnemiesAsync(ct).ConfigureAwait(false);
+            await ConfirmAsync(ct).ConfigureAwait(false);
+            if (support.Bodies && Due("inimigos", 0.5))
+            {
+                await LinkEnemiesAsync(ct).ConfigureAwait(false);
+            }
         }
 
         if (support.Combat && Due("loot", 2))
@@ -733,6 +746,9 @@ public sealed partial class CoopPlay : IAsyncDisposable
             await RemovePuppetAsync(key, ct).ConfigureAwait(false);
         }
 
+        _refused.Clear();
+        _called.Clear();
+        _saidNo.Clear();
         _locked.Clear();
     }
 

@@ -11,6 +11,7 @@
 //! ```text
 //! vai 1 0 3 [segundos] | olha 180 | mira 1 | atira [golpe] | veste policial-passageiro | corpo ARQUIVO | troca ARQUIVO | some | volta | sala r101
 //! segura 1 | morreu 1 | solta [fogueira]
+//! termos 1.15 2 [hardcore] | acaba     (a vida dos inimigos com 2 pessoas e a dificuldade de quem hospeda; acaba = o fim da sala)
 //! mao wp4000 | imita 1     (o amigo faz o que a pessoa faz)
 //! divide ID | vistos     (o que o jogo do amigo recebe da pessoa e do inimigo dela)
 //! almas ID 50 | marca CHAVE [antiga]
@@ -148,13 +149,22 @@ mod room {
     }
 
     struct Side {
-        bridge: RunningBridge,
+        /// `None` = um que já estava aberto.
+        bridge: Option<RunningBridge>,
         channel: Channel,
         coop: CoopClient<Channel>,
         session: String,
     }
 
     impl Side {
+        /// O bridge que já está aberto com o jogo, em `AMIGO_BRIDGE` (endereço:porta), ou um próprio.
+        async fn of_the_game(gamelink: &str) -> Self {
+            match std::env::var("AMIGO_BRIDGE") {
+                Ok(open) => Self::joined(None, &open).await,
+                Err(_) => Self::open(gamelink).await,
+            }
+        }
+
         async fn open(gamelink: &str) -> Self {
             let options = BridgeOptions {
                 gamelink: gamelink.parse().expect("a porta"),
@@ -163,6 +173,10 @@ mod room {
             };
             let bridge = start_bridge(options).await.expect("a porta está livre?");
             let to = bridge.control_tcp_addr().expect("Control API em TCP");
+            Self::joined(Some(bridge), &to.to_string()).await
+        }
+
+        async fn joined(bridge: Option<RunningBridge>, to: &str) -> Self {
             let channel = Endpoint::from_shared(format!("http://{to}")).expect("URI");
             let channel = channel.connect().await.expect("conecta");
             Self {
@@ -426,6 +440,17 @@ mod room {
                     };
                     self.a.ask(Action::Respawn(respawn)).await?;
                 }
+                "termos" => {
+                    let terms = CoopTerms {
+                        foe_health: number(0).unwrap_or(1.0),
+                        players: number(1).unwrap_or(1.0) as u32,
+                        difficulty: text(2),
+                    };
+                    self.a.ask(Action::Terms(terms)).await?;
+                }
+                "acaba" => {
+                    self.a.ask(Action::Reset(CoopReset {})).await?;
+                }
                 // O que o amigo pede ao corpo, no nome do jogo; vazio = solta.
                 "pede" => {
                     let act = CoopPuppetAction {
@@ -669,6 +694,7 @@ mod room {
                         key: text(0),
                         state: 1,
                         old: text(1) == "antiga",
+                        ..Default::default()
                     };
                     let apply = CoopProgressApply { marks: vec![mark] };
                     let done = self.a.ask(Action::ProgressApply(apply)).await?;
@@ -689,7 +715,7 @@ mod room {
         let port = args.next().expect(usage);
         let look = args.next().unwrap_or_default();
         let (orders, answers) = (dir.join("ordens.txt"), dir.join("respostas.txt"));
-        let mut a = Side::open(&format!("127.0.0.1:{port}")).await;
+        let mut a = Side::of_the_game(&format!("127.0.0.1:{port}")).await;
         let mut b = Side::open("127.0.0.1:0").await;
         let real = a.game().await;
         assert_eq!(real.game, game, "é outro jogo");
@@ -701,7 +727,8 @@ mod room {
             tokio::time::sleep(Duration::from_millis(100)).await;
         };
         let friend = Shared::default();
-        let (link, to) = (b.bridge.gamelink_addr().to_string(), friend.clone());
+        let own = b.bridge.as_ref().expect("o lado do amigo abre o seu");
+        let (link, to) = (own.gamelink_addr().to_string(), friend.clone());
         let version = real.game_version.clone();
         // Quem hospeda é o amigo: o jogo de verdade é que entra na sala dele.
         let hosts = std::env::var_os("AMIGO_HOSPEDA").is_some();
@@ -771,8 +798,9 @@ mod room {
             _ = std::fs::remove_file(&orders);
             for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
                 if line == "fim" {
-                    room.a.bridge.shutdown("fim").await;
-                    b.bridge.shutdown("fim").await;
+                    for bridge in [room.a.bridge, b.bridge].into_iter().flatten() {
+                        bridge.shutdown("fim").await;
+                    }
                     return;
                 }
                 let said = room.obey(line).await;

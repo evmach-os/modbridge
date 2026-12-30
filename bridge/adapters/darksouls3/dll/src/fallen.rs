@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
 use mb_darksouls3_coop::{Gaze, View};
 use mb_loader::hooks::InlineHook;
+use mb_loader::keys;
 use mb_loader::memory::{Memory, ProcessMemory, module_base};
 
 use crate::world::{self, WORLD_FOLLOWED, WORLD_PLAYER};
@@ -52,8 +53,6 @@ const LENS: u64 = 0x50;
 
 /// Ver outro amigo: o botão A, ou a tecla Tab.
 const NEXT: u16 = 0x1000;
-/// O analógico parado nunca está bem no zero.
-const DEAD_ZONE: f32 = 0.24;
 /// A câmera olha para o amigo, com folga de um corpo.
 const SEEN_M: f32 = 4.0;
 
@@ -286,20 +285,9 @@ pub fn watch(view: Option<View>) {
     }
 }
 
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [0, 1, 2].map(|i| a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3])
-}
-
-fn unit(v: [f32; 3]) -> Option<[f32; 3]> {
-    let long = v.iter().map(|v| v * v).sum::<f32>().sqrt();
-    (long > 1e-4).then(|| v.map(|v| v / long))
-}
-
 /// Direita, cima, frente e lugar, como o jogo guarda: `cima x frente = direita`.
 fn axes(view: View) -> Option<[u8; 64]> {
-    let ahead = unit([0, 1, 2].map(|i| view.look[i] - view.eye[i]))?;
-    let right = unit(cross([0.0, 1.0, 0.0], ahead))?;
-    let up = cross(ahead, right);
+    let [right, up, ahead] = view.axes()?;
     let rows = [(right, 0.0), (up, 0.0), (ahead, 0.0), (view.eye, 1.0f32)];
     let mut all = [0; 64];
     let numbers = rows.iter().flat_map(|(v, w)| [v[0], v[1], v[2], *w]);
@@ -396,40 +384,16 @@ pub fn pad(buttons: u16, right: [i16; 2]) {
     STICK.store(x | y << 16, Release);
 }
 
-fn turned(stick: u32) -> [f32; 2] {
-    [stick as u16, (stick >> 16) as u16].map(|v| {
-        let v = f32::from(v as i16) / 32767.0;
-        let past = (v.abs() - DEAD_ZONE).max(0.0) / (1.0 - DEAD_ZONE);
-        past.min(1.0).copysign(v)
-    })
-}
-
-/// A tecla Tab, com o jogo na frente.
-fn tab() -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_TAB};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
-    // SAFETY: só leituras; o número do processo é nosso.
-    unsafe {
-        let mut owner = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-        owner == std::process::id() && GetAsyncKeyState(i32::from(VK_TAB)) < 0
-    }
-}
-
 pub fn gaze() -> Gaze {
-    let next = BUTTONS.load(Acquire) & u32::from(NEXT) != 0 || tab();
-    Gaze {
-        turn: turned(STICK.load(Acquire)).map(|v| if v == 0.0 { 0.0 } else { v }),
-        next,
-    }
+    let next = BUTTONS.load(Acquire) & u32::from(NEXT) != 0 || keys::pressed(keys::TAB);
+    let stick = STICK.load(Acquire);
+    Gaze::read([stick as u16, (stick >> 16) as u16].map(|v| v as i16), next)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn only_a_death_in_the_room_waits() {
@@ -515,12 +479,5 @@ mod tests {
             look: [0.0; 3],
         };
         assert_eq!(axes(same), None);
-    }
-
-    #[test]
-    fn a_resting_stick_does_not_turn() {
-        let stick = |x: i16, y: i16| u32::from(x as u16) | u32::from(y as u16) << 16;
-        assert_eq!(turned(stick(3000, -3000)).map(f32::abs), [0.0; 2]);
-        assert_eq!(turned(stick(32767, -32767)), [1.0, -1.0]);
     }
 }

@@ -172,68 +172,8 @@ fn trace_report() -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// O tempo de cada quadro, enquanto se mede.
-static BEATS: Mutex<(Option<std::time::Instant>, Vec<f64>)> = Mutex::new((None, Vec::new()));
-
-fn beat() {
-    if !cost::watching() {
-        return;
-    }
-    cost::frame(&spent::ALL);
-    let now = std::time::Instant::now();
-    let mut beats = BEATS.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(before) = beats.0.replace(now) {
-        beats.1.push((now - before).as_secs_f64() * 1e3);
-    }
-}
-
-/// Mede por uns segundos: os quadros e cada gancho.
-fn measure(seconds: u64) -> String {
-    *BEATS.lock().unwrap_or_else(PoisonError::into_inner) = (None, Vec::new());
-    cost::watch(true, &spent::ALL);
-    std::thread::sleep(Duration::from_secs(seconds));
-    cost::watch(false, &spent::ALL);
-    let mut all = std::mem::take(&mut BEATS.lock().unwrap_or_else(PoisonError::into_inner).1);
-    all.sort_by(f64::total_cmp);
-    let at = |part: f64| all.get((all.len() as f64 * part) as usize).copied();
-    let [half, p95, p99] = [0.5, 0.95, 0.99].map(|p| at(p).unwrap_or(f64::NAN));
-    let mean = all.iter().sum::<f64>() / all.len().max(1) as f64;
-    let worst = all.last().copied().unwrap_or(f64::NAN);
-    format!(
-        "{} quadros: média {mean:.2} ms, metade {half:.2}, p95 {p95:.2}, p99 {p99:.2}, pior {worst:.2}\n{}",
-        all.len(),
-        cost::report(&spent::ALL, all.len() as u64)
-    )
-}
-
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn RtlCaptureStackBackTrace(skip: u32, count: u32, all: *mut usize, hash: *mut u32) -> u16;
-}
-
-/// De onde, no executável do jogo, veio esta chamada.
-pub fn tell_callers(what: &str) {
-    let mut all = [0usize; 24];
-    // SAFETY: a lista é nossa e tem este tamanho.
-    let n = unsafe { RtlCaptureStackBackTrace(1, 24, all.as_mut_ptr(), std::ptr::null_mut()) };
-    let base = module_base() as usize;
-    let of_game = |at: &&usize| (base..base + 0x600_0000).contains(*at);
-    static SEEN: Mutex<Vec<[usize; 6]>> = Mutex::new(Vec::new());
-    let mut key = [0; 6];
-    let inside = all.iter().filter(|at| of_game(at)).take(6);
-    inside.zip(&mut key).for_each(|(at, k)| *k = *at);
-    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-    if what == "gravou" && (seen.contains(&key) || seen.len() > 300) {
-        return;
-    }
-    seen.push(key);
-    drop(seen);
-    let all: Vec<_> = all[..usize::from(n)]
-        .iter()
-        .filter(of_game)
-        .map(|at| format!("{:x}", at - base))
-        .collect();
-    tracing::info!("teste: {what}: {}", all.join(" "));
+fn wrote(by: &str) {
+    tracing::info!("teste: gravou: {by}");
 }
 
 /// A pessoa vai de ponto em ponto pelo controle, como quem joga: `X Z anda|corre|dispara|rola` por linha, ou `para SEGUNDOS`.
@@ -293,7 +233,7 @@ fn route(text: &str) -> String {
 }
 
 fn on_present(swapchain: &mb_d3d11::present::IDXGISwapChain) {
-    beat();
+    cost::beat(&spent::ALL);
     follow_trace();
     if WINDOW.load(Relaxed) == 0 {
         // SAFETY: objeto do jogo, vivo durante a chamada.
@@ -358,7 +298,7 @@ fn in_game(work: impl FnOnce() -> String + Send + 'static) -> String {
     let done = objects::creator().map(|table| crate::frame::run(table, work));
     done.map_or_else(
         || "sem partida".into(),
-        |d| d.unwrap_or_else(|e| format!("{e}")),
+        |d| d.unwrap_or_else(|e| e.to_string()),
     )
 }
 
@@ -541,11 +481,11 @@ fn run(line: &str) -> String {
         // Quem grava neste endereço; 0 = para.
         ["vigia", at] => format!(
             "{} linhas",
-            crate::who_writes::watch(hex(at).unwrap_or(0), false)
+            mb_loader::who::watch(hex(at).unwrap_or(0), false, wrote)
         ),
         ["vigia", at, "le"] => format!(
             "{} linhas",
-            crate::who_writes::watch(hex(at).unwrap_or(0), true)
+            mb_loader::who::watch(hex(at).unwrap_or(0), true, wrote)
         ),
         // Quem assiste: de onde e para onde.
         ["assiste", x, y, z, a, b, c] => {
@@ -558,7 +498,7 @@ fn run(line: &str) -> String {
             crate::fallen::watch(None);
             "não assiste".into()
         }
-        ["custo", seconds] => measure(seconds.parse().unwrap_or(5)),
+        ["custo", seconds] => cost::measure(seconds.parse().unwrap_or(5), &spent::ALL),
         // Os nossos ganchos só passam adiante, para comparar.
         ["parado", on] => {
             spent::STILL.store(on == "1", Release);

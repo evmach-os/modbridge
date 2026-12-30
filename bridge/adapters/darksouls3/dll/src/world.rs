@@ -772,7 +772,7 @@ pub fn place(b: &Being, to: [f64; 3], yaw: Option<f32>) -> Result<Vec<Write>, St
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     fn put(m: &Fake, (at, bytes): Write) {
         m.put(at, &bytes);

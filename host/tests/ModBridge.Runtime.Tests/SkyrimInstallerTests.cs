@@ -672,18 +672,13 @@ public sealed class SkyrimInstallerTests : IDisposable
     }
 
     [Fact]
-    public void FindBundled_PackageLayout()
+    public void ThePayload_NeverHasTheSkse()
     {
-        var baseDir = Path.Combine(_root, "app");
-        Assert.Null(GameInstallers.FindBundledMod("skyrim", baseDir, searchDevelopmentBuild: false));
-        Assert.Null(GameInstallers.FindBundledSkse(baseDir, searchDevelopmentBuild: false));
+        var folder = Path.Combine(_root, "mod");
+        Write(Path.Combine(folder, "Data", "SKSE", "Plugins", "ModBridge.dll"), "dll");
+        CreateSkse(Path.Combine(folder, "skse"));
 
-        Write(Path.Combine(baseDir, "mods", "skyrim", "Data", "SKSE", "Plugins", "ModBridge.dll"), "dll");
-        CreateSkse(Path.Combine(baseDir, "mods", "skyrim", "skse"));
-
-        Assert.Equal(Path.Combine(baseDir, "mods", "skyrim"), GameInstallers.FindBundledMod("skyrim", baseDir, searchDevelopmentBuild: false));
-        Assert.Equal(Path.Combine(baseDir, "mods", "skyrim", "skse"), GameInstallers.FindBundledSkse(baseDir, searchDevelopmentBuild: false));
-        // O SKSE do pacote nunca entra nos arquivos do ModBridge.
-        Assert.DoesNotContain(SkyrimPayload.Plan(Path.Combine(baseDir, "mods", "skyrim")), p => p.Relative.Contains("skse64", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(folder, new SkyrimInstaller().FindPayload(folder));
+        Assert.DoesNotContain(SkyrimPayload.Plan(folder), p => p.Relative.Contains("skse64", StringComparison.OrdinalIgnoreCase));
     }
 }

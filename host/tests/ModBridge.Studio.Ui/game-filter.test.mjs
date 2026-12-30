@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL, GENERIC, filterItems, gameOptions, initialChoice } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
+import { ALL, GENERIC, filterItems, galleryGames, gameName, gameOptions, initialChoice, learnGames } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
+
+learnGames([['minecraft', 'Minecraft'], ['skyrim', 'Skyrim'], ['cyberpunk', 'Cyberpunk 2077'], ['vrchat', 'VRChat']].map(([id, name]) => ({ id, name, gallery: true })));
 
 const items = [
   { id: 'ola', group: 'geral', games: [] },
@@ -21,6 +23,14 @@ test('um jogo traz só o que funciona nele, com os feitos para ele antes', () =>
 test('Qualquer jogo traz os que não são de um jogo; Todos traz tudo', () => {
   assert.deepEqual(ids(GENERIC), ['ola', 'vr', 'noite']);
   assert.equal(ids(ALL).length, items.length);
+});
+
+test('o jogo de um conector entra com o nome dele; o que tem exemplos aparece sempre', () => {
+  assert.equal(gameName('novo'), 'novo');
+  learnGames([{ id: 'novo', name: 'Jogo Novo', gallery: false }, { id: 'darksouls3', name: 'Dark Souls III', gallery: true }]);
+  assert.equal(gameName('novo'), 'Jogo Novo');
+  assert.deepEqual(galleryGames(), ['cyberpunk', 'darksouls3', 'minecraft', 'skyrim', 'vrchat']);
+  assert.ok(gameOptions([{ games: ['novo'] }]).some((o) => o.label === 'Jogo Novo'));
 });
 
 test('Todos e Qualquer jogo vêm antes dos jogos', () => {

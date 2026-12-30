@@ -813,12 +813,13 @@ fn drop_weapon(inside: &Inside, player: u64) -> Result<(), String> {
 }
 
 fn note<T>(result: Result<T, String>) -> Option<T> {
-    result
-        .map_err(|e| {
-            ERRORS.fetch_add(1, Relaxed);
-            *ERROR.lock().unwrap_or_else(PoisonError::into_inner) = e;
-        })
-        .ok()
+    result.map_err(failed).ok()
+}
+
+/// O último erro, para o registro.
+pub(crate) fn failed(why: String) {
+    ERRORS.fetch_add(1, Relaxed);
+    *ERROR.lock().unwrap_or_else(PoisonError::into_inner) = why;
 }
 
 /// O que há nos espaços de arma.

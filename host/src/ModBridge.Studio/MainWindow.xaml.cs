@@ -62,6 +62,14 @@ public partial class MainWindow : Window, IStudioShell
     private bool _autoConnectStarted;
     private readonly CoopStudioService _coop;
     private readonly UpdateStudioService _updates;
+    private readonly ConnectorStudioService _connectors;
+    private readonly PerformanceStudioService _performance;
+
+    /// <summary>
+    /// No modo jogar a tela se desenha sem a placa de vídeo, que fica toda para o jogo: são uns 95 MB a menos (de 280 para 186), e a
+    /// tela não gasta mais processador. Vale até o programa fechar, mesmo trocando de modo: o WebView2 não aceita mudar isto aberto.
+    /// </summary>
+    private readonly bool _withoutGpu;
     private bool _exitRequested;
     private bool _pageReady;
     private string? _pendingProject;
@@ -92,6 +100,7 @@ public partial class MainWindow : Window, IStudioShell
         _pendingProject = startupProject;
         _rpc = new JsonRpcHost(Dispatcher, Origin);
         _console = new ConsoleSink(_rpc);
+        _withoutGpu = _mode == StudioMode.Play;
         _language = new LanguageHost(_settings.Current.CompletionEnabled) { Enabled = _mode == StudioMode.Studio };
         _projects = new ProjectService(_language, _settings, _rpc, _console);
         _bridge = new BridgeService(_rpc, _settings, _console, () => _runtime.ControlAddress);
@@ -107,6 +116,8 @@ public partial class MainWindow : Window, IStudioShell
         audio.Register(_rpc);
         _coop = new CoopStudioService(_rpc, _bridge, _console);
         _ = new DiagnosticsStudioService(_rpc, _runtime, _ai, audio, this, () => _coop.Friends);
+        _performance = new PerformanceStudioService(_rpc, this, () => _runtime.ControlAddress);
+        _connectors = new ConnectorStudioService(_rpc, _runtime);
         _updates = new UpdateStudioService(_rpc, _runtime, WhatIsHappening, () => Dispatcher.InvokeAsync(RequestExit), (title, text) =>
             Dispatcher.InvokeAsync(() =>
             {
@@ -331,6 +342,7 @@ public partial class MainWindow : Window, IStudioShell
         _coreConfigured = false;
         _web = null;
         _rpc.Detach();
+        _ = _performance.StopLiveAsync();
         WebHost.Child = null;
         web.Dispose();
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
@@ -472,14 +484,14 @@ public partial class MainWindow : Window, IStudioShell
                 Directory.CreateDirectory(userData);
                 // Testes automatizados de UI: MODBRIDGE_STUDIO_CDP_PORT=<porta> abre o DevTools Protocol do WebView2
                 // só em localhost (o runtime ignora WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS neste cenário).
-                CoreWebView2EnvironmentOptions? options = null;
+                var arguments = _withoutGpu ? "--disable-gpu" : "";
                 if (int.TryParse(Environment.GetEnvironmentVariable("MODBRIDGE_STUDIO_CDP_PORT"), out var cdpPort)
                     && cdpPort is > 1024 and < 65536)
                 {
-                    options = new CoreWebView2EnvironmentOptions(
-                        $"--remote-debugging-port={cdpPort} --remote-debugging-address=127.0.0.1");
+                    arguments += $" --remote-debugging-port={cdpPort} --remote-debugging-address=127.0.0.1";
                 }
 
+                var options = arguments.Length > 0 ? new CoreWebView2EnvironmentOptions(arguments) : null;
                 var environment = await CoreWebView2Environment.CreateAsync(null, userData, options);
                 await web.EnsureCoreWebView2Async(environment);
             }
@@ -545,6 +557,7 @@ public partial class MainWindow : Window, IStudioShell
         {
             // Página (re)carregando: até o próximo app/init, pedidos de abrir projeto ficam guardados.
             _pageReady = false;
+            _ = _performance.StopLiveAsync();
             return;
         }
 
@@ -719,6 +732,8 @@ public partial class MainWindow : Window, IStudioShell
 
         Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         _updates.Dispose();
+        _connectors.Dispose();
+        _performance.Dispose();
         _console.Dispose();
         _rpc.Detach();
         _shutdownDone = true;

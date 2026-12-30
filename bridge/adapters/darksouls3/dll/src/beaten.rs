@@ -356,7 +356,7 @@ pub unsafe fn before(script: usize, number: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     /// Um roteiro com estas instruções (grupo, número, marca), parado na de número `now`.
     fn script(m: &Fake, rest: i32, now: i32, steps: &[(i32, i32, i32)]) -> u64 {

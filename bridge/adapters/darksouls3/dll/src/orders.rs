@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use mb_loader::memory::ProcessMemory;
+use mb_shim::errand::{Blows, Errand, Goal};
 use mb_shim::link::plain_result;
 use mb_shim::reading;
 use mb_shim::v1::{
@@ -26,13 +27,12 @@ const HEARD_M: f32 = 30.0;
 const CHEST_M: f32 = 1.2;
 
 const ARRIVED_M: f32 = 1.0;
-/// Sem sair do lugar por este tempo, há algo no caminho.
-const BLOCKED: Duration = Duration::from_secs(4);
-const PROGRESS_M: f32 = 0.3;
-const REACH_M: f32 = 2.2;
 /// O primeiro golpe de quase todo personagem do jogo, e o tempo entre um e outro.
 const STRIKE: i32 = 3000;
-const STRIKE_EVERY: Duration = Duration::from_millis(2600);
+const BLOWS: Blows = Blows {
+    reach_m: 2.2,
+    every: Duration::from_millis(2600),
+};
 
 type Fault = (ResultCode, String);
 type Answer = Result<Option<Payload>, Fault>;
@@ -68,35 +68,6 @@ enum Chore {
         next: Instant,
         left: usize,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Goal {
-    Point {
-        to: [f32; 3],
-        stop: f32,
-    },
-    Follow {
-        whom: u32,
-        near: f32,
-        far: f32,
-    },
-    Attack {
-        whom: u32,
-    },
-    /// Parado, virado para um lugar ou, acompanhando, para alguém.
-    Stare {
-        whom: Option<u32>,
-        to: [f32; 3],
-        until: Instant,
-    },
-}
-
-struct Errand {
-    goal: Goal,
-    /// O mais perto que já chegou, e quando.
-    best: (f32, Instant),
-    struck: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -200,31 +171,6 @@ fn turn_to(b: &Being, to: [f32; 3], ahead: bool) -> Course {
         },
         yaw,
         calm: true,
-    }
-}
-
-/// O que fazer agora: para onde ir ou olhar, e se é hora de golpear. `None` = acabou.
-fn step(
-    goal: Goal,
-    b: &Being,
-    find: impl Fn(u32) -> Option<[f32; 3]>,
-) -> Option<([f32; 3], bool, bool)> {
-    let flat = |to: [f32; 3]| (to[0] - b.position[0]).hypot(to[2] - b.position[2]);
-    match goal {
-        Goal::Point { to, stop } => (flat(to) > stop).then_some((to, true, false)),
-        Goal::Follow { whom, near, far } => {
-            let to = find(whom)?;
-            Some((to, flat(to) > far.min(near + 1.0), false))
-        }
-        Goal::Stare { whom, to, until } => {
-            let to = whom.and_then(&find).unwrap_or(to);
-            (Instant::now() < until).then_some((to, false, false))
-        }
-        Goal::Attack { whom } => {
-            let to = find(whom)?;
-            let near = flat(to) <= REACH_M;
-            Some((to, !near, near))
-        }
     }
 }
 
@@ -442,28 +388,16 @@ impl Orders {
             let Some((b, mover)) = b.and_then(|b| Some((b, b.mover?))) else {
                 return false;
             };
-            let Some((to, go, strike)) = step(errand.goal, b, find) else {
+            let Some(step) = errand.step(b.position, find, BLOWS, now) else {
                 return false;
             };
-            let far = world::distance(b.position, to);
-            if !go || far < errand.best.0 - PROGRESS_M {
-                errand.best = (far, now);
-            } else if far > errand.best.0 + PROGRESS_M && !matches!(errand.goal, Goal::Point { .. })
-            {
-                // O alvo é que se afastou.
-                errand.best = (far, now);
-            }
-            if go && now - errand.best.1 > BLOCKED {
-                return false;
-            }
-            let calm = !matches!(errand.goal, Goal::Attack { .. });
+            let calm = !matches!(errand.goal(), Goal::Attack { .. });
             let course = Course {
                 calm,
-                ..turn_to(b, to, go)
+                ..turn_to(b, step.to, step.go)
             };
             walk::steer(mover, course);
-            if strike && errand.struck.is_none_or(|at| now - at > STRIKE_EVERY) {
-                errand.struck = Some(now);
+            if step.strike {
                 let _ = write(world::animate(b, STRIKE));
             }
             true
@@ -476,16 +410,9 @@ impl Orders {
         let turns = table.is_some_and(|t| walk::start(t).is_ok());
         if turns {
             let now = Instant::now();
-            let errand = Errand {
-                goal: Goal::Stare {
-                    whom,
-                    to,
-                    until: now + STARE,
-                },
-                best: (f32::MAX, now),
-                struck: None,
-            };
-            self.errands.insert(b.handle, errand);
+            let until = now + STARE;
+            let goal = Goal::Stare { whom, to, until };
+            self.errands.insert(b.handle, Errand::new(goal, now));
         }
         turns
     }
@@ -502,12 +429,8 @@ impl Orders {
         }
         walk::start(table).map_err(|e| (ResultCode::Error, e))?;
         walk::expect(mover);
-        let errand = Errand {
-            goal,
-            best: (f32::MAX, Instant::now()),
-            struck: None,
-        };
-        self.errands.insert(b.handle, errand);
+        self.errands
+            .insert(b.handle, Errand::new(goal, Instant::now()));
         Ok(Chore::Obey {
             who: b.handle,
             mover,
@@ -598,7 +521,7 @@ impl Orders {
                     None => return Err(wrong("falta dizer para onde olhar")),
                 };
                 let busy = self.errands.get(&b.handle);
-                if busy.is_some_and(|e| !matches!(e.goal, Goal::Stare { .. })) {
+                if busy.is_some_and(|e| !matches!(e.goal(), Goal::Stare { .. })) {
                     let why = "ele está cumprindo outra ordem".to_string();
                     return Err((ResultCode::Unavailable, why));
                 }
@@ -695,42 +618,6 @@ fn swap(
 mod tests {
     use super::*;
     use crate::world::tests::someone_at;
-
-    #[test]
-    fn a_goal_says_when_to_walk_and_when_to_strike() {
-        let b = someone_at([0.0; 3]);
-        let find = |h| (h == 7).then_some([0.0, 0.0, 3.0]);
-        let to = |z, stop| Goal::Point {
-            to: [0.0, 0.0, z],
-            stop,
-        };
-        assert_eq!(step(to(0.5, 1.0), &b, find), None);
-        assert!(step(to(5.0, 1.0), &b, find).unwrap().1);
-        let follow = |near| Goal::Follow {
-            whom: 7,
-            near,
-            far: near,
-        };
-        assert!(step(follow(2.0), &b, find).unwrap().1);
-        assert!(!step(follow(3.5), &b, find).unwrap().1);
-        let attack = |whom| Goal::Attack { whom };
-        let (_, walks, strikes) = step(attack(7), &b, find).unwrap();
-        assert!(walks && !strikes);
-        let (_, walks, strikes) = step(attack(7), &b, |_| Some([0.0, 0.0, 2.0])).unwrap();
-        assert!(!walks && strikes);
-        let stare = |whom, until| Goal::Stare {
-            whom,
-            to: [1.0; 3],
-            until,
-        };
-        let now = Instant::now();
-        assert_eq!(step(stare(None, now), &b, find), None);
-        let there = |whom| step(stare(whom, now + STARE), &b, find).unwrap().0;
-        assert_eq!(there(None), [1.0; 3]);
-        assert_eq!(there(Some(7)), [0.0, 0.0, 3.0]);
-        // O alvo morreu ou saiu de perto.
-        assert_eq!(step(attack(8), &b, find), None);
-    }
 
     #[test]
     fn a_course_points_to_the_target() {

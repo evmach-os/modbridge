@@ -105,7 +105,7 @@ pub fn person<M: Memory>(m: &M, texts: u64, name: u32) -> Option<String> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     /// Uma tabela com linhas de até 0x100 bytes, a partir de `room`.
     pub fn table(m: &Fake, at: u64, room: u64, rows: &[(u32, &[(u64, i32)])]) {

@@ -3,8 +3,10 @@
 > 29/12/2026. **Este é o único plano geral.** Junta e substitui os planos antigos, com o que ainda valia deles. Os dois Resident Evil 4 têm plano próprio:
 > [2005](PLANO-RE4-2005.md) e [remake](PLANO-RE4-REMAKE.md). A [assinatura](PLANO-ASSINATURA.md) também, porque ficou para depois.
 >
-> **Proposta, ainda não implementada.** Começa depois que o Resident Evil 4 em VR subir. Já em uso: o [padrão de conhecer o jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
+> **Em implementação desde 29/12**, junto com o Resident Evil 4. Já em uso: o [padrão de conhecer o jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
 > **(hipótese)** = ainda precisa ser medido ou provado. **(proposta)** = número ou escolha a confirmar.
+
+> **O que fazer agora, e em que ordem:** [plano unificado de execução](PLANO-UNIFICADO.md).
 
 ## Resumo
 
@@ -17,8 +19,9 @@
 | **5. Mod pronto para mandar** | Um arquivo que o amigo abre com dois cliques |
 | **6. Ideias guardadas** | O que foi pedido e ainda não tem data |
 
-- **Primeiro separar aqui dentro; o segundo repositório vem por último.** Hoje, de 41 commits que mexeram num jogo em 60 dias, 34 mexeram também no
-  compartilhado. Com dois repositórios, quase toda mudança viraria dois PRs.
+- **Primeiro o programa deixa de citar os jogos (J1 e J2); depois, J3 a J6 saem juntas** (decidido em 29/12). O catálogo, os pacotes e a CI já nascem no segundo
+  repositório, para não haver referência ao antigo a desfazer. O custo: de 41 commits que mexeram num jogo em 60 dias, 34 mexeram também no compartilhado, e cada um
+  desses vira uma mudança nos dois repositórios.
 - **O ganho de separar é atualizar um jogo sozinho, e não o tamanho.** As DLLs de Cyberpunk, Dark Souls III e dos dois RE4 somam uns 22 MB sem compactar, e o
   download da 0.9.0 tem 134 MB.
 - **O maior risco do progresso é travar a história no save.** Na dúvida, um item fica só no mundo do host.
@@ -33,12 +36,13 @@
 | **J3. Baixar por jogo** | Catálogo, download, atualização e volta. Não depende da [assinatura](PLANO-ASSINATURA.md) | Num Windows limpo: baixar, jogar, ficar sem internet, atualizar, voltar |
 | **J4. Leve** | Correções do que a J0 mostrar, até caber nos limites da Parte 2 | Limites cumpridos num computador de 8 núcleos lógicos, com sala de 8, e a [meta em VR](#meta-do-jogo-em-vr) em cada jogo com VR |
 | **J5. Os outros no padrão** | RE4 de 2005, VRChat, Cyberpunk, Minecraft e Skyrim, um por vez, nesta ordem ([como](#padronizar-cyberpunk-minecraft-skyrim-e-vrchat)) | Cada um passa na lista de "pronto" dele. No fim, nenhum nome de jogo no programa nem no bridge, conferido por teste |
-| **J6. Segundo repositório** | `modbridge-conectores`, com CI própria | Em 30 dias, no máximo 1 em cada 4 mudanças de jogo mexe no compartilhado **(proposta)** |
+| **J6. Segundo repositório** | `modbridge-conectores`, com CI própria | Um conector é baixado, instalado e atualizado a partir dele, e nada no ModBridge aponta para o lugar antigo. Depois, acompanhar: em 30 dias, no máximo 1 em cada 4 mudanças de jogo mexe no compartilhado **(proposta)** |
 
+- **J3 a J6 são uma entrega só** (decidido em 29/12): nada é publicado pelo repositório atual no caminho. Os números continuam só para dizer o que cada parte confere.
 - **A J0 vem primeiro** porque é pequena, ajuda desde já e mostra se a separação piorou algo. A J4 pode andar junto com a J2 e a J3.
 - As etapas P1 a P7 do progresso começam depois da J1 e andam em paralelo.
 - As Partes 4 e 5 começam depois da J3: usam o mesmo manifesto, a mesma instalação e a mesma tela.
-- Até a J5, o pacote completo de hoje continua saindo, para ninguém ficar sem jogo no meio do caminho.
+- Até essa entrega, o pacote completo de hoje continua saindo, para ninguém ficar sem jogo no meio do caminho.
 - Um jogo novo que comece depois da J2 já nasce como pacote.
 
 ## Padrão: conhecer o jogo inteiro antes do código

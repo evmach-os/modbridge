@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "id": "cyberpunk2077",
+  "game": "cyberpunk",
+  "name": "Cyberpunk 2077",
+  "connector": "0.0.0",
+  "needs": { "modbridge": "0.10.0", "protocol": 15 },
+  "find": { "steam": "1091500", "folder": "Cyberpunk 2077", "exe": "Cyberpunk2077.exe" },
+  "versions": [{"label": "2.51"}],
+  "install": { "kind": "dll", "to": "bin/x64", "proxy": "hid.dll", "files": ["hid.dll", "modbridge_cyberpunk.dll"] },
+  "saves": { "pattern": "*.dat" },
+  "supports": {
+    "vr": true,
+    "coop": true,
+    "abilities": [
+      "player.query",
+      "player.teleport",
+      "player.inventory",
+      "player.equip",
+      "world.spawn",
+      "world.despawn",
+      "npc.query",
+      "npc.move_to",
+      "npc.follow",
+      "npc.attack",
+      "npc.look_at",
+      "npc.say",
+      "vr.status",
+      "vr.pose",
+      "vr.input",
+      "vr.haptics",
+      "vr.gesture",
+      "vr.rules"
+    ]
+  },
+  "words": ["cyberpunk"],
+  "gallery": true,
+  "notice": "Com o mod, você joga em VR ou no monitor.",
+  "screen": { "art": "faixa.svg", "note": "Em VR ou no monitor.", "dlss": "Pede uma placa RTX", "frames": "Uma imagem a mais para cada uma do jogo",
+    "removing": "O jogo, os saves, os outros mods e a sua escolha entre VR e monitor ficam." }
+}

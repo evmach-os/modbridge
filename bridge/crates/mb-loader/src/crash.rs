@@ -109,7 +109,7 @@ fn stop(file: &str, line: &str) -> bool {
         Ok(Err(e)) => format!("sem despejo: {e}"),
         Err(_) => "sem despejo".into(),
     };
-    keeper.log.line(format!(
+    keeper.log.last_line(format!(
         "O JOGO CAIU; {} não foi aberto (teste); {said}",
         keeper.program
     ));

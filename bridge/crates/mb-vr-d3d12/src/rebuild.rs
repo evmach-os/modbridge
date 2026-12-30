@@ -1526,8 +1526,8 @@ pub(crate) mod tests {
                 let (v, chave) = *par;
                 v.sumiram.fetch_add(1, SeqCst);
                 let ate = v.usos.lock().unwrap().remove(&chave).unwrap_or(0);
-                // SAFETY: fence viva.
-                if unsafe { v.fila.GetCompletedValue() } < ate {
+                // A nossa cerca vem logo depois da de quem solta: um instante de folga, bem menor que o atraso da porta.
+                if !gpu::wait(&v.fila, ate, 20) {
                     v.cedo.fetch_add(1, SeqCst);
                 }
             }

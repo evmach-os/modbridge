@@ -225,7 +225,7 @@ public sealed class GameStatusMonitorTests
                 ControlAddress = $"pipe://modbridge-test-ausente-{Guid.NewGuid():N}",
                 PollInterval = TimeSpan.FromMilliseconds(200),
             },
-            [installer]);
+            () => [installer]);
         IReadOnlyList<GameStatus>? changed = null;
         monitor.Changed += (_, list) => changed = list;
 

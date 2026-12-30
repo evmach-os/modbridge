@@ -16,6 +16,7 @@ use mb_vr_d3d12::Reload;
 use mb_vr_d3d12::config::{ComfortConfig, HoldWeapon};
 use mb_vr_hands::body::Fit;
 use mb_vr_hands::deflect::Meets;
+use mb_vr_hands::flip::{Flip, Flipped};
 use mb_vr_hands::moves::{Around, Moves, Off};
 use mb_vr_hands::pad::{Gamepad, SQUEEZE_OFF, button};
 use mb_vr_hands::reload::{Gun, Kind, Layout, Load, Shown};
@@ -164,6 +165,8 @@ pub struct Did {
     pub thrown: Option<Quat>,
     /// A faca golpeou agora.
     pub swung: bool,
+    /// Quanto a pegada da faca já virou, de 0 a 1.
+    pub flipped: f32,
 }
 
 #[derive(Default)]
@@ -173,6 +176,8 @@ struct State {
     signs: Signs,
     before: Before,
     knife: blade::State,
+    /// Um golpe que parecia defesa: se a lâmina chegar ao corpo de quem ataca, ele vale.
+    held_back: Option<Instant>,
     /// Enquanto o jogo a lança.
     going: Option<(Instant, Quat)>,
 }
@@ -184,6 +189,8 @@ struct Caught {
     free: Free,
     /// Quando a pessoa cravou a faca.
     stab: Option<Instant>,
+    /// Com a faca na mão: quanto a pegada já virou.
+    knife: Option<f32>,
 }
 
 pub struct Acts {
@@ -192,6 +199,8 @@ pub struct Acts {
     state: Mutex<Option<State>>,
     /// Os movimentos de quem está agarrado: o jogo mostra a cena de fora, e os outros gestos não valem.
     caught: Mutex<Option<Caught>>,
+    /// A pegada da faca vale também no agarrão.
+    flip: Mutex<Flip>,
 }
 
 impl Acts {
@@ -201,12 +210,33 @@ impl Acts {
             offers,
             state: Mutex::new(None),
             caught: Mutex::new(None),
+            flip: Mutex::default(),
         }
     }
 
+    fn flip(&self, now: Instant, holds: bool, side: usize, input: &InputState) -> Flipped {
+        let mut flip = self.flip.lock().unwrap_or_else(PoisonError::into_inner);
+        let did = flip.step(now, holds, input.hands[side].trigger);
+        if did.now {
+            feel_in(side, 0.3);
+        }
+        did
+    }
+
+    /// Agarrada, a pessoa está com a faca na mão: qual mão, e quanto a pegada virou.
+    pub fn grasp(&self) -> Option<(usize, f32)> {
+        let caught = self.caught.lock().unwrap_or_else(PoisonError::into_inner);
+        let part = caught.as_ref()?.knife?;
+        Some((usize::from(!left_handed()), part))
+    }
+
+    pub fn let_go(&self) {
+        *self.caught.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// Fora do mundo, uma vez por quadro: agarrada, a pessoa se solta sacudindo as mãos ou com a faca. `held` = a vista já é a de quem
-    /// está agarrado. O jogo só o diz até um segundo depois: a cravada feita antes espera por ele.
-    pub fn caught(&self, player: &Player, held: bool) {
+    /// está agarrado. O jogo só o diz até um segundo depois: a cravada feita antes espera por ele. `has_knife` = há uma faca no corpo.
+    pub fn caught(&self, player: &Player, held: bool, has_knife: bool) {
         let mut caught = self.caught.lock().unwrap_or_else(PoisonError::into_inner);
         let known = SLOT.read().zip(mb_vr::hands::HANDS.read());
         let offered = self.offers.now(player);
@@ -218,7 +248,17 @@ impl Acts {
         let now = Instant::now();
         let armed = usize::from(!left_handed());
         let holds = carry::holding() == Holding::Knife;
-        if let Some(did) = (caught.free).step(now, head, &input.hands[armed], holds) {
+        let flipped = self.flip(now, holds || caught.free.has_it(), armed, &input);
+        // Nem no agarrão o jogo vê o gatilho que vira a lâmina.
+        *ASKS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Asks {
+            seen: Some(now),
+            mute: flipped.mutes,
+            ..Asks::default()
+        });
+        let hand = (holds || has_knife).then_some(&input.hands[armed]);
+        let did = hand.and_then(|h| (caught.free).step(now, head, h, holds, flipped.reversed));
+        caught.knife = (holds || caught.free.has_it()).then_some(flipped.part);
+        if let Some(did) = did {
             let stabbed = did == Freed::Stabbed;
             feel_in(armed, if stabbed { 1.0 } else { 0.5 });
             if stabbed {
@@ -320,7 +360,8 @@ impl Acts {
         let mut asks = ASKS.lock().unwrap_or_else(PoisonError::into_inner);
         let asks = asks.get_or_insert_default();
         asks.seen = Some(now);
-        asks.mute = out.mute[1] && holding == Holding::Gun;
+        let flipped = self.flip(now, holding == Holding::Knife, armed, input);
+        asks.mute = out.mute[1] && holding == Holding::Gun || flipped.mutes;
         asks.guard = out.guard;
         #[cfg(debug_assertions)]
         {
@@ -358,12 +399,20 @@ impl Acts {
             }
         }
 
-        let blade = (holding == Holding::Knife).then_some(&input.hands[armed]);
+        let blade = (holding == Holding::Knife).then_some((&input.hands[armed], flipped.reversed));
         let did = (self.offers.knife).step(now, player, view, head, blade, &mut state.knife);
         // O golpe da faca, no meio do movimento que apara, interromperia o do inimigo antes da hora certa.
         if state.knife.defending {
-            asks.strike = None;
+            let swung = asks.strike.take().filter(|t| *t == now);
+            state.held_back = swung.or(state.held_back).filter(|_| !state.knife.warned);
+        } else if let Some(swung) = state.held_back.take()
+            && state.knife.moving()
+            && now - swung < STRIKE
+        {
+            asks.strike = Some(now);
         }
+        // Com a defesa já apertada o jogo não abre a hora certa: o botão espera por ela, e só por ela.
+        asks.guard &= !state.knife.waiting;
         #[cfg(debug_assertions)]
         {
             static LAST: Mutex<(bool, bool)> = Mutex::new((false, false));
@@ -376,7 +425,7 @@ impl Acts {
         }
         if let Some(did) = did {
             // A mão que apara ou crava não golpeia também.
-            asks.strike = None;
+            (asks.strike, state.held_back) = (None, None);
             let hand = [Hand::Left, Hand::Right][armed];
             let strong = did != blade::Did::Met(Meets::Guard);
             RUMBLE.pulse(hand, if strong { 1.0 } else { 0.4 }, PULSE);
@@ -421,6 +470,7 @@ impl Acts {
             pulled: arm.map_or(Vec3::ZERO, |a| arms::pulled(a, out.shown)),
             thrown: state.going.map(|(_, way)| way),
             swung: asks.strike == Some(now),
+            flipped: flipped.part,
         }
     }
 }
@@ -455,8 +505,11 @@ fn way(speed: Vec3, view: &WorldView, head: Pose) -> Quat {
 
 /// Os pedidos, no controle que o jogo vai ler.
 pub fn apply(pad: &mut Gamepad) {
-    let now = Instant::now();
     let mut asks = ASKS.lock().unwrap_or_else(PoisonError::into_inner);
+    asked(pad, &mut asks, Instant::now());
+}
+
+fn asked(pad: &mut Gamepad, asks: &mut Option<Asks>, now: Instant) {
     let Some(asks) = asks.as_mut() else { return };
     if asks.seen.is_none_or(|t| now - t > FRESH) {
         *asks = Asks::default();
@@ -502,16 +555,35 @@ mod tests {
         }
     }
 
+    /// O gatilho que vira a faca não chega ao jogo; o golpe do gesto, sim.
+    #[test]
+    fn the_trigger_that_turns_the_knife_is_not_a_blow() {
+        for (strike, pressed) in [(None, 0), (Some(Instant::now()), 255)] {
+            let mut pad = Gamepad {
+                right_trigger: 255,
+                ..Gamepad::default()
+            };
+            let asks = Asks {
+                seen: Some(Instant::now()),
+                mute: true,
+                strike,
+                ..Asks::default()
+            };
+            asked(&mut pad, &mut Some(asks), Instant::now());
+            assert_eq!(pad.right_trigger, pressed);
+        }
+    }
+
     #[test]
     fn the_throw_aims_presses_and_lets_go() {
         let begun = Instant::now() - Duration::from_millis(100);
-        *ASKS.lock().unwrap() = Some(Asks {
+        let asks = Asks {
             seen: Some(Instant::now()),
             throw: Some(begun),
             ..Asks::default()
-        });
+        };
         let mut pad = Gamepad::default();
-        apply(&mut pad);
+        asked(&mut pad, &mut Some(asks), Instant::now());
         assert_eq!((pad.left_trigger, pad.right_trigger), (255, 255));
     }
 }

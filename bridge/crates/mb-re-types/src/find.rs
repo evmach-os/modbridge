@@ -7,6 +7,7 @@ use mb_loader::Pattern;
 use mb_loader::memory::u32_at;
 
 use crate::db::MARK;
+use crate::morphs::Morphs;
 
 /// Tudo como distância do começo do executável.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,8 @@ pub struct Places {
     /// O que o motor chama com o ambiente da thread ao entrar nas funções do jogo e ao sair delas.
     pub enter: u64,
     pub leave: Leave,
+    /// As cópias das malhas que se deformam. Só o desenho de dois olhos precisa delas: sem elas, o resto continua valendo.
+    pub morphs: Option<Morphs>,
 }
 
 /// Ao sair por último, nesta ordem.
@@ -42,7 +45,7 @@ pub struct Leave {
 /// O mesmo endereço em tantos lugares não é acaso.
 const SURE: usize = 10;
 
-fn all<'a>(text: &'a [u8], pattern: &str) -> impl Iterator<Item = &'a [u8]> + use<'a> {
+pub(crate) fn all<'a>(text: &'a [u8], pattern: &str) -> impl Iterator<Item = &'a [u8]> + use<'a> {
     let pattern = Pattern::parse(pattern).expect("padrão fixo");
     let found: Vec<usize> = pattern.find_iter(text).collect();
     found.into_iter().map(|at| &text[at..])
@@ -73,6 +76,7 @@ pub fn places(image: &[u8]) -> Result<Places, String> {
     let place = |bytes: &[u8]| (bytes.as_ptr().addr() - image.as_ptr().addr()) as i64;
     let to = |bytes: &[u8], at: usize| place(bytes) + at as i64 + 4 + i64::from(number(bytes, at));
 
+    let morphs = Morphs::find(code, to);
     let types = (0..image.len().saturating_sub(MARK.len()))
         .step_by(16)
         .find(|at| image[*at..].starts_with(&MARK))
@@ -162,6 +166,7 @@ pub fn places(image: &[u8]) -> Result<Places, String> {
             objects,
             end,
         },
+        morphs,
     })
 }
 
@@ -176,7 +181,7 @@ fn often<T: Eq + Hash + Copy>(mut all: impl Iterator<Item = T>) -> Option<T> {
 }
 
 /// O valor, se todos forem o mesmo.
-fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
+pub(crate) fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
     let first = all.next()?;
     all.all(|other| other == first).then_some(first)
 }

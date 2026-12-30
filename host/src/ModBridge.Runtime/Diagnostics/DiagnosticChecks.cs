@@ -59,6 +59,9 @@ public sealed record DiagnosticFacts
     /// <summary>Instalação por jogo.</summary>
     public IReadOnlyList<(string Id, string Name, GameInstallStatus Status)> Games { get; init; } = [];
 
+    /// <summary>Conectores que vieram com um manifesto que não vale.</summary>
+    public IReadOnlyList<RefusedConnector> RefusedConnectors { get; init; } = [];
+
     /// <summary>Jogos conectados.</summary>
     public IReadOnlyList<DiagnosticSession> Sessions { get; init; } = [];
 
@@ -88,7 +91,7 @@ public sealed record DiagnosticFacts
 public static class DiagnosticChecks
 {
     /// <summary>Protocolo deste ModBridge.</summary>
-    public const uint ProtocolMinor = 15;
+    public const uint ProtocolMinor = ConnectorReader.Protocol;
 
     private const long GiB = 1024L * 1024 * 1024;
 
@@ -149,6 +152,7 @@ public static class DiagnosticChecks
                 $"game:{id}:{n.Id}", group, n.Warning ? DiagnosticLevel.Warning : DiagnosticLevel.Info, n.Title, n.Text)));
         }
 
+        items.AddRange(f.RefusedConnectors.Select(c => new DiagnosticItem($"connector:{c.Folder}", group, DiagnosticLevel.Error, $"Conector {c.Folder}", c.Reason)));
         if (f.Sessions.Count == 0)
         {
             items.Add(new("session", group, DiagnosticLevel.Info, "Conexão", "Nenhum jogo conectado agora. Abra o jogo e entre num mundo para conferir."));
@@ -288,6 +292,7 @@ public static class DiagnosticProbe
             BridgeAnswers = sessions is not null,
             BusyPorts = running || bridge == BridgeState.Starting ? [] : s_ports.Where(Busy).ToList(),
             Games = GameInstallers.All.Select(i => (i.GameId, i.DisplayName, Detect(i))).ToList(),
+            RefusedConnectors = Connectors.Refused,
             Sessions = sessions ?? [],
             Ai = ai,
             Microphone = microphone,

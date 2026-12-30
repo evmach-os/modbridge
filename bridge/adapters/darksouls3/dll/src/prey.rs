@@ -133,7 +133,7 @@ pub fn see(all: &[Being]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     const CLASS: u64 = BASE + 0x3F00;
     const ME: u32 = 0x1000_0000;

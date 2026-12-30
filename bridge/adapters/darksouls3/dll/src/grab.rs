@@ -122,7 +122,7 @@ pub unsafe fn dies(chr: u64) -> bool {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn who_is_held_and_by_what() {

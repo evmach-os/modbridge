@@ -2,17 +2,18 @@
 
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_darksouls3_coop::{
-    Act, Coop, Engine, GAME_ID, Look, Make, Mark, Pose, Rules, Someone, View, Way, about, coop,
-    entity_id, offered,
+    Act, Coop, Engine, GAME_ID, Line, Look, Make, Mark, Nest, Now, Pose, Rules, Someone, Summoned,
+    Topic, View, Way, Write, about, coop, entity_id, offered,
 };
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
 use mb_shim::reading::{self, Tracker};
+use mb_shim::session::{texts, yes};
 use mb_shim::v1::{
     Capability, CommandResult, EntityRef, EntityState, Rotation, Side, Value, Vec3, WorldState,
     command::Op, command_result::Payload, value::Kind,
@@ -38,10 +39,19 @@ pub struct Person {
     pub striking: bool,
     /// De um inimigo: o golpe em curso ([`Someone::blow`]).
     pub blow: String,
+    /// O quadro dele, e o que escolhe a mistura ([`Someone::phase`], [`Someone::blend`]).
+    pub phase: Option<f32>,
+    pub blend: Vec<f32>,
     /// O que ela pede ao corpo agora ([`Someone::asks`]).
     pub asks: String,
     /// O que ele tem na mão, no nome do jogo.
     pub hand: String,
+    /// O que ela faz, nos números do jogo de verdade ([`Someone::flags`]).
+    pub flags: u32,
+    /// O golpe em que está presa ([`Someone::scene`]).
+    pub scene: String,
+    /// De um amigo que joga em VR: chegam a cabeça, a mão esquerda e a direita.
+    pub vr: [bool; 3],
 }
 
 /// Um inimigo num instante de uma luta gravada no jogo de verdade.
@@ -56,19 +66,31 @@ pub struct Shot {
     pub doing: i32,
     /// Da pessoa: o que ela pede ao corpo, com `_` no lugar dos espaços.
     pub asks: Option<String>,
+    /// O quadro do movimento, e o que escolhe a mistura dele.
+    pub phase: Option<f32>,
+    pub blend: Vec<f32>,
 }
 
 impl Shot {
-    /// `SEGUNDOS ID X Y Z GIRO ANIMAÇÃO`, uma por linha.
+    /// `SEGUNDOS ID X Y Z GIRO ANIMAÇÃO`, uma por linha. No fim pode vir `=QUADRO` ou `=QUADRO,VALOR,...` (`x` = não se sabe): então a
+    /// animação é um movimento qualquer, e não só um golpe.
     pub fn read(line: &str) -> Option<(u32, Self)> {
         let words: Vec<&str> = line.split_whitespace().collect();
         let number = |i: usize| words.get(i)?.parse::<f32>().ok();
+        let last = words.get(7).copied().unwrap_or_default();
+        let told = last.strip_prefix('=').map(|t| {
+            let value = |v: &str| v.parse().unwrap_or(f32::NAN);
+            t.split(',').map(value).collect::<Vec<f32>>()
+        });
         let shot = Self {
             at_s: number(0)?,
             at: [number(2)?, number(3)?, number(4)?],
             yaw: number(5)?,
             doing: words.get(6)?.parse().ok()?,
-            asks: words.get(7).map(|w| w.replace('_', " ").trim().into()),
+            asks: (words.get(7).filter(|_| told.is_none()))
+                .map(|w| w.replace('_', " ").trim().into()),
+            phase: told.as_ref().and_then(|t| t.first().copied()),
+            blend: told.map_or_else(Vec::new, |t| t[1..].to_vec()),
         };
         Some((words.get(1)?.parse().ok()?, shot))
     }
@@ -85,6 +107,9 @@ impl Shot {
             yaw: a.yaw + turn * k,
             doing: a.doing,
             asks: a.asks.clone(),
+            // Só desliza dentro do mesmo movimento.
+            phase: (a.phase.zip(b.phase)).map(|(p, q)| if q > p { p + (q - p) * k } else { p }),
+            blend: a.blend.clone(),
         })
     }
 }
@@ -101,6 +126,8 @@ pub struct World {
     pub items: BTreeMap<u32, (bool, u32)>,
     /// Os elevadores: de que lado estão.
     pub lifts: BTreeMap<u32, bool>,
+    /// As cenas que esperam a sala inteira: já vista, e se a pessoa está nela agora.
+    pub scenes: BTreeMap<String, (bool, bool)>,
     pub place: String,
     /// Na tela de carregamento, ou no menu.
     pub loading: bool,
@@ -108,6 +135,8 @@ pub struct World {
     pub souls: i32,
     /// O que o jogo quis dar por um inimigo, e ficou à espera da sala.
     pub earned: Vec<(u32, i32)>,
+    /// Cada aviso de vida zerada: a hora (Unix, em ms), quem, e se ainda estava vivo.
+    pub deaths: Vec<(u128, u32, bool)>,
     /// Marcas ligadas por conta de um amigo.
     pub raised: Vec<u32>,
     /// Quantas vezes alguém andou e quantas foi levado.
@@ -116,14 +145,28 @@ pub struct World {
     /// Quem morrer espera a sala; onde ela mandou nascer; a fogueira em que se está; e a câmera de quem assiste.
     pub held: bool,
     pub back: Option<String>,
+    /// Quando quem a sala soltou fica de pé.
+    pub rises: Option<Instant>,
     pub resting: Option<String>,
     pub view: Option<View>,
     /// O corpo que a pessoa criou e veste ([`Engine::body`]).
     pub worn: Option<String>,
     /// O que cada inimigo faz sozinho, e desde quando; no fim, recomeça.
     pub films: HashMap<u32, (Vec<Shot>, Instant)>,
+    /// O que chegou pela rede de cada inimigo: `MS CHAVE GOLPE QUADRO MISTURA`, as últimas.
+    pub heard: VecDeque<String>,
     /// Quem repete uma luta se cura quando fica com menos da metade da vida, um pouco depois: a luta dura.
     pub heals: bool,
+    /// Num jogo que o declara (`other_game`): os lugares carregados, os que chegam, quem está escondido, quem já foi derrotado e quem a
+    /// sala mandou nascer.
+    pub open: Vec<String>,
+    pub coming: Vec<String>,
+    pub hidden: BTreeSet<u32>,
+    pub beaten: BTreeSet<u32>,
+    pub summoned: Vec<u32>,
+    /// Os de cena desligada, e como cada ficha estava quando o jogo a autorizou.
+    pub off: BTreeSet<u32>,
+    pub births: BTreeMap<u32, Nest>,
     low: HashMap<u32, Instant>,
     ways: HashMap<u32, (Way, Instant)>,
     asked: Option<(Make, Instant)>,
@@ -152,6 +195,11 @@ impl World {
     /// Quem cai rende almas a quem joga, como no jogo de verdade.
     fn live_with(&mut self, id: u32, health: i32) {
         if let Some(p) = self.people.get_mut(&id) {
+            if health <= 0 {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                let ms = now.map_or(0, |t| t.as_millis());
+                self.deaths.push((ms, id, p.health[0] > 0));
+            }
             let fell = p.health[0] > 0 && health <= 0 && !p.made;
             p.health[0] = health;
             if fell {
@@ -162,6 +210,10 @@ impl World {
 
     fn live(&mut self, seconds: f32) {
         let now = Instant::now();
+        if self.rises.take_if(|at| now >= *at).is_some() {
+            let me = self.me();
+            me.health[0] = me.health[1];
+        }
         self.ways
             .retain(|_, (_, at)| now - *at < Duration::from_millis(300));
         for (id, (way, _)) in &self.ways {
@@ -186,8 +238,14 @@ impl World {
                 if let Some(asks) = shot.asks {
                     p.asks = asks;
                 } else {
-                    p.striking = (3_000..4_000).contains(&(shot.doing % 1_000_000));
-                    p.blow = shot.doing.to_string();
+                    p.striking =
+                        shot.phase.is_some() || (3_000..4_000).contains(&(shot.doing % 1_000_000));
+                    (p.phase, p.blend) = (shot.phase, shot.blend);
+                    p.blow = match shot.phase {
+                        // Aqui é o número de um movimento, que usa os 32 bits.
+                        Some(_) => (shot.doing as u32).to_string(),
+                        None => shot.doing.to_string(),
+                    };
                 }
             }
         }
@@ -275,6 +333,8 @@ impl Engine for Fake {
     fn guide(&mut self, id: u32, pose: &Pose) {
         if let Some(p) = self.world().people.get_mut(&id) {
             (p.at, p.yaw) = (pose.at, pose.yaw);
+            let hands = pose.body.map(|b| (b.left.is_some(), b.right.is_some()));
+            p.vr = hands.map_or([false; 3], |(left, right)| [true, left, right]);
         }
     }
     fn place(&mut self, id: u32, at: [f32; 3], yaw: f32) {
@@ -335,6 +395,21 @@ impl Engine for Fake {
         };
         Ok(ids.iter().map(|id| one(*id)).collect())
     }
+    fn lines(&mut self) -> Vec<Line> {
+        let line = |(key, (seen, here)): (&String, &(bool, bool))| Line {
+            together: Some(*here),
+            ..Line::new(key, Topic::World, "", Now::Mark(*seen))
+        };
+        self.world().scenes.iter().map(line).collect()
+    }
+    fn write(&mut self, writes: &[Write]) -> Result<Vec<bool>, String> {
+        let mut w = self.world();
+        for write in writes {
+            // Vista com a sala, ou já vista por um amigo.
+            w.scenes.insert(write.key.clone(), (true, false));
+        }
+        Ok(vec![true; writes.len()])
+    }
     fn saves(&self) -> Option<String> {
         std::env::var("MODBRIDGE_SAVES_FALSOS").ok()
     }
@@ -345,7 +420,9 @@ impl Engine for Fake {
         self.world().held = on;
     }
     fn release(&mut self, place: &str) {
-        self.world().back = Some(place.into());
+        let mut w = self.world();
+        w.back = Some(place.into());
+        w.rises = Some(Instant::now() + Duration::from_millis(800));
     }
     fn home(&self) -> Option<String> {
         Some("4002951".into())
@@ -356,9 +433,58 @@ impl Engine for Fake {
     fn watch(&mut self, view: Option<View>) {
         self.world().view = view;
     }
+    fn places(&mut self) -> Vec<String> {
+        self.world().open.clone()
+    }
+    /// Todos são do primeiro lugar.
+    fn place_of(&self, _: u32) -> Option<String> {
+        self.world().open.first().cloned()
+    }
+    fn spares(&self, _: u32) -> bool {
+        false
+    }
+    fn veil(&mut self, id: u32, on: bool) {
+        let mut w = self.world();
+        if on {
+            w.hidden.insert(id);
+        } else {
+            w.hidden.remove(&id);
+        }
+    }
+    fn birth(&self, id: u32) -> Option<Nest> {
+        self.world().births.get(&id).cloned()
+    }
+    /// Nasce onde o pedido diz, ou ao lado de quem joga.
+    fn summon(&mut self, id: u32, birth: Option<&Nest>) -> Result<Summoned, String> {
+        let mut w = self.world();
+        w.summoned.push(id);
+        if w.beaten.contains(&id) {
+            return Ok(Summoned::Fallen);
+        }
+        if w.off.contains(&id) {
+            return Ok(Summoned::Later);
+        }
+        if !w.people.contains_key(&id) {
+            let mut at = w.me().at;
+            at[0] += 3.0;
+            if let Some(birth) = birth {
+                at = birth.at;
+                w.births.insert(id, birth.clone());
+            }
+            let foe = Person {
+                name: "Chamado".into(),
+                at,
+                health: [1000; 2],
+                hostile: true,
+                ..Person::default()
+            };
+            w.people.insert(id, foe);
+        }
+        Ok(Summoned::Comes)
+    }
 }
 
-fn state(id: u32, p: &Person, place: &str) -> EntityState {
+fn state(id: u32, p: &Person, w: &World) -> EntityState {
     let yes = |on| Value {
         kind: Some(Kind::BoolValue(on)),
     };
@@ -384,9 +510,14 @@ fn state(id: u32, p: &Person, place: &str) -> EntityState {
         health: p.health[0].into(),
         max_health: p.health[1].into(),
         alive: p.health[0] > 0,
-        world: place.into(),
+        world: w.place.clone(),
         tags,
-        extra: HashMap::from([
+        extra: (w
+            .births
+            .get(&id)
+            .map(|b| ("birth".to_string(), b.value()))
+            .into_iter())
+        .chain([
             ("dynamic".into(), yes(p.made)),
             ("record".into(), string_value(&p.record)),
             (
@@ -395,7 +526,8 @@ fn state(id: u32, p: &Person, place: &str) -> EntityState {
                     kind: Some(Kind::IntValue(50)),
                 },
             ),
-        ]),
+        ])
+        .collect(),
         ..EntityState::default()
     }
 }
@@ -470,6 +602,8 @@ fn play(address: String, capabilities: Vec<Capability>, mut game: Fake, stop: &A
         let looks = ["leon", "policial-motorista", "policial-passageiro"].map(|l| Look::new(l, l));
         let puppet = capabilities.iter_mut().find(|c| c.name == "coop.puppet");
         puppet.map(|c| c.params.insert("looks".into(), offered(&looks)));
+        let combat = capabilities.iter_mut().find(|c| c.name == "coop.combat");
+        combat.map(|c| c.params.insert("confirmed".into(), yes(true)));
     }
     let link = Link::start(id, address, true, capabilities, HashMap::new());
     let room = if name == GAME_ID {
@@ -496,17 +630,28 @@ fn play(address: String, capabilities: Vec<Capability>, mut game: Fake, stop: &A
                 health: p.health,
                 striking: p.striking,
                 asks: p.asks.clone(),
+                scene: p.scene.clone(),
                 hand: p.hand.clone(),
+                flags: p.flags,
                 blow: p.blow.clone(),
+                phase: p.phase,
+                blend: p.blend.clone(),
+                foe: p.hostile && !w.open.is_empty(),
                 ..Someone::default()
             };
             let people: Vec<_> = all.iter().map(someone).collect();
-            let now: Vec<_> = (all.iter())
-                .map(|(id, p)| state(**id, p, &w.place))
-                .collect();
+            let now: Vec<_> = (all.iter()).map(|(id, p)| state(**id, p, &w)).collect();
             let about = WorldState {
                 world: w.place.clone(),
                 save_id: "Teste#3".into(),
+                extra: if name == GAME_ID {
+                    HashMap::new()
+                } else {
+                    let list =
+                        |all: &[String]| texts(&all.iter().map(String::as_str).collect::<Vec<_>>());
+                    let (open, coming) = (list(&w.open), list(&w.coming));
+                    HashMap::from([("places".into(), open), ("coming".into(), coming)])
+                },
                 ..WorldState::default()
             };
             (people, now, w.place.clone(), about)
@@ -517,6 +662,15 @@ fn play(address: String, capabilities: Vec<Capability>, mut game: Fake, stop: &A
             coop.reset(&mut game);
         }
         while let Some(frame) = link.poll_coop_poses() {
+            let mut w = game.world();
+            for p in frame.poses.iter().filter(|p| p.blow != 0) {
+                let (ms, blend) = (frame.time_ms, &p.blend);
+                let line = format!("{ms} {:x} {} {} {blend:?}", p.key, p.blow, p.phase);
+                w.heard.push_back(line);
+            }
+            let old = w.heard.len().saturating_sub(20_000);
+            w.heard.drain(..old);
+            drop(w);
             coop.incoming(&frame, ms);
         }
         while let Some(command) = link.poll_command() {

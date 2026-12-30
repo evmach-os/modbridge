@@ -27,9 +27,11 @@ import { openHomePage } from './home-page.js';
 import { openSettingsPage } from './settings-page.js';
 import { openExamplesPage } from './examples-page.js';
 import * as games from './games.js';
+import { learnGames } from './game-filter.js';
 import * as coop from './coop.js';
 import * as natives from './natives.js';
 import * as diagnostics from './diagnostics.js';
+import { openPerformancePage } from './performance.js';
 import { openModsPage } from './mods-page.js';
 import { openMemoryPage } from './memory-page.js';
 import { openCharacterPage } from './character-page.js';
@@ -59,6 +61,7 @@ async function boot() {
     return;
   }
 
+  learnGames(init.connectors);
   state.version = init.version;
   state.debug = !!init.debug;
   state.settings = init.settings;
@@ -190,6 +193,7 @@ function registerPages() {
   registerPage('audio', audio.openAudioPage);
   registerPage('ajustes', openSettingsPage);
   registerPage('diagnostico', diagnostics.openDiagnosticsPage);
+  registerPage('desempenho', openPerformancePage);
 }
 
 /** O que o segundo plano (bridge, projeto ativo, instalações) registrou antes da página abrir. */

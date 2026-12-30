@@ -22,6 +22,7 @@ mb-dlss.workspace = true
 mb-fsr2.workspace = true
 mb-latency.workspace = true
 mb-loader.workspace = true
+mb-menu = { workspace = true, features = ["link"] }
 mb-re-types.workspace = true
 mb-shim.workspace = true
 mb-steam.workspace = true

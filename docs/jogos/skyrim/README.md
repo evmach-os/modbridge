@@ -110,6 +110,6 @@ não ser pego de surpresa, abra o jogo pelo SKSE e, na Steam, deixe a atualizaç
   do arquivo oficial. Com o Creation Kit instalado, compila também os scripts Papyrus do SKSE (usa uma cópia do
   `PapyrusCompiler` em `.deps` configurada para o .NET 4, sem precisar ligar o .NET 3.5).
 - `games/skyrim/dist/`: saída do build do plugin, no layout da pasta do jogo (`Data\...`). É o que o instalador usa
-  em desenvolvimento e o que o `tools/publish.ps1 -ComSkyrim` põe no pacote (`mods/skyrim/`, e o SKSE em `mods/skyrim/skse/`).
+  em desenvolvimento. O pacote do ModBridge não leva nada dele.
 - Os testes do instalador (`host/tests/ModBridge.Runtime.Tests/SkyrimInstallerTests.cs`) usam pastas falsas: nunca
   tocam a instalação real.

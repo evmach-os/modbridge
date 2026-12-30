@@ -5,6 +5,7 @@ import * as commands from './commands.js';
 import { toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { setRow, section, more } from './ui.js';
+import { go } from './pages.js';
 
 const LEVEL = { ok: 'Certo', info: 'Não usado', warning: 'Atenção', error: 'Problema' };
 const SCREENS = { 'open:games': () => commands.openGames(), 'open:ai': () => commands.openAi(), 'open:audio': () => commands.openAudio() };
@@ -73,7 +74,7 @@ export async function openDiagnosticsPage(page) {
   run();
   await page.show({
     title: 'Diagnóstico',
-    actions: [h('button', { type: 'button', class: 'btn', text: 'Conferir de novo', onclick: run }), h('button', { type: 'button', class: 'btn', text: 'Salvar relatório', onclick: save })],
+    actions: [h('button', { type: 'button', class: 'btn', text: 'Conferir de novo', onclick: run }), h('button', { type: 'button', class: 'btn', text: 'Desempenho', onclick: () => go('desempenho') }), h('button', { type: 'button', class: 'btn', text: 'Salvar relatório', onclick: save })],
     body,
   });
 }

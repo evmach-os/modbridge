@@ -422,6 +422,18 @@ versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz 
 4. O host fecha o jogo e abre de novo: a sala continua, e a partida volta.
 5. Copiem o diagnóstico dos dois lados, mesmo que tudo dê certo.
 
+### O mod de cada jogo (tela Jogar)
+
+O ModBridge não traz os mods dentro dele: baixa o do seu jogo quando você pede.
+
+- **Preparar** baixa, confere e deixa pronto, com o tamanho e o andamento na tela. **Cancelar** para sem deixar nada pela metade.
+- **Atualizar** aparece quando há uma versão nova do mod, com **O que mudou**. Com o jogo aberto, espera ele fechar.
+- **Voltar à versão anterior**, em **Detalhes e manutenção**, desfaz a última atualização. O ModBridge só oferece outra quando sair uma mais nova que a recusada.
+- **Sem internet**, o que já foi baixado ou instalado continua funcionando.
+- **Veio da 0.9.2 ou de antes?** O mod que já está no seu jogo continua valendo. O ModBridge só o troca se você pedir.
+
+O ModBridge procura os jogos só no seu computador e não conta a ninguém quais você tem. O único pedido que sai é o do arquivo, para o GitHub do projeto.
+
 ### Cyberpunk 2077 (tela Jogar)
 
 Só a versão 2.51 da Steam. A tela faz tudo; não é preciso copiar arquivos.
@@ -705,7 +717,7 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Endereço do Control API (Avançado) | `pipe://nome` ou `tcp://host:porta` do bridge |
 | IA ligada (`aiEnabled`, em **IA e modelos**) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
 | Pasta do Cyberpunk (`cyberpunkDirectory`) | vazia (padrão) = procurar na Steam; muda no cartão do jogo |
-| Pasta do Dark Souls III (`darkSouls3Directory`) | Idem |
+| Pasta dos outros jogos que entram por DLL (`gameDirectories`) | Idem, uma por jogo |
 | Caminho do motor-llm (`motorLlmPath`, em **IA e modelos › Avançado**) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
 | Abrir o motor com o Studio (`startMotorWithStudio`, em **IA e modelos**) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |
@@ -735,6 +747,19 @@ Em **Ajustes › Atualização**:
 Um convite de um amigo em outra versão oferece ir para a versão dele, mesmo mais antiga. Ao reabrir, a tela do convite vem primeiro; na primeira abertura, a
 pergunta "O que você quer abrir por aqui?" fica para a próxima vez. As opções ficam em `atualizacao.json`, na pasta de dados. A cópia
 compilada no seu computador não se atualiza.
+
+### Desempenho
+
+Em **Ajustes › Desempenho**, nos dois modos. Mostra quanto o ModBridge, o conector e o jogo gastam. Tudo fica no seu computador.
+
+| Parte | O que faz |
+| --- | --- |
+| Ao vivo | Uma vez por segundo, com o último minuto em gráfico. Um limite passado fica destacado. Para quando você sai da tela ou fecha a janela |
+| Gravar | Mede até você parar, mesmo com a janela fechada na bandeja. No fim, o resultado em frases, o detalhe por parte e **Copiar resultado** |
+| Histórico | As gravações guardadas. Escolha duas e aperte **Comparar**; a tela avisa se o computador, o jogo ou o que estava ligado mudou |
+| Quadros lentos | Com um conector que informa os quadros, os 10 piores de cada minuto, de 16 ms ou mais, vão para `desempenho/quadros-lentos-AAAA-MM-DD.csv`, na pasta de dados. Ligado sozinho; a chave desliga na hora. Some depois de 30 dias |
+
+O mesmo sem a janela: `modbridge medir --segundos 60` (com `--json` para um programa ler).
 
 ## 9. Problemas comuns
 

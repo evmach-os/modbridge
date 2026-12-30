@@ -96,8 +96,9 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
     }
 
     /// <summary>Instala, atualiza ou conserta. Nulo = certo; senão, o motivo, e nada foi copiado.</summary>
+    /// <param name="version">A versão a anotar; nula = a do ModBridge.</param>
     /// <exception cref="IOException">Parou no meio: a próxima instalação conserta.</exception>
-    public string? Install(string bin, string package, string? gameVersion, CancellationToken ct)
+    public string? Install(string bin, string package, string? gameVersion, CancellationToken ct, string? version = null)
     {
         var plan = Directory.Exists(package) ? Plan(package) : [];
         if (plan.Count == 0)
@@ -106,7 +107,7 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
         }
 
         var before = DllManifest.Load(bin);
-        var next = new DllManifest { Version = OwnVersion, InstalledAt = DateTime.UtcNow, GameVersion = gameVersion, Pending = true };
+        var next = new DllManifest { Version = version ?? OwnVersion, InstalledAt = DateTime.UtcNow, GameVersion = gameVersion, Pending = true };
         foreach (var (source, name) in plan)
         {
             var old = before?.Find(name);

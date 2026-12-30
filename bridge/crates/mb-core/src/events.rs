@@ -126,6 +126,10 @@ pub const PLAYER_TASK_FINISHED: &str = "player.task_finished";
 /// Eventos do piloto automático do protagonista (protocolo 1.7, cobertos por `player.autopilot`).
 pub const PLAYER_TASK_EVENT_TYPES: &[&str] = &[PLAYER_TASK_PROGRESS, PLAYER_TASK_FINISHED];
 
+/// Protocolo 1.15 (CONTRACTS §29): o tempo dos quadros do jogo, uma vez por segundo. Só chega a quem o pede pelo nome: para os outros
+/// seria um aviso por segundo sem uso.
+pub const PERFORMANCE_FRAMES: &str = "performance.frames";
+
 /// Capacidade da sessão que cobre (anuncia) o tipo de evento (CONTRACTS §4 e §14.1).
 ///
 /// - eventos de sessão (`session.*`) e o `entity.updated` sintético: `None` (gerados pelo bridge);
@@ -169,6 +173,8 @@ pub fn covering_capability(event_type: &str) -> Option<&'static str> {
         Some(names::EVENTS_LOCATION)
     } else if ty == names::COOP_PROGRESS {
         Some(names::COOP_PROGRESS)
+    } else if ty == names::COOP_MENU {
+        Some(names::COOP_MENU)
     } else if ty.starts_with("coop.") {
         Some(names::COOP_POSE)
     } else if ty == mb_vr_rules::EVENT {
@@ -376,6 +382,9 @@ impl EventFilter {
                 return false;
             }
         }
+        if ev.r#type == PERFORMANCE_FRAMES && !self.types.contains(&ev.r#type) {
+            return false;
+        }
         if !entity_update
             && !self.types.is_empty()
             && !self.types.iter().any(|p| type_matches(p, &ev.r#type))
@@ -458,6 +467,7 @@ mod tests {
         );
         assert_eq!(covering_capability("entity.died"), Some("events.entity"));
         assert_eq!(covering_capability("player.chat"), Some("events.entity"));
+        assert_eq!(covering_capability("coop.menu"), Some("coop.menu"));
         assert_eq!(
             covering_capability("sound.played"),
             Some("perception.hearing")
@@ -547,6 +557,22 @@ mod tests {
             !f.matches_event(&ev("entity.died", "g-1", "npc-2", ""), false),
             "outra entidade"
         );
+    }
+
+    #[test]
+    fn frame_times_only_reach_who_asks_by_name() {
+        let frames = ev(PERFORMANCE_FRAMES, "g-1", "", "");
+        for (types, wanted) in [
+            (vec![], false),
+            (vec!["*".to_string()], false),
+            (vec![PERFORMANCE_FRAMES.to_string()], true),
+        ] {
+            let filter = EventFilter {
+                types,
+                ..EventFilter::default()
+            };
+            assert_eq!(filter.matches_event(&frames, false), wanted, "{filter:?}");
+        }
     }
 
     #[test]

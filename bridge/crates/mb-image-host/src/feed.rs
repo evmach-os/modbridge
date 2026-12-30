@@ -659,10 +659,4 @@ impl Feed for Game {
             }
         }
     }
-
-    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String> {
-        // Este programa é nosso: não há ganchos.
-        f();
-        Ok(())
-    }
 }

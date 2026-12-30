@@ -58,7 +58,7 @@ impl Busy {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn we_come_back_after_the_screen_fades() {

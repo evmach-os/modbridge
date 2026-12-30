@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModBridge.Coop.Rules;
+using ModBridge.Sdk;
 
 namespace ModBridge.Coop;
 
@@ -51,6 +52,9 @@ public sealed record ChatNote(string Text) : CoopNote;
 /// <summary>Host → um convidado: um aviso para mostrar.</summary>
 public sealed record NoticeNote(string Text) : CoopNote;
 
+/// <summary>O jogo desta pessoa não pôde ir ao capítulo em que a sala está.</summary>
+public sealed record ApartNote(string Place) : CoopNote;
+
 /// <summary>Host → todos: as regras. <paramref name="About"/> só vai no convite.</summary>
 public sealed record RulesNote(CoopOptions Options, CoopAbout? About = null) : CoopNote;
 
@@ -73,7 +77,20 @@ public sealed record EnemiesNote(IReadOnlyList<EnemyInfo> Enemies) : CoopNote;
 /// <param name="Health">Vida.</param>
 /// <param name="MaxHealth">Vida cheia.</param>
 /// <param name="Dead">Morto.</param>
-public sealed record EnemyInfo(uint Key, string Id, string Base, string Name, bool Dynamic, string World, double X, double Y, double Z, double Health, double MaxHealth, bool Dead);
+/// <param name="Birth">De onde ele nasceu; nulo = não se sabe.</param>
+public sealed record EnemyInfo(uint Key, string Id, string Base, string Name, bool Dynamic, string World, double X, double Y, double Z, double Health, double MaxHealth, bool Dead, BirthInfo? Birth = null);
+
+/// <summary>Como a ficha de um inimigo do mapa estava quando um jogo o autorizou a nascer: onde, o lugar do mapa, e o resto num texto que só o conector entende.</summary>
+public sealed record BirthInfo(double X, double Y, double Z, double Yaw, string? Place = null, string? Sheet = null);
+
+/// <summary>Host → todos: os aliados que o jogo dá a quem joga. Um só na sala: quem não o tem não ganha outro.</summary>
+public sealed record AlliesNote(IReadOnlyList<EnemyInfo> Allies) : CoopNote;
+
+/// <summary>Host → todos: como um aliado está (<paramref name="State"/>, do jeito que o conector escreve).</summary>
+public sealed record AllyNote(uint Key, string State) : CoopNote;
+
+/// <summary>Convidado → host: dei esta ordem ao aliado (<c>near</c> ou <c>away</c>). Vale a última que chega.</summary>
+public sealed record AllyOrderNote(uint Key, string Order) : CoopNote;
 
 /// <summary>Host → todos: vida e morte que mudaram.</summary>
 public sealed record LivesNote(IReadOnlyList<LifeInfo> Lives) : CoopNote;
@@ -83,6 +100,15 @@ public sealed record LifeInfo(uint Key, double Health, double MaxHealth, bool De
 
 /// <summary>Host → todos: inimigos que saíram da região (<see cref="GoneNote.Keys"/>).</summary>
 public sealed record GoneNote(IReadOnlyList<uint> Keys) : CoopNote;
+
+/// <summary>Host → todos: os lugares que o jogo dele tem carregados, com todos os inimigos já anunciados, e os que ainda chegam.</summary>
+public sealed record PlacesNote(IReadOnlyList<string> Places, IReadOnlyList<string> Coming) : CoopNote;
+
+/// <summary>Convidado → host: um gatilho fez este inimigo nascer aqui, e aí ele não existe.</summary>
+public sealed record StrayNote(string Id, BirthInfo? Birth = null, bool Fell = false) : CoopNote;
+
+/// <summary>Host → um convidado: este não nasce aqui, porque já foi derrotado. <paramref name="Lifted"/> = isso já não vale: o host carregou um save.</summary>
+public sealed record RefusedNote(string Id, bool Lifted = false) : CoopNote;
 
 /// <summary>Convidado → host: acertei isto. <paramref name="By"/> = o jogador ou a companheira dele.</summary>
 public sealed record HitNote(uint Key, uint By, double Amount, string Cause) : CoopNote;
@@ -172,10 +198,47 @@ public sealed record ProgressNote(IReadOnlyList<ProgressMark> Marks) : CoopNote;
 /// <param name="Old">Já era assim no mundo do host quando a pessoa entrou.</param>
 /// <param name="Act">O que se fez (<see cref="ModBridge.Sdk.CoopProgressInfo.Act"/>), para o aviso.</param>
 /// <param name="Detail">O nome de quem ou do lugar.</param>
-public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "", bool Old = false, string Act = "", string Detail = "");
+public sealed record ProgressMark(string Key, uint State, string Who = "", string Kind = "", string Name = "", bool Old = false, string Act = "", string Detail = "")
+{
+    /// <summary>A passagem da história de <see cref="State"/>.</summary>
+    public uint Round { get; init; }
+
+    /// <summary>Numa escolha, o caminho.</summary>
+    public string Choice { get; init; } = "";
+
+    /// <summary>Num grupo, quem o jogo do host tem.</summary>
+    public IReadOnlyList<CoopMember>? Members { get; init; }
+}
+
+/// <summary>Host → um convidado: que campanha é esta. Com o número, o jogo dele acha o registro de outro dia.</summary>
+public sealed record CampaignNote(string Id) : CoopNote;
+
+/// <summary>Host → um convidado: como está o mundo do host, para comparar as campanhas. Vem em partes.</summary>
+public sealed record StandNote(IReadOnlyList<ProgressMark> Marks, bool Last) : CoopNote;
+
+/// <summary>Convidado → host: isto mudou de tanto no meu jogo. <paramref name="Source"/> e <paramref name="Number"/> fazem a repetição não
+/// somar de novo.</summary>
+public sealed record ValueNote(string Key, long Delta, string Source, long Number) : CoopNote;
+
+/// <summary>Convidado → host: o jogo daqui segura esta cena à espera da sala (<paramref name="On"/>), ou deixou de segurar.
+/// <paramref name="Never"/>: não vai chegar, porque já a viu ou não a tem.</summary>
+public sealed record ReadyNote(string Key, bool On, bool Never = false) : CoopNote;
+
+/// <summary>Host → todos: alguém chegou a uma cena que espera por todos.</summary>
+public sealed record GatherNote(string Key, string Who) : CoopNote;
+
+/// <summary>Host → quem segura esta cena: pode começar.</summary>
+public sealed record BeginNote(string Key) : CoopNote;
+
+/// <summary>Host → todos: o total da sala, e até onde cada um já entrou nele. <paramref name="Turn"/> cresce a cada mudança: um total mais
+/// velho que chegue depois não vale.</summary>
+public sealed record TotalNote(string Key, long Total, long Turn, IReadOnlyDictionary<string, ValueSeen> Seen) : CoopNote;
 
 /// <summary>Convidado → host: onde está o jogo dele, em que partida ele entrou (0 = nenhuma) e o que o jogo dele exige (só quando muda).</summary>
 public sealed record StageNote(CoopStage Stage, uint Run, IReadOnlyDictionary<string, string>? Needs = null) : CoopNote;
+
+/// <summary>Host → todos: a dificuldade em que ele joga, no nome que o jogo deu.</summary>
+public sealed record DifficultyNote(string Name) : CoopNote;
 
 /// <summary>Host → todos: a sala, com ou sem jogo. <paramref name="Run"/> = a partida de agora; 0 = o host não está no mundo.</summary>
 public sealed record LobbyNote(uint Run, IReadOnlyDictionary<uint, LobbyPeer> Peers, CoopOptions Options, IReadOnlyDictionary<string, string>? Needs = null) : CoopNote;

@@ -106,7 +106,7 @@ pub fn forget(id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn only_the_attack_becomes_zero() {

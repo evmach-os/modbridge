@@ -18,6 +18,7 @@
   <ItemGroup>
     <!-- Testes da lógica pura (status por jogo e da IA, linha MODBRIDGE_READY, busca do executável). -->
     <InternalsVisibleTo Include="ModBridge.Runtime.Tests" />
+    <InternalsVisibleTo Include="ModBridge.Conector" />
   </ItemGroup>
 
 </Project>

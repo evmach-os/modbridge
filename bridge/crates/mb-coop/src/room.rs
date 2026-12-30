@@ -5,12 +5,17 @@ use std::collections::HashMap;
 use mb_coop_pose::{Beat, Clock, PERIOD_MS, Pose, Track};
 use mb_shim::v1::{CoopPose, CoopPoseFrame, CoopPuppetSpawn, Value, Vec3};
 
+use crate::blend;
 use crate::call::Call;
 use crate::chase::{Chase, Move};
 use crate::fallen::Friend;
+use crate::foe::Led;
+use crate::loan::{ASKS, GIVES_BACK, LEADS, Loan};
 use crate::quality::{Quality, Report};
-use crate::spot::{APART_M as BODY_M, Busy, Ground, Shown, beside, flat, inside, loaded};
-use crate::{Rules, Someone, Way};
+use crate::spot::{APART_M as BODY_M, Busy, Ground, Shown, Slowly, beside, flat, loaded};
+use crate::tempo::{Heard, Meter, Tempo};
+use crate::terms::Resized;
+use crate::{Body, Rules, Someone, Way, wire};
 
 const RUNNING: u32 = 1;
 const SPRINTING: u32 = 2;
@@ -63,6 +68,19 @@ const GONE_MS: i64 = 2_000;
 
 /// O número de quem hospeda na sala.
 const HOST: u32 = 1;
+/// Os números das chaves de quem hospeda: os aliados do jogo e, daí em diante, os inimigos.
+const ALLIES: std::ops::Range<u32> = 0x10..0x100;
+const NUMBER: u32 = 0xFF_FFFF;
+/// Um inimigo ou aliado de que a sala não fala há tanto tempo volta a ser do jogo daqui.
+const SILENCE_MS: i64 = 1_000;
+/// A devolução vai por este tempo: um pacote pode se perder.
+const GIVING_MS: i64 = 300;
+/// Longe de quem hospeda, o jogo dele não move o inimigo: quem está a esta distância pede a luta.
+const LONELY_M: f32 = 40.0;
+/// O golpe num aliado só conta aqui se veio de um inimigo que o jogo daqui move, a esta distância dele.
+const BESIDE_M: f32 = 3.0;
+/// Quem caiu com um golpe daqui e segue de pé lá: quantas vezes o golpe final é contado de novo.
+const AGAIN_TRIES: u32 = 3;
 /// Por onde quem hospeda andou: um ponto a cada tanto, e quantos.
 const TRAIL_M: f32 = 0.4;
 const TRAIL: usize = 64;
@@ -106,6 +124,10 @@ const RETRY_MS: i64 = 60;
 const GIVE_UP_MS: i64 = 260;
 /// Golpes que ainda não chegaram à hora deles.
 const COMBO: usize = 8;
+/// Os valores da mistura vão em toda pose por este tempo depois de mudarem, e depois numa a cada tantas: quem chega, ou perdeu um pacote,
+/// ainda os ouve.
+const BLEND_MS: i64 = 100;
+const BLEND_EVERY: u32 = 10;
 /// Até onde o jogo de quem hospeda move um inimigo, a partir dele; em volta do corpo de um amigo, [`Rules::around`]. Mais longe, quem decide é o
 /// jogo daqui.
 const ALIVE_M: f32 = 60.0;
@@ -131,6 +153,59 @@ pub enum Step {
     Be(Pose),
     /// O inimigo repete este golpe.
     Blow(u32),
+    /// Em que ponto o golpe está lá, neste instante.
+    Tempo(Tempo),
+    /// O que escolhe a mistura do movimento lá, neste instante.
+    Blend(Vec<f32>),
+    /// De quem é o inimigo.
+    Led(Led),
+}
+
+/// O inimigo de quem hospeda na mão de um convidado.
+struct Lent {
+    loan: Loan,
+    track: Track,
+    copied: Option<u32>,
+    blows: Vec<(i64, u32)>,
+    tempos: Heard,
+    blends: blend::Heard,
+    /// O corpo daqui já segue o de lá: qual.
+    on: Option<u32>,
+}
+
+impl Default for Lent {
+    fn default() -> Self {
+        Self {
+            loan: Loan::default(),
+            track: Track::new(UP),
+            copied: None,
+            blows: Vec::new(),
+            tempos: Heard::default(),
+            blends: blend::Heard::default(),
+            on: None,
+        }
+    }
+}
+
+fn is_ally(key: u32) -> bool {
+    key >> 24 == HOST && ALLIES.contains(&(key & NUMBER))
+}
+
+fn is_foe(key: u32) -> bool {
+    key >> 24 == HOST && key & NUMBER >= ALLIES.end
+}
+
+fn tempo(p: &CoopPose) -> Tempo {
+    Tempo {
+        at: p.phase,
+        pace: p.pace,
+    }
+}
+
+/// O último dos golpes cuja hora chegou.
+fn due(blows: &mut Vec<(i64, u32)>, at: f64) -> Option<u32> {
+    let due = blows.iter().filter(|(when, _)| *when as f64 <= at).count();
+    blows.drain(..due).next_back().map(|(_, which)| which)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,6 +253,16 @@ struct Following {
     /// A última correção durante um golpe.
     pulled_ms: i64,
     copied: Option<u32>,
+    tempos: Heard,
+    blends: blend::Heard,
+    /// De um inimigo: com que participante ele está, se o jogo daqui o quer, e o que se diz disso (`CoopFight`), desde quando.
+    led_by: u32,
+    able: bool,
+    wants: bool,
+    fight: i32,
+    fight_ms: i64,
+    /// Até quando não pedir.
+    rest_ms: i64,
 }
 
 /// Quem entrou na sala de outro surge ao lado dele: ao entrar, depois de um carregamento (a troca de capítulo) ou da morte, e se ficar
@@ -190,8 +275,13 @@ struct Gather {
     met: bool,
     joining: bool,
     last: Option<[f32; 3]>,
-    /// Estava fora do jogo: no menu, carregando ou morto.
+    /// Estava morto.
     away: bool,
+    /// Foi levada de um lugar a outro, pela sala ou pelo jogo, e ainda não se viu que ela está bem ali.
+    taken: bool,
+    /// O lugar em que ela está, olhado aos poucos, e se o último olhado era ruim.
+    look: Slowly,
+    bad: bool,
     stray_ms: Option<i64>,
     /// Desde quando ela espera o lugar dele carregar aqui, qual é, e se a espera acabou sem ele.
     load_ms: Option<i64>,
@@ -205,6 +295,7 @@ struct Gather {
     call: Call,
     /// É hora de dizer à pessoa que ela está longe.
     tell: bool,
+    why: &'static str,
 }
 
 struct Guard {
@@ -220,6 +311,10 @@ struct Guard {
     since_ms: Option<i64>,
     /// A vida mudou por nossa conta depois da última leitura, que já não vale; e o que faltava contar dela.
     changed: Option<i32>,
+    /// A vida cheia daqui.
+    most: i32,
+    /// Caiu aqui com um golpe daqui: a vida que tinha lá, e quantas vezes o golpe já foi contado.
+    fell: Option<(i32, u32)>,
 }
 
 #[derive(Default)]
@@ -231,6 +326,11 @@ struct Path {
     striking: Option<u32>,
     blow: u32,
     blows: u32,
+    meter: Meter,
+    tempo: Tempo,
+    blend: Vec<f32>,
+    /// Quando os valores mudaram, ou um golpe começou: até ali eles vão em toda pose.
+    blend_ms: i64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -238,6 +338,7 @@ struct Pose3 {
     at: [f32; 3],
     yaw: f32,
     pitch: f32,
+    body: Option<Body>,
     velocity: [f32; 3],
     flags: u32,
     /// O salto ainda não foi mandado.
@@ -264,6 +365,10 @@ pub struct Room {
     clocks: HashMap<u32, Clock>,
     following: HashMap<u32, Following>,
     guards: HashMap<u32, Guard>,
+    /// De quem hospeda: os inimigos que alguém pediu, pela chave.
+    lent: HashMap<u32, Lent>,
+    /// Quem leva um aliado do jogo: não se empresta.
+    captors: Vec<u32>,
     /// O último ataque da pessoa.
     attack_ms: Option<i64>,
     /// O inimigo que viu a pessoa daqui, tranquilo no mundo de quem hospeda.
@@ -276,6 +381,18 @@ pub struct Room {
 }
 
 impl Following {
+    /// O que dizer a quem hospeda deste inimigo: pedir, assumir ou devolver.
+    fn speak(&mut self, lonely: bool, peer: u32, now: i64) {
+        let may = self.able && peer > HOST && now >= self.rest_ms;
+        if may && (self.wants || lonely) {
+            self.fight = if self.led_by == peer { LEADS } else { ASKS };
+        } else if matches!(self.fight, ASKS | LEADS) {
+            (self.fight, self.fight_ms) = (GIVES_BACK, now);
+        } else if self.fight == GIVES_BACK && now - self.fight_ms >= GIVING_MS {
+            self.fight = 0;
+        }
+    }
+
     fn friend(&mut self, who: &Someone, goal: &Pose, now: i64, steps: &mut Vec<(u32, Step)>) {
         let off = ((goal.yaw - who.yaw + 180.0).rem_euclid(360.0) - 180.0).abs();
         self.turning = off > if self.turning { TURNED } else { TURN };
@@ -319,8 +436,14 @@ impl Path {
         if let Some(new) = blow.filter(|_| self.striking != blow) {
             self.blow = new;
             self.blows = self.blows.wrapping_add(1);
+            self.blend_ms = now;
         }
         self.striking = blow;
+        if blend::moved(&self.blend, &s.blend) {
+            self.blend.clone_from(&s.blend);
+            self.blend_ms = now;
+        }
+        self.tempo = self.meter.see(self.blows, s.phase, now);
         let leap = self.past.last().is_some_and(|(_, at)| {
             let apart: [f32; 3] = std::array::from_fn(|i| s.at[i] - at[i]);
             length(apart) > LEAP_M
@@ -359,6 +482,7 @@ impl Path {
             at: s.at,
             yaw: s.yaw,
             pitch: s.pitch,
+            body: s.body,
             velocity,
             flags,
             leapt: self.pose.leapt || leap,
@@ -368,13 +492,18 @@ impl Path {
 
 fn received(p: &CoopPose) -> Option<Pose> {
     let all = [p.x, p.y, p.z, p.yaw, p.pitch, p.vx, p.vy, p.vz];
+    // Um corpo impossível derruba a pose inteira, como manda o contrato.
+    let body = p.body.as_ref().map(wire::read);
+    if body == Some(None) {
+        return None;
+    }
     all.iter().all(|v| v.is_finite()).then(|| Pose {
         at: [p.x, p.y, p.z],
         yaw: p.yaw,
         pitch: p.pitch.clamp(-90.0, 90.0),
         velocity: [p.vx, p.vy, p.vz],
         flags: p.flags,
-        body: None,
+        body: body.flatten(),
     })
 }
 
@@ -410,7 +539,7 @@ impl Room {
 
     /// Fora da partida: ninguém está em lugar nenhum.
     pub fn leave(&mut self) {
-        self.gather.away = true;
+        // Quem volta de um carregamento segue de onde o jogo a deixou: explorar longe é dela.
         self.paths.clear();
         self.place.clear();
         self.news.clear();
@@ -423,6 +552,93 @@ impl Room {
             .map(|f| f.id)
             .collect();
         self.guards.retain(|id, _| friends.contains(id));
+        self.lent.clear();
+        for f in self.following.values_mut() {
+            (f.wants, f.fight) = (false, 0);
+        }
+    }
+
+    /// O participante daqui.
+    /// É esta pessoa quem hospeda? Falso enquanto a sala não o disser.
+    pub fn is_host(&self) -> bool {
+        self.me_peer() == HOST
+    }
+
+    fn me_peer(&self) -> u32 {
+        let me = self.shares.iter().find(|(_, s)| s.who.is_none());
+        me.map_or(0, |(key, _)| key >> 24)
+    }
+
+    /// Os do jogo daqui que outro jogo pode estar movendo.
+    pub fn moved(&self) -> Vec<u32> {
+        let bound = self.following.values().filter(|f| f.kind == Kind::Bound);
+        let lent = self.lent.values().filter_map(|l| l.on);
+        bound.map(|f| f.id).chain(lent).collect()
+    }
+
+    /// Que inimigos divididos lutam com a pessoa daqui: a sala os pede emprestados.
+    pub fn fighting(&mut self, fights: impl Fn(u32) -> Option<bool>) {
+        for (key, f) in &mut self.following {
+            let may = is_foe(*key) && f.led_by != 0;
+            let said = if may { fights(f.id) } else { None };
+            (f.able, f.wants) = (said.is_some(), said == Some(true));
+        }
+    }
+
+    /// Este inimigo daqui não serve para ficar emprestado, por um tempo.
+    pub fn refuse(&mut self, id: u32, now: i64) {
+        if let Some(f) = self.following.values_mut().find(|f| f.id == id) {
+            f.rest_ms = now + LANDS_MS;
+        }
+    }
+
+    pub fn captors(&mut self, all: Vec<u32>) {
+        self.captors = all;
+    }
+
+    /// Os inimigos daqui que o jogo de um convidado move: o que fazer com cada um neste quadro. Quando ele o devolve, some ou cai a
+    /// conexão, o inimigo volta a ser deste jogo.
+    pub fn follow_lent(&mut self, all: &[Someone], now: i64) -> Vec<(u32, Step)> {
+        let mut steps = Vec::new();
+        let me = all.iter().find(|s| s.player && s.alive());
+        let friends = &self.following;
+        self.lent.retain(|key, l| {
+            let id = self.shares.get(key).and_then(|s| s.who);
+            let who = id.and_then(|id| all.iter().find(|s| s.id == id && s.alive()));
+            if let Some(who) = who.filter(|w| !self.captors.contains(&w.id)) {
+                let of = |peer: u32| {
+                    let mut all = friends.values();
+                    let friend = all.find(|f| f.kind == Kind::Friend && f.peer == peer);
+                    let at = friend.and_then(|f| f.trail.last());
+                    at.map_or(f32::INFINITY, |at| flat(*at, who.at))
+                };
+                let mine = me.map_or(f32::INFINITY, |me| flat(me.at, who.at));
+                l.loan.decide(mine, of, who.attacking, now);
+            } else {
+                l.loan.stop();
+            }
+            let clock = l.loan.leader().and_then(|peer| self.clocks.get(&peer));
+            let at = clock.map(|c| c.at(now, self.delay_ms));
+            let goal = at.and_then(|at| Some((at, l.track.sample(at, |_| false)?)));
+            if let (Some(id), Some((at, goal))) = (id, goal) {
+                l.on = Some(id);
+                steps.push((id, Step::Led(Led::Away)));
+                steps.extend(due(&mut l.blows, at).map(|which| (id, Step::Blow(which))));
+                steps.extend(l.tempos.at(at).map(|t| (id, Step::Tempo(t))));
+                steps.extend(l.blends.at(at).map(|v| (id, Step::Blend(v))));
+                steps.push((id, Step::Be(goal)));
+            } else if let Some(id) = l.on.take() {
+                steps.push((id, Step::Led(Led::Back)));
+            }
+            if l.loan.leader().is_none() {
+                (l.track, l.copied) = (Track::new(UP), None);
+                l.blows.clear();
+                l.tempos.clear();
+                l.blends.clear();
+            }
+            id.is_some()
+        });
+        steps
     }
 
     pub fn see(&mut self, all: &[Someone], place: &str, now: i64) {
@@ -435,15 +651,18 @@ impl Room {
                 f.trail.clear();
                 f.heard_ms = i64::MIN / 2;
             }
-            self.gather.due_ms = Some(now);
         }
         for s in all {
             if s.player {
                 self.player = s.id;
             }
             let shared = |h: &Share| h.who.unwrap_or(self.player) == s.id;
-            if self.streaming.is_some() && self.shares.values().any(shared) {
+            let speaks = |f: &Following| f.fight != 0 && f.id == s.id;
+            let told = || self.shares.values().any(shared) || self.following.values().any(speaks);
+            if self.streaming.is_some() && told() {
                 self.paths.entry(s.id).or_default().see(s, now);
+            } else {
+                self.paths.remove(&s.id);
             }
         }
         self.paths
@@ -456,18 +675,20 @@ impl Room {
         }
     }
 
-    /// O que a pessoa acaba de fazer, com a sala aberta: um golpe, e o que ela pede ao corpo, quando muda.
-    pub fn did<'a>(&mut self, player: &'a Someone) -> Vec<(&'static str, &'a str)> {
+    /// O que a pessoa acaba de fazer, com a sala aberta: um golpe, e o que ela pede ao corpo, quando muda. `again` = o que ela já disse e
+    /// ainda vale vai de novo ([`crate::state`]).
+    pub fn did<'a>(&mut self, player: &'a Someone, again: bool) -> Vec<(&'static str, &'a str)> {
         let was = std::mem::replace(&mut self.striking, player.striking);
         if !self.is_open() {
             return Vec::new();
         }
         let blow = (player.striking && !was).then_some(("attack", player.blow.as_str()));
-        let ask = (self.asked != player.asks).then(|| {
+        let old = |said: &str| again && !said.is_empty();
+        let ask = (self.asked != player.asks || old(&self.asked)).then(|| {
             self.asked.clone_from(&player.asks);
             (crate::ASK, player.asks.as_str())
         });
-        let scene = (self.scene != player.scene).then(|| {
+        let scene = (self.scene != player.scene || old(&self.scene)).then(|| {
             self.scene.clone_from(&player.scene);
             (crate::SCENE, player.scene.as_str())
         });
@@ -486,17 +707,13 @@ impl Room {
             return None;
         }
         let mut poses = Vec::new();
-        for (key, share) in &self.shares {
-            let id = share.who.unwrap_or(self.player);
-            let Some(path) = self.paths.get(&id) else {
-                continue;
-            };
+        let turn = self.seq;
+        let pose = |key: u32, path: &Path, every: u32| {
             let p = path.pose;
-            if !self.seq.is_multiple_of(share.every) && !p.leapt {
-                continue;
-            }
-            poses.push(CoopPose {
-                key: *key,
+            let blends =
+                now - path.blend_ms < BLEND_MS || (turn / every).is_multiple_of(BLEND_EVERY);
+            CoopPose {
+                key,
                 x: p.at[0],
                 y: p.at[1],
                 z: p.at[2],
@@ -506,10 +723,37 @@ impl Room {
                 vy: p.velocity[1],
                 vz: p.velocity[2],
                 flags: p.flags | if p.leapt { TELEPORTED } else { 0 },
-                body: None,
-                seen_by: if id == self.player { self.spotted } else { 0 },
                 blow: path.blow,
                 blows: path.blows,
+                phase: path.tempo.at,
+                pace: path.tempo.pace,
+                body: p.body.as_ref().and_then(wire::write),
+                blend: blends.then(|| blend::pack(&path.blend)).flatten(),
+                ..CoopPose::default()
+            }
+        };
+        let peer = self.me_peer();
+        for (key, f) in self.following.iter().filter(|(_, f)| f.fight != 0) {
+            if let Some(path) = self.paths.get(&f.id) {
+                poses.push(CoopPose {
+                    fight: f.fight,
+                    ..pose(peer << 24 | key & NUMBER, path, 1)
+                });
+            }
+        }
+        for (key, share) in &self.shares {
+            let id = share.who.unwrap_or(self.player);
+            let Some(path) = self.paths.get(&id) else {
+                continue;
+            };
+            if !self.seq.is_multiple_of(share.every) && !path.pose.leapt {
+                continue;
+            }
+            let to = self.lent.get(key).and_then(|l| l.loan.to());
+            poses.push(CoopPose {
+                seen_by: if id == self.player { self.spotted } else { 0 },
+                led_by: if is_foe(*key) { to.unwrap_or(HOST) } else { 0 },
+                ..pose(*key, path, share.every.max(1))
             });
         }
         for path in self.paths.values_mut() {
@@ -534,12 +778,34 @@ impl Room {
             return;
         };
         for p in &frame.poses {
+            // Um convidado fala de um inimigo daqui: a chave é a dele, com o mesmo número.
+            let key = HOST << 24 | p.key & NUMBER;
+            if p.fight != 0 {
+                let theirs = p.key >> 24 == frame.peer && frame.peer != HOST && is_foe(key);
+                let shared = theirs && self.shares.contains_key(&key);
+                if let Some(pose) = received(p).filter(|_| shared) {
+                    let l = self.lent.entry(key).or_default();
+                    if l.loan.hear(frame.peer, p.fight, now) {
+                        l.track.push(when, pose, p.flags & TELEPORTED != 0);
+                        l.tempos.push(when.ms(), p.blows, tempo(p));
+                        l.blends.push(when.ms(), p.blend.as_ref());
+                        if l.copied.replace(p.blows) != Some(p.blows) && p.blows != 0 {
+                            l.blows.push((when.ms(), p.blow));
+                        }
+                    }
+                }
+                continue;
+            }
             if let Some((f, pose)) = self.following.get_mut(&p.key).zip(received(p)) {
                 f.peer = frame.peer;
                 f.seen_by = p.seen_by;
-                f.blow = (p.blow, p.blows);
-                // O primeiro que se ouve pode ser antigo.
-                let new = f.copied.replace(p.blows).is_some_and(|old| old != p.blows);
+                (f.blow, f.led_by) = ((p.blow, p.blows), p.led_by);
+                f.tempos.push(when.ms(), p.blows, tempo(p));
+                f.blends.push(when.ms(), p.blend.as_ref());
+                // O primeiro que se ouve pode ser antigo: só vale se der para começar do ponto em que ele está.
+                let known = p.pace > 0.0;
+                let old = f.copied.replace(p.blows);
+                let new = old.map_or(known, |old| old != p.blows);
                 if new && p.blows != 0 {
                     f.blows.push((when.ms(), p.blow));
                     let old = f.blows.len().saturating_sub(COMBO);
@@ -555,6 +821,9 @@ impl Room {
                     f.trail.push(pose.at);
                     let old = f.trail.len().saturating_sub(TRAIL);
                     f.trail.drain(..old);
+                } else if let Some(last) = f.trail.last_mut().filter(|_| p.flags & AIRBORNE == 0) {
+                    // Numa escada de mão só a altura muda.
+                    last[1] = pose.at[1];
                 }
             }
         }
@@ -584,6 +853,14 @@ impl Room {
             asked: None,
             pulled_ms: 0,
             copied: None,
+            tempos: Heard::default(),
+            blends: blend::Heard::default(),
+            led_by: 0,
+            able: false,
+            wants: false,
+            fight: 0,
+            fight_ms: 0,
+            rest_ms: i64::MIN / 2,
         };
         self.following.insert(key, new);
     }
@@ -736,6 +1013,13 @@ impl Room {
         found.map_or(id, |f| f.first)
     }
 
+    /// O nome dele para guardar por muito tempo: o do mapa é sempre o mesmo; a cópia feita aqui muda de número, e vale a chave da sala.
+    pub fn lasting(&self, id: u32) -> u64 {
+        let made = |f: &&Following| f.id == id && f.kind != Kind::Bound;
+        let found = self.following.iter().find(|(_, f)| made(f));
+        found.map_or(id.into(), |(key, _)| 1 << 32 | u64::from(*key))
+    }
+
     // ---- vida
 
     pub fn guard(&mut self, id: u32, on: bool, who: Option<&Someone>) {
@@ -749,6 +1033,8 @@ impl Room {
                 since_ms: None,
                 scale: 1.0,
                 changed: None,
+                most: who.health[1],
+                fell: None,
             };
             self.guards.entry(id).or_insert_with(fresh);
         }
@@ -764,6 +1050,22 @@ impl Room {
         all.map(|f| (f.id, one(f.id))).collect()
     }
 
+    fn right_here(health: f64, max: f64, most: i32, dead: bool) -> i32 {
+        // Só quem hospeda diz que morreu: até lá sobra um restinho.
+        if dead {
+            0
+        } else {
+            ((health / max * f64::from(most)).round() as i32).clamp(1, most.max(1))
+        }
+    }
+
+    /// O mesmo que [`Room::impose`], de quem já caiu aqui ou não está na leitura: só se anota.
+    pub fn note_life(&mut self, id: u32, health: f64, max: f64, dead: bool) {
+        if let Some(g) = self.guards.get_mut(&id).filter(|g| g.most > 0 && max > 0.0) {
+            g.truth = Self::right_here(health, max, g.most, dead);
+        }
+    }
+
     /// Quem hospeda disse quanta vida há. Devolve a daqui, na proporção; `None` = nada a mudar.
     pub fn impose(
         &mut self,
@@ -775,14 +1077,12 @@ impl Room {
     ) -> Option<i32> {
         let local = f64::from(who.health[1]);
         if !who.alive() || max <= 0.0 || local <= 0.0 {
+            self.note_life(who.id, health, max, dead);
             return None;
         }
-        // Só quem hospeda diz que morreu: até lá sobra um restinho.
-        let right = if dead {
-            0
-        } else {
-            ((health / max * local).round() as i32).clamp(1, who.health[1])
-        };
+        // A perda de um aliado acaba a partida de quem a vê: aqui ele só fica no chão, e quem decide é o jogo de quem hospeda.
+        let dead = dead && !self.is_ally(who.id);
+        let right = Self::right_here(health, max, who.health[1], dead);
         if let Some(g) = self.guards.get_mut(&who.id) {
             (g.truth, g.scale) = (right, max / local);
             if !dead && now - g.hit_ms < FLIGHT_MS && right > g.right {
@@ -796,6 +1096,38 @@ impl Room {
         (right != who.health[0]).then_some(right)
     }
 
+    /// É um aliado do jogo que segue o de quem hospeda?
+    pub fn is_ally(&self, id: u32) -> bool {
+        (self.following.iter()).any(|(key, f)| f.id == id && is_ally(*key))
+    }
+
+    /// A chave de um aliado do jogo, e se ele é o de quem hospeda.
+    pub fn ally_key(&self, id: u32) -> Option<(u32, bool)> {
+        let own = self.shares.iter().find(|(_, s)| s.who == Some(id));
+        let own = own.map(|(key, _)| (*key, true));
+        let theirs = || {
+            let found = self.following.iter().find(|(_, f)| f.id == id);
+            found.map(|(key, _)| (*key, false))
+        };
+        own.or_else(theirs).filter(|(key, _)| is_ally(*key))
+    }
+
+    /// A vida cheia dele mudou por nossa conta: o que se sabe vai para a escala nova, e um golpe por contar continua um golpe.
+    pub fn resized(&mut self, r: &Resized) {
+        let ([was, old], [now, most]) = (r.before, r.after);
+        let Some(g) = self.guards.get_mut(&r.id).filter(|_| old > 0 && most > 0) else {
+            return;
+        };
+        let by = f64::from(most) / f64::from(old);
+        let same = |n: i32| (f64::from(n) * by).round() as i32;
+        g.right = now + same(g.right - was);
+        // Quem ainda está de pé lá não chega a zero por arredondamento.
+        g.truth = same(g.truth).max(i32::from(g.truth > 0));
+        g.fell = g.fell.map(|(life, tries)| (same(life), tries));
+        g.scale /= by;
+        g.most = most;
+    }
+
     /// Os golpes desde a última leitura.
     pub fn hits(&mut self, all: &[Someone], now: i64) -> Vec<Hit> {
         let mut hits = Vec::new();
@@ -807,7 +1139,29 @@ impl Room {
             .filter(|f| f.kind == Kind::Friend)
             .map(|f| f.id)
             .collect();
+        let find = |id: u32| all.iter().find(|s| s.id == id && s.alive());
+        let ours: Vec<[f32; 3]> = (self.following.values())
+            .filter(|f| f.fight == LEADS)
+            .filter_map(|f| Some(find(f.id)?.at))
+            .collect();
+        // O golpe que matou aqui se perdeu no caminho: ele está de pé lá, e é contado de novo. Se a vida de lá subiu, já é outra luta.
+        for (id, g) in &mut self.guards {
+            let Some((truth, tries)) = g.fell else {
+                continue;
+            };
+            if g.truth <= 0 || g.truth > truth || tries >= AGAIN_TRIES || find(*id).is_some() {
+                g.fell = None;
+            } else if now - g.hit_ms >= DOUBT_MS {
+                (g.fell, g.hit_ms) = (Some((g.truth, tries + 1)), now);
+                hits.push(Hit {
+                    id: *id,
+                    back: 0,
+                    amount: (f64::from(g.truth) + 1.0) * g.scale,
+                });
+            }
+        }
         for s in all {
+            let ally = self.is_ally(s.id);
             let Some(g) = self.guards.get_mut(&s.id) else {
                 continue;
             };
@@ -835,10 +1189,15 @@ impl Room {
             }
             // O que acerta o amigo aqui não conta: quem o fere é a cópia, no jogo dele.
             // E o que um recém-surgido perde sozinho também não.
-            let free = friends.contains(&s.id) || new && !attacked;
+            // Num aliado do jogo, só o golpe de um inimigo que o jogo daqui move: os dos outros já contaram no jogo que os move.
+            let stray = ally && !ours.iter().any(|at| flat(*at, s.at) <= BESIDE_M);
+            let free = friends.contains(&s.id) || stray || !ally && new && !attacked;
             let back = if free && s.alive() { lost } else { 0 };
             if back == 0 {
                 (g.right, g.hit_ms) = (s.health[0], now);
+            }
+            if !s.alive() && !free && !ally {
+                g.fell = Some((g.truth, 0));
             }
             // Caiu com um golpe daqui: a vida daqui é arredondada, e na conta exata sobraria lá um restinho de quem já morreu aqui.
             let round = f64::from(u8::from(!s.alive()));
@@ -884,16 +1243,45 @@ impl Room {
         let Some(me) = all.iter().find(|s| s.player) else {
             return steps;
         };
+        let peer = self.me_peer();
         let center = self.center(me.at, now);
         for (key, f) in &mut self.following {
             let who = all.iter().find(|s| s.id == f.id && s.alive());
             let Some((who, clock)) = who.zip(self.clocks.get(&f.peer)) else {
+                f.fight = 0;
                 continue;
             };
             let at = clock.at(now, self.delay_ms);
             let Some(mut goal) = f.track.sample(at, |p| p.flags & AIRBORNE != 0) else {
                 continue;
             };
+            let mirrored = rules.mirrored && f.kind != Kind::Friend;
+            if mirrored && now - f.heard_ms > SILENCE_MS {
+                // Ninguém mais o move: ele não fica parado no último lugar, volta a ser do jogo daqui.
+                f.fight = 0;
+                f.blows.clear();
+                continue;
+            }
+            if is_ally(*key) && rules.guided && mirrored {
+                // De qualquer distância: há um só, e ele está onde o de lá está. Numa cena, quem manda é o jogo.
+                if !me.busy {
+                    steps.extend(due(&mut f.blows, at).map(|which| (f.id, Step::Blow(which))));
+                    steps.extend(f.tempos.at(at).map(|t| (f.id, Step::Tempo(t))));
+                    steps.extend(f.blends.at(at).map(|v| (f.id, Step::Blend(v))));
+                    steps.push((f.id, Step::Be(goal)));
+                }
+                continue;
+            }
+            // Em volta do corpo da pessoa daqui, enquanto o jogo dele mantém esse corpo, ainda é ele quem move.
+            let kept = |at| {
+                rules.around.is_infinite()
+                    || flat(at, me.at) <= FAR_M && flat(goal.at, me.at) <= rules.around
+            };
+            let far = host.is_some_and(|at| flat(at, goal.at) > ALIVE_M && !kept(at));
+            if mirrored && rules.guided {
+                f.speak(far && flat(goal.at, me.at) <= LONELY_M, peer, now);
+            }
+            let ours = f.fight == LEADS;
             if flat(goal.at, center) > FAR_M {
                 continue;
             }
@@ -904,29 +1292,25 @@ impl Room {
                         (goal.at, goal.velocity) = (at, [0.0; 3]);
                     }
                 }
+                steps.extend(f.blends.at(at).map(|v| (f.id, Step::Blend(v))));
                 steps.push((f.id, Step::Be(goal)));
                 continue;
             }
             // O mundo é de quem hospeda, enquanto o jogo dele move este inimigo.
-            let mirrored = rules.mirrored && f.kind != Kind::Friend;
             if mirrored {
-                // Também em volta do corpo da pessoa daqui, enquanto o jogo dele mantém esse corpo.
-                let ours = |at| flat(at, me.at) <= FAR_M && flat(goal.at, me.at) <= rules.around;
-                if host.is_some_and(|at| flat(at, goal.at) > ALIVE_M && !ours(at)) {
+                if far && !ours {
                     f.blows.clear();
                     continue;
                 }
-                let due = f
-                    .blows
-                    .iter()
-                    .filter(|(when, _)| *when as f64 <= at)
-                    .count();
-                let blow = f.blows.drain(..due).next_back();
+                let blow = due(&mut f.blows, at);
                 if rules.guided {
                     // O lugar vai pronto, quadro a quadro: não há o que corrigir.
-                    if let Some((_, which)) = blow {
-                        steps.push((f.id, Step::Blow(which)));
-                    }
+                    let led = if ours { Led::Here } else { Led::Away };
+                    let says = f.led_by != 0;
+                    steps.extend(says.then_some((f.id, Step::Led(led))));
+                    steps.extend(blow.map(|which| (f.id, Step::Blow(which))));
+                    steps.extend(f.tempos.at(at).map(|t| (f.id, Step::Tempo(t))));
+                    steps.extend(f.blends.at(at).map(|v| (f.id, Step::Blend(v))));
                     if goal.flags & CALM != 0 && f.kind == Kind::Bound && who.alert == Some(true) {
                         self.spotted = *key;
                     }
@@ -942,7 +1326,7 @@ impl Room {
                     yaw: who.yaw,
                     sprint: false,
                 };
-                if let Some((_, which)) = blow {
+                if let Some(which) = blow {
                     steps.push((f.id, Step::Go(still)));
                     if wrong {
                         let height = near_height(who.at[UP], goal.at[UP]);
@@ -1067,6 +1451,8 @@ impl Room {
         let stood = g.stood.replace(me.at);
         if stood.is_some_and(|before| flat(before, me.at) > LEAP_M) {
             g.left = g.firm.map(|firm| (now + LANDS_MS, me.at[1], firm));
+            g.taken = true;
+            (g.look, g.bad) = Default::default();
         }
         g.left = g.left.filter(|(until, ..)| now < *until);
         if let Some((_, height, firm)) = g.left
@@ -1074,6 +1460,7 @@ impl Room {
             && !loaded(ground, me.at)
         {
             // Levada para onde não há nada: volta de onde saiu, antes de o jogo contar como queda.
+            g.why = "caiu do mapa";
             (g.left, g.due_ms, g.load_ms, g.want) = (None, None, None, None);
             g.lost = true;
             return Some(firm);
@@ -1106,11 +1493,16 @@ impl Room {
             !s.player && s.alive() && s.id != host.id && flat(s.at, me.at) < BODY_M / 2.0
         };
         let over = far < BODY_M / 2.0 || all.iter().any(on_top);
-        let stuck = inside(ground, me.at);
-        let wrong = over || stuck;
-        if !stuck {
-            g.firm = Some((me.at, me.yaw));
+        // Aonde se chega andando, dali se sai andando: um corredor estreito não é uma prisão. Longe, só o que não deixa dúvida.
+        let seen = (g.look).step(ground, (me.at, me.yaw), far <= TOGETHER_M, now);
+        if let Some((place, bad)) = seen {
+            g.bad = bad;
+            if !bad {
+                (g.firm, g.taken) = (Some(place), false);
+            }
         }
+        let stuck = g.bad && g.taken;
+        let wrong = over || stuck;
         if !wrong {
             g.stray_ms = None;
         }
@@ -1134,6 +1526,7 @@ impl Room {
                 return None;
             }
             (g.load_ms, g.want, g.lost) = (None, None, true);
+            g.why = "presa, e o lugar de quem hospeda não carregou";
             return g.firm.filter(|_| stuck);
         }
         g.want = None;
@@ -1154,7 +1547,18 @@ impl Room {
             (g.due_ms, g.joining) = (Some(now), joining);
             return None;
         }
+        g.why = match (joining, stuck, over) {
+            (true, ..) => "entrou na sala",
+            (_, true, _) => "presa no cenário",
+            (.., true) => "em cima de alguém",
+            _ => "voltou da morte",
+        };
         Some((at, goal.yaw))
+    }
+
+    /// Por que [`Room::gather`] a levou, para o registro.
+    pub fn why(&self) -> &'static str {
+        self.gather.why
     }
 
     /// Onde este amigo está no jogo dele. O corpo daqui pode ter ficado para trás, esperando o lugar carregar.
@@ -1262,6 +1666,7 @@ fn near_height(here: f32, there: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::spot::tests::field;
+    use crate::spot::{buried, inside};
 
     fn someone(id: u32, x: f32, health: i32) -> Someone {
         Someone {
@@ -1331,6 +1736,38 @@ mod tests {
             }],
         };
         r.incoming(&frame, i64::from(seq) * 30);
+    }
+
+    #[test]
+    fn the_head_and_hands_of_a_headset_reach_the_friend_and_the_monitor_sends_none() {
+        let mut r = open();
+        r.share(9, None, 1);
+        let body = wire::tests::body();
+        let mut me = someone(1, 1.0, 100);
+        (me.pitch, me.body) = (-20.0, Some(body));
+        r.see(&[me.clone()], "m40_00", 1000);
+        let sent = r.outgoing(1000).unwrap();
+
+        let mut there = open();
+        there.follow(9, 5, Kind::Friend, Some(CoopPuppetSpawn::default()));
+        let all = [someone(1, 0.0, 100), someone(5, 0.0, 100)];
+        there.see(&all, "m40_00", 1000);
+        there.incoming(&sent, 1000);
+        let steps = there.steps(&all, 1200, rules(true), None);
+        let Step::Be(pose) = steps[0].1 else {
+            panic!("{steps:?}")
+        };
+        let got = pose.body.unwrap();
+        assert!((pose.pitch + 20.0).abs() < 1e-3);
+        assert!((got.right.unwrap().limb.at[0] - 0.3).abs() < 2e-3);
+        assert_eq!(got.left, None, "a mão que o headset não vê");
+
+        let mut bad = sent.poses[0];
+        bad.body.as_mut().unwrap().head = None;
+        assert!(received(&bad).is_none(), "sem cabeça não há corpo");
+        me.body = None;
+        r.see(&[me], "m40_00", 1100);
+        assert_eq!(r.outgoing(1100).unwrap().poses[0].body, None);
     }
 
     #[test]
@@ -1484,10 +1921,88 @@ mod tests {
             (all[0].health[0], all[0].at) = (100, [x, 0.0, 0.0]);
             assert_eq!(run(&mut r, &mut all, 1_000).is_some(), goes);
         }
-        // Voltou de um carregamento.
+        // Passou de uma área a outra andando, a que quem hospeda ainda vê.
+        all[0].at[0] = 40.0;
+        r.see(&all, "m41_00", 100_000);
+        assert!(run(&mut r, &mut all, 8_000).is_none());
+        // Voltou de um carregamento, ou de um menu: explorar longe é do jogo, e ela segue de onde está.
         r.leave();
         all[0].at[0] = 40.0;
+        assert!(run(&mut r, &mut all, 8_000).is_none());
+        // Morreu, e o jogo recarregou.
+        all[0].health[0] = 0;
+        assert!(run(&mut r, &mut all, 500).is_none());
+        r.leave();
+        all[0].health[0] = 100;
         assert!(run(&mut r, &mut all, 1_000).is_some());
+    }
+
+    #[test]
+    fn who_explores_far_is_not_pulled_out_of_a_tight_place() {
+        let mut r = open();
+        r.follow(9, 5, Kind::Friend, None);
+        // Um corredor estreito e sem saída, a 40 metros de quem hospeda.
+        let mut ground = field();
+        for (low, high) in [
+            ([20.0, -0.6], [44.0, -0.5]),
+            ([20.0, 0.5], [44.0, 0.6]),
+            ([43.0, -0.6], [44.0, 0.6]),
+        ] {
+            ground
+                .0
+                .push([[low[0], 0.0, low[1]], [high[0], 3.0, high[1]]]);
+        }
+        let mut all = vec![someone(1, 4.0, 100), someone(5, 3.0, 100)];
+        let (mut now, mut pulled) = (0, 0);
+        for seq in 1..=1_200 {
+            now += 30;
+            r.see(&all, "m40_00", now);
+            host(&mut r, seq, 3.0);
+            if let Some((at, _)) = r.gather(&all, now, &ground) {
+                all[0].at = at;
+                pulled += u32::from(seq > 100);
+            } else if seq > 100 {
+                // Anda até o fundo, e fica.
+                all[0].at = [(all[0].at[0] + 0.12).min(42.5), 0.0, 0.0];
+            }
+        }
+        assert_eq!((pulled, all[0].at[0]), (0, 42.5));
+        assert!(inside(&ground, all[0].at), "o lugar é apertado");
+    }
+
+    #[test]
+    fn who_goes_between_planks_and_water_is_not_pulled() {
+        let mut r = open();
+        r.follow(9, 5, Kind::Friend, None);
+        // Uma passarela de madeira sobre a água, com estacas dos dois lados, longe de quem hospeda. Do fundo da água, a madeira fica na
+        // altura do peito: quem está ali embaixo parece atravessado por ela.
+        let mut ground = field();
+        ground.0.push([[18.0, 1.0, -1.0], [44.0, 1.1, 1.0]]);
+        for x in (18..44).step_by(2) {
+            for z in [-1.1, 1.0] {
+                let x = x as f32;
+                ground.0.push([[x, 0.0, z], [x + 0.1, 2.5, z + 0.1]]);
+            }
+        }
+        let mut all = vec![someone(1, 4.0, 100), someone(5, 3.0, 100)];
+        let (mut now, mut pulled, mut under) = (0, 0, 0);
+        // Um minuto e meio, e a cada dois segundos ele desce para a água ou sobe para a madeira.
+        for seq in 1..=3_000u32 {
+            now += 30;
+            r.see(&all, "m40_00", now);
+            host(&mut r, seq, 3.0);
+            if let Some((at, _)) = r.gather(&all, now, &ground) {
+                all[0].at = at;
+                pulled += u32::from(seq > 100);
+            } else if seq > 100 {
+                let x = (all[0].at[0] + 0.05).min(40.0);
+                let wet = x > 18.0 && seq / 66 % 2 == 0;
+                all[0].at = [x, if wet || x <= 18.0 { 0.0 } else { 1.1 }, 0.0];
+                under += u32::from(buried(&ground, all[0].at));
+            }
+        }
+        assert_eq!((pulled, all[0].at[0]), (0, 40.0));
+        assert!(under > 500, "ele passou por onde parecia preso: {under}");
     }
 
     #[test]
@@ -1837,7 +2352,7 @@ mod tests {
                 asks: asks.into(),
                 ..someone(1, 0.0, 100)
             };
-            let all = r.did(&me);
+            let all = r.did(&me, false);
             all.into_iter()
                 .map(|(a, w)| format!("{a} {w}"))
                 .collect::<Vec<_>>()
@@ -1857,7 +2372,7 @@ mod tests {
                 scene: scene.into(),
                 ..someone(1, 0.0, 100)
             };
-            let all = r.did(&me);
+            let all = r.did(&me, false);
             all.into_iter()
                 .map(|(a, w)| format!("{a} {w}"))
                 .collect::<Vec<_>>()
@@ -1914,6 +2429,8 @@ mod tests {
         assert_eq!(blows(80.0, 0.0), 0);
         assert!(blows(80.0, 35.0) > 0);
         assert_eq!(blows(100.0, 35.0), 0);
+        // O jogo que move tudo o que está carregado: quem hospeda manda de qualquer distância.
+        assert!(blows(400.0, f32::INFINITY) > 0);
     }
 
     #[test]
@@ -2015,6 +2532,136 @@ mod tests {
             }
         }
         assert_eq!(blows, [3000, 3001]);
+    }
+
+    /// O inimigo muda de direção e fica nela. Quem perde os primeiros pacotes, ou recebe poucas poses, também acaba com o valor certo, e com o
+    /// valor parado quase nenhuma pose o traz.
+    #[test]
+    fn the_blend_of_a_step_reaches_the_copy_and_costs_little() {
+        let mirror = Rules {
+            mirrored: true,
+            ..rules(true)
+        };
+        for every in [1u32, 4] {
+            let mut host = open();
+            host.share(9, Some(50), every);
+            let mut guest = open();
+            guest.follow(9, 5, Kind::Bound, None);
+            let all = [someone(1, 0.0, 100), someone(5, 1.0, 100)];
+            guest.see(&all, "m40_00", 30);
+            guest.delay_ms = 0;
+            let (mut told, mut with, mut last) = (0, 0, Vec::new());
+            for i in 1..200i64 {
+                let now = 16 * i;
+                let mut enemy = someone(50, 1.0, 100);
+                enemy.blend = vec![if i < 40 { 0.25 } else { 0.75 }, f32::NAN, 2.0];
+                host.see(&[someone(1, 0.0, 100), enemy], "m40_00", now);
+                if let Some(frame) = host.outgoing(now) {
+                    let sent = frame.poses.iter().filter(|p| p.blend.is_some()).count();
+                    (told, with) = (told + frame.poses.len(), with + sent);
+                    let frame = CoopPoseFrame {
+                        peer: HOST,
+                        ..frame
+                    };
+                    // A rede engole tudo o que foi dito logo depois da mudança.
+                    if !(40..55).contains(&i) {
+                        guest.incoming(&frame, now);
+                    }
+                }
+                for (id, step) in guest.steps(&all, now, mirror, None) {
+                    if let Step::Blend(values) = step {
+                        assert_eq!(id, 5);
+                        last = values;
+                    }
+                }
+                if i == 39 {
+                    assert_eq!(last[0], 0.25);
+                }
+            }
+            assert!(last.len() == 3 && last[0] == 0.75 && last[1].is_nan() && last[2] == 2.0);
+            assert!(with * 4 < told, "{with} de {told}");
+        }
+    }
+
+    /// O que o jogo de uma pessoa põe por cima da animação chega ao corpo dela aqui, com 75 ms e 0,5% de perda, na hora da pose; e só aos jogos
+    /// que põem o corpo quadro a quadro.
+    #[test]
+    fn the_blend_of_a_person_reaches_their_body() {
+        let mut host = open();
+        host.share(7, None, 1);
+        let mut guests = [true, false].map(|guided| {
+            let mut guest = open();
+            guest.follow(7, 5, Kind::Friend, None);
+            guest.delay_ms = 0;
+            (rules(guided), guest, 0, Vec::new())
+        });
+        let all = [someone(1, 0.0, 100), someone(5, 1.0, 100)];
+        let (mut wire, mut told, mut bytes, mut lost) = (Vec::new(), 0, 0, 0u32);
+        // Ela vira a mira sem parar, e no fim guarda a arma.
+        let value = |now: i64| match now {
+            t if t < 9_000 => (t as f32 / 400.0).sin() * 0.3,
+            _ => 0.0,
+        };
+        // Na rede: a marca de cada valor e ele em grupos de 7 bits, e três bytes para o campo dentro da pose.
+        let cost = |b: &mb_shim::v1::CoopBlend| {
+            let one =
+                |v: i32| 1 + (32 - ((v << 1 ^ v >> 31) as u32 | 1).leading_zeros()).div_ceil(7);
+            3 + [b.v0, b.v1, b.v2, b.v3, b.v4, b.v5, b.v6, b.v7, b.v8]
+                .into_iter()
+                .flatten()
+                .map(one)
+                .sum::<u32>() as usize
+        };
+        let mut worst = 0.0f32;
+        for i in 1..700i64 {
+            let now = 16 * i;
+            let mut me = someone(1, 0.0, 100);
+            me.blend = vec![value(now), 0.1, 0.0];
+            if now < 9_000 {
+                // A mão na arma: a força, o lugar e o giro.
+                me.blend[2] = 1.0;
+                me.blend.extend([0.071, -0.021, 0.386, -0.5, -0.2, -2.9]);
+            }
+            host.see(&[me], "m40_00", now);
+            if let Some(frame) = host.outgoing(now) {
+                told += 1;
+                bytes += (frame.poses.iter().filter_map(|p| p.blend.as_ref()))
+                    .map(cost)
+                    .sum::<usize>();
+                lost += 1;
+                if !lost.is_multiple_of(200) {
+                    wire.push((
+                        now + 75,
+                        CoopPoseFrame {
+                            peer: HOST,
+                            ..frame
+                        },
+                    ));
+                }
+            }
+            for (rules, guest, count, last) in &mut guests {
+                guest.see(&all, "m40_00", now);
+                for (_, frame) in wire.iter().filter(|(at, _)| (now - 15..=now).contains(at)) {
+                    guest.incoming(frame, now);
+                }
+                for (id, step) in guest.steps(&all, now, *rules, None) {
+                    if let Step::Blend(values) = step {
+                        assert_eq!(id, 5);
+                        (*count, *last) = (*count + 1, values);
+                    }
+                }
+                if rules.guided && (1_000..9_000).contains(&now) {
+                    // O atraso da rede mais o passo de quem manda e de quem ouve.
+                    let near = (60..=200).map(|late| (last[0] - value(now - late)).abs());
+                    worst = worst.max(near.fold(f32::MAX, f32::min));
+                }
+            }
+        }
+        assert!(worst < 0.02, "{worst}");
+        assert_eq!(guests[0].3, [0.0, 0.1, 0.0], "a mão solta a arma");
+        assert_eq!(guests[1].2, 0, "quem anda pelo jogo não recebe nada");
+        assert!(bytes / told <= 32, "{bytes} bytes em {told} poses");
+        println!("blend da pessoa: {bytes} bytes em {told} poses");
     }
 
     /// Um chefe investe 8 m em 0,6 s, por uma rede com atraso: a cópia sai do mesmo lugar, na mesma hora das poses, e termina com ele.

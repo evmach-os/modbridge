@@ -129,7 +129,12 @@ internal sealed record InitResult(
     bool OpenAiDialog,
     string Mode,
     bool AskMode,
-    string? StartPage);
+    string? StartPage,
+    IReadOnlyList<ConnectorGameDto> Connectors);
+
+/// <summary>Um jogo que chega por conector, para os nomes e filtros da tela.</summary>
+/// <param name="Gallery">Aparece sempre nos filtros das galerias.</param>
+internal sealed record ConnectorGameDto(string Id, string Name, bool Gallery);
 
 internal sealed record FolderDto(string RelativePath, string Kind, string DisplayName, string Description, bool Exists);
 
@@ -391,7 +396,9 @@ internal sealed record GameInstallDto(
 /// <param name="Skyrim">Detalhes do Skyrim (SKSE, Plugins.txt, bAlwaysActive, "Abrir com SKSE"); nulo nos outros jogos.</param>
 /// <param name="Cyberpunk">Detalhes do Cyberpunk (VR ou monitor, outros mods, última abertura); nulo nos outros jogos.</param>
 /// <param name="DllGame">Detalhes de um jogo que entra por DLL (imagem, arquivos da NVIDIA, última abertura); nulo nos outros jogos.</param>
-internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DllGameCardDto? DllGame = null);
+/// <param name="Art">O desenho do jogo, em <c>data:</c>.</param>
+/// <param name="Removing">O que muda ao remover o mod.</param>
+internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DllGameCardDto? DllGame = null, string? Art = null, string? Removing = null);
 
 /// <summary>Parte do cartão do Cyberpunk no painel "Jogos e mods" (<c>CyberpunkInstaller.Inspect</c>).</summary>
 /// <param name="Chosen">A pasta foi escolhida à mão.</param>
@@ -453,6 +460,7 @@ internal sealed record DllGameCardDto(
     string? SavesDirectory,
     IReadOnlyList<ModBridge.Installers.GameChoice> Choices,
     IReadOnlyDictionary<string, string> ChoiceValues,
+    ModBridge.Installers.GameScreen Screen,
     DllGameVrDto? Vr = null);
 
 /// <summary>O VR de um jogo que entra por DLL; nulo no cartão = o jogo não tem.</summary>

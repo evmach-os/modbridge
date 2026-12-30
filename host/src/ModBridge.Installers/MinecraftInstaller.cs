@@ -8,7 +8,7 @@ namespace ModBridge.Installers;
 /// Minecraft 26.4.x, de <c>launcher_profiles.json</c> e de <c>versions/</c>), a pasta <c>mods</c> de cada um e
 /// o <c>modbridge-*.jar</c> já instalado. Instalar = copiar o jar e remover os <c>modbridge-*.jar</c> antigos.
 /// </summary>
-public sealed partial class MinecraftInstaller : IGameModInstaller
+public sealed partial class MinecraftInstaller : IConnectorGame
 {
     /// <summary>Id do jogo.</summary>
     public const string Id = "minecraft";
@@ -30,11 +30,9 @@ public sealed partial class MinecraftInstaller : IGameModInstaller
     private readonly string? _defaultDirectory;
     private readonly Func<string?> _bundledModLocator;
 
-    /// <summary>Instalador padrão: <c>%APPDATA%\.minecraft</c> e o jar que vem no pacote.</summary>
-    public MinecraftInstaller()
-        : this(null, null)
-    {
-    }
+    /// <summary>Instalador de um conector: <c>%APPDATA%\.minecraft</c> e o jar que vem nele.</summary>
+    public MinecraftInstaller(ConnectorManifest manifest)
+        : this(null, null) => Manifest = manifest;
 
     /// <summary>Instalador com pasta padrão e localizador do jar do pacote próprios (testes, outras instalações).</summary>
     /// <param name="defaultMinecraftDirectory">Pasta <c>.minecraft</c> usada quando <see cref="Detect"/> não recebe uma (nulo = <c>%APPDATA%\.minecraft</c>).</param>
@@ -44,6 +42,12 @@ public sealed partial class MinecraftInstaller : IGameModInstaller
         _defaultDirectory = defaultMinecraftDirectory;
         _bundledModLocator = bundledModLocator ?? (() => GameInstallers.FindBundledMod(Id));
     }
+
+    /// <inheritdoc />
+    public ConnectorManifest Manifest { get; init; } = Connectors.Find(Id)!;
+
+    /// <inheritdoc />
+    public string? FindPayload(string folder) => ModJar.Pick(folder);
 
     /// <inheritdoc />
     public string GameId => Id;

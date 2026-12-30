@@ -16,6 +16,8 @@ pessoa encontre cada falha jogando. Serve a pessoas e a IA, para qualquer jogo. 
 | Você está somando mais um número a uma lista depois de um relato | Pare e procure o que esses números têm em comum |
 | Você precisa que a pessoa faça algo no jogo para saber que aquilo existe | Procure a tabela no arquivo ou na memória |
 | A correção vale para um chefe, uma porta, um golpe | Pergunte: qual é a função do jogo por onde **todos** passam? |
+| Você provou o começo do jogo e quer dizer que o resto funciona | Passe pela lista inteira, com saltos entre capítulos e foto de cada situação |
+| Você ia sugerir que a pessoa contorne um trecho (trocar para o monitor, pular a parte) | É defeito: ponha na lista e conserte pela regra da família |
 | Você está imitando um resultado (tocar a animação, mover o corpo) | Procure a função que o próprio jogo chama para aquilo |
 
 Uma lista só se justifica quando o caso é mesmo único, como uma cena da história. Nesse caso, diga isso à pessoa.

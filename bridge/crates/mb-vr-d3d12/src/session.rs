@@ -26,6 +26,7 @@ use windows::core::Interface;
 use crate::ahead::{Ahead, Maker};
 use crate::aim;
 use crate::beam::{self, BEAM};
+use crate::cadence;
 use crate::capture::{Capture, Counters, Picture};
 use crate::color::{InputColor, input_color};
 use crate::comfort::Motion;
@@ -82,11 +83,6 @@ pub struct Shared {
     pub scope: ImageScope,
     pub spot: ImageSpot,
     pub more_frames: MoreFrames,
-    pub dlss: bool,
-    pub latency: bool,
-    pub laser: bool,
-    pub body_items: bool,
-    pub depth_mode: bool,
     pub capture: Arc<Capture>,
     pub log: Log,
     pub connect: Connect,
@@ -147,21 +143,6 @@ impl Shared {
     fn take_offer(&self, answered: &Offer) {
         let mut offer = self.offer.lock().unwrap_or_else(PoisonError::into_inner);
         offer.take_if(|o| Arc::ptr_eq(&o.answer, &answered.answer));
-    }
-
-    fn facts(&self, config: &VrConfig) -> panel::Facts {
-        panel::Facts {
-            flat: self.flat.load(Acquire),
-            stereo: self.stereo(),
-            depth_mode: self.depth_mode,
-            comfort: config.comfort,
-            frames: config.frames,
-            dlss: self.dlss.then_some((config.own_dlss, config.dlss)),
-            sharpness: config.sharpness,
-            latency: self.latency.then_some(config.latency),
-            laser: self.laser,
-            body_items: self.body_items,
-        }
     }
 }
 
@@ -561,6 +542,14 @@ impl Canvas {
     }
 }
 
+/// A mão que não atira: 0 = esquerda.
+fn other_hand(shared: &Shared) -> usize {
+    usize::from(shared.config().comfort.weapon_hand == Eye::Left)
+}
+
+/// A dica do botão de menu já foi dita, nesta abertura do jogo.
+static HINTED: AtomicBool = AtomicBool::new(false);
+
 /// O painel do ModBridge e a folha dele no headset.
 #[derive(Default)]
 struct Board {
@@ -576,18 +565,14 @@ impl Board {
     /// Lê os controles e cumpre o que a pessoa pediu.
     fn step(&mut self, shared: &Shared, input: &mut InputState, head: Option<Pose>, seen: bool) {
         let offer = shared.offer();
-        let config = shared.config();
-        // A mão que não atira.
-        let other = usize::from(config.comfort.weapon_hand == Eye::Left);
-        let out = self.menu.step(
-            Instant::now(),
-            input,
-            head,
-            other,
-            &shared.facts(&config),
-            offer.as_ref(),
-            seen,
-        );
+        let other = other_hand(shared);
+        self.menu.hint = !HINTED.load(Relaxed);
+        let out = self
+            .menu
+            .step(Instant::now(), input, head, other, offer.as_ref(), seen);
+        if !self.menu.hint {
+            HINTED.store(true, Relaxed);
+        }
         if out.rumble > 0.0 {
             for hand in Hand::BOTH {
                 RUMBLE.pulse(hand, out.rumble, SHAKE);
@@ -611,9 +596,8 @@ impl Board {
         painter: &mut Painter,
         old: &mut Vec<QuadId>,
     ) -> Option<Layer> {
-        let facts = shared.facts(&shared.config());
         let offer = shared.offer();
-        let seen = self.menu.view(Instant::now(), &facts, offer.as_ref());
+        let seen = (self.menu).view(Instant::now(), other_hand(shared), offer.as_ref());
         let Some((view, pose)) = seen.filter(|_| !self.failed) else {
             old.extend(self.surface.take().map(|s| s.quad));
             self.drawn = None;
@@ -862,6 +846,8 @@ fn show(
     let mut mode = StereoMode::Mono;
     let mut stage: Option<Box<dyn Stage>> = None;
     let mut said_pairs = false;
+    // A mesma imagem serve aos dois olhos, e cobre a visão deles.
+    let mut covers = false;
     // Com uma camada mais nítida que a imagem do jogo, vale desenhar o olho no tamanho que o headset pede.
     let mut fine = false;
     let mut held: Option<Held> = None;
@@ -962,7 +948,8 @@ fn show(
         };
         head.main_eye = config.stereo.main_eye;
         // Com uma imagem por olho ela cobre a visão toda: o horizonte tem de ficar onde está de verdade.
-        head.real_axis = shared.stereo() != StereoMode::Mono;
+        // Uma só, com a câmera dita pelo jogo, também cobre. A imagem diz onde fica: trocar não move o mundo.
+        head.real_axis = shared.stereo() != StereoMode::Mono || covers;
         if shared.settle.swap(false, AcqRel) {
             settle = Some(Settle::new(Instant::now()));
         }
@@ -1096,6 +1083,7 @@ fn show(
             });
             let fresh = picture.is_some();
             if let Some(mut picture) = picture {
+                covers = matches!(picture.left.shot, Some(Shot::Same { .. }));
                 picture.move_views(|p| head.in_session(p));
                 // O jogo sabe com que cabeça fez a imagem; sem isso, é uma estimativa.
                 let gaze = match picture.left.head {
@@ -1302,7 +1290,18 @@ fn show(
             shared.set_status(Status::Asleep);
         }
         let mode = config.frames;
-        if let Some((mut line, seconds)) = report.tick(shared.capture.counters(), *shown, mode) {
+        let before = report.mode;
+        let told = report.tick(shared.capture.counters(), *shown, mode);
+        if told.is_some() || before != mode {
+            // O que se mediu num modo não entra na conta do outro.
+            let measured = shared.capture.measured();
+            let theirs = before == Choice::Game;
+            let line = cadence::line(measured, before.name(), theirs);
+            if let Some(line) = line.filter(|_| told.is_some()) {
+                shared.log.line(line);
+            }
+        }
+        if let Some((mut line, seconds)) = told {
             if let Some(ms) = between.spent() {
                 let rate = between.distinct as f64 / seconds;
                 line += &format!(
@@ -1435,7 +1434,7 @@ struct Report {
     counters: Counters,
     shown: u64,
     mode: Choice,
-    /// A última imagem nova nos dois olhos, e a espera por cada uma, em segundos.
+    /// A última imagem nova do mundo, e a espera por cada uma, em segundos.
     last: Option<(u64, Instant)>,
     waits: Vec<f32>,
 }
@@ -1455,11 +1454,11 @@ impl Report {
     /// A linha, e quantos segundos ela cobre.
     fn tick(&mut self, now: Counters, shown: u64, mode: Choice) -> Option<(String, f64)> {
         let elapsed = self.since.elapsed();
-        if self.last.is_none_or(|(pairs, _)| pairs != now.pairs) {
+        if self.last.is_none_or(|(images, _)| images != now.images) {
             let wait = self.last.map(|(_, at)| at.elapsed());
             let wait = wait.filter(|w| *w < LOADING);
             self.waits.extend(wait.map(|w| w.as_secs_f32()));
-            self.last = Some((now.pairs, Instant::now()));
+            self.last = Some((now.images, Instant::now()));
         }
         let changed = mode != self.mode;
         if elapsed < if changed { WORTH } else { REPORT } {
@@ -1488,7 +1487,9 @@ impl Report {
         if pairs + broken > 0 {
             line += &format!(", {pairs} pares de olhos, {broken} incompletos");
         }
-        if let Some((mean, worst)) = per_eye(&mut self.waits).filter(|_| pairs > 0) {
+        if let Some((mean, worst)) =
+            per_eye(&mut self.waits).filter(|_| now.images > self.counters.images)
+        {
             line += &format!(
                 ", {mean:.1} imagens novas por olho por segundo ({worst:.1} no pior 1%), quadros gerados: {}",
                 self.mode.name()

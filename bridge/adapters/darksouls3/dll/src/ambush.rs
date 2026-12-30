@@ -295,7 +295,7 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn a_friend_counts_only_where_the_person_would() {

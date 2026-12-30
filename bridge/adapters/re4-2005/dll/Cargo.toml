@@ -17,6 +17,7 @@ mb-coop.workspace = true
 mb-d3d9.workspace = true
 mb-dinput.workspace = true
 mb-loader.workspace = true
+mb-menu = { workspace = true, features = ["link"] }
 mb-shim.workspace = true
 mb-third-person.workspace = true
 

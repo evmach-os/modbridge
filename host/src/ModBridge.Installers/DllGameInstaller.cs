@@ -105,14 +105,17 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
     /// <summary>Outros programas nossos que vão junto.</summary>
     protected virtual IReadOnlyList<string> Programs => [];
 
-    /// <summary>Versão do jogo que a DLL conhece.</summary>
+    /// <summary>Versão do jogo que a DLL conhece. Com mais de uma, a recomendada.</summary>
     public abstract string KnownVersion { get; }
+
+    /// <summary>A versão conhecida que esta é, ou nulo se a DLL não a conhece.</summary>
+    public virtual string? KnownAs(string? version) => version is not null && VersionText.Compare(version, KnownVersion) == 0 ? KnownVersion : null;
 
     /// <summary>Extensão dos saves.</summary>
     protected abstract string SavePattern { get; }
 
     /// <summary>Nome do log da DLL na pasta de dados.</summary>
-    protected abstract string LogName { get; }
+    protected virtual string LogName => $"modbridge-{GameId}.log";
 
     /// <summary>O que a pessoa precisa saber antes de instalar.</summary>
     public abstract string Notice { get; }
@@ -134,6 +137,12 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
 
     /// <summary>O mod tem VR: a pessoa escolhe entre ele e o monitor.</summary>
     public virtual bool HasVr => false;
+
+    /// <summary>Os textos e o desenho da tela Jogar.</summary>
+    public abstract GameScreen Screen { get; }
+
+    /// <summary>Versão do que será instalado.</summary>
+    protected virtual string PackageVersion => DllPackage.OwnVersion;
 
     /// <summary>De onde o jogo espera ser aberto, fora da Steam.</summary>
     protected virtual string WorkingDirectory(string game) => Path.Combine(game, Bin);
@@ -204,7 +213,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
             game,
             chosen,
             version,
-            version is not null && VersionText.Compare(version, KnownVersion) == 0,
+            KnownAs(version) is not null,
             state,
             foreign,
             state == ModFilesState.None ? null : manifest?.Version,
@@ -217,7 +226,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
 
     private GameInstallStatus ToStatus(DllGameDetection d)
     {
-        var bundled = d.BundledPayload is null ? null : DllPackage.OwnVersion;
+        var bundled = d.BundledPayload is null ? null : PackageVersion;
         if (d.GameDirectory is not { } game)
         {
             return new GameInstallStatus(InstallState.NotDetected,
@@ -336,7 +345,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
         }
 
         var bin = Path.Combine(game, Bin);
-        if (Package.Install(bin, payload, d.GameFileVersion, ct) is { } why)
+        if (Package.Install(bin, payload, d.GameFileVersion, ct, PackageVersion) is { } why)
         {
             return Fail(why);
         }

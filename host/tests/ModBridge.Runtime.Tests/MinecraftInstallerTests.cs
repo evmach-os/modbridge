@@ -257,30 +257,32 @@ public sealed class MinecraftInstallerTests : IDisposable
         Assert.Equal(expected, Math.Sign(VersionText.Compare(a, b)));
 
     [Fact]
-    public void FindBundledMod_PicksNewestMainJar()
+    public void ThePayload_IsTheNewestMainJar()
     {
-        var baseDir = Path.Combine(_root, "app");
-        var dir = Path.Combine(baseDir, "mods", "minecraft");
+        var dir = Path.Combine(_root, "mod");
         TestUtil.CreateFakeJar(dir, "modbridge-0.1.0.jar", "modbridge", "0.1.0");
         TestUtil.CreateFakeJar(dir, "modbridge-0.2.0.jar", "modbridge", "0.2.0");
         TestUtil.CreateFakeJar(dir, "modbridge-0.3.0-sources.jar", null, null);
 
-        var found = GameInstallers.FindBundledMod("minecraft", baseDir, searchDevelopmentBuild: false);
+        var found = ModJar.Pick(dir);
 
         Assert.Equal(Path.Combine(dir, "modbridge-0.2.0.jar"), found);
-        Assert.Null(GameInstallers.FindBundledMod("bg3", baseDir, searchDevelopmentBuild: false));
+        Assert.Null(ModJar.Pick(Path.Combine(_root, "outra")));
+        Assert.Null(GameInstallers.FindBundledMod("bg3"));
     }
 
     [Fact]
     public void GameInstallers_All_HasMinecraftAndComingSoonGames()
     {
         Assert.Equal(
-            new[] { "minecraft", "vrchat", "skyrim", "bg3", "witcher3", "cyberpunk", "darksouls3", "re4-2005", "re4" },
+            new[] { "cyberpunk", "darksouls3", "minecraft", "re4-2005", "re4", "skyrim", "vrchat", "bg3", "witcher3" },
             GameInstallers.All.Select(i => i.GameId).ToArray());
         Assert.IsType<MinecraftInstaller>(GameInstallers.Find("MINECRAFT"));
         Assert.IsType<SkyrimInstaller>(GameInstallers.Find("skyrim"));
         Assert.IsType<CyberpunkInstaller>(GameInstallers.Find("cyberpunk"));
-        Assert.IsType<DarkSouls3Installer>(GameInstallers.Find("darksouls3"));
+        Assert.Empty(Connectors.Refused);
+        Assert.IsType<ConnectorInstaller>(GameInstallers.Find("darksouls3"));
+        Assert.Same(GameInstallers.Find("re4"), GameInstallers.Find("residentevil4remake"));
 
         var phases = new Dictionary<string, string> { ["bg3"] = "fase 9", ["witcher3"] = "fase 10" };
         foreach (var (id, phase) in phases)

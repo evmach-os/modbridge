@@ -19,7 +19,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 PARTES = {
     "imagem": ["mb-vr-d3d12"],
     "headset": ["mb-vr-d3d12"],
-    "jogos": ["mb-darksouls3-*", "mb-adapter-darksouls3", "mb-re4-*", "mb-adapter-re4*", "mb-cyberpunk-dll", "mb-adapter-cyberpunk"],
+    "jogos": ["mb-darksouls3-*", "mb-re4-*", "mb-adapter-re4-2005", "mb-cyberpunk-dll", "mb-adapter-cyberpunk"],
     "cyberpunk": ["mb-cyberpunk-*"],
     "bridge": ["modbridge-bridge-app", "mb-script"],
 }
@@ -29,9 +29,9 @@ EXECUTAVEIS = {"modbridge-bridge-app", "mb-script"}
 
 # Nada testa estes arquivos.
 SEM_TESTE = [
-    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig", "blockbench/*",
+    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig", "blockbench/*", ".claude/*",
     ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/*", ".github/workflows/versao.yml", "tools/LEIA-ME*", "tools/licencas/*",
-    "tools/gerar-licencas.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
+    "tools/gerar-licencas.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/conferir-pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
 ]
 
 
@@ -93,6 +93,11 @@ def escolher(arquivos, tudo=False):
             sim |= {"unidade", "integracao"}
         elif a.startswith("docs/"):
             sim.add("unidade")  # o host embute os guias
+        elif a.startswith("conectores/") and not a.endswith(".md"):
+            mudou.add("modbridge-bridge-app")  # o jogo de mentira do bridge anuncia o que o manifesto diz
+            sim |= {"unidade", "integracao"}
+        elif a.startswith("conectores/"):
+            pass
         elif a.startswith("games/minecraft/"):
             sim.add("minecraft")
         elif a.startswith("games/skyrim/"):
@@ -141,11 +146,13 @@ def conferir():
     assert escolher(["arquivo-novo.xyz"]) == completo
     assert escolher([".github/workflows/ci.yml"]) == completo
     assert nomes("bridge/Cargo.lock") == list(partes)
-    nada = escolher(["README.md", "games/re4/README.md"])
+    nada = escolher(["README.md", "games/re4/README.md", ".claude/settings.json"])
     assert not any(nada.values()), nada
     assert nomes("bridge/adapters/re4/dll/src/lib.rs") == ["jogos"]
     assert not escolher(["bridge/adapters/re4/dll/src/lib.rs"])["dotnet"]
     assert {"imagem", "headset", "jogos"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
+    assert nomes("conectores/darksouls3/manifest.json") == ["bridge"]
+    assert escolher(["conectores/darksouls3/faixa.svg"])["dotnet"]
     assert escolher(["bridge/crates/mb-proto/build.rs"])["ponte"]
     so_docs = escolher(["docs/TESTING.md"])
     assert so_docs["dotnet"] == ["unidade"] and not so_docs["rust"] and so_docs["ponte"]

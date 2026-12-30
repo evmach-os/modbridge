@@ -68,14 +68,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-java@v5
-        with:
-          distribution: microsoft
-          java-version: "25"
-      - uses: gradle/actions/setup-gradle@v5
+      # Leva a cópia do catálogo dos conectores: numa versão de verdade, os mods precisam estar publicados antes da tag.
       - name: Compilar
         shell: pwsh
-        run: ./tools/publish.ps1 -Compress # no CI o tamanho importa mais que o tempo
+        run: ./tools/publish.ps1 -Compress -ExigirCatalogo:($env:GITHUB_REF_TYPE -eq 'tag') # no CI o tamanho importa mais que o tempo
       - name: Empacotar
         shell: pwsh
         run: |
@@ -84,7 +80,6 @@ jobs:
           if ($exe -ne $env:MODBRIDGE_VERSAO) { throw "o .exe diz $exe, e a versão é $env:MODBRIDGE_VERSAO" }
           $bridge = (& bridge/target/release/modbridge-bridge.exe --version) -replace '^\S+ ', ''
           if ($bridge -ne $env:MODBRIDGE_VERSAO) { throw "o bridge diz $bridge, e a versão é $env:MODBRIDGE_VERSAO" }
-          if (-not (Test-Path "games/minecraft/build/libs/modbridge-$env:MODBRIDGE_VERSAO.jar")) { throw 'o mod do Minecraft saiu com outra versão' }
           $nome = "ModBridge-$env:MODBRIDGE_VERSAO-windows-x64"
           New-Item -ItemType Directory "saida/$nome" | Out-Null
           Copy-Item dist/ModBridge.exe, dist/ModBridge-portatil.cmd, LICENSE, LICENCA.md, AVISOS-DE-TERCEIROS.md, LICENCAS-DEPENDENCIAS.txt "saida/$nome"
@@ -92,9 +87,13 @@ jobs:
           ./tools/pacote.ps1 "saida/$nome" $env:MODBRIDGE_VERSAO # sem esta lista, ninguém se atualiza para esta versão
           # a mesma pergunta que o ModBridge de cada pessoa faz antes de trocar: um .exe que não abre não é publicado
           $resposta = "$PWD/saida/resposta.txt"
+          $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = "$PWD/extraido"
           $prova = Start-Process "saida/$nome/ModBridge.exe" 'conferir-versao', "`"$resposta`"" -PassThru
           if (-not $prova.WaitForExit(180000) -or -not (Test-Path $resposta) -or (Get-Content $resposta) -ne $env:MODBRIDGE_VERSAO) { throw 'o .exe publicado não abriu' }
           Remove-Item $resposta
+          # e o que ele tem dentro, de verdade: nenhum mod de jogo, e um catálogo que serve a esta versão
+          $dentro = (Get-ChildItem extraido -Recurse -Filter modbridge-bridge.exe | Select-Object -First 1).Directory.Parent.FullName
+          ./tools/conferir-pacote.ps1 $dentro -Versao $env:MODBRIDGE_VERSAO -SemCatalogo:($env:GITHUB_REF_TYPE -ne 'tag')
           Compress-Archive "saida/$nome" "saida/$nome.zip"
           $soma = (Get-FileHash "saida/$nome.zip" -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText("$PWD/saida/SHA256SUMS.txt", "$soma  $nome.zip`n")

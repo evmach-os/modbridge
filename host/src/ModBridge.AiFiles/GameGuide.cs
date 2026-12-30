@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using ModBridge.Installers;
 using ModBridge.Scripting;
 using ModBridge.Sdk;
 
@@ -19,15 +20,9 @@ public static class GameGuide
     public const string Minecraft = "minecraft";
 
     // Palavras que, no código (.cs), indicam o jogo (além do próprio id).
-    private static readonly Dictionary<string, string[]> s_keywords = new(StringComparer.Ordinal)
-    {
-        ["minecraft"] = ["minecraft"],
-        ["vrchat"] = ["vrchat", "VRC"],
-        ["bg3"] = ["bg3", "Baldur"],
-        ["witcher3"] = ["witcher"],
-        ["cyberpunk"] = ["cyberpunk"],
-        ["darksouls3"] = ["darksouls", "Dark Souls"],
-    };
+    private static IEnumerable<KeyValuePair<string, IReadOnlyList<string>>> Keywords =>
+        Connectors.All.Where(c => c.Words.Count > 0).Select(c => KeyValuePair.Create(c.Game, c.Words))
+            .Append(KeyValuePair.Create<string, IReadOnlyList<string>>("bg3", ["bg3", "Baldur"])).Append(KeyValuePair.Create<string, IReadOnlyList<string>>("witcher3", ["witcher"]));
 
     private static readonly string[] s_skipDirectories = ["bin", "obj", ".state", ".studio", ".modbridge", ".git", ".vs", ".vscode", ".claude", ".cursor", ".grok", ".github", "node_modules"];
 
@@ -53,7 +48,7 @@ public static class GameGuide
             return value;
         }
 
-        foreach (var (game, words) in s_keywords)
+        foreach (var (game, words) in Keywords)
         {
             if (KnownGames.Contains(game, StringComparer.Ordinal)
                 && words.Any(w => string.Equals(w, value, StringComparison.OrdinalIgnoreCase)))
@@ -121,7 +116,7 @@ public static class GameGuide
                 continue;
             }
 
-            foreach (var (game, words) in s_keywords)
+            foreach (var (game, words) in Keywords)
             {
                 if (known.Contains(game, StringComparer.Ordinal)
                     && words.Any(w => text.Contains(w, w.Any(char.IsUpper) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)))

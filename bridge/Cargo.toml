@@ -23,6 +23,8 @@ members = [
     "crates/mb-dlss",
     "crates/mb-fsr2",
     "crates/mb-latency",
+    "crates/mb-measure",
+    "crates/mb-menu",
     "crates/mb-steam",
     "crates/mb-gesture",
     "crates/mb-vr-rules",
@@ -37,10 +39,8 @@ members = [
     "adapters/skyrim",
     "adapters/bg3",
     "adapters/witcher3",
-    "adapters/darksouls3",
     "adapters/darksouls3/coop",
     "adapters/darksouls3/dll",
-    "adapters/re4",
     "adapters/re4/dll",
     "adapters/re4-2005",
     "adapters/re4-2005/dll",
@@ -91,6 +91,8 @@ mb-d3d11 = { path = "crates/mb-d3d11" }
 mb-dlss = { path = "crates/mb-dlss" }
 mb-fsr2 = { path = "crates/mb-fsr2" }
 mb-latency = { path = "crates/mb-latency" }
+mb-measure = { path = "crates/mb-measure" }
+mb-menu = { path = "crates/mb-menu" }
 mb-steam = { path = "crates/mb-steam" }
 mb-cyberpunk-rtti = { path = "adapters/cyberpunk-rtti" }
 mb-cyberpunk-camera = { path = "adapters/cyberpunk-camera" }
@@ -114,8 +116,6 @@ mb-adapter-minecraft = { path = "adapters/minecraft" }
 mb-adapter-skyrim = { path = "adapters/skyrim" }
 mb-adapter-bg3 = { path = "adapters/bg3" }
 mb-adapter-witcher3 = { path = "adapters/witcher3" }
-mb-adapter-darksouls3 = { path = "adapters/darksouls3" }
-mb-adapter-re4 = { path = "adapters/re4" }
 mb-adapter-re4-2005 = { path = "adapters/re4-2005" }
 mb-darksouls3-coop = { path = "adapters/darksouls3/coop" }
 mb-adapter-cyberpunk = { path = "adapters/cyberpunk" }

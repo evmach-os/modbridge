@@ -75,7 +75,8 @@ pub extern "system" fn modbridge_start() -> u32 {
 
 fn start() -> u32 {
     let Some(exe) = executable() else { return OFF };
-    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "cyberpunk");
+    let log =
+        FileLog::open(exe.parent().unwrap_or(Path::new(".")), "cyberpunk").in_background();
     // Antes de tudo, e em qualquer versão do jogo.
     #[cfg(debug_assertions)]
     test_saves::confine(&log, exe.parent().unwrap_or(Path::new(".")));
@@ -285,6 +286,9 @@ fn start_vr(log: &FileLog, dir: &Path) -> bool {
     options.dlss = true;
     options.latency = true;
     options.game_latency = true;
+    // O manifesto deste jogo não tem escolhas só dele.
+    options.room = true;
+    mb_menu::link::serve();
     let line = Log::clone(&options.log);
     options.notice = Arc::new(move |text| notice::show(text, &line));
     if let Err(e) = depth_eye::start_body(Log::clone(&options.log)) {

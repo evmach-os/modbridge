@@ -68,7 +68,7 @@ internal sealed partial class RuntimeService
             return new DllGameCardDto(
                 d.GameDirectory,
                 d.Chosen,
-                d.GameSupported ? installer.KnownVersion : d.GameFileVersion,
+                installer.KnownAs(d.GameFileVersion) ?? d.GameFileVersion,
                 d.GameSupported,
                 installer.KnownVersion,
                 Camel(d.Files.ToString()),
@@ -85,6 +85,7 @@ internal sealed partial class RuntimeService
                 installer.FindSaves()?.Directory,
                 installer.Choices,
                 installer.Chosen,
+                installer.Screen,
                 VrOf(installer));
         }
         catch (Exception ex)

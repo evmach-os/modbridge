@@ -31,6 +31,7 @@ fn a_game_gets_the_newer_directx_without_noticing() {
                 .collect::<Vec<_>>()
         };
         let modes_before = modes(&before);
+        mb_menu::setup("sem-arquivo.toml".into(), Default::default(), |_| {});
         device::start(Options {
             borderless: true,
             own_pace: false,
@@ -40,6 +41,19 @@ fn a_game_gets_the_newer_directx_without_noticing() {
                 let shown = picture::take(device).unwrap();
                 assert_eq!((shown.width, shown.height), (64, 48));
                 assert_eq!(shown.bgra[..4], [0x33, 0x22, 0x11, 0xFF]);
+                // O menu cobre só o lugar dele, sai sem deixar nada, e o jogo refaz o vídeo com ele aberto.
+                let middle = (24 * 64 + 32) * 4;
+                if SEEN.load(SeqCst).is_multiple_of(2) {
+                    mb_menu::toggle_by_hand();
+                }
+                mb_d3d9::menu::draw(device).unwrap();
+                let with = picture::take(device).unwrap();
+                assert_eq!(with.bgra[..4], shown.bgra[..4]);
+                assert_eq!(with.bgra != shown.bgra, mb_menu::any());
+                assert_eq!(with.bgra[middle..] != shown.bgra[middle..], mb_menu::any());
+                if SEEN.load(SeqCst) % 2 == 1 {
+                    mb_menu::close();
+                }
                 SEEN.fetch_add(1, SeqCst);
             }),
         })

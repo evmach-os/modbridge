@@ -1,7 +1,7 @@
 // "Jogar com amigos": abrir uma sala, entrar com um convite, jogadores, regras, conversa, loot e "Ir até o host".
 
 import * as rpc from './rpc.js';
-import { SIZES, sizeHint, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, dividesCombat } from './coop-rules.js';
+import { SIZES, sizeHint, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, dividesCombat, extraLife, lifeOf } from './coop-rules.js';
 import { confirmDialog, promptDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { select, setRow, tabs, toggleRow } from './ui.js';
@@ -139,6 +139,36 @@ function progressFields() {
     toggleRow('Dividir portas, atalhos e alavancas', s0, s.shareWorld, (on) => saveSettings({ shareWorld: on })),
     toggleRow('Dividir chefes e lugares de descanso', s1, s.shareMilestones, (on) => saveSettings({ shareMilestones: on })),
   ];
+}
+
+// Quem hospeda leva todos de volta a um capítulo. Só aparece quando o jogo diz que há um para onde voltar.
+function goBackRow() {
+  const pick = h('select', { class: 'input', attrs: { 'aria-label': 'Capítulo' } });
+  const row = setRow('Voltar a um capítulo', 'A sala inteira volta ao começo dele, e cada um leva o que tem', h('span', { class: 'coop-row' }, pick, button('Voltar', async () => {
+    const to = pick.selectedOptions[0];
+    if (!to) return;
+    const sure = await confirmDialog({
+      title: `Voltar ao ${to.textContent}`, okLabel: 'Voltar', danger: true,
+      message: `Todos na sala voltam ao começo do ${to.textContent}. O que a história já tinha dali em diante é feito de novo. Guardamos antes uma cópia do seu save.`,
+    });
+    if (sure) call('coop/goBack', { key: to.value });
+  })));
+  row.hidden = true;
+  let shown = '';
+  return {
+    row,
+    update(all) {
+      // Só quando muda: refazer a lista fecharia a que está aberta.
+      const now = JSON.stringify(all);
+      if (now === shown) return;
+      shown = now;
+      const before = pick.value;
+      row.hidden = !all.length;
+      clear(pick);
+      pick.append(...all.map((r) => h('option', { value: r.key, text: r.name })));
+      pick.value = all.some((r) => r.key === before) ? before : (all.length ? all[all.length - 1].key : '');
+    },
+  };
 }
 
 // As cópias feitas antes de o progresso dos amigos entrar num save, para voltar atrás.
@@ -414,8 +444,9 @@ function roomView() {
   const waiting = h('div', { class: 'banner inset', attrs: { 'aria-live': 'polite' } }, missing, start);
   const linkNote = h('p', { class: 'coop-lag', attrs: { 'aria-live': 'polite' } });
   const skins = skinRow();
+  const goBack = goBackRow();
   body.append(linkNote, waiting, asks, h('h2', { text: 'Jogadores' }), people, status, hasLooks() ? setRow('Sua aparência', LOOK_HINT, lookPicker()) : '', skins.row, loot,
-    ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), ...progressFields(), shared, sharedNote] : []),
+    ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), ...progressFields(), goBack.row, shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
   body.append(isHost ? more('Regras da sala', ruleFields()) : rules, diagnosis());
@@ -461,6 +492,7 @@ function roomView() {
 
       if (room.progress && changed('progress', room.progress)) {
         const p = room.progress;
+        goBack.update(p.returns || []);
         clear(shared);
         shared.append(...p.items.map((item) => {
           const d = describeProgress(item);
@@ -550,8 +582,14 @@ function ruleFields() {
   const choice = (c) => setRow(c.label, '', select({ options: c.options.map((x) => [x.value, x.text]), value: chosen(c, o), label: c.label, onChange: (v) => save({ [c.key]: v }) }));
   const visit = check('askBeforeVisit', 'Perguntar antes de alguém vir até mim');
   if (!dividesCombat(state.support)) return [visit];
+  const life = () => {
+    const label = 'Vida extra dos inimigos';
+    const input = h('input', { type: 'number', class: 'input', min: -50, max: 400, step: 5, value: extraLife(o.enemyHealth), attrs: { 'aria-label': label }, onchange: () => save({ enemyHealth: lifeOf(input.value) }) });
+    return setRow(label, 'Em %, só com mais alguém na sala. 0 é a do jogo', input);
+  };
   return [...choicesFor(state.support).map(choice),
     check('friendlyFire', 'Fogo amigo'), visit,
     number('playerDamage', 'Dano dos convidados', '1 é o normal', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados', '1 é o normal', 0, 5, 0.1),
+    ...(state.support && state.support.foeHealth ? [life()] : []),
     number('downedSeconds', 'Tempo caído até desistir', 'Em segundos', 10, 600, 5)];
 }

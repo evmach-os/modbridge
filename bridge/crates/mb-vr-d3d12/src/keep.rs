@@ -5,8 +5,8 @@
 
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
+use mb_dlss::later::{self, Later, Uses};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::{GUID, Interface, Result};
 
@@ -15,9 +15,6 @@ use crate::gpu;
 
 /// Mais do que um jogo desenha adiantado.
 const KEPT: usize = 5;
-/// Depois disto, a placa já terminou tudo o que o jogo mandou. Uma lista gravada e ainda não enviada (o jogo parado carregando)
-/// segura a cópia por conta própria: ver [`hold`].
-const GRACE: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 3000 });
 
 /// Uma cópia, para quem a usa não depender do `windows`.
 pub type Texture = ID3D12Resource;
@@ -35,6 +32,8 @@ struct Kept {
     device: usize,
     copies: Vec<Copy>,
     next: usize,
+    /// As listas do jogo que escreveram nas cópias. As nossas, que as leem, seguram cada uma até a cerca delas.
+    uses: Uses,
 }
 
 #[derive(Default)]
@@ -235,6 +234,7 @@ impl DepthCopies {
             if change {
                 gpu::transition(list, depth, from, state);
             }
+            kept.uses.add(Some(later::once(list)));
         }
         copy.half = (half == Some(0)).then_some(frame);
         copy.frame = (half != Some(0)).then_some((frame, area));
@@ -267,9 +267,14 @@ impl DepthCopies {
 
     /// Cria as texturas que faltam. Chame de tempos em tempos, fora das threads do jogo.
     pub fn prepare(&self) -> Result<()> {
+        later::forget_lost();
         let Some((device, shape)) = self.lock().wanted.take() else {
             return Ok(());
         };
+        if later::too_many_left() {
+            return Ok(());
+        }
+        later::prepare(&device);
         let copies = (0..KEPT)
             .map(|_| {
                 Ok(Copy {
@@ -284,38 +289,36 @@ impl DepthCopies {
             device: device.as_raw() as usize,
             copies,
             next: 0,
+            uses: Uses::default(),
         };
         let old = self.lock().kept.replace(new);
         retire(old);
         Ok(())
     }
 
-    /// Solta tudo, depois de um tempo para a GPU terminar.
+    /// Solta tudo, depois de a GPU terminar. Não espera.
     pub fn clear(&self) {
+        later::forget_lost();
         let old = std::mem::take(&mut *self.lock());
         retire(old.kept);
     }
 }
 
-/// Faz a lista segurar `texture` até ser gravada de novo, ou acabar. `owner` separa quem guarda coisas diferentes na mesma lista.
+/// Faz a lista segurar `texture` até receber outra cópia, ou acabar. `owner` separa quem guarda coisas diferentes na mesma lista.
 ///
 /// # Safety
 /// `list` viva.
 unsafe fn hold(list: &ID3D12GraphicsCommandList, texture: &ID3D12Resource, owner: usize) {
     let id = GUID::from_u128(0x6d6f_6462_7269_6467_0000_0000_0000_0000 | owner as u128);
-    // SAFETY: contrato; a lista soma a referência dela. Sem isso, vale só o prazo.
+    // SAFETY: contrato; a lista soma a referência dela. Sem isso, vale só a marca.
     let _ = unsafe { list.SetPrivateDataInterface(&id, texture) };
 }
 
 fn retire(old: Option<Kept>) {
     if let Some(old) = old {
-        let wait = move || {
-            std::thread::sleep(GRACE);
-            drop(old);
-        };
-        let _ = std::thread::Builder::new()
-            .name("modbridge-profundidade".into())
-            .spawn(wait);
+        // Solto com ela dentro, espera numa thread que a placa a largue.
+        let textures: Vec<_> = old.copies.into_iter().map(|c| c.texture).collect();
+        Later::new(1).put(textures, old.uses);
     }
 }
 
@@ -408,7 +411,8 @@ mod tests {
         }
     }
 
-    /// O jogo grava a cópia, para de repente, e o modo é trocado antes de ele mandar a lista.
+    /// O jogo grava a cópia, para de repente, e o modo é trocado antes de ele mandar a lista. Com a lista enviada e a placa atrasada, o
+    /// teste é outro, num processo só dele: `tests/fila_parada.rs`.
     #[test]
     fn a_lista_ainda_nao_enviada_segura_a_copia() {
         let _vez = crate::um_por_vez();
@@ -430,7 +434,7 @@ mod tests {
             assert!(copiar(l, 2));
             let (textura, _) = copias.of(2).unwrap();
             copias.clear();
-            std::thread::sleep(GRACE * 10);
+            std::thread::sleep(std::time::Duration::from_millis(500));
             vivas = donos(&textura);
             memoria = Some(textura);
         })

@@ -17,7 +17,7 @@
 | `offers.rs` | O que o jogo oferece agora (golpe final, soltar-se, abaixar, ordem à Ashley) e o botão de cada movimento da pessoa |
 | `magazine.rs` | As peças da arma seguem a mão: ferrolho, telha e tambor andam com ela, e o carregador some enquanto está fora |
 | `arms.rs` | O mecanismo de cada arma e as juntas do modelo que a mão mexe. A que falta aqui fica com a recarga simples |
-| `blade.rs` | A faca na mão: apara o golpe e finaliza, quando o jogo oferece, pelas funções dele |
+| `blade.rs` | A faca na mão: apara o golpe e finaliza, quando o jogo oferece, pelas funções dele. O gatilho dessa mão vira a lâmina (`flip` do `mb-vr-hands`) |
 | `scope.rs` | A luneta: o jogo já amplia só no vidro; aqui a arma continua visível com ela no olho, e o analógico troca o zoom |
 | `laser.rs` | Onde o tiro cai: a distância pela linha do cano, para o ponto do `mb-vr-d3d12`. Com luneta no olho, vale a cruz dela |
 | `ray.rs` | O raio do cenário, com o filtro da bala do próprio jogo |
@@ -28,9 +28,11 @@
 | `signs.rs` | Os avisos de ação e de item na distância do objeto, em cada olho; os outros, a 2 m |
 | `hud.rs` | O HUD na mão, com os números do jogo |
 | `menus.rs` e `scenes.rs` | Menus na tela grande; cenas em volta da pessoa ou numa tela parada |
+| `coop/scenes.rs` | As cenas da história esperam os amigos por perto, até um minuto. O jogo aceita o pedido (`onRequestedPlay` do trabalho da claquete) e só o começo fica para depois; a pessoa continua andando |
 | `bag.rs` | O inventário, pelas funções das telas do jogo |
 | `pad.rs` | Os controles do headset como o controle de Xbox que o jogo lê; a vibração volta para as mãos |
 | `proof.rs` | Só na compilação de testes: controle lido de um arquivo |
+| `near.rs` | Só na compilação de testes: escreva o raio em metros em `perto.txt`, ao lado do arquivo de `MODBRIDGE_PERGUNTA`, e as malhas perto da câmera saem em `perto-resposta.txt`, com nome, materiais e de quem são |
 
 - **O código do jogo não é alterado.** As etapas do quadro são trocadas numa lista em dados (`mb-re-types::stages`); os outros ganchos ficam em
   DLLs do Windows e da Steam. Por isso não foi preciso contornar a conferência que o motor faz do próprio código.

@@ -4,6 +4,7 @@ use mb_loader::memory::{Memory, ProcessMemory};
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
 use mb_re_types::name::number;
+use mb_re_types::object::{function, record_of};
 
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type GetStatic = extern "system-unwind" fn(Object) -> Object;
@@ -11,6 +12,8 @@ type Is = extern "system-unwind" fn(Object, Object) -> bool;
 type GetJoint = extern "system-unwind" fn(Object, Object, u32) -> Object;
 type SetIs = extern "system-unwind" fn(Object, Object, bool);
 type Number = extern "system-unwind" fn(Object, Object) -> i32;
+type IsPart = extern "system-unwind" fn(Object, Object, u64) -> bool;
+type SetPart = extern "system-unwind" fn(Object, Object, u64, bool);
 
 pub struct Players {
     manager: GetStatic,
@@ -19,6 +22,8 @@ pub struct Players {
     is_player: Is,
     /// O número do tipo de câmera no comando (`chainsaw.CameraDefine.CameraControlType`).
     kind: Number,
+    /// A peça que muda a câmera do jogador (`chainsaw.CameraDefine.GimmickType`).
+    piece: Number,
     head_joint: Get,
     holding: Is,
     shoots: Vec<(&'static str, Is)>,
@@ -32,6 +37,8 @@ pub struct Players {
     next: Get,
     joint: GetJoint,
     mesh: u64,
+    has_part: IsPart,
+    set_part: SetPart,
     #[cfg_attr(
         not(debug_assertions),
         expect(dead_code, reason = "só o log de testes lê")
@@ -85,6 +92,7 @@ impl Players {
                 "get_BusyCameraType",
                 Number
             ),
+            piece: function!("chainsaw.PlayerBaseContext", "get_GimmickCamera", Number),
             head_joint: function!("chainsaw.MainCameraController", "get_TargetHeadJoint", Get),
             holding: function!("chainsaw.PlayerBaseContext", "get_IsHolding", Is),
             shoots: (SHOOTS.iter())
@@ -113,6 +121,20 @@ impl Players {
                     .find("via.render.Mesh")
                     .ok_or("sem o tipo das malhas")?,
             ),
+            // SAFETY: a assinatura é a que o banco diz, no formato do motor.
+            has_part: unsafe {
+                function(
+                    types,
+                    "via.render.Mesh",
+                    "getPartsEnable",
+                    &["System.UInt64"],
+                )?
+            },
+            // SAFETY: o mesmo.
+            set_part: unsafe {
+                let of = ["System.UInt64", "System.Boolean"];
+                function(types, "via.render.Mesh", "setPartsEnable", &of)?
+            },
             health: function!("chainsaw.CharacterContext", "get_HitPoint", Get),
             health_now: function!("chainsaw.HitPoint", "get_CurrentHitPoint", Number),
         })
@@ -149,6 +171,26 @@ impl Players {
     /// fim de jogo).
     pub fn in_scene(&self, player: &Player) -> bool {
         SCENES.contains(&(self.kind)(player.context, player.chooser))
+    }
+
+    /// Um veículo leva a pessoa, e ela o comanda: a câmera do jogo o mostra por fora.
+    pub fn carried(&self, player: &Player) -> bool {
+        is_carried((self.kind)(player.context, player.chooser))
+    }
+
+    /// A pessoa segura uma arma fixa: a mira é dela, e o corpo gira com a arma.
+    pub fn mounted(&self, player: &Player) -> bool {
+        (self.piece)(player.context, player.who) == FIXED_GUN
+    }
+
+    /// O jogo levou a câmera para uma peça. Todas (trancas, alavancas, frestas, canhão, lasers) passam pelo mesmo caminho dele.
+    pub fn at_piece(&self, player: &Player) -> bool {
+        PIECES.contains(&(self.kind)(player.context, player.chooser))
+    }
+
+    /// Pelo binóculo: a imagem é aumentada, e em volta da cabeça enjoa.
+    pub fn magnified(&self, player: &Player) -> bool {
+        (self.kind)(player.context, player.chooser) == BINOCULARS
     }
 
     /// A câmera de um golpe: agarrão, chute, golpe final. As das cenas da história são outras.
@@ -226,6 +268,9 @@ impl Players {
             all.push((self.next)(context, at));
             all.push((self.child)(context, at));
             let joint = |name| some((self.joint)(context, at, name));
+            if joint(HEAD).is_some() && joint(HIP).is_some() {
+                face.whole.extend(part(at, self.mesh));
+            }
             if joint(HEAD).is_none() || joint(HIP).is_some() {
                 continue;
             }
@@ -251,11 +296,35 @@ impl Players {
                 (self.set_drawn)(player.context, *mesh, on);
             }
         }
+        // Há roupa com o chapéu na mesma malha do corpo.
+        let Some(hat) = crate::coop::hat() else {
+            return;
+        };
+        for mesh in &face.whole {
+            if (self.has_part)(player.context, *mesh, hat) != on {
+                (self.set_part)(player.context, *mesh, hat, on);
+            }
+        }
     }
 }
 
-/// De `chainsaw.CameraDefine.CameraControlType`: Action, Vehicle, GimmickFix, GimmickMotion, GimmickOperate, Event e ItemSearch.
-const SCENES: [i32; 7] = [1, 2, 3, 4, 5, 10, 12];
+/// De `chainsaw.CameraDefine.CameraControlType`: Action, GimmickFix, GimmickMotion, GimmickOperate e Event. A do exame de um
+/// item (ItemSearch, 12) é tela, como as da maleta e do item recebido: em volta da cabeça, o item ficaria fora da vista.
+const SCENES: [i32; 5] = [1, 3, 4, 5, 10];
+
+/// GimmickFix, GimmickMotion e GimmickOperate. A última é só do binóculo (`chainsaw.GmViewPoint`).
+const PIECES: [i32; 3] = [3, 4, BINOCULARS];
+const BINOCULARS: i32 = 5;
+
+/// `InstalledMachineGun`.
+const FIXED_GUN: i32 = 6;
+
+/// `Vehicle`: barco, vagonete e jet ski.
+const VEHICLE: i32 = 2;
+
+fn is_carried(kind: i32) -> bool {
+    kind == VEHICLE
+}
 
 const GRIPPED: &str = "get_IsInGrappleDamage";
 
@@ -272,7 +341,8 @@ const SHOOTS: [&str; 8] = [
 ];
 
 /// `get_IsWheel` não entra: é o giro no lugar, que acontece a cada vez que a arma se ergue.
-const ACTING: [&str; 11] = [
+/// `get_IsJacked`: uma peça prende o corpo, como uma fresta, uma alavanca ou uma estante.
+const ACTING: [&str; 12] = [
     "get_IsTerrainAction",
     "get_IsFatalKick",
     "get_IsFatalRoundKick",
@@ -284,6 +354,7 @@ const ACTING: [&str; 11] = [
     GRIPPED,
     "get_IsLiftActing",
     "get_IsHoldHanding",
+    "get_IsJacked",
 ];
 
 const HEAD: u32 = number("Head");
@@ -294,6 +365,8 @@ const EYES: [u32; 2] = [number("L_Eye"), number("R_Eye")];
 #[derive(Debug, Default)]
 pub struct Face {
     meshes: Vec<Object>,
+    /// As que têm o corpo e a cabeça juntos.
+    whole: Vec<Object>,
     /// As juntas (`via.Joint`) dos olhos.
     pub eyes: Option<[Object; 2]>,
 }
@@ -303,10 +376,27 @@ pub fn part(first: Object, record: u64) -> Option<Object> {
     let first = first.addr() as u64;
     let mut at = first;
     for _ in 0..64 {
-        if ProcessMemory.ptr(ProcessMemory.ptr(at)?)? == record {
-            return Some(std::ptr::with_exposed_provenance_mut(at as usize));
+        let object = std::ptr::with_exposed_provenance_mut(at as usize);
+        if record_of(object)? == record {
+            return Some(object);
         }
         at = ProcessMemory.ptr(at + 0x18).filter(|next| *next != first)?;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_vehicle_is_not_a_scene() {
+        // Player, Vehicle, Inventory e Event.
+        let kinds = [0, 2, 8, 10];
+        assert_eq!(kinds.map(is_carried), [false, true, false, false]);
+        let scenes = kinds.map(|k| SCENES.contains(&k));
+        assert_eq!(scenes, [false, false, false, true]);
+        // A de uma peça vale como cena quando os olhos não servem.
+        assert!(PIECES.iter().all(|k| SCENES.contains(k) && !is_carried(*k)));
+    }
 }

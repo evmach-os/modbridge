@@ -15,6 +15,7 @@
 //! | [`capture`] | cópia da imagem do jogo no `Present` |
 //! | [`color`], [`painter`] | conversão de cor e desenho na imagem do headset |
 //! | [`stereo`] | o que cada olho recebe |
+//! | [`cadence`] | o tempo dos quadros novos do jogo: percentil 99,9 e a parte abaixo de 20 ms |
 //! | [`screen`] | posição, tamanho e curva da tela |
 //!
 //! Desligado (o padrão), não há gancho nem runtime OpenXR carregado. A DLL que contém este crate não pode ser
@@ -46,8 +47,10 @@ pub mod beam;
 pub mod begin;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod board;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod cadence;
 #[cfg(windows)]
-mod canvas;
+use mb_menu::canvas;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod capture;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -62,6 +65,7 @@ pub mod flat;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod gpu;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod guest;
 mod halfway;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hooks;

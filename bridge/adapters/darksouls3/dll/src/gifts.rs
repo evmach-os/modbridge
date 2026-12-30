@@ -269,9 +269,9 @@ impl Gifts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
     use crate::flags::tests::{FIELD, MAN};
     use crate::params::tests::table;
+    use mb_loader::fake::{BASE, Fake};
 
     /// Cada chefe da lista tem o seu lote, e cada pessoa o recebe uma vez: pelo jogo ou, se ele não entregou, por aqui.
     #[test]

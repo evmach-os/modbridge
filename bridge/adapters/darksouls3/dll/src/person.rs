@@ -509,7 +509,7 @@ pub fn received(text: &str) -> Option<Person> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     fn sheet() -> Fake {
         let m = Fake::new(0x1000);

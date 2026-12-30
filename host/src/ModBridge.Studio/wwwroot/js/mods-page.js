@@ -3,7 +3,7 @@
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
 import { h, clear, errorMessage, samePath } from './util.js';
-import { gameName } from './game-filter.js';
+import { gameName, galleryGames } from './game-filter.js';
 import * as dialogs from './dialogs.js';
 import { go } from './pages.js';
 
@@ -15,8 +15,6 @@ export function modGames(mod, runtime, games) {
     return samePath(chosen === undefined ? rt.activeProject || '' : chosen, mod.directory);
   });
 }
-
-const GAMES = ['cyberpunk', 'darksouls3', 'minecraft', 'skyrim', 'vrchat'];
 
 export async function openModsPage(page) {
   const grid = h('div', { class: 'cards' });
@@ -36,7 +34,7 @@ export async function openModsPage(page) {
   const card = (mod) => {
     const rt = state.runtime || {};
     const running = rt.agentState === 'running' && samePath(rt.agentProject || '', mod.directory);
-    const uses = modGames(mod, rt, GAMES);
+    const uses = modGames(mod, rt, galleryGames());
     const button = (text, onclick, disabled) => h('button', { type: 'button', class: 'btn', text, disabled, onclick });
     return h('div', { class: 'card' },
       h('h3', { text: mod.name }),

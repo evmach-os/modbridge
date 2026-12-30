@@ -1218,12 +1218,6 @@ impl Feed for Game {
             }
         }
     }
-
-    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String> {
-        // Os nossos ganchos não estão na tabela que ela olha.
-        f();
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -1084,15 +1084,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mb-adapter-darksouls3"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
-]
-
-[[package]]
 name = "mb-adapter-minecraft"
 version = "0.0.0"
 dependencies = [
@@ -1117,15 +1108,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "mb-adapter-re4"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
 ]
 
 [[package]]
@@ -1268,6 +1250,7 @@ dependencies = [
  "mb-framegen",
  "mb-latency",
  "mb-loader",
+ "mb-menu",
  "mb-shim",
  "mb-steam",
  "mb-vr",
@@ -1350,6 +1333,7 @@ dependencies = [
  "mb-dlss",
  "mb-latency",
  "mb-loader",
+ "mb-menu",
  "mb-vr",
  "mb-vr-d3d12",
  "windows",
@@ -1360,6 +1344,7 @@ name = "mb-d3d9"
 version = "0.0.0"
 dependencies = [
  "mb-loader",
+ "mb-menu",
  "windows",
 ]
 
@@ -1380,6 +1365,7 @@ dependencies = [
  "mb-dlss",
  "mb-latency",
  "mb-loader",
+ "mb-menu",
  "mb-shim",
  "mb-steam",
  "mb-vr",
@@ -1471,6 +1457,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-measure"
+version = "0.0.0"
+
+[[package]]
 name = "mb-media"
 version = "0.0.0"
 dependencies = [
@@ -1484,6 +1474,17 @@ dependencies = [
  "vigem-client",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "mb-menu"
+version = "0.0.0"
+dependencies = [
+ "mb-loader",
+ "mb-shim",
+ "serde_json",
+ "toml",
+ "windows",
 ]
 
 [[package]]
@@ -1542,6 +1543,7 @@ dependencies = [
  "mb-d3d9",
  "mb-dinput",
  "mb-loader",
+ "mb-menu",
  "mb-shim",
  "mb-third-person",
  "windows",
@@ -1556,6 +1558,7 @@ dependencies = [
  "mb-fsr2",
  "mb-latency",
  "mb-loader",
+ "mb-menu",
  "mb-re-types",
  "mb-shim",
  "mb-steam",
@@ -1602,6 +1605,7 @@ name = "mb-shim"
 version = "0.0.0"
 dependencies = [
  "mb-gesture",
+ "mb-measure",
  "mb-vr-rules",
  "pbjson",
  "pbjson-build",
@@ -1657,7 +1661,10 @@ dependencies = [
  "mb-dlss",
  "mb-latency",
  "mb-loader",
+ "mb-measure",
+ "mb-menu",
  "mb-vr",
+ "mb-vr-hands",
  "openxr",
  "toml",
  "tracing",
@@ -1800,10 +1807,8 @@ dependencies = [
  "hyper-util",
  "mb-adapter-bg3",
  "mb-adapter-cyberpunk",
- "mb-adapter-darksouls3",
  "mb-adapter-minecraft",
  "mb-adapter-mock",
- "mb-adapter-re4",
  "mb-adapter-re4-2005",
  "mb-adapter-skyrim",
  "mb-adapter-vrchat",
@@ -1813,12 +1818,15 @@ dependencies = [
  "mb-cyberpunk-rtti",
  "mb-darksouls3-coop",
  "mb-gamelink",
+ "mb-measure",
  "mb-media",
  "mb-peer",
  "mb-proto",
  "mb-server",
  "mb-shim",
  "mb-vr",
+ "serde",
+ "serde_json",
  "tokio",
  "tokio-util",
  "tonic",

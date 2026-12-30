@@ -247,7 +247,7 @@ unsafe extern "system" fn award(who: usize, amount: i32, from: usize, bonus: u8)
     if bonus != 0 && amount > 0 && HOLD.load(Acquire) && player() == Some(who as u64) {
         tracing::info!("o jogo quer pagar {amount} almas: esperam a sala");
         #[cfg(debug_assertions)]
-        crate::console::tell_callers("almas");
+        tracing::info!("teste: almas: {}", mb_loader::who::told());
         let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
         held.push(amount);
         return;

@@ -72,7 +72,7 @@ pub fn done() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn the_title_starts_as_if_the_terms_had_been_refused() {

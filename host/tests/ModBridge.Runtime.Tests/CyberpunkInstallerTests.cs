@@ -987,15 +987,14 @@ public sealed class CyberpunkInstallerTests : IDisposable
     }
 
     [Fact]
-    public void FindBundledMod_IsTheFolderWithBothDlls()
+    public void ThePayload_IsTheFolderWithBothDlls()
     {
-        var app = Path.Combine(_root, "app");
-        var mods = Path.Combine(app, "mods", "cyberpunk");
+        var mods = Path.Combine(_root, "mod");
         Write(Path.Combine(mods, "bin", "x64", "hid.dll"), "x");
-        Assert.Null(GameInstallers.FindBundledMod("cyberpunk", app, searchDevelopmentBuild: false));
+        Assert.Null(new CyberpunkInstaller().FindPayload(mods));
 
         Write(Path.Combine(mods, "bin", "x64", "modbridge_cyberpunk.dll"), "x");
-        Assert.Equal(mods, GameInstallers.FindBundledMod("cyberpunk", app, searchDevelopmentBuild: false));
+        Assert.Equal(mods, new CyberpunkInstaller().FindPayload(mods));
     }
 
     [Fact]

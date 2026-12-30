@@ -2,14 +2,15 @@
 //! ([`Crisp11`]) e 12 ([`Crisp12`]).
 
 use std::mem::ManuallyDrop;
-use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::core::{Error, Result};
+use windows::core::{Error, Interface, Result};
 
+use crate::later::{self, Later, Use, Uses};
 use crate::layers::{barriers, place, turn};
+use crate::seats::Seats;
 
 /// O que cai bem na maioria dos jogos.
 pub const USUAL: f32 = 0.3;
@@ -92,8 +93,8 @@ const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOUR
 const WRITE: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 /// Pares de vistas em rodízio: a placa ainda lê os dos últimos quadros.
 const PAIRS: u32 = 64;
-/// Depois disto a placa já não usa o que foi trocado.
-const LINGER: Duration = Duration::from_secs(2);
+/// Imagens trocadas que ainda esperam a placa.
+const MOST: usize = 16;
 
 /// A imagem que o DLSS fez, em `UNORDERED_ACCESS`.
 pub struct Whole<'a> {
@@ -106,11 +107,6 @@ pub struct Whole<'a> {
     pub hdr: bool,
 }
 
-struct Kept {
-    kind: ([u32; 2], DXGI_FORMAT),
-    texture: ID3D12Resource,
-}
-
 pub struct Crisp12 {
     device: ID3D12Device,
     signature: ID3D12RootSignature,
@@ -118,9 +114,28 @@ pub struct Crisp12 {
     heap: ID3D12DescriptorHeap,
     step: u32,
     turn: u32,
-    /// A imagem de antes, em [`READ`] entre um quadro e outro.
-    copy: Option<Kept>,
-    old: Vec<(Instant, Kept)>,
+    /// A imagem de antes, em [`READ`] entre um quadro e outro, por tamanho e formato, com os usos só dela.
+    copies: Seats<([u32; 2], DXGI_FORMAT), (ID3D12Resource, Uses)>,
+    uses: Uses,
+    /// De cada par de vistas.
+    pairs: Vec<Uses>,
+    old: Later<ID3D12DeviceChild>,
+}
+
+impl Drop for Crisp12 {
+    fn drop(&mut self) {
+        for copy in self.copies.take() {
+            self.retire(copy);
+        }
+        let all = [
+            self.signature.cast(),
+            self.pipeline.cast(),
+            self.heap.cast(),
+        ];
+        for one in all.into_iter().flatten() {
+            self.old.put(one, self.uses.clone());
+        }
+    }
 }
 
 /// O formato com que um programa lê e escreve.
@@ -165,22 +180,43 @@ impl Crisp12 {
                 heap,
                 step: device.GetDescriptorHandleIncrementSize(kind),
                 turn: 0,
-                copy: None,
-                old: Vec::new(),
+                copies: Seats::new(),
+                uses: Uses::default(),
+                pairs: vec![Uses::default(); PAIRS as usize],
+                old: Later::new(MOST),
             })
         }
     }
 
-    fn copy(&mut self, like: &ID3D12Resource, size: [u32; 2]) -> Result<ID3D12Resource> {
-        self.old.retain(|(at, _)| at.elapsed() < LINGER);
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.old.len()
+    }
+
+    fn retire(&mut self, (texture, uses): (ID3D12Resource, Uses)) {
+        if let Ok(texture) = texture.cast() {
+            self.old.put(texture, uses);
+        }
+    }
+
+    fn copy(
+        &mut self,
+        like: &ID3D12Resource,
+        size: [u32; 2],
+        now: Option<Use>,
+    ) -> Result<ID3D12Resource> {
         // SAFETY: textura viva.
         let format = unsafe { like.GetDesc() }.Format;
-        if let Some(c) = &self.copy
-            && c.kind == (size, format)
-        {
-            return Ok(c.texture.clone());
+        for old in self.copies.forgotten() {
+            self.retire(old);
         }
-        (self.old).extend(self.copy.take().map(|c| (Instant::now(), c)));
+        if let Some(((copy, uses), _)) = self.copies.find(&(size, format)) {
+            uses.add(now);
+            return Ok(copy.clone());
+        }
+        if let Some(old) = self.copies.room() {
+            self.retire(old);
+        }
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
             Width: size[0].into(),
@@ -205,17 +241,16 @@ impl Crisp12 {
             (self.device).CreateCommittedResource(&heap, none, &desc, READ, None, &mut texture)?;
         }
         let texture: ID3D12Resource = made(texture)?;
-        self.copy = Some(Kept {
-            kind: (size, format),
-            texture: texture.clone(),
-        });
+        let mut uses = Uses::default();
+        uses.add(now);
+        self.copies.put((size, format), (texture.clone(), uses));
         Ok(texture)
     }
 
-    /// Dá nitidez no próprio lugar; `strength` de 0 a 1. A imagem volta em `UNORDERED_ACCESS`.
+    /// Dá nitidez no próprio lugar; `strength` de 0 a 1. A imagem volta em `UNORDERED_ACCESS`. Com a placa muito atrasada, fica como está.
     ///
     /// # Safety
-    /// Lista aberta, do mesmo device; a textura vive até a placa terminar. A lista fica com outras coisas ligadas.
+    /// Lista aberta, do mesmo device; a textura vive até a placa terminar. A lista fica com outras coisas ligadas. Depois, [`later::seal`].
     pub unsafe fn draw(
         &mut self,
         list: &ID3D12GraphicsCommandList,
@@ -225,10 +260,24 @@ impl Crisp12 {
         let [left, top, width, height] = whole.area;
         let views = whole.views.max(1);
         let size = [width / views, height];
-        let copy = self.copy(whole.texture, [width, height])?;
-        self.turn = (self.turn + 1) % PAIRS;
+        let now = Some(later::used(list));
+        self.old.tidy();
+        let next = (self.turn + 1) % PAIRS;
+        // A placa ainda lê estas vistas.
+        if self.pairs[next as usize].is_held() {
+            return Ok(());
+        }
+        // SAFETY: textura viva.
+        let kind = ([width, height], unsafe { whole.texture.GetDesc() }.Format);
+        if !self.copies.has(&kind) && self.old.is_full() {
+            return Ok(());
+        }
+        let copy = self.copy(whole.texture, [width, height], now)?;
+        self.uses.add(now);
+        self.pairs[next as usize].add(now);
+        self.turn = next;
         let offset = 2 * self.turn * self.step;
-        // SAFETY: contrato desta função; os estados são os de verdade, e cada par de vistas só é refeito dezenas de quadros depois.
+        // SAFETY: contrato desta função; os estados são os de verdade, e a placa já largou este par de vistas.
         unsafe {
             let from = D3D12_RESOURCE_STATE_COPY_SOURCE;
             let to = D3D12_RESOURCE_STATE_COPY_DEST;
@@ -313,7 +362,6 @@ mod tests {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
-    use windows::core::Interface;
 
     use super::*;
     use crate::layers::tests::alone;

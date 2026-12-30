@@ -40,9 +40,19 @@ impl Club {
         self.coop.is_open()
     }
 
+    /// É esta pessoa quem hospeda?
+    pub fn is_host(&self) -> bool {
+        self.coop.is_host()
+    }
+
     /// Onde este amigo está no jogo dele, mesmo que o corpo daqui tenha ficado para trás.
     pub fn whereabouts(&self, id: u32) -> Option<[f32; 3]> {
         self.coop.whereabouts(id)
+    }
+
+    /// Onde está o amigo que a pessoa caída assiste ([`Coop::beside`]).
+    pub fn beside(&self) -> Option<[f32; 3]> {
+        self.coop.beside()
     }
 
     /// Os amigos com corpo aqui, para o HUD.
@@ -64,6 +74,15 @@ impl Club {
     ) -> Option<Result<Option<Payload>, Fault>> {
         let now = self.now();
         (self.coop.answer(game, command, request, all, now)).map(done)
+    }
+
+    /// Com a sala fechada: há inimigos com a vida que ela lhes deu? Então [`Club::settle`] é chamada até não haver.
+    pub fn owes(&self) -> bool {
+        self.coop.owes()
+    }
+
+    pub fn settle(&mut self, game: &mut impl Engine, all: &[Someone]) {
+        self.coop.settle(game, all);
     }
 
     /// Um quadro, com quem está no mundo e o mapa da pessoa. Devolve as respostas que faltavam.

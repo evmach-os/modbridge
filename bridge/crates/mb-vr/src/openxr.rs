@@ -1372,6 +1372,7 @@ impl Acoes {
                 primary: botao(&self.principal)?,
                 secondary: botao(&self.secundario)?,
                 menu: botao(&self.menu)?,
+                menu_taken: false,
                 touch: Touches {
                     trigger: botao(&self.toque_gatilho)?,
                     stick: botao(&self.toque_analogico)?,

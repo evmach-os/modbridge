@@ -182,7 +182,7 @@ input[type="range"] { accent-color: var(--accent); }
 .play-extras .set-control { justify-content: flex-start; }
 .play-detail { min-width: 0; display: flex; flex-direction: column; }
 .play-art { position: relative; height: 180px; flex: none; overflow: hidden; }
-.play-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.play-art svg, .play-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .play-name { position: absolute; left: 28px; bottom: 16px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7), 0 0 14px rgba(0, 0, 0, 0.5); }
 .page .play-name h1 { color: #fff; font-size: 27px; line-height: 1.15; }
 .play-body { padding: 20px 28px 24px; max-width: 900px; width: 100%; }

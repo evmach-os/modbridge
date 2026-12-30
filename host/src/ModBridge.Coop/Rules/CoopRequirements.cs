@@ -31,7 +31,8 @@ public static class CoopRequirements
     private static string Short(string? value) => value is null ? "não tem" : value.Length > 80 ? value[..80] : value;
 
     /// <summary>Monta a lista desta sessão.</summary>
-    public static Dictionary<string, string> Of(SessionInfo session, string modBridgeVersion)
+    /// <param name="modVersion">A versão do mod deste jogo, que não é a do ModBridge; nula = não se sabe.</param>
+    public static Dictionary<string, string> Of(SessionInfo session, string modBridgeVersion, string? modVersion = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         var list = new Dictionary<string, string>
@@ -41,6 +42,11 @@ public static class CoopRequirements
             ["ModBridge"] = modBridgeVersion,
             ["protocolo no jogo"] = $"{session.ProtocolVersion?.Major}.{session.ProtocolVersion?.Minor}",
         };
+        if (modVersion is not null)
+        {
+            list["mod"] = modVersion;
+        }
+
         if (session.Extra.TryGetValue("plugins", out var plugins))
         {
             var at = 0;

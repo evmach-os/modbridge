@@ -14,6 +14,7 @@ use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
 use mb_re_types::joints::{Joints, Place};
 use mb_vr::math::{Pose, Quat, Vec3};
+use mb_vr_hands::flip::turned;
 use mb_vr_hands::hold::{Ask as Wish, Hold, Kind, Now, Slot, Thing};
 use mb_vr_hands::holster::Size;
 use mb_vr_hands::mount::{Bones, Carrier, Mount, Shell, Worn};
@@ -172,6 +173,10 @@ struct State {
     shown: Vec<i32>,
     /// Onde cada uma foi posta neste quadro: o `via.Transform` dela.
     put: Vec<(usize, Place)>,
+    /// Como a faca fica na mão, visto do punho dela: aprendido com a faca empunhada.
+    knife: Option<Pose>,
+    /// A faca que está à mostra na mão de quem foi agarrado.
+    grasped: Option<i32>,
     #[cfg(debug_assertions)]
     moved: Vec<(usize, [f32; 3])>,
 }
@@ -206,21 +211,20 @@ pub fn asked(name: &str) -> bool {
         .is_some_and(|f| std::path::Path::new(&f).with_file_name(name).exists())
 }
 
+/// Só para os testes: uma resposta, gravada fora do quadro.
+#[cfg(debug_assertions)]
+pub fn answer(path: std::path::PathBuf, text: impl Into<Vec<u8>>) {
+    mb_loader::later::write(path, text, |_| {});
+}
+
 /// Só para os testes: os últimos pedidos ao jogo, em `pedidos.txt`.
 #[cfg(debug_assertions)]
 pub fn note(what: String) {
-    use std::io::Write;
     let Some(file) = std::env::var_os("MODBRIDGE_PERGUNTA") else {
         return;
     };
     let file = std::path::Path::new(&file).with_file_name("pedidos.txt");
-    let open = std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(file);
-    if let Ok(mut file) = open {
-        _ = writeln!(file, "{what}");
-    }
+    mb_loader::filelog::append_later(file, format!("{what}\n"));
 }
 
 /// Só para os testes: onde está cada lugar.
@@ -341,6 +345,15 @@ pub fn holding() -> Holding {
         Some(Kind::Grenade) => Holding::Grenade,
         Some(Kind::Gun) => Holding::Gun,
         None => Holding::Nothing,
+    }
+}
+
+/// Um lugar, como o motor o guarda.
+pub fn spot(at: Pose) -> Place {
+    let (p, q) = (at.position, at.rotation.normalized());
+    Place {
+        position: [p.x, p.y, p.z],
+        rotation: [q.x, q.y, q.z, q.w],
     }
 }
 
@@ -537,6 +550,56 @@ impl Carry {
         }
     }
 
+    /// Há uma faca com a pessoa, na mão ou no corpo?
+    pub fn has_knife(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.homes[KNIFE].is_some()
+    }
+
+    /// Como a faca empunhada está agora, a partir do punho (a frente em −Z).
+    pub fn knife_is(&self, seen: Pose) {
+        // Mais longe que isto do punho, a animação ainda a traz.
+        if seen.position.is_finite() && seen.position.length() < 0.15 {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.knife = Some(seen);
+        }
+    }
+
+    /// Agarrada, a pessoa vê a faca na própria mão: os braços do personagem são da animação. `hand` = o punho dela no mundo, com a frente em
+    /// −Z; `part` = quanto a pegada virou. Antes de o motor fechar a pose para o desenho.
+    pub fn grasp(
+        &self,
+        joints: &Joints,
+        context: Object,
+        equipment: Object,
+        hand: Pose,
+        part: f32,
+    ) -> Option<()> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = (self.in_hand)(context, equipment);
+        let id = Some(now).filter(|id| KNIVES.contains(id));
+        let id = id.or(state.homes[KNIFE])?;
+        let object = self.show(context, equipment, id, true)?;
+        state.grasped = Some(id);
+        // Sem nunca a ter visto na mão: a frente dos modelos é +Z.
+        let held = (state.knife).unwrap_or(Pose::new(Vec3::ZERO, Quat::from_yaw(PI)));
+        let to = turned(hand * held, hand, part);
+        let transform = some((self.transform)(context, object))?;
+        joints.set_whole(context, transform, &spot(to));
+        Some(())
+    }
+
+    /// O agarrão acabou: a faca que não ficou na mão volta a ser do jogo, ou do lugar dela no corpo.
+    pub fn let_go(&self, context: Object, equipment: Object) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(id) = state.grasped.take() else {
+            return;
+        };
+        if (self.in_hand)(context, equipment) != id {
+            self.show(context, equipment, id, false);
+        }
+    }
+
     /// A mão da arma está num lugar do corpo que tem algo.
     pub fn at_place(&self) -> bool {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -572,11 +635,7 @@ impl Carry {
         let guns = guns.chain(LONG.iter().map(|id| (*id, Size::Long)));
         let guns: Vec<_> = guns.filter(|(id, _)| have(id)).collect();
         let mut homes = [None; PLACES];
-        let (chosen, _failed) = places.step(&guns, (self.in_hand)(context, equipment));
-        #[cfg(debug_assertions)]
-        if let Some(e) = _failed {
-            note(format!("não gravei os lugares das armas: {e}"));
-        }
+        let chosen = places.step(&guns, (self.in_hand)(context, equipment));
         homes[..places::ROOM.len()].copy_from_slice(&chosen);
         homes[KNIFE] = KNIVES.iter().copied().find(have);
         let grenades = GRENADES.iter().copied();
@@ -611,10 +670,7 @@ impl Carry {
         self.laser(context, transform, false);
         // A frente dos modelos é +Z.
         let turn = (at.rotation * Quat::from_yaw(PI)).normalized();
-        let place = Place {
-            position: [at.position.x, at.position.y, at.position.z],
-            rotation: [turn.x, turn.y, turn.z, turn.w],
-        };
+        let place = spot(Pose::new(at.position, turn));
         Some((transform.expose_provenance(), place))
     }
 

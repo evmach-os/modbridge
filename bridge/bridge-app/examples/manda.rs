@@ -4,6 +4,8 @@
 //! cargo run -p modbridge-bridge-app --example manda -- sessao pasta [porta]
 //! ```
 //!
+//! Com `MANDA_BRIDGE` (endereço:porta do Control API), usa um bridge que já está aberto, em vez de abrir o seu.
+//!
 //! `pasta/ordens.txt` é lido e apagado a cada vez; as respostas vão para `pasta/respostas.txt`. Uma ordem por linha; `-` = quem joga:
 //!
 //! ```text
@@ -320,8 +322,13 @@ async fn main() {
         mock: false,
         ..BridgeOptions::for_tests()
     };
-    let bridge = start_bridge(options).await.expect("a porta está livre?");
-    let to = bridge.control_tcp_addr().expect("Control API em TCP");
+    let (bridge, to) = if let Ok(open) = std::env::var("MANDA_BRIDGE") {
+        (None, open)
+    } else {
+        let own = start_bridge(options).await.expect("a porta está livre?");
+        let to = own.control_tcp_addr().expect("Control API em TCP");
+        (Some(own), to.to_string())
+    };
     let channel = Endpoint::from_shared(format!("http://{to}"))
         .expect("URI")
         .connect()
@@ -342,7 +349,9 @@ async fn main() {
         _ = std::fs::remove_file(&orders);
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
             if line == "fim" {
-                bridge.shutdown("fim").await;
+                if let Some(own) = bridge {
+                    own.shutdown("fim").await;
+                }
                 return;
             }
             let began = Instant::now();

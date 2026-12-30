@@ -26,18 +26,19 @@ mb-core.workspace = true
 mb-gamelink.workspace = true
 mb-server.workspace = true
 mb-media.workspace = true
+mb-measure.workspace = true
 mb-adapter-mock.workspace = true
 mb-adapter-minecraft.workspace = true
 mb-adapter-skyrim.workspace = true
 mb-adapter-bg3.workspace = true
 mb-adapter-witcher3.workspace = true
 mb-adapter-cyberpunk.workspace = true
-mb-adapter-darksouls3.workspace = true
-mb-adapter-re4.workspace = true
 mb-adapter-re4-2005.workspace = true
 mb-adapter-vrchat.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tonic.workspace = true
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
@@ -47,7 +48,7 @@ tower = { workspace = true, features = ["util"] }
 
 [target.'cfg(windows)'.dependencies]
 mb-vr.workspace = true
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 futures.workspace = true

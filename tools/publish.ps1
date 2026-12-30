@@ -1,21 +1,14 @@
 ﻿<#
 .SYNOPSIS
-    Gera dist/ModBridge.exe: um único executável com o Studio, o bridge e o mod do Minecraft.
+    Gera dist/ModBridge.exe: um único executável com o Studio e o bridge, sem nenhum mod de jogo.
 
 .DESCRIPTION
     Etapas (cada uma com o tempo gasto):
       1. bridge em release: cargo build --release -p modbridge-bridge-app -p mb-script (modbridge-bridge.exe + modbridge.exe + mb_script.dll)
-      2. mod do Minecraft: games/minecraft/gradlew.bat build (JDK 25 detectado sozinho)
-      3. pasta de montagem: host/obj/publish/bundle/{bridge/*.exe, mods/minecraft/<jar>, mods/skyrim/**}
-         Cyberpunk: hid.dll (mb_proxy.dll) e modbridge_cyberpunk.dll → mods/cyberpunk/bin/x64/. Vêm de bridge/target/release
-         (compiladas na etapa 1) ou, se faltarem lá, de games/cyberpunk/dist. Sem as duas, o pacote sai sem elas, com um aviso.
-         Dark Souls III: igual, com dinput8.dll e modbridge_darksouls3.dll → mods/darksouls3/Game/.
-         Resident Evil 4 (remake): dinput8.dll e modbridge_re4.dll → mods/re4/.
-         Resident Evil 4 de 2005: dinput8.dll e modbridge_re4_2005.dll (32 bits) e modbridge-imagem.exe → mods/re4-2005/Bin32/.
-         Skyrim: fora por padrão, porque a licença do SKSE não autoriza expressamente redistribuir. Com -ComSkyrim (só
-         para uso próprio; nunca falha): games/skyrim/dist/** (DLL, toml, pex, esp, avatares; gerado pelo build do
-         plugin) → mods/skyrim/, e o SKSE compilado do código-fonte oficial (games/skyrim/plugin/.deps/skse-dist,
-         gerado por games/skyrim/scripts/fetch-deps.ps1) → mods/skyrim/skse/. O que faltar só gera um aviso.
+      2. o catálogo dos conectores (só dados: que jogos existem, as versões e o manifesto de cada uma), do repositório modbridge-conectores.
+         É o que mostra os jogos sem internet, e o que deixa quem vem de uma versão com mods dentro continuar com o que já instalou.
+      3. pasta de montagem: host/obj/publish/bundle/{bridge/*.exe, drivers/*, catalogo.json}. Os mods chegam por conector, baixados pelo
+         próprio ModBridge; tools/conferir-pacote.ps1 recusa a montagem se achar um.
       4. dotnet publish do ModBridge.Studio (single-file, self-contained, win-x64) com
          -p:ModBridgeBundleDir=<montagem>; host/examples e host/nativos entram pelo .csproj (conteúdo
          <saída>/examples e <saída>/nativos, dentro do .exe com IncludeAllContentForSelfExtract)
@@ -25,7 +18,7 @@
          avisos de licença são copiados, nunca a pasta de dados. Sem o motor, só avisa.
 
     Build rápido: sem compressão do single-file por padrão (-Compress liga), sem ReadyToRun e sem
-    trimming; -SkipBridge e -SkipMod reaproveitam os artefatos já compilados. Funciona a partir de
+    trimming; -SkipBridge reaproveita o que já foi compilado. Funciona a partir de
     qualquer pasta (caminhos relativos à raiz do repositório).
 
 .EXAMPLE
@@ -33,7 +26,7 @@
 .EXAMPLE
     ./tools/publish.ps1 -Compress
 .EXAMPLE
-    ./tools/publish.ps1 -SkipBridge -SkipMod -Output D:\saida
+    ./tools/publish.ps1 -SkipBridge -Output D:\saida
 #>
 [CmdletBinding()]
 param(
@@ -41,10 +34,10 @@ param(
     [switch]$Compress,
     # Não recompila o bridge; usa bridge/target/release/*.exe já existentes.
     [switch]$SkipBridge,
-    # Não roda o Gradle; usa o jar já existente em games/minecraft/build/libs.
-    [switch]$SkipMod,
-    # Inclui o plugin do Skyrim, os avatares e o SKSE. SÓ PARA USO PRÓPRIO: não publique esse pacote.
-    [switch]$ComSkyrim,
+    # O catalogo.json dos conectores (vazio = baixa o publicado).
+    [string]$Catalogo = '',
+    # Sem o catálogo, para. Uma versão publicada precisa dele; sem isto, só avisa.
+    [switch]$ExigirCatalogo,
     # Configuração do dotnet publish.
     [string]$Configuration = 'Release',
     # Pasta de saída (relativa à raiz do repositório, se não for absoluta).
@@ -65,7 +58,6 @@ $BridgeDir = Join-Path $RepoRoot 'bridge'
 if (-not $MotorDir) { $MotorDir = Join-Path (Split-Path -Parent $RepoRoot) 'motor-llm\portable' }
 $BridgeRelease = Join-Path $BridgeDir 'target\release'
 $BridgeExes = @('modbridge-bridge.exe', 'modbridge.exe', 'mb_script.dll') # a DLL roda os projetos em Lua e TypeScript
-$McDir = Join-Path $RepoRoot 'games\minecraft'
 $StudioProject = Join-Path $RepoRoot 'host\src\ModBridge.Studio\ModBridge.Studio.csproj'
 $WorkDir = Join-Path $RepoRoot 'host\obj\publish'
 $BundleDir = Join-Path $WorkDir 'bundle'
@@ -78,21 +70,9 @@ $FinalExe = Join-Path $Output 'ModBridge.exe'
 $PortableCmd = Join-Path $PSScriptRoot 'ModBridge-portatil.cmd'
 $GamepadSetupRs = Join-Path $BridgeDir 'crates\mb-media\src\gamepad_setup.rs'
 $CacheDir = Join-Path $PSScriptRoot '.cache'
-$SkyrimDist = Join-Path $RepoRoot 'games\skyrim\dist'
-$CyberpunkDist = Join-Path $RepoRoot 'games\cyberpunk\dist\bin\x64'
-$DarkSouls3Dist = Join-Path $RepoRoot 'games\darksouls3\dist\Game'
-$Re42005Dist = Join-Path $RepoRoot 'games\re4-2005\dist\Bin32'
-$Re4Dist = Join-Path $RepoRoot 'games\re4\dist'
-$Re4Files = 'dinput8.dll', 'modbridge_re4.dll'
-$Re42005Files = 'dinput8.dll', 'modbridge_re4_2005.dll', 'modbridge-imagem.exe'
-$SkyrimSkseDist = Join-Path $RepoRoot 'games\skyrim\plugin\.deps\skse-dist'
+$CatalogUrl = 'https://raw.githubusercontent.com/evmach-os/modbridge-conectores/catalogo/catalogo.json'
 
 $script:Timings = New-Object System.Collections.Generic.List[object]
-$script:ModJar = $null
-$script:CyberpunkFailed = $false
-$script:DarkSouls3Failed = $false
-$script:Re42005Failed = $false
-$script:Re4Failed = $false
 $TotalWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 # ---------------------------------------------------------------------------
@@ -131,102 +111,6 @@ function Invoke-Native {
     if ($LASTEXITCODE -ne 0) {
         throw "$What falhou (código de saída $LASTEXITCODE)."
     }
-}
-
-function Get-JavaMajorVersion {
-    param([string]$JavaHome)
-    $release = Join-Path $JavaHome 'release'
-    if (Test-Path -LiteralPath $release) {
-        $match = Select-String -LiteralPath $release -Pattern '^JAVA_VERSION="?(\d+)' | Select-Object -First 1
-        if ($match) {
-            return [int]$match.Matches[0].Groups[1].Value
-        }
-    }
-
-    $java = Join-Path $JavaHome 'bin\java.exe'
-    if (-not (Test-Path -LiteralPath $java)) {
-        return 0
-    }
-
-    # "java -version" escreve no stderr: sem 'Stop' aqui para o PowerShell 5.1 não tratar como erro.
-    $previous = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = 'Continue'
-        $text = (& $java -version 2>&1 | Out-String)
-    }
-    finally {
-        $ErrorActionPreference = $previous
-    }
-
-    if ($text -match 'version "(\d+)(\.(\d+))?') {
-        $major = [int]$Matches[1]
-        if ($major -eq 1 -and $Matches[3]) {
-            $major = [int]$Matches[3] # 1.8 → 8
-        }
-        return $major
-    }
-    return 0
-}
-
-function Find-JavaHome {
-    $candidates = New-Object System.Collections.Generic.List[string]
-    if ($env:JAVA_HOME) {
-        $candidates.Add($env:JAVA_HOME)
-    }
-
-    $microsoft = Join-Path $env:ProgramFiles 'Microsoft'
-    if (Test-Path -LiteralPath $microsoft) {
-        Get-ChildItem -LiteralPath $microsoft -Directory -Filter 'jdk-25*' -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending |
-            ForEach-Object { $candidates.Add($_.FullName) }
-    }
-    $candidates.Add('C:\Program Files\Microsoft\jdk-25.0.5.103-hotspot')
-
-    # Equivalente a "where java": todos os java.exe do PATH.
-    foreach ($cmd in @(Get-Command java -All -CommandType Application -ErrorAction SilentlyContinue)) {
-        $bin = Split-Path -Parent $cmd.Source
-        $candidates.Add((Split-Path -Parent $bin))
-    }
-
-    $seen = @{}
-    foreach ($jh in $candidates) {
-        if (-not $jh -or $seen.ContainsKey($jh)) {
-            continue
-        }
-        $seen[$jh] = $true
-        if (-not (Test-Path -LiteralPath (Join-Path $jh 'bin\java.exe'))) {
-            continue
-        }
-
-        $major = Get-JavaMajorVersion $jh
-        if ($major -ge 25) {
-            return $jh
-        }
-        Write-Host "    ignorando $jh (Java $major; o mod precisa do JDK 25+)" -ForegroundColor DarkYellow
-    }
-    return $null
-}
-
-function Find-ModJar {
-    $libs = Join-Path $McDir 'build\libs'
-    if (-not (Test-Path -LiteralPath $libs)) {
-        throw "Pasta $libs não existe: compile o mod (sem -SkipMod) ou rode games/minecraft/gradlew.bat build."
-    }
-
-    $expected = Join-Path $libs "modbridge-$Version.jar"
-    if (Test-Path -LiteralPath $expected) {
-        return (Get-Item -LiteralPath $expected)
-    }
-
-    # O jar principal (sem -sources/-dev/-javadoc), o mais recente.
-    $jar = Get-ChildItem -LiteralPath $libs -Filter 'modbridge-*.jar' |
-        Where-Object { $_.Name -notmatch '-(sources|dev|javadoc)\.jar$' } |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-    if (-not $jar) {
-        throw "Nenhum modbridge-*.jar em $libs (sem contar -sources/-dev/-javadoc)."
-    }
-    return $jar
 }
 
 function Get-VigemInstaller {
@@ -280,62 +164,6 @@ Invoke-Step 'Bridge (cargo build --release)' {
         Push-Location -LiteralPath $BridgeDir
         try {
             Invoke-Native 'cargo build --release -p modbridge-bridge-app -p mb-script' { & cargo build --release -p modbridge-bridge-app -p mb-script }
-            # À parte: sem as DLLs de um jogo, o resto do pacote sai igual. A proxy é a mesma, compilada com outro nome: a do Dark Souls III
-            # vem antes, para a do Cyberpunk ficar em mb_proxy.dll.
-            try {
-                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
-                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_darksouls3.dll'
-                Invoke-Native 'cargo build --release -p mb-proxy -p mb-darksouls3-dll' { & cargo build --release -p mb-proxy -p mb-darksouls3-dll }
-                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'mb_proxy.dll') -Destination (Join-Path $BridgeRelease 'dinput8.dll') -Force
-            }
-            catch {
-                Write-Warning "DLLs do Dark Souls III: $_"
-                $script:DarkSouls3Failed = $true
-            }
-            finally {
-                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
-            }
-            # Resident Evil 4 (remake): a proxy dele também se chama dinput8.dll; vai para games\re4\dist, longe das outras.
-            try {
-                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
-                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_re4.dll'
-                Invoke-Native 'cargo build --release -p mb-proxy -p mb-re4-dll' { & cargo build --release -p mb-proxy -p mb-re4-dll }
-                New-Item -ItemType Directory -Force -Path $Re4Dist | Out-Null
-                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'mb_proxy.dll') -Destination (Join-Path $Re4Dist 'dinput8.dll') -Force
-                Copy-Item -LiteralPath (Join-Path $BridgeRelease 'modbridge_re4.dll') -Destination $Re4Dist -Force
-            }
-            catch {
-                Write-Warning "DLLs do Resident Evil 4 (remake): $_"
-                $script:Re4Failed = $true
-            }
-            finally {
-                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
-            }
-            # Resident Evil 4 de 2005: o jogo é de 32 bits, e o programa da imagem, de 64. Ficam juntos em games\re4-2005\dist.
-            try {
-                $target32 = 'i686-pc-windows-msvc'
-                if (Get-Command rustup -ErrorAction SilentlyContinue) { Invoke-Native "rustup target add $target32" { & rustup target add $target32 } }
-                Invoke-Native 'cargo build --release -p mb-image-host' { & cargo build --release -p mb-image-host }
-                $env:MODBRIDGE_PROXY_DLL = 'dinput8.dll'
-                $env:MODBRIDGE_PROXY_PAYLOAD = 'modbridge_re4_2005.dll'
-                Invoke-Native "cargo build --release --target $target32 -p mb-proxy -p mb-re4-2005-dll" { & cargo build --release --target $target32 -p mb-proxy -p mb-re4-2005-dll }
-                $release32 = Join-Path $BridgeDir "target\$target32\release"
-                New-Item -ItemType Directory -Force -Path $Re42005Dist | Out-Null
-                Copy-Item -LiteralPath (Join-Path $release32 'mb_proxy.dll') -Destination (Join-Path $Re42005Dist 'dinput8.dll') -Force
-                Copy-Item -LiteralPath (Join-Path $release32 'modbridge_re4_2005.dll'), (Join-Path $BridgeRelease 'modbridge-imagem.exe') -Destination $Re42005Dist -Force
-            }
-            catch {
-                Write-Warning "DLLs do Resident Evil 4 de 2005: $_"
-                $script:Re42005Failed = $true
-            }
-            finally {
-                Remove-Item Env:MODBRIDGE_PROXY_DLL, Env:MODBRIDGE_PROXY_PAYLOAD -ErrorAction SilentlyContinue
-            }
-            try { Invoke-Native 'cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive' { & cargo build --release -p mb-proxy -p mb-cyberpunk-dll -p mb-cyberpunk-archive } }
-            catch {
-                Write-Warning "DLLs do Cyberpunk: $_"
-                $script:CyberpunkFailed = $true
-            }
         }
         finally {
             Pop-Location
@@ -352,57 +180,40 @@ Invoke-Step 'Bridge (cargo build --release)' {
 }
 
 # ---------------------------------------------------------------------------
-# 2. Mod do Minecraft
+# 2. Catálogo dos conectores
 # ---------------------------------------------------------------------------
-Invoke-Step 'Mod do Minecraft (gradlew build)' {
-    if ($SkipMod) {
-        Write-Host '    -SkipMod: reaproveitando games/minecraft/build/libs.'
-    }
-    else {
-        $javaHome = Find-JavaHome
-        if (-not $javaHome) {
-            throw ('JDK 25 não encontrado. Instale o Microsoft OpenJDK 25 (https://learn.microsoft.com/java/openjdk/download) ' +
-                'ou defina JAVA_HOME; ou use -SkipMod com o jar já compilado.')
-        }
-        Write-Host "    JAVA_HOME = $javaHome"
-
-        $gradlew = Join-Path $McDir 'gradlew.bat'
-        if (-not (Test-Path -LiteralPath $gradlew)) {
-            throw "$gradlew não encontrado."
-        }
-
-        $previousJavaHome = $env:JAVA_HOME
-        $env:JAVA_HOME = $javaHome
-        Push-Location -LiteralPath $McDir
-        try {
-            Invoke-Native 'gradlew build' { & $gradlew build --console=plain }
-        }
-        finally {
-            Pop-Location
-            $env:JAVA_HOME = $previousJavaHome
+Invoke-Step 'Catálogo dos conectores' {
+    $script:CatalogFile = Join-Path $WorkDir 'catalogo.json'
+    New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+    if (Test-Path -LiteralPath $script:CatalogFile) { Remove-Item -LiteralPath $script:CatalogFile -Force }
+    try {
+        if ($Catalogo) { Copy-Item -LiteralPath $Catalogo -Destination $script:CatalogFile }
+        else {
+            Write-Host "    baixando $CatalogUrl"
+            Invoke-WebRequest -Uri $CatalogUrl -OutFile $script:CatalogFile -UseBasicParsing
         }
     }
-
-    $script:ModJar = Find-ModJar
-    Write-Host ("    {0} ({1})" -f $script:ModJar.FullName, (Format-Size $script:ModJar.Length))
+    catch {
+        if ($ExigirCatalogo -or $Catalogo) { throw "Sem o catálogo dos conectores: $_" }
+        Write-Warning "Sem o catálogo dos conectores: $_ Este pacote só mostra os jogos depois de baixar a lista, na primeira abertura com internet."
+        $script:CatalogFile = $null
+    }
 }
 
 # ---------------------------------------------------------------------------
 # 3. Montagem
 # ---------------------------------------------------------------------------
-Invoke-Step 'Montagem (bridge + mods)' {
+Invoke-Step 'Montagem (bridge + catálogo)' {
     if (Test-Path -LiteralPath $BundleDir) {
         Remove-Item -LiteralPath $BundleDir -Recurse -Force
     }
     $bundleBridge = Join-Path $BundleDir 'bridge'
-    $bundleMods = Join-Path $BundleDir 'mods\minecraft'
     New-Item -ItemType Directory -Force -Path $bundleBridge | Out-Null
-    New-Item -ItemType Directory -Force -Path $bundleMods | Out-Null
 
     foreach ($exe in $BridgeExes) {
         Copy-Item -LiteralPath (Join-Path $BridgeRelease $exe) -Destination (Join-Path $bundleBridge $exe) -Force
     }
-    Copy-Item -LiteralPath $script:ModJar.FullName -Destination (Join-Path $bundleMods $script:ModJar.Name) -Force
+    if ($script:CatalogFile) { Copy-Item -LiteralPath $script:CatalogFile -Destination (Join-Path $BundleDir 'catalogo.json') }
 
     # Instalador oficial do driver do controle virtual (ViGEmBus, licença BSD-3): vai no pacote para instalar sem
     # internet. O bridge procura em drivers/ (ao lado de bridge/) e confere SHA-256 e assinatura antes de usar.
@@ -417,117 +228,7 @@ Invoke-Step 'Montagem (bridge + mods)' {
         Copy-Item -LiteralPath $sileroLicense -Destination (Join-Path $BundleDir 'bridge\LICENCA-silero-vad.txt') -Force
     }
 
-    # Cyberpunk: as duas DLLs do mesmo lugar, ou nenhuma. As que não compilaram agora são de antes: não valem.
-    $cyberpunkSources = @(
-        @{ 'hid.dll' = (Join-Path $BridgeRelease 'mb_proxy.dll'); 'modbridge_cyberpunk.dll' = (Join-Path $BridgeRelease 'modbridge_cyberpunk.dll') },
-        @{ 'hid.dll' = (Join-Path $CyberpunkDist 'hid.dll'); 'modbridge_cyberpunk.dll' = (Join-Path $CyberpunkDist 'modbridge_cyberpunk.dll') }
-    )
-    $cyberpunk = $cyberpunkSources | Where-Object { -not $script:CyberpunkFailed -and -not ($_.Values | Where-Object { -not (Test-Path -LiteralPath $_) }) } |
-        Select-Object -First 1
-    if ($cyberpunk) {
-        $bundleCyberpunk = Join-Path $BundleDir 'mods\cyberpunk\bin\x64'
-        New-Item -ItemType Directory -Force -Path $bundleCyberpunk | Out-Null
-        foreach ($name in $cyberpunk.Keys) { Copy-Item -LiteralPath $cyberpunk[$name] -Destination (Join-Path $bundleCyberpunk $name) -Force }
-
-        # Íris e Kael: a ferramenta e os modelos. O pacote do jogo é montado no computador de quem joga.
-        $people = Join-Path $RepoRoot 'games\cyberpunk\dist\pessoas'
-        $archiveTool = Join-Path $BridgeRelease 'mb-archive.exe'
-        if ((Test-Path -LiteralPath $archiveTool) -and (Test-Path -Path (Join-Path $people '*.glb'))) {
-            $bundlePeople = Join-Path $BundleDir 'mods\cyberpunk\pessoas'
-            New-Item -ItemType Directory -Force -Path $bundlePeople | Out-Null
-            Copy-Item -Path (Join-Path $people '*.glb'), $archiveTool -Destination $bundlePeople -Force
-        }
-        else {
-            Write-Warning 'O pacote sai sem Íris e Kael (modelos em games\cyberpunk\dist\pessoas; ver tools\mb-avatar\cyberpunk).'
-        }
-    }
-    else {
-        Write-Warning 'O pacote sai sem as DLLs do Cyberpunk (cargo build --release -p mb-proxy -p mb-cyberpunk-dll).'
-    }
-
-    # Dark Souls III: a mesma regra.
-    $soulsFrom = @($BridgeRelease, $DarkSouls3Dist) | Where-Object {
-        $from = $_
-        -not $script:DarkSouls3Failed -and -not (@('dinput8.dll', 'modbridge_darksouls3.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $from $_)) })
-    } | Select-Object -First 1
-    if ($soulsFrom) {
-        $bundleSouls = Join-Path $BundleDir 'mods\darksouls3\Game'
-        New-Item -ItemType Directory -Force -Path $bundleSouls | Out-Null
-        foreach ($name in 'dinput8.dll', 'modbridge_darksouls3.dll') { Copy-Item -LiteralPath (Join-Path $soulsFrom $name) -Destination $bundleSouls -Force }
-    }
-    else {
-        Write-Warning 'O pacote sai sem as DLLs do Dark Souls III.'
-    }
-
-    # Resident Evil 4 (remake): as duas ou nenhuma.
-    if (-not $script:Re4Failed -and -not ($Re4Files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Re4Dist $_)) })) {
-        $bundleRemake = Join-Path $BundleDir 'mods\re4'
-        New-Item -ItemType Directory -Force -Path $bundleRemake | Out-Null
-        foreach ($name in $Re4Files) { Copy-Item -LiteralPath (Join-Path $Re4Dist $name) -Destination $bundleRemake -Force }
-    }
-    else {
-        Write-Warning 'O pacote sai sem as DLLs do Resident Evil 4 (remake).'
-    }
-
-    # Resident Evil 4 de 2005: os três ou nenhum.
-    if (-not $script:Re42005Failed -and -not ($Re42005Files | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Re42005Dist $_)) })) {
-        $bundleRe4 = Join-Path $BundleDir 'mods\re4-2005\Bin32'
-        New-Item -ItemType Directory -Force -Path $bundleRe4 | Out-Null
-        foreach ($name in $Re42005Files) { Copy-Item -LiteralPath (Join-Path $Re42005Dist $name) -Destination $bundleRe4 -Force }
-    }
-    else {
-        Write-Warning 'O pacote sai sem as DLLs do Resident Evil 4 de 2005.'
-    }
-
-    # Skyrim: só com -ComSkyrim. Entra o que já existir; nada aqui faz a publicação falhar.
-    if (-not $ComSkyrim) {
-        Write-Host '    Skyrim: fora do pacote (-ComSkyrim inclui, só para uso próprio)'
-    }
-    else {
-    $bundleSkyrim = Join-Path $BundleDir 'mods\skyrim'
-    $skyrimFiles = @(Get-ChildItem -LiteralPath $SkyrimDist -Recurse -File -ErrorAction SilentlyContinue)
-    if ($skyrimFiles.Count -gt 0) {
-        New-Item -ItemType Directory -Force -Path $bundleSkyrim | Out-Null
-        # Tudo menos dist/avatar (saída crua do mb-avatar: prévias .png e trechos .esp.toml/.json não vão ao jogo).
-        Get-ChildItem -LiteralPath $SkyrimDist -Force | Where-Object { $_.Name -ne 'avatar' } |
-            Copy-Item -Destination $bundleSkyrim -Recurse -Force
-        # Avatares de exemplo (Lucy, Kael, Seed-san, twist...): meshes/textures → Data\Meshes, Data\Textures, com créditos.
-        # <nome>.physics.json: cadeias e cápsulas do tecido (saia, abas); <nome>.mouth.json: ossos da boca. O plugin lê os
-        # dois ao lado do .nif.
-        $avatarDist = Join-Path $SkyrimDist 'avatar'
-        foreach ($kind in @(@('meshes', 'Meshes', '*.nif'), @('meshes', 'Meshes', '*.physics.json'), @('meshes', 'Meshes', '*.mouth.json'), @('textures', 'Textures', '*.dds'))) {
-            $src = Join-Path $avatarDist $kind[0]
-            if (-not (Test-Path -LiteralPath $src)) { continue }
-            foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File -Filter $kind[2]) {
-                $dest = Join-Path (Join-Path $bundleSkyrim ('Data\' + $kind[1])) $f.FullName.Substring($src.Length).TrimStart('\')
-                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
-                Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
-            }
-        }
-        $avatarCredits = Join-Path $RepoRoot 'tools\mb-avatar\models\LICENSES.md'
-        if (Test-Path -LiteralPath $avatarCredits) {
-            Copy-Item -LiteralPath $avatarCredits -Destination (Join-Path $bundleSkyrim 'CREDITOS-AVATARES.md') -Force
-        }
-        Write-Host ("    Skyrim: {0} arquivo(s) de games/skyrim/dist (avatares de exemplo em Data\Meshes|Textures)" -f $skyrimFiles.Count)
-    }
-    else {
-        Write-Warning 'games/skyrim/dist não existe ou está vazia: o pacote sai sem os arquivos do ModBridge para o Skyrim.'
-    }
-
-    if (Test-Path -LiteralPath (Join-Path $SkyrimSkseDist 'skse64_loader.exe')) {
-        # Build do SKSE64 do código-fonte oficial. Sem permissão expressa para redistribuir; o instalador do
-        # Studio só copia para o jogo com o aceite do usuário.
-        $bundleSkse = Join-Path $bundleSkyrim 'skse'
-        New-Item -ItemType Directory -Force -Path $bundleSkse | Out-Null
-        Copy-Item -Path (Join-Path $SkyrimSkseDist '*') -Destination $bundleSkse -Recurse -Force
-        if (-not (Test-Path -LiteralPath (Join-Path $SkyrimSkseDist 'Data\Scripts'))) {
-            Write-Warning 'O SKSE do pacote vai sem os scripts Papyrus (rode fetch-deps.ps1 com o Creation Kit instalado).'
-        }
-    }
-    else {
-        Write-Warning 'SKSE compilado não encontrado (games/skyrim/scripts/fetch-deps.ps1): o pacote sai sem o build do SKSE.'
-    }
-    }
+    & (Join-Path $PSScriptRoot 'conferir-pacote.ps1') $BundleDir -SemCatalogo:(-not $script:CatalogFile)
 
     Get-ChildItem -LiteralPath $BundleDir -Recurse -File | ForEach-Object {
         Write-Host ("    {0}" -f $_.FullName.Substring($BundleDir.Length + 1))

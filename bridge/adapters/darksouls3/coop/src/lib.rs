@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use mb_shim::v1::{Value, value::Kind};
 
 pub use mb_coop::{
-    Act, Coop, Deed, Deeds, Engine, Gaze, Grab, Look, Make, Mark, Out, Pose, Rules, Someone, Told,
-    View, Way, entity_id, nearest, offered, prey,
+    Act, Coop, Deed, Deeds, Engine, Fighter, Fights, Gaze, Grab, Line, Look, Make, Mark, Nest, Now,
+    Out, Pose, Rules, Someone, Summoned, To, Told, Topic, View, Way, Write, entity_id, nearest,
+    offered, prey,
 };
 
 pub const GAME_ID: &str = "darksouls3";

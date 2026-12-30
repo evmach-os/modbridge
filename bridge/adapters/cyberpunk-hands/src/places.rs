@@ -77,7 +77,7 @@ pub(crate) struct Places {
 }
 
 impl Places {
-    /// As armas de agora, com a chave de cada uma, e a que está na mão. Devolve o erro de gravar a escolha, se houver.
+    /// As armas de agora, com a chave de cada uma, e a que está na mão. A escolha é gravada fora do quadro.
     pub fn see(
         &mut self,
         slots: [Option<(Piece, u64)>; 3],
@@ -124,9 +124,10 @@ impl Places {
         }
         *PANEL.lock().unwrap_or_else(PoisonError::into_inner) = panel;
         if moved.is_some() && FILE.get().is_some() {
-            racks
-                .save()
-                .map_err(|e| format!("não gravei o lugar da arma: {e}"))?;
+            let (path, text) = racks.kept();
+            mb_loader::later::write(path, text, |e| {
+                crate::game::failed(format!("não gravei o lugar da arma: {e}"));
+            });
         }
         Ok(moved)
     }

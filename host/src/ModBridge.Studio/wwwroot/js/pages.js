@@ -111,7 +111,7 @@ const NAV = {
   jogar: [['jogar', 'Jogar'], ['mods', 'Mods'], ['amigos', 'Amigos'], ['ia', 'IA'], ['audio', 'Áudio'], ['ajustes', 'Ajustes']],
 };
 /** Tela aberta por dentro de outra: qual botão da barra fica marcado. */
-const PARENT = { opcoes: { studio: 'editor', jogar: 'mods' }, personagem: { studio: 'editor', jogar: 'mods' }, prontos: { jogar: 'mods' }, memoria: { jogar: 'mods' }, diagnostico: { studio: 'ajustes', jogar: 'ajustes' } };
+const PARENT = { opcoes: { studio: 'editor', jogar: 'mods' }, personagem: { studio: 'editor', jogar: 'mods' }, prontos: { jogar: 'mods' }, memoria: { jogar: 'mods' }, diagnostico: { studio: 'ajustes', jogar: 'ajustes' }, desempenho: { studio: 'ajustes', jogar: 'ajustes' } };
 
 /**
  * A barra lateral está só com os ícones? Escolha em Ajustes: "auto" encolhe com um projeto aberto, "open" e "narrow" fixam.

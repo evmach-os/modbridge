@@ -156,8 +156,9 @@ fn hand_to(h: &HandInput) -> [f32; EACH] {
         t.secondary,
         h.grip.is_some_and(|g| g.velocity.is_some()),
         h.grip.is_some_and(|g| g.angular_velocity.is_some()),
+        h.menu_taken,
     ];
-    // Cabe exato num f32: são 13 bits.
+    // Cabe exato num f32: são 14 bits.
     v[0] = (0..)
         .zip(flags)
         .map(|(i, on)| u32::from(on) << i)
@@ -196,6 +197,7 @@ fn hand_from(v: &[f32; EACH]) -> HandInput {
         primary: on(3),
         secondary: on(4),
         menu: on(5),
+        menu_taken: on(13),
         touch: Touches {
             trigger: on(6),
             stick: on(7),
@@ -392,6 +394,7 @@ mod tests {
             primary: false,
             secondary: true,
             menu: false,
+            menu_taken: false,
             touch: Touches {
                 trigger: true,
                 stick: false,
@@ -415,6 +418,7 @@ mod tests {
             hands: [hand(0.3), hand(-0.6)],
         };
         sent.hands[1].aim = None;
+        sent.hands[0].menu_taken = true;
         slot.publish(Some(sent));
         let got = slot.read().unwrap();
         for (a, b) in got.hands.iter().zip(&sent.hands) {

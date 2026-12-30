@@ -8,10 +8,11 @@ mod frames;
 mod scene;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use mb_dlss::seats::Seats;
 use mb_dlss::service;
 use mb_fsr2::Frame;
 use mb_fsr2::between::Between;
@@ -85,8 +86,7 @@ static OURS: AtomicBool = AtomicBool::new(false);
 static DRAWING: Mutex<Drawing> = Mutex::new(Drawing {
     between: None,
     failed: false,
-    last: None,
-    seen: [None; 2],
+    views: Seats::new(),
 });
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -115,7 +115,40 @@ pub fn on_monitor(config: Option<&MonitorConfig>) {
     });
 }
 
+/// O que vale no motor: o algoritmo, o tamanho e se amplia, um byte cada, e 1 no quarto depois da primeira leitura.
+static RUNNING: AtomicU32 = AtomicU32::new(0);
+
+/// Quem amplia a imagem, de que tamanho, e se há quadros gerados, agora, em palavras.
+pub fn told() -> [String; 3] {
+    let wish = lock(&WISHES)[usize::from(is_in_vr())];
+    let [upscaler, quality] = upscaler(OURS.load(Relaxed), RUNNING.load(Relaxed));
+    [
+        upscaler,
+        quality,
+        if wish.frames { "sim" } else { "não" }.into(),
+    ]
+}
+
+fn upscaler(ours: bool, running: u32) -> [String; 2] {
+    let [algorithm, size, on, known] = running.to_le_bytes();
+    let who = match (known != 0, on != 0) {
+        (false, _) => "",
+        (true, false) => return ["nenhum".into(), String::new()],
+        _ if ours => "DLSS do ModBridge",
+        _ if u32::from(algorithm) == FSR2 => "FSR 2 do jogo",
+        _ => "outro do jogo",
+    };
+    // Os números de tamanho só têm nome conhecido no FSR 2.
+    let name = (Dlss::ALL.into_iter())
+        .find(|d| known != 0 && u32::from(algorithm) == FSR2 && quality(*d) == u32::from(size));
+    [who.into(), name.map_or("", Dlss::name).into()]
+}
+
 /// O VR ligou ou desligou.
+pub fn is_in_vr() -> bool {
+    IN_VR.load(Acquire)
+}
+
 pub fn in_vr(on: bool) {
     IN_VR.store(on, Release);
 }
@@ -236,6 +269,15 @@ fn values(wish: Wish, theirs: Values) -> Option<Values> {
     Some([FSR2, quality(mode), 1])
 }
 
+/// Só nas DLLs de prova: com `MODBRIDGE_SEM_UPSCALER`, ninguém amplia a imagem. É assim que a meta de desempenho é medida.
+#[cfg(feature = "trava-conquistas")]
+fn without_upscaler(theirs: Values) -> Option<Values> {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    ASKED
+        .get_or_init(|| std::env::var_os("MODBRIDGE_SEM_UPSCALER").is_some())
+        .then_some([theirs[0], theirs[1], 0])
+}
+
 /// A cada quadro, antes do desenho.
 fn frame() {
     let Some(game) = GAME.get() else { return };
@@ -256,11 +298,19 @@ fn frame() {
     frames::want(wish.frames);
     service::sharpen(wish.sharpness);
     let now = game.read(context);
+    RUNNING.store(
+        u32::from_le_bytes([now[0] as u8, now[1] as u8, now[ENABLED] as u8, 1]),
+        Relaxed,
+    );
     // A pessoa mexeu no menu: é para isto que vai voltar.
     if state.asked.is_some_and(|asked| asked != now) {
         state.theirs = Some(now);
     }
-    match values(wish, state.theirs.unwrap_or(now)) {
+    let theirs = state.theirs.unwrap_or(now);
+    let wanted = values(wish, theirs);
+    #[cfg(feature = "trava-conquistas")]
+    let wanted = wanted.or(without_upscaler(theirs));
+    match wanted {
         Some(wanted) => {
             state.theirs.get_or_insert(now);
             game.write(context, wanted);
@@ -279,6 +329,12 @@ fn frame() {
 struct Drawing {
     between: Option<Between>,
     failed: bool,
+    /// Uma para cada tamanho: a cena e um item girando na maleta saem no mesmo quadro.
+    views: Seats<[u32; 2], View>,
+}
+
+#[derive(Default)]
+struct View {
     /// A última câmera.
     last: Option<Camera>,
     /// O último quadro de cada olho.
@@ -290,16 +346,28 @@ fn on_image(f: &Frame<'_>) -> bool {
     let ours = OURS.load(Acquire);
     let camera = f.scene.and_then(|s| Camera::read(s, &f.constants));
     let mut d = lock(&DRAWING);
-    let camera = camera.map(|c| c.steady(d.last.as_ref()));
+    let d = &mut *d;
+    let size = f.constants.display;
+    if !d.views.has(&size) {
+        drop((d.views.forgotten(), d.views.room()));
+        d.views.put(size, View::default());
+    }
+    let Some((view, _)) = d.views.find(&size) else {
+        return false;
+    };
+    let camera = camera.map(|c| c.steady(view.last.as_ref()));
     let number = f.constants.frame;
     let vr = IN_VR.load(Acquire);
-    let before = std::mem::replace(&mut d.last, camera);
+    let before = std::mem::replace(&mut view.last, camera);
     let eye = match &camera {
-        Some(c) if vr => c.eye(before.as_ref()),
+        // Sem 3D é sempre a mesma vista: andar de lado não faz dela o outro olho.
+        Some(c) if vr && camera::both() => c.eye(before.as_ref()),
         _ => Eye::Left,
     } as usize;
     // Num corte, ou depois de um tempo sem este olho, o passado não vale.
-    let gap = d.seen[eye].replace(number).map(|n| number.wrapping_sub(n));
+    let gap = view.seen[eye]
+        .replace(number)
+        .map(|n| number.wrapping_sub(n));
     let mut reset = !gap.is_some_and(|gap| (1..=2).contains(&gap));
     let mut motion = None;
     if let Some(c) = camera.filter(|_| vr && (ours || frames::wanted())) {
@@ -450,5 +518,19 @@ mod tests {
             ..ours
         };
         assert_eq!(values(quality, on), Some([FSR2, 1, 1]));
+    }
+
+    #[test]
+    fn the_register_says_who_enlarges_and_how_much() {
+        let of = |ours, values: [u8; 3]| {
+            let [a, size, on] = values;
+            upscaler(ours, u32::from_le_bytes([a, size, on, 1]))
+        };
+        let fsr2 = FSR2 as u8;
+        assert_eq!(upscaler(false, 0), ["", ""], "o motor ainda não disse");
+        assert_eq!(of(false, [fsr2, 1, 0]), ["nenhum", ""]);
+        assert_eq!(of(false, [fsr2, 1, 1]), ["FSR 2 do jogo", "quality"]);
+        assert_eq!(of(true, [fsr2, 0, 1]), ["DLSS do ModBridge", "dlaa"]);
+        assert_eq!(of(false, [fsr2 + 1, 1, 1]), ["outro do jogo", ""]);
     }
 }

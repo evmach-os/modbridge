@@ -8,9 +8,11 @@
 //! -Z para a frente, em qualquer jogo.
 
 mod beat;
+mod ease;
 mod track;
 
 pub use beat::{Beat, PERIOD_MS};
+pub use ease::{Ease, Eased, Part};
 pub use track::{Clock, Moment, Pose, Track};
 
 /// A cabeça fica no máximo a esta distância do ponto da pose, que costuma ser o chão.

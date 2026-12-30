@@ -139,7 +139,7 @@ public sealed class SkyrimInstallerOptions
 /// <c>ModBridge.esp</c> no <c>Plugins.txt</c>; tudo vai para um manifesto (<see cref="SkyrimManifest"/>), e desinstalar
 /// remove só o que está nele. Também oferece <c>bAlwaysActive=1</c> e "Abrir com SKSE".
 /// </summary>
-public sealed class SkyrimInstaller : IGameModInstaller
+public sealed class SkyrimInstaller : IConnectorGame
 {
     /// <summary>Id do jogo.</summary>
     public const string Id = "skyrim";
@@ -198,9 +198,13 @@ public sealed class SkyrimInstaller : IGameModInstaller
 
     /// <summary>Instalador padrão: Steam pelo registro, pastas do usuário atual e os arquivos do pacote.</summary>
     public SkyrimInstaller()
-        : this(null)
+        : this((SkyrimInstallerOptions?)null)
     {
     }
+
+    /// <summary>Instalador de um conector.</summary>
+    public SkyrimInstaller(ConnectorManifest manifest)
+        : this((SkyrimInstallerOptions?)null) => Manifest = manifest;
 
     /// <summary>Instalador com dependências próprias (testes, instalações fora do padrão).</summary>
     public SkyrimInstaller(SkyrimInstallerOptions? options)
@@ -208,6 +212,12 @@ public sealed class SkyrimInstaller : IGameModInstaller
         _options = options ?? new SkyrimInstallerOptions();
         _versionReader = _options.FileVersionReader ?? ReadFileVersion;
     }
+
+    /// <inheritdoc />
+    public ConnectorManifest Manifest { get; init; } = Connectors.Find(Id)!;
+
+    /// <inheritdoc />
+    public string? FindPayload(string folder) => SkyrimPayload.Plan(folder).Count > 0 ? folder : null;
 
     /// <inheritdoc />
     public string GameId => Id;

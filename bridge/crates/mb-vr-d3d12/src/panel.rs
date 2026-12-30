@@ -1,23 +1,28 @@
-//! O painel do ModBridge dentro do headset: tudo o que se pede no teclado, pelos controles.
+//! O painel do ModBridge dentro do headset: o mesmo menu do monitor ([`mb_menu`]), com as mesmas linhas, pelos controles.
 //!
+//! - Menu segurado por [`OPEN`]: abre ou fecha. Antes disso o botão é do jogo, e também se já serviu para outra coisa.
 //! - Menu segurado + apertar o analógico da mão que não atira: abre ou fecha.
 //! - A mesma combinação por [`LEAVE`]: sai do VR. Soltar antes cancela.
 //! - No painel: o analógico escolhe, A confirma, B volta. Apontar e puxar o gatilho também vale.
 //!
-//! Aqui só se decide. Quem desenha é o `sheet.rs`, e quem põe no headset é a sessão.
+//! Aqui só se lê os controles e se diz onde a folha fica. Quem desenha é o `sheet.rs`, e quem põe no headset é a sessão.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use mb_menu::{Key, draw};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
 
-use crate::config::{
-    ComfortConfig, Dlss, HoldWeapon, Hud, Latency, Palm, Reload, StereoMode, Walk,
-};
 use crate::hotkeys::Command;
-use crate::pace::Choice;
 
+/// O botão de menu segurado sozinho por este tempo abre ou fecha o painel.
+pub const OPEN: Duration = Duration::from_secs(1);
+/// Com o menu segurado, o analógico mais longe que isto é o direcional do jogo (`mb-vr-hands`, `pad`).
+const DIRECTION: f32 = 0.5;
+/// Dito uma vez, ao entrar no VR, depois de [`CALM`] sem outro recado.
+const HINT: &str = "Segure o botão de menu para abrir o ModBridge";
+const CALM: Duration = Duration::from_secs(1);
 /// A combinação segurada por este tempo sai do VR.
 pub const LEAVE: Duration = Duration::from_secs(2);
 /// Solta antes disto, abre o painel. Entre um e outro a pessoa desistiu de sair.
@@ -29,15 +34,12 @@ const STICK_OFF: f32 = 0.3;
 const PULL_ON: f32 = 0.6;
 const PULL_OFF: f32 = 0.3;
 
-/// Pontos da folha. O `sheet.rs` desenha com as mesmas medidas.
-pub const WIDTH: u32 = 1000;
-pub const HEAD: u32 = 116;
-pub const ROW: u32 = 92;
+/// Altura do rodapé de uma pergunta.
 pub const FOOT: u32 = 72;
 /// Altura do miolo de uma pergunta.
 pub const ASK: u32 = 190;
 /// Em metros.
-const WIDE: f32 = 0.85;
+const WIDE: f32 = 0.95;
 const AWAY: f32 = 1.25;
 const BELOW: f32 = 0.06;
 
@@ -51,42 +53,10 @@ pub struct Offer {
     pub answer: Arc<dyn Fn(bool) + Send + Sync>,
 }
 
-/// O que vale agora, para as linhas dizerem.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Facts {
-    /// Na tela grande, sem 3D.
-    pub flat: bool,
-    pub stereo: StereoMode,
-    /// O jogo tem o "Desempenho".
-    pub depth_mode: bool,
-    pub comfort: ComfortConfig,
-    pub frames: Choice,
-    /// Se é o do ModBridge, e o modo. `None` = o jogo não tem DLSS.
-    pub dlss: Option<(bool, Option<Dlss>)>,
-    /// De 0 a 1. Só com o DLSS do ModBridge.
-    pub sharpness: f32,
-    /// `None` = o jogo ainda não o usa.
-    pub latency: Option<Latency>,
-    /// O jogo sabe mostrar um ponto onde a arma aponta.
-    pub laser: bool,
-    /// O jogo sabe mostrar no corpo as armas guardadas.
-    pub body_items: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub label: &'static str,
-    pub value: String,
-}
-
 /// O que desenhar. Só muda quando a folha precisa ser refeita.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
-    Rows {
-        title: &'static str,
-        rows: Vec<Row>,
-        selected: usize,
-    },
+    Menu(mb_menu::View),
     Ask {
         title: String,
         text: String,
@@ -98,11 +68,10 @@ pub enum View {
 
 impl View {
     pub fn size(&self) -> (u32, u32) {
-        let middle = match self {
-            Self::Rows { rows, .. } => rows.len() as u32 * ROW,
-            Self::Ask { .. } => ASK,
-        };
-        (WIDTH, HEAD + middle + FOOT)
+        match self {
+            Self::Menu(view) => draw::size(view),
+            Self::Ask { .. } => (draw::WIDTH, draw::HEAD + ASK + FOOT),
+        }
     }
 
     /// Em metros.
@@ -112,243 +81,19 @@ impl View {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Page {
-    Main,
-    Picture,
-    Comfort,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Act {
-    /// Pede e fica aberto, para a linha mostrar o que mudou.
-    Change(Command),
-    /// Pede e fecha.
-    Do(Command),
-    Open(Page),
-}
-
-/// Quanto cada toque gira, na ordem em que o painel passa por eles.
-pub const TURNS: [f32; 3] = [0.0, 30.0, 45.0];
-/// Idem, quanto escurecer as bordas.
-pub const VIGNETTES: [f32; 3] = [0.0, 0.5, 1.0];
-
-/// Idem, a nitidez depois do DLSS.
-pub const SHARPNESS: [f32; 6] = [0.0, 0.15, 0.3, 0.45, 0.6, 0.8];
-
-/// O valor depois de `now` na lista; um que não está nela vai para o começo.
-pub fn next(list: &[f32], now: f32) -> f32 {
-    let at = list.iter().position(|v| (v - now).abs() < 0.01);
-    at.map_or(list[0], |i| list[(i + 1) % list.len()])
-}
-
-fn rows(page: Page, facts: &Facts) -> Vec<(Act, Row)> {
-    let row = |act, label, value: &str| {
-        let value = value.to_string();
-        (act, Row { label, value })
-    };
-    let c = &facts.comfort;
-    match page {
-        Page::Main => {
-            let mut all = vec![row(
-                Act::Do(Command::Recenter),
-                "Centralizar",
-                "usa para onde você olha",
-            )];
-            if facts.flat {
-                all.push(row(
-                    Act::Do(Command::Vr),
-                    "Voltar ao 3D",
-                    "o mundo em volta de você",
-                ));
-            } else {
-                all.push(row(
-                    Act::Open(Page::Picture),
-                    "Imagem",
-                    "qualidade, quadros por segundo",
-                ));
-                all.push(row(
-                    Act::Do(Command::Screen),
-                    "Tela grande",
-                    "fica no headset, sem 3D",
-                ));
-            }
-            all.push(row(
-                Act::Open(Page::Comfort),
-                "Conforto",
-                "giro, bordas, posição",
-            ));
-            all.push(row(
-                Act::Do(Command::Leave),
-                "Sair do VR",
-                "o jogo segue no monitor",
-            ));
-            all
-        }
-        Page::Picture => {
-            let mut all = Vec::new();
-            // Com um modo só não há o que escolher.
-            if facts.depth_mode || facts.stereo == StereoMode::Mono {
-                all.push(row(
-                    Act::Change(Command::Stereo),
-                    "Modo",
-                    match facts.stereo {
-                        StereoMode::Mono => "sem 3D",
-                        StereoMode::Full => "Qualidade",
-                        StereoMode::Depth => "Desempenho",
-                    },
-                ));
-            }
-            all.push(row(
-                Act::Change(Command::Frames),
-                "Quadros gerados",
-                &match facts.frames {
-                    Choice::Off => "desligados".to_string(),
-                    Choice::Auto => "Reprojeção automática".to_string(),
-                    Choice::Nvidia => "NVIDIA, 1 para cada 1".to_string(),
-                    Choice::Game => "os do jogo".to_string(),
-                    Choice::Fixed(r) => {
-                        let (made, real) = r.counts();
-                        format!("Reprojeção, {made} para cada {real}")
-                    }
-                },
-            ));
-            if let Some((own, mode)) = facts.dlss {
-                let whose = if own { "do ModBridge" } else { "do jogo" };
-                all.push(row(Act::Change(Command::DlssFrom), "DLSS", whose));
-                let now = match mode {
-                    None => "o do menu do jogo",
-                    Some(Dlss::Dlaa) => "DLAA, sem ampliar",
-                    Some(Dlss::Quality) => "Qualidade",
-                    Some(Dlss::Balanced) => "Equilibrado",
-                    Some(Dlss::Performance) => "Desempenho",
-                    Some(Dlss::Ultra) => "Ultradesempenho",
-                };
-                all.push(row(Act::Change(Command::Dlss), "Modo do DLSS", now));
-                if own {
-                    let now = match (facts.sharpness * 100.0).round() {
-                        0.0 => "só a do jogo".to_owned(),
-                        n => format!("{n}%"),
-                    };
-                    all.push(row(Act::Change(Command::Sharpness), "Nitidez", &now));
-                }
-            }
-            if let Some(latency) = facts.latency {
-                let now = match latency {
-                    Latency::On => "do ModBridge",
-                    Latency::Boost => "do ModBridge, com Boost",
-                    Latency::Off => "desligada",
-                    Latency::Game => "a do jogo",
-                };
-                all.push(row(Act::Change(Command::Latency), "Baixa latência", now));
-            }
-            all.push(row(Act::Open(Page::Main), "Voltar", ""));
-            all
-        }
-        Page::Comfort => [
-            facts.laser.then(|| {
-                row(
-                    Act::Change(Command::Laser),
-                    "Laser na arma",
-                    if c.laser { "ligado" } else { "desligado" },
-                )
-            }),
-            facts.body_items.then(|| {
-                row(
-                    Act::Change(Command::BodyItems),
-                    "Mostrar equipamentos no corpo",
-                    if c.body_items == Some(true) {
-                        "sim"
-                    } else {
-                        "não"
-                    },
-                )
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .chain([
-            row(
-                Act::Change(Command::Hold),
-                "Segurar a arma",
-                match c.hold_weapon {
-                    HoldWeapon::Grip => "enquanto aperto",
-                    HoldWeapon::Keep => "até eu guardar",
-                },
-            ),
-            row(
-                Act::Change(Command::TurnStep),
-                "Giro",
-                &if c.turn_step == 0.0 {
-                    "suave".to_string()
-                } else {
-                    format!("{:.0}° por toque", c.turn_step)
-                },
-            ),
-            row(
-                Act::Change(Command::Walk),
-                "Andar para onde",
-                match c.walk {
-                    Walk::Head => "você olha",
-                    Walk::Hand => "a mão aponta",
-                },
-            ),
-            row(
-                Act::Change(Command::Reload),
-                "Recarga das armas",
-                match c.reload {
-                    Reload::Manual => "manual",
-                    Reload::Simple => "gesto simples",
-                },
-            ),
-            row(
-                Act::Change(Command::Body),
-                "Acompanhar seu corpo",
-                if c.body_tracking { "sim" } else { "não" },
-            ),
-            row(
-                Act::Change(Command::Hud),
-                "Vida, mapa e munição",
-                match c.hud {
-                    Hud::Wrist => "na mão",
-                    Hud::Hologram => "na mão, holograma",
-                    Hud::Watch => "na mão, relógio",
-                    Hud::Screen => "na tela",
-                },
-            ),
-            row(
-                Act::Change(Command::Palm),
-                "Abrir o painel da palma",
-                match c.palm {
-                    Palm::Button => "com o botão",
-                    Palm::Look => "só olhar",
-                },
-            ),
-            row(
-                Act::Change(Command::Vignette),
-                "Bordas ao andar",
-                match c.vignette {
-                    v if v <= 0.0 => "normais",
-                    v if v < 0.75 => "um pouco escuras",
-                    _ => "escuras",
-                },
-            ),
-            row(
-                Act::Change(Command::Posture),
-                "Posição",
-                if c.seated { "sentado" } else { "em pé" },
-            ),
-            row(Act::Open(Page::Main), "Voltar", ""),
-        ])
-        .collect(),
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Hold {
     since: Instant,
     /// Já saiu do VR.
     left: bool,
+}
+
+/// O botão de menu apertado.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    since: Instant,
+    /// Já serviu para alguma coisa.
+    used: bool,
 }
 
 /// O que a combinação fez nesta leitura.
@@ -372,11 +117,16 @@ pub struct Out {
 
 #[derive(Default)]
 pub struct Panel {
-    page: Option<Page>,
-    row: usize,
     /// Onde a folha está, no espaço da sessão.
     place: Option<Pose>,
     combo: Option<Hold>,
+    menu: Option<Press>,
+    /// O aperto do menu, ou o último, não é do jogo.
+    taken: bool,
+    /// Falta dizer [`HINT`].
+    pub hint: bool,
+    /// Desde quando nada nosso aparece para quem já vê a imagem: um recado por vez.
+    free: Option<Instant>,
     /// Até tudo ser solto, o jogo não vê os botões: o A que confirmou aqui não pula lá.
     releasing: bool,
     /// Desde quando a pergunta aparece.
@@ -393,14 +143,12 @@ impl Panel {
     /// Uma leitura dos controles, no espaço da sessão. Tira de `input` o que não é do jogo.
     ///
     /// `other`: a mão que não atira (0 = esquerda), a do analógico da combinação. `seen`: a pessoa está vendo.
-    #[allow(clippy::too_many_arguments)] // cada um vem de um lugar
     pub fn step(
         &mut self,
         now: Instant,
         input: &mut InputState,
         head: Option<Pose>,
         other: usize,
-        facts: &Facts,
         offer: Option<&Offer>,
         seen: bool,
     ) -> Out {
@@ -410,20 +158,32 @@ impl Panel {
             Combo::Nothing => {}
             Combo::Holding(part) => out.rumble = 0.15 + 0.65 * part,
             Combo::Toggle => {
-                self.show(match self.page {
-                    None => Some(Page::Main),
-                    Some(_) => None,
-                });
+                self.place = None;
+                mb_menu::toggle_by_hand();
             }
             Combo::Leave => {
-                self.show(None);
+                mb_menu::close();
                 out.command = Some(Command::Leave);
                 out.rumble = 1.0;
             }
         }
+        if self.held(now, &read, other) {
+            (self.place, self.pointed, self.releasing) = (None, None, true);
+            mb_menu::toggle_by_hand();
+            out.rumble = 0.6;
+        }
         // O painel que a pessoa abriu vem antes da pergunta, que espera por ele.
-        let ask = offer.filter(|_| self.page.is_none());
-        if self.page.is_none() && ask.is_none() {
+        let open = mb_menu::is_open();
+        let ask = offer.filter(|_| !open);
+        if self.hint {
+            let free = seen && ask.is_none() && mb_menu::in_headset().is_none();
+            self.free = free.then(|| self.free.unwrap_or(now));
+            if self.free.is_some_and(|t| now - t >= CALM) {
+                self.hint = false;
+                mb_menu::note(HINT);
+            }
+        }
+        if ask.is_none() && mb_menu::in_headset().is_none() {
             self.place = None;
         } else if self.place.is_none() {
             self.place = head.map(in_front);
@@ -449,71 +209,38 @@ impl Panel {
         if out.answer.is_some() {
             (self.asking, self.place, self.releasing) = (None, None, true);
         }
-        if let Some(page) = self.page
-            && !busy
-        {
-            let all = rows(page, facts);
-            self.row = self.row.min(all.len() - 1);
-            let pointed = self.aimed(&read, page, facts);
+        if open && !busy {
+            let pointed = self.aimed(&read);
             let moved = pointed != self.pointed;
             self.pointed = pointed;
             match pointed {
-                Some(row) if moved => self.row = row,
-                _ => self.walk(now, &read, all.len()),
+                Some(row) if moved => mb_menu::point(row),
+                _ => self.walk(now, &read),
             }
-            if back {
-                self.show((page != Page::Main).then_some(Page::Main));
-            } else if confirm || (shot && pointed.is_some()) {
-                match all[self.row].0 {
-                    Act::Open(page) => self.show(Some(page)),
-                    Act::Change(command) => out.command = Some(command),
-                    Act::Do(command) => {
-                        self.show(None);
-                        out.command = Some(command);
-                    }
-                }
+            if back || confirm || (shot && pointed.is_some()) {
+                (self.releasing, self.pointed) = (true, None);
+                mb_menu::press(if back { Key::Back } else { Key::Enter });
             }
         }
-        self.hide(input, other, ask.is_some());
+        self.hide(input, other, open || ask.is_some());
         out
     }
 
-    /// O que está à vista.
-    pub fn view(&self, now: Instant, facts: &Facts, offer: Option<&Offer>) -> Option<(View, Pose)> {
+    /// O que está à vista. `other`: como em [`Panel::step`].
+    pub fn view(&self, now: Instant, other: usize, offer: Option<&Offer>) -> Option<(View, Pose)> {
         let place = self.place?;
-        let view = match (self.page, offer) {
-            (Some(page), _) => View::Rows {
-                title: match page {
-                    Page::Main => "ModBridge",
-                    Page::Picture => "Imagem",
-                    Page::Comfort => "Conforto",
-                },
-                rows: rows(page, facts).into_iter().map(|(_, r)| r).collect(),
-                selected: self.row,
-            },
-            (None, Some(offer)) => {
-                let gone = self.asking.map_or(Duration::ZERO, |t| now - t);
-                View::Ask {
-                    title: offer.title.clone(),
-                    text: offer.text.clone(),
-                    seconds: offer.wait.saturating_sub(gone).as_secs_f32().ceil() as u32,
-                    stick: match facts.comfort.weapon_hand {
-                        mb_vr::Eye::Right => "esquerdo",
-                        mb_vr::Eye::Left => "direito",
-                    },
-                }
+        let ask = |offer: &Offer| {
+            let gone = self.asking.map_or(Duration::ZERO, |t| now - t);
+            View::Ask {
+                title: offer.title.clone(),
+                text: offer.text.clone(),
+                seconds: offer.wait.saturating_sub(gone).as_secs_f32().ceil() as u32,
+                stick: ["esquerdo", "direito"][other],
             }
-            (None, None) => return None,
         };
-        Some((view, place))
-    }
-
-    fn show(&mut self, page: Option<Page>) {
-        if self.page.is_none() {
-            self.place = None;
-        }
-        (self.page, self.row, self.pointed) = (page, 0, None);
-        self.releasing = true;
+        let menu = mb_menu::in_headset();
+        let asks = offer.filter(|_| !mb_menu::is_open()).map(ask);
+        Some((asks.or(menu.map(View::Menu))?, place))
     }
 
     fn combo(&mut self, now: Instant, input: &InputState, other: usize) -> Combo {
@@ -549,6 +276,30 @@ impl Panel {
         }
     }
 
+    /// O menu, sozinho, acabou de completar [`OPEN`]?
+    fn held(&mut self, now: Instant, input: &InputState, other: usize) -> bool {
+        if !input.hands.iter().any(|h| h.menu) {
+            self.menu = None;
+            return false;
+        }
+        let busy = self.combo.is_some()
+            || self.releasing
+            || input.hands.iter().any(|h| h.stick_click)
+            || input.hands[other].stick.iter().any(|v| v.abs() > DIRECTION);
+        let fresh = self.menu.is_none();
+        let press = self.menu.get_or_insert(Press {
+            since: now,
+            used: false,
+        });
+        if fresh {
+            self.taken = false;
+        }
+        press.used |= busy;
+        let opens = !press.used && now - press.since >= OPEN;
+        press.used |= opens;
+        opens
+    }
+
     /// Algum gatilho acabou de ser puxado.
     fn shots(&mut self, input: &InputState) -> bool {
         let mut any = false;
@@ -561,11 +312,14 @@ impl Panel {
     }
 
     /// A linha para onde um dos controles aponta.
-    fn aimed(&self, input: &InputState, page: Page, facts: &Facts) -> Option<usize> {
+    fn aimed(&self, input: &InputState) -> Option<usize> {
         let place = self.place?.inverse();
-        let count = rows(page, facts).len();
-        let height = HEAD + count as u32 * ROW + FOOT;
-        let scale = WIDTH as f32 / WIDE;
+        let view = mb_menu::in_headset()?;
+        let mb_menu::View::Rows { rows, .. } = &view else {
+            return None;
+        };
+        let (width, height) = draw::size(&view);
+        let scale = width as f32 / WIDE;
         input.hands.iter().rev().find_map(|hand| {
             let aim = hand.aim?;
             let from = place.transform_point(aim.position);
@@ -576,33 +330,39 @@ impl Panel {
                 return None;
             }
             let at = from + step * (from.z / -step.z);
-            let x = at.x * scale + WIDTH as f32 / 2.0;
-            let y = height as f32 / 2.0 - at.y * scale - HEAD as f32;
-            let inside = (0.0..WIDTH as f32).contains(&x) && y >= 0.0;
-            Some((y / ROW as f32) as usize).filter(|row| inside && *row < count)
+            let x = at.x * scale + width as f32 / 2.0;
+            let y = height as f32 / 2.0 - at.y * scale - draw::HEAD as f32;
+            let inside = (0.0..width as f32).contains(&x) && y >= 0.0;
+            Some((y / draw::ROW as f32) as usize).filter(|row| inside && *row < rows.len())
         })
     }
 
-    /// O analógico de qualquer mão anda pelas linhas, e dá a volta no fim.
-    fn walk(&mut self, now: Instant, input: &InputState, count: usize) {
-        let [a, b] = input.hands.map(|h| h.stick[1]);
-        let y = if a.abs() > b.abs() { a } else { b };
+    /// O analógico de qualquer mão anda pelas linhas e, de lado, muda a escolha.
+    fn walk(&mut self, now: Instant, input: &InputState) {
+        let far = |a: f32, b: f32| if a.abs() > b.abs() { a } else { b };
+        let [a, b] = input.hands.map(|h| h.stick);
+        let [x, y] = [far(a[0], b[0]), far(a[1], b[1])];
+        let most = far(x, y);
         let limit = if self.moved.is_some() {
             STICK_OFF
         } else {
             STICK_ON
         };
-        if y.is_nan() || y.abs() < limit {
+        if most.is_nan() || most.abs() < limit {
             self.moved = None;
         } else if self.moved.is_none_or(|t| now - t >= REPEAT) {
             self.moved = Some(now);
-            let by = if y > 0.0 { count - 1 } else { 1 };
-            self.row = (self.row + by) % count;
+            mb_menu::press(match (x.abs() > y.abs(), most > 0.0) {
+                (false, true) => Key::Up,
+                (false, false) => Key::Down,
+                (true, true) => Key::Right,
+                (true, false) => Key::Left,
+            });
         }
     }
 
     /// O jogo só deixa de ver os botões. As mãos e o que elas seguram continuam: nada cai no chão.
-    fn hide(&mut self, input: &mut InputState, other: usize, asking: bool) {
+    fn hide(&mut self, input: &mut InputState, other: usize, showing: bool) {
         let combo = self.combo.is_some();
         if self.releasing {
             self.releasing = input.hands.iter().any(|h| {
@@ -614,7 +374,12 @@ impl Panel {
                     || h.stick.iter().any(|v| v.abs() > STICK_OFF)
             });
         }
-        if !combo && !self.releasing && self.page.is_none() && !asking {
+        let hides = combo || self.releasing || showing;
+        self.taken |= hides && input.hands.iter().any(|h| h.menu);
+        for hand in &mut input.hands {
+            hand.menu_taken = self.taken;
+        }
+        if !hides {
             return;
         }
         for (i, hand) in input.hands.iter_mut().enumerate() {
@@ -638,54 +403,60 @@ fn in_front(head: Pose) -> Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mb_menu::{Catalog, Event, settings};
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    const FACTS: Facts = Facts {
-        flat: false,
-        stereo: StereoMode::Full,
-        depth_mode: true,
-        comfort: ComfortConfig {
-            turn_step: 0.0,
-            weapon_hand: mb_vr::Eye::Right,
-            walk: Walk::Head,
-            reload: Reload::Manual,
-            hud: Hud::Wrist,
-            palm: Palm::Button,
-            hold_weapon: HoldWeapon::Grip,
-            seated: false,
-            body_height: 1.0,
-            body_width: 1.0,
-            finger_ahead: 0.0,
-            vignette: 0.0,
-            drop_weapon: false,
-            body_tracking: true,
-            laser: false,
-            body_items: None,
-        },
-        frames: Choice::Off,
-        dlss: Some((true, None)),
-        sharpness: 0.0,
-        latency: Some(Latency::On),
-        laser: false,
-        body_items: false,
-    };
+    /// O menu é um só no processo.
+    static ONE: Mutex<()> = Mutex::new(());
 
     struct Test {
         panel: Panel,
         now: Instant,
-        facts: Facts,
         offer: Option<Offer>,
+        /// A mão que não atira: 1 para canhotos.
+        other: usize,
         /// O que o jogo viu por último.
         game: InputState,
+        told: Arc<Mutex<Vec<Event>>>,
+        file: std::path::PathBuf,
+        _one: MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Test {
+        fn drop(&mut self) {
+            mb_menu::close();
+            let _ = std::fs::remove_file(&self.file);
+        }
     }
 
     impl Test {
         fn new() -> Self {
+            let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+            let file = std::env::temp_dir().join(format!("mb-panel-{}.toml", std::process::id()));
+            let _ = std::fs::remove_file(&file);
+            let told: Arc<Mutex<Vec<Event>>> = Arc::default();
+            let to = told.clone();
+            let catalog = Catalog {
+                vr: true,
+                headset: settings::headset(settings::Image {
+                    dlss: true,
+                    own: true,
+                    ..Default::default()
+                }),
+                comfort: settings::comfort(false, None),
+                ..Catalog::default()
+            };
+            mb_menu::setup(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
+            mb_menu::place(true, false, true);
             Self {
                 panel: Panel::default(),
                 now: Instant::now(),
-                facts: FACTS,
                 offer: None,
+                other: 0,
                 game: InputState::default(),
+                told,
+                file,
+                _one: one,
             }
         }
 
@@ -697,12 +468,11 @@ mod tests {
                 self.game = input;
                 let head = Some(Pose::default());
                 let offer = self.offer.clone();
-                let out = self.panel.step(
+                let out = (self.panel).step(
                     self.now,
                     &mut self.game,
                     head,
-                    0,
-                    &self.facts,
+                    self.other,
                     offer.as_ref(),
                     true,
                 );
@@ -713,17 +483,32 @@ mod tests {
             all
         }
 
-        fn tap(&mut self, input: InputState) -> Option<Command> {
-            let out = self.hold(50, input);
+        fn tap(&mut self, input: InputState) {
+            assert!(self.hold(50, input).is_empty());
             self.hold(50, InputState::default());
-            out.iter().find_map(|o| o.command)
         }
 
-        fn selected(&self) -> Option<&'static str> {
-            match self.panel.view(self.now, &self.facts, None)?.0 {
-                View::Rows { rows, selected, .. } => Some(rows[selected].label),
-                View::Ask { .. } => None,
+        fn row(&self) -> Option<(String, String)> {
+            match self.panel.view(self.now, 0, None)?.0 {
+                View::Menu(mb_menu::View::Rows { rows, selected, .. }) => {
+                    Some((rows[selected].label.clone(), rows[selected].value.clone()))
+                }
+                _ => None,
             }
+        }
+
+        fn selected(&self) -> String {
+            self.row().map(|r| r.0).unwrap_or_default()
+        }
+
+        fn go(&mut self, label: &str) {
+            for _ in 0..20 {
+                if self.selected() == label {
+                    return;
+                }
+                self.tap(down());
+            }
+            panic!("sem {label}");
         }
     }
 
@@ -750,17 +535,183 @@ mod tests {
     fn a_combinacao_abre_e_fecha_e_so_o_menu_nao() {
         let mut t = Test::new();
         t.hold(300, press(|h| h[0].menu = true));
-        assert!(t.game.hands[0].menu && t.selected().is_none());
+        assert!(t.game.hands[0].menu && t.row().is_none());
         t.hold(50, InputState::default());
         t.hold(100, combo());
         assert!(t.game.hands[0].menu && t.game.hands[0].stick_click);
-        assert_eq!(t.selected(), None, "só ao soltar");
+        assert_eq!(t.row(), None, "só ao soltar");
         t.hold(20, press(|h| h[0].menu = true));
         assert!(!t.game.hands[0].menu, "o menu do jogo não abre junto");
-        assert_eq!(t.selected(), Some("Centralizar"));
+        assert_eq!(t.selected(), "Centralizar a vista");
         t.hold(50, InputState::default());
         t.tap(combo());
-        assert_eq!(t.selected(), None);
+        assert_eq!(t.row(), None);
+    }
+
+    fn menu() -> InputState {
+        press(|h| h[0].menu = true)
+    }
+
+    fn both_sides(test: impl Fn(&mut Test)) {
+        for other in [0, 1] {
+            let mut t = Test::new();
+            t.other = other;
+            test(&mut t);
+        }
+    }
+
+    #[test]
+    fn antes_de_um_segundo_o_menu_e_do_jogo() {
+        both_sides(|t| {
+            for ms in [100, 450, 700, 950] {
+                assert!(t.hold(ms, menu()).is_empty());
+                assert!(t.game.hands[0].menu, "{ms}");
+                t.hold(50, InputState::default());
+                assert!(!t.game.hands[0].menu_taken && t.row().is_none(), "{ms}");
+            }
+        });
+    }
+
+    #[test]
+    fn segurar_um_segundo_abre_e_de_novo_fecha() {
+        both_sides(|t| {
+            t.hold(990, menu());
+            assert_eq!(t.row(), None);
+            let out = t.hold(3000, menu());
+            assert_eq!(out.len(), 1, "uma vibração só: {out:?}");
+            assert!(out[0].rumble > 0.0 && out[0].command.is_none());
+            assert_eq!(t.selected(), "Centralizar a vista");
+            let game = t.game.hands[0];
+            assert!(!game.menu && game.menu_taken);
+            t.hold(100, InputState::default());
+            assert!(t.game.hands[0].menu_taken, "vale até o próximo aperto");
+
+            // Um toque com ele aberto não é do jogo, nem fecha.
+            t.tap(menu());
+            assert!(t.game.hands[0].menu_taken && t.row().is_some());
+            let out = t.hold(3000, menu());
+            assert_eq!(out.len(), 1);
+            assert_eq!(t.row(), None);
+            assert!(!t.game.hands[0].menu && t.game.hands[0].menu_taken);
+            t.hold(100, InputState::default());
+            assert!(t.game.hands[0].menu_taken);
+            t.hold(20, menu());
+            assert!(t.game.hands[0].menu && !t.game.hands[0].menu_taken);
+        });
+    }
+
+    #[test]
+    fn b_na_primeira_pagina_fecha_e_o_jogo_nao_ve() {
+        both_sides(|t| {
+            t.hold(1100, menu());
+            t.hold(50, InputState::default());
+            let b = press(|h| h[1 - t.other].secondary = true);
+            t.hold(100, b);
+            assert_eq!(t.row(), None);
+            assert!(!t.game.hands[1 - t.other].secondary);
+            // Ainda com o B apertado, segurar o menu não o abre de novo.
+            let mut all = b;
+            all.hands[0].menu = true;
+            t.hold(1500, all);
+            assert_eq!(t.row(), None);
+        });
+    }
+
+    #[test]
+    fn o_menu_que_ja_serviu_para_outra_coisa_nao_abre() {
+        both_sides(|t| {
+            let other = t.other;
+            let direction = press(|h| (h[0].menu, h[other].stick) = (true, [0.0, 0.9]));
+            let photo = press(|h| (h[0].menu, h[1 - other].stick_click) = (true, true));
+            for used in [direction, photo] {
+                t.hold(300, menu());
+                t.hold(100, used);
+                assert!(t.hold(2500, menu()).is_empty());
+                assert!(t.game.hands[0].menu && t.row().is_none());
+                t.hold(50, InputState::default());
+            }
+            // Começou a combinação de sair e desistiu, com o menu ainda apertado.
+            let combo = press(|h| (h[0].menu, h[other].stick_click) = (true, true));
+            t.hold(300, menu());
+            t.hold(1000, combo);
+            t.hold(2500, menu());
+            assert_eq!(t.row(), None);
+            t.hold(50, InputState::default());
+            // E ela continua abrindo.
+            t.hold(100, combo);
+            t.hold(50, InputState::default());
+            assert!(t.row().is_some() && t.game.hands[0].menu_taken);
+        });
+    }
+
+    /// Uma pergunta que aparece no meio do aperto esconde o botão: para o jogo, isso não pode parecer que ele foi solto.
+    #[test]
+    fn uma_pergunta_no_meio_do_aperto_nao_vira_pausa() {
+        let mut t = Test::new();
+        t.hold(200, menu());
+        t.offer = Some(Offer {
+            title: String::new(),
+            text: String::new(),
+            wait: Duration::from_secs(60),
+            answer: Arc::new(|_| {}),
+        });
+        t.hold(20, menu());
+        assert!(!t.game.hands[0].menu && t.game.hands[0].menu_taken);
+    }
+
+    /// Do botão ao controle que o jogo lê, com ele lendo mais devagar e fora de passo: de cada aperto sai uma coisa só.
+    #[test]
+    fn um_aperto_e_uma_coisa_so() {
+        use mb_vr_hands::pad::{Keys, Mapper, Requests, button};
+        both_sides(|t| {
+            for ms in (50..2000).step_by(10) {
+                for lag in 0..3 {
+                    let mut mapper = Mapper::new(Keys::default());
+                    mapper.left_handed = t.other == 1;
+                    let requests = Requests::new();
+                    let mut seen = Vec::new();
+                    for step in 0..(ms + 300) / 10 {
+                        let on = step < ms / 10;
+                        t.hold(10, if on { menu() } else { InputState::default() });
+                        if step % 3 == lag {
+                            let pad = mapper.step(t.now, None, &t.game, &requests);
+                            seen.push(pad.buttons);
+                        }
+                    }
+                    seen.dedup();
+                    seen.retain(|b| *b != 0);
+                    let opened = t.row().is_some();
+                    let which = (seen.as_slice(), opened);
+                    let right = match ms {
+                        0..450 => which == (&[button::START], false),
+                        // O jogo lê a cada 30 ms: perto do limite, vale um ou o outro.
+                        450..=550 => seen.len() == 1 && !opened,
+                        551..=1000 => which == (&[button::BACK], false),
+                        _ => which == (&[], true),
+                    };
+                    assert!(right, "{ms} ms: {which:?}");
+                    mb_menu::close();
+                    t.hold(50, InputState::default());
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn a_dica_do_botao_aparece_uma_vez_e_nao_prende_os_controles() {
+        let mut t = Test::new();
+        t.panel.hint = true;
+        t.hold(900, a());
+        assert!(mb_menu::in_headset().is_none(), "espera os outros recados");
+        // Quem já abriu o menu não precisa dela por cima.
+        t.tap(combo());
+        t.hold(1500, InputState::default());
+        assert!(t.panel.hint && t.row().is_some());
+        t.tap(combo());
+        t.hold(1100, a());
+        let note = Some(mb_menu::View::Note(HINT.into()));
+        assert_eq!(mb_menu::in_headset(), note);
+        assert!(t.game.hands[1].primary && !t.panel.hint);
     }
 
     #[test]
@@ -770,118 +721,65 @@ mod tests {
         assert!(shakes.iter().all(|o| o.command.is_none()));
         assert!(shakes.last().unwrap().rumble > shakes[0].rumble);
         t.hold(100, InputState::default());
-        assert_eq!(t.selected(), None, "desistir não abre o painel");
+        assert_eq!(t.row(), None, "desistir não abre o painel");
         let out = t.hold(4000, combo());
-        let left = out
-            .iter()
-            .filter(|o| o.command == Some(Command::Leave))
-            .count();
-        assert_eq!(left, 1);
+        let left = out.iter().filter(|o| o.command == Some(Command::Leave));
+        assert_eq!(left.count(), 1);
         t.hold(100, InputState::default());
-        assert_eq!(t.selected(), None);
+        assert_eq!(t.row(), None);
     }
 
     #[test]
     fn escolher_confirmar_e_o_jogo_nao_ver() {
         let mut t = Test::new();
         t.tap(combo());
-        assert_eq!(t.selected(), Some("Centralizar"));
-        for _ in 0..4 {
-            t.tap(down());
-        }
-        assert_eq!(t.selected(), Some("Sair do VR"));
-        t.tap(down());
-        assert_eq!(t.selected(), Some("Centralizar"));
+        t.go("Voltar ao monitor");
+        t.go("Centralizar a vista");
         // O A que fecha continua escondido até soltar.
-        let out = t.hold(200, a());
-        assert_eq!(out[0].command, Some(Command::Recenter));
-        assert!(!t.game.hands[1].primary && t.selected().is_none());
+        t.hold(200, a());
+        assert_eq!(t.told.lock().unwrap().last(), Some(&Event::Recenter));
+        assert!(!t.game.hands[1].primary && t.row().is_none());
         t.hold(20, InputState::default());
         t.hold(20, a());
         assert!(t.game.hands[1].primary);
     }
 
     #[test]
-    fn imagem_troca_o_modo_os_quadros_e_o_dlss() {
+    fn as_mesmas_linhas_do_monitor_vao_para_o_arquivo() {
         let mut t = Test::new();
         t.tap(combo());
-        t.tap(down());
-        assert_eq!(t.selected(), Some("Imagem"));
-        assert_eq!(t.tap(a()), None);
-        let all = [
-            Command::Stereo,
-            Command::Frames,
-            Command::DlssFrom,
-            Command::Dlss,
-            Command::Sharpness,
-            Command::Latency,
-        ];
-        for command in all {
-            assert_eq!(t.tap(a()), Some(command), "mudar não fecha");
-            assert!(!t.game.hands[1].primary);
-            t.tap(down());
-        }
-        assert_eq!(t.selected(), Some("Voltar"));
-        t.facts.frames = Choice::Fixed(crate::pace::Ratio::TwoThree);
-        t.facts.dlss = Some((false, Some(Dlss::Quality)));
-        let values = |facts: &Facts| {
-            let all = rows(Page::Picture, facts);
-            all.into_iter().map(|(_, r)| r.value).collect::<Vec<_>>()
-        };
-        assert_eq!(
-            values(&t.facts)[1..5],
-            [
-                "Reprojeção, 2 para cada 3",
-                "do jogo",
-                "Qualidade",
-                "do ModBridge"
-            ]
-        );
-        // O que o jogo não usa não aparece.
-        (t.facts.dlss, t.facts.latency) = (None, None);
-        assert_eq!(values(&t.facts).len(), 3);
-        t.facts.depth_mode = false;
-        assert_eq!(values(&t.facts).len(), 2);
-        assert_eq!(values(&t.facts)[0], "Reprojeção, 2 para cada 3");
-        t.facts.stereo = StereoMode::Mono;
-        assert_eq!(values(&t.facts)[0], "sem 3D");
-    }
-
-    #[test]
-    fn conforto_abre_volta_e_mostra_o_valor() {
-        let mut t = Test::new();
-        t.tap(combo());
-        for _ in 0..3 {
-            t.tap(down());
-        }
-        assert_eq!(t.tap(a()), None);
-        assert_eq!(t.selected(), Some("Segurar a arma"));
-        assert_eq!(t.tap(a()), Some(Command::Hold));
-        t.tap(down());
-        assert_eq!(t.selected(), Some("Giro"));
-        assert_eq!(t.tap(a()), Some(Command::TurnStep));
-        t.facts.comfort.turn_step = next(&TURNS, 0.0);
-        let View::Rows { rows, .. } = t.panel.view(t.now, &t.facts, None).unwrap().0 else {
-            panic!()
-        };
-        assert_eq!(rows[0].value, "enquanto aperto");
-        assert_eq!(rows[1].value, "30° por toque");
+        t.go("Configuração de vídeo");
+        t.tap(a());
+        let row = |label: &str, value: &str| Some((label.to_string(), value.to_string()));
+        assert_eq!(t.row(), row("DLSS usado", "Do ModBridge"));
+        t.go("Quadros gerados");
+        assert_eq!(t.row(), row("Quadros gerados", "Desligados"));
+        t.tap(a());
+        assert_eq!(t.row(), row("Quadros gerados", "NVIDIA, 1 para cada 1"));
+        // De lado, para trás.
+        t.tap(press(|h| h[1].stick[0] = -1.0));
+        assert_eq!(t.row(), row("Quadros gerados", "Desligados"));
+        t.go("DLSS usado");
+        t.tap(a());
+        assert_eq!(t.row(), row("DLSS usado", "Do jogo"));
+        let text = std::fs::read_to_string(&t.file).unwrap();
+        let config = crate::config::VrConfig::parse(&text).unwrap();
+        assert!(!config.0.own_dlss && config.1.is_empty(), "{text}");
         t.tap(b());
-        assert_eq!(t.selected(), Some("Centralizar"));
+        assert_eq!(t.selected(), "Configuração de vídeo");
         t.tap(b());
-        assert_eq!(t.selected(), None);
-        assert_eq!(next(&TURNS, 45.0), 0.0);
-        assert_eq!(next(&TURNS, 22.0), 0.0, "um valor do arquivo");
+        assert_eq!(t.row(), None);
     }
 
     #[test]
     fn apontar_e_puxar_o_gatilho() {
         let mut t = Test::new();
         t.tap(combo());
-        // A mão na altura da segunda linha: o meio dela em metros, a partir do centro da folha.
-        let second = |t: &Test| {
-            let (_, h) = t.panel.view(t.now, &t.facts, None).unwrap().0.size();
-            (h as f32 / 2.0 - (HEAD + ROW * 3 / 2) as f32) * WIDE / WIDTH as f32
+        // A mão na altura de uma linha: o meio dela em metros, a partir do centro da folha.
+        let middle = |t: &Test, row: u32| {
+            let (_, h) = t.panel.view(t.now, 0, None).unwrap().0.size();
+            (h as f32 / 2.0 - (draw::HEAD + row * draw::ROW + draw::ROW / 2) as f32) * WIDE
+                / draw::WIDTH as f32
         };
         let aim = |x: f32, y: f32, trigger| {
             press(|h| {
@@ -890,21 +788,23 @@ mod tests {
                 h[1].trigger = trigger;
             })
         };
-        let y = second(&t);
+        let y = middle(&t, 2);
         t.hold(30, aim(0.1, y, 0.0));
-        assert_eq!(t.selected(), Some("Imagem"));
-        let out = t.hold(30, aim(0.1, y, 1.0));
-        assert!(out.iter().all(|o| o.command.is_none()));
-        assert_eq!(t.selected(), Some("Modo"), "abriu a página");
+        assert_eq!(t.selected(), "Conforto em VR");
+        let y = middle(&t, 1);
+        t.hold(30, aim(0.1, y, 0.0));
+        assert_eq!(t.selected(), "Configuração de vídeo");
+        t.hold(30, aim(0.1, y, 1.0));
+        assert_eq!(t.selected(), "DLSS usado", "abriu a página");
         // As páginas não têm a mesma altura.
-        let y = second(&t);
+        let y = middle(&t, 0);
         t.hold(30, aim(0.1, y, 0.0));
-        let out = t.hold(30, aim(0.1, y, 1.0));
-        assert_eq!(out[0].command, Some(Command::Frames), "a segunda linha");
-        assert_eq!(out.len(), 1);
+        t.hold(30, aim(0.1, y, 1.0));
+        assert_eq!(t.row().unwrap().1, "Do jogo", "a primeira linha");
         // Fora da folha o gatilho não faz nada.
         t.hold(30, aim(0.9, y, 0.0));
-        assert!(t.hold(30, aim(0.9, y, 1.0)).is_empty());
+        t.hold(30, aim(0.9, y, 1.0));
+        assert_eq!(t.row().unwrap().1, "Do jogo");
     }
 
     #[test]
@@ -922,10 +822,11 @@ mod tests {
             t
         };
         let mut t = start();
-        let view = t.panel.view(t.now, &t.facts, Some(&offer)).unwrap().0;
+        let view = t.panel.view(t.now, 0, Some(&offer)).unwrap().0;
         assert!(matches!(view, View::Ask { seconds: 4, .. }), "{view:?}");
         assert!(t.hold(3800, InputState::default()).is_empty());
         assert_eq!(t.hold(200, InputState::default())[0].answer, Some(true));
+        drop(t);
         assert_eq!(start().hold(20, a())[0].answer, Some(true));
         let mut t = start();
         assert_eq!(t.hold(20, b())[0].answer, Some(false));
@@ -933,10 +834,23 @@ mod tests {
     }
 
     #[test]
+    fn um_recado_aparece_sem_tirar_os_botoes_do_jogo() {
+        let mut t = Test::new();
+        mb_menu::note("Sem headset");
+        t.hold(20, a());
+        assert!(t.game.hands[1].primary);
+        let seen = t.panel.view(t.now, 0, None).map(|v| v.0);
+        assert_eq!(
+            seen,
+            Some(View::Menu(mb_menu::View::Note("Sem headset".into())))
+        );
+    }
+
+    #[test]
     fn canhoto_usa_o_outro_analogico() {
         let mut t = Test::new();
         let mut input = press(|h| (h[0].menu, h[1].stick_click) = (true, true));
-        t.panel.step(t.now, &mut input, None, 1, &FACTS, None, true);
+        t.panel.step(t.now, &mut input, None, 1, None, true);
         assert!(t.panel.combo.is_some());
     }
 }

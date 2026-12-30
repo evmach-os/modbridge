@@ -13,6 +13,8 @@ use mb_loader::memory::{Memory, ProcessMemory, module_base};
 use mb_loader::pe::Pe;
 use mb_loader::steam_saves::{self, Plan};
 use mb_loader::{choices, home, saves};
+use mb_menu::keys::Listener;
+use mb_menu::settings;
 use mb_third_person::look::Taste;
 
 mod calls;
@@ -53,7 +55,7 @@ fn start() -> u32 {
     let Ok(exe) = std::env::current_exe() else {
         return OFF;
     };
-    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "re4-2005");
+    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "re4-2005").in_background();
     match turn_on(&exe, &log) {
         Ok(()) => ON,
         Err(reason) => {
@@ -129,12 +131,40 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
             log.line(reason);
         }
     }
+    menu(&dir, log);
     if let Err(reason) = link::start(&dir, version, log) {
         log.line(format!("sem a ligação dos mods: {reason}"));
     }
     #[cfg(debug_assertions)]
     exit::watch(log)?;
     Ok(())
+}
+
+/// O menu do F8. As escolhas são as mesmas da tela Jogar, e ficam no mesmo arquivo; quem desenha é o [`video`].
+fn menu(dir: &Path, log: &FileLog) {
+    const MANIFEST: &str = include_str!("../../../../../conectores/residentevil4/manifest.json");
+    // O ritmo do quadro já é o nosso: não há baixa latência a escolher.
+    let image = settings::Image {
+        dlss: true,
+        ..Default::default()
+    };
+    let mut monitor = settings::monitor(image);
+    // O programa da imagem lê estas duas ao abrir o jogo.
+    for s in &mut monitor {
+        s.reopen = true;
+    }
+    let catalog = mb_menu::Catalog {
+        room: true,
+        mods: settings::of_manifest(MANIFEST, &[]),
+        monitor,
+        ..Default::default()
+    };
+    mb_menu::setup(dir.join("vr.toml"), catalog, |_| {});
+    mb_menu::link::serve();
+    match Listener::start(Vec::new()) {
+        Ok(listener) => listener.forever(),
+        Err(e) => log.line(format!("sem o menu do F8: {e}")),
+    }
 }
 
 fn check(stamp: (u32, u32)) -> Result<&'static str, String> {

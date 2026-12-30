@@ -128,8 +128,8 @@ fn flag(on: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
     use crate::flags::tests::{FIELD, MAN, turn};
+    use mb_loader::fake::{BASE, Fake};
 
     fn text(e: &Event, key: &str) -> String {
         match e.data.get(key).and_then(|v| v.kind.clone()) {

@@ -7,12 +7,13 @@
 
 #[path = "../../adapters/darksouls3/coop/tests/falso/mod.rs"]
 mod falso;
+mod manifesto;
 
 use std::net::{Ipv4Addr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use falso::{BOSS, DOOR, FAR_DOOR, FIRE, Game, HOLLOW, ITEM, KNIGHT, ME, OTHER_ITEM, start};
-use mb_adapter_darksouls3::CAPABILITIES;
+use manifesto::CAPABILITIES;
 use mb_proto::v1::coop_client::CoopClient;
 use mb_proto::v1::coop_request::Action;
 use mb_proto::v1::coop_update::Update;
@@ -58,7 +59,7 @@ impl Side {
             .await
             .expect("conecta");
         let link = bridge.gamelink_addr().to_string();
-        let game = Game::open(link, CAPABILITIES, start(name, x));
+        let game = Game::open(link, &CAPABILITIES, start(name, x));
         let mut sessions = SessionClient::new(channel.clone());
         let started = Instant::now();
         let ask = || GetCapabilitiesRequest {
@@ -140,9 +141,9 @@ impl Side {
 
     async fn apply(&mut self, marks: &[u32]) -> Result<CommandReply, tonic::Status> {
         let marks = marks.iter().map(|id| CoopProgressMark {
-            old: false,
             key: format!("flag:{id}"),
             state: 1,
+            ..Default::default()
         });
         self.ask(Action::ProgressApply(CoopProgressApply {
             marks: marks.collect(),
@@ -487,7 +488,7 @@ async fn progresso_de_um_vale_no_save_do_outro() {
             marks: vec![CoopProgressMark {
                 key: format!("item:{id}"),
                 state: 1,
-                old: false,
+                ..Default::default()
             }],
         })
     };

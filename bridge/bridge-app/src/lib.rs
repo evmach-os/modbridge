@@ -9,6 +9,7 @@ pub mod cli;
 pub mod client;
 pub mod crash;
 pub mod home;
+pub mod measure;
 pub mod status;
 
 use std::io::Write;
@@ -56,6 +57,8 @@ pub struct BridgeOptions {
     pub media: MediaMode,
     /// Adaptador do VRChat (OSC/OSCQuery, em processo); `None` = `--no-vrchat`.
     pub vrchat: Option<VrchatConfig>,
+    /// A pasta do registro dos quadros lentos; `None` = sem registro.
+    pub slow_log: Option<PathBuf>,
 }
 
 impl BridgeOptions {
@@ -69,12 +72,14 @@ impl BridgeOptions {
             mock: true,
             media: MediaMode::Disabled,
             vrchat: None,
+            slow_log: None,
         }
     }
 }
 
-/// Registro com todos os adaptadores conhecidos. O core nunca cita jogos; é aqui que
-/// eles entram.
+/// Registro dos jogos que precisam de um adaptador próprio. O core nunca cita jogos; é aqui que
+/// eles entram. Um jogo que chega por conector não entra: ele usa o
+/// [`GenericAdapter`](mb_core::adapter::GenericAdapter), e valem as capacidades que a DLL dele anuncia.
 pub fn default_registry() -> AdapterRegistry {
     AdapterRegistry::new()
         .with(mb_adapter_mock::GAME_ID, mb_adapter_mock::factory)
@@ -83,11 +88,6 @@ pub fn default_registry() -> AdapterRegistry {
         .with(mb_adapter_bg3::GAME_ID, mb_adapter_bg3::factory)
         .with(mb_adapter_witcher3::GAME_ID, mb_adapter_witcher3::factory)
         .with(mb_adapter_cyberpunk::GAME_ID, mb_adapter_cyberpunk::factory)
-        .with(
-            mb_adapter_darksouls3::GAME_ID,
-            mb_adapter_darksouls3::factory,
-        )
-        .with(mb_adapter_re4::GAME_ID, mb_adapter_re4::factory)
         .with(mb_adapter_re4_2005::GAME_ID, mb_adapter_re4_2005::factory)
         .with(mb_adapter_vrchat::GAME_ID, mb_adapter_vrchat::factory)
 }
@@ -100,6 +100,7 @@ pub struct RunningBridge {
     mock: Option<MockGame>,
     vrchat: Option<VrchatGame>,
     media: Option<Arc<Media>>,
+    slow_log: Option<measure::log::SlowLog>,
 }
 
 impl std::fmt::Debug for RunningBridge {
@@ -175,6 +176,9 @@ impl RunningBridge {
         }
         self.gamelink.shutdown().await;
         self.control.shutdown().await;
+        if let Some(log) = self.slow_log {
+            log.stop().await;
+        }
         info!("bridge encerrado");
     }
 }
@@ -262,6 +266,9 @@ pub async fn start_bridge(opts: BridgeOptions) -> anyhow::Result<RunningBridge> 
         },
     };
 
+    let slow_log = opts.slow_log.clone();
+    let slow_log = slow_log.map(|folder| measure::log::SlowLog::start(&core, folder));
+
     Ok(RunningBridge {
         core,
         gamelink,
@@ -269,6 +276,7 @@ pub async fn start_bridge(opts: BridgeOptions) -> anyhow::Result<RunningBridge> 
         mock,
         vrchat,
         media,
+        slow_log,
     })
 }
 

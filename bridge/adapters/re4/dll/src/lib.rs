@@ -24,7 +24,11 @@ mod laser;
 mod link;
 mod magazine;
 mod menus;
+#[cfg(debug_assertions)]
+mod near;
 mod offers;
+mod others;
+mod pace;
 mod pad;
 mod places;
 mod player;
@@ -67,7 +71,7 @@ fn start() -> u32 {
     let Ok(exe) = std::env::current_exe() else {
         return OFF;
     };
-    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "re4");
+    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "re4").in_background();
     #[cfg(feature = "trava-conquistas")]
     {
         let prizes_log = log.clone();
@@ -106,6 +110,14 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     let game = exe.parent().unwrap_or(Path::new("."));
     let home = home::find(game)?;
     let saves = saves::arm(game, &home, log)?;
+    // Para comparar com o jogo como ele é, sem largar a trava e os saves separados: nada mais entra, só o controle por arquivo.
+    #[cfg(feature = "trava-conquistas")]
+    if std::env::var_os("MODBRIDGE_SO_A_TRAVA").is_some() {
+        saves::wait(saves, log)?;
+        pad::start(log);
+        log.line("só a trava e os saves (teste): o resto do ModBridge ficou de fora");
+        return Ok(());
+    }
     // Só anota o que o jogo cria na placa, e tem de ver desde o começo. Demora mais de 1 s: cria um device.
     image::watch(log);
     saves::wait(saves, log)?;
@@ -124,6 +136,7 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     if let Err(e) = mb_loader::hang::watch(log, camera::frames) {
         log.line(format!("sem o vigia de travamentos: {e}"));
     }
+    mb_menu::link::serve();
     let steam_log = log.clone();
     if let Err(e) = mb_steam::start(&home, move |text| steam_log.line(text)) {
         log.line(format!("sem os convites pela Steam: {e}"));

@@ -13,30 +13,43 @@ do `vr.toml` e um lugar para o log.
 
 ## Pelo controle
 
-A mão que não segura a arma (a esquerda, para destros) segura **Menu** e aperta o **analógico**:
+- **Segurar o botão de menu por 1 segundo** abre ou fecha o menu do ModBridge, com uma vibração curta. Antes disso o botão é do jogo: um toque
+  é a pausa (Start), e soltar entre 0,5 e 1 segundo é o Back (o mapa, em muitos jogos). Se ele já serviu para outra coisa (menu e direção, menu e
+  um analógico apertado), segurar não abre nada. Uma dica diz isso ao entrar no VR, uma vez por abertura do jogo.
 
-- **Um toque** abre ou fecha o painel: Centralizar, Imagem (Qualidade ou Desempenho), Tela grande, Conforto e Sair do VR.
-  Escolha com o analógico e A, ou aponte e aperte o gatilho; B volta. O que mudar em Imagem e Conforto fica no `vr.toml`.
+A mão que não segura a arma (a esquerda, para destros) também pode segurar **Menu** e apertar o **analógico**:
+
+- **Um toque** abre ou fecha o [menu](../mb-menu), o mesmo do F8: Centralizar a vista (já escolhida), Configuração do mod,
+  Sala co-op, Configuração de vídeo, Conforto em VR, Jogar em tela grande e Voltar ao monitor. Escolha com o analógico e A, ou aponte e aperte o gatilho; B volta. O que mudar fica no `vr.toml`.
 - **Por 2 segundos** sai do VR. O controle vibra enquanto conta, e soltar antes cancela.
 
-Com o painel aberto, o jogo não recebe os botões. A DLL do jogo também pode mostrar uma pergunta com contagem (`Vr::offer`).
+Com o menu aberto, o jogo não recebe os botões. O aperto que serviu ao ModBridge chega ao jogo marcado (`HandInput::menu_taken`): quem lê os
+controles deve olhar essa marca antes de tratar o menu solto como um toque. A DLL do jogo também pode mostrar uma pergunta com contagem (`Vr::offer`).
 
 ## Atalhos
 
-Ficam como reserva. Com o jogo em foco:
+Com o jogo em foco, no monitor ou em VR, com ou sem headset:
 
 | Teclas | O que faz |
 | --- | --- |
+| **F8**, um toque (até 0,6 s) | abre ou fecha o menu do ModBridge |
+| **F8** segurado por 3 s | troca entre o monitor e o VR, com contagem na tela. Soltar antes cancela |
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
 | **F8 + D** | com o VR ligado, troca o 3D entre **qualidade** (`full`) e **desempenho** (`depth`) |
 | **F8 + G** | passa para a próxima escolha dos quadros gerados: desligados, reprojeção 1:1, 2:3, 1:2, 1:3 e automática, e NVIDIA |
 | **F8 + O** | no modo desempenho, começa o teste do olho principal e alterna entre as duas opções |
 | **F8 + P** | fica com a opção que está aparecendo |
-| **F8** (um toque) | recentraliza |
 
-Enquanto F8 está apertado, o jogo não recebe essas letras. No resto do tempo o teclado não passa por nós. O Windows toca um
-som ao aceitar o atalho e outro se o VR falhar. O jogo mostra o que mudou, se souber (`Options::notice`).
+- **No menu:** setas, Enter e Esc; mouse; ou o controle. O jogo não recebe essa entrada enquanto ele está aberto, e **não pausa**: o
+  rodapé avisa. Tudo volta ao fechar, ao perder o foco ou se a nossa thread parar.
+- **Uma letra com o F8** cancela o toque e a contagem, e o jogo não recebe a letra.
+- **A troca vale só agora:** `enabled` continua dizendo como o jogo abre. Sem headset em 5 s, ou sem runtime, um aviso diz o motivo e o jogo
+  segue no monitor.
+- **Centralizar** é a primeira linha do menu em VR.
+- **Shift+Tab** é da Steam: com a sobreposição dela aberta, o menu fecha e não abre.
+
+O Windows toca um som ao aceitar um atalho e outro se o VR falhar.
 
 ## O `vr.toml`
 
@@ -60,7 +73,7 @@ menu = "headset"
 enter = 0
 
 [keys]
-# Segurar esta e apertar uma das outras. "" = sem o atalho.
+# A do menu e da troca, e a que se segura para apertar uma das outras. "" = sem o atalho.
 hold = "F8"
 screen = "T"
 vr = "V"
@@ -344,7 +357,7 @@ a resposta é gravada em `stereo.main_eye`. Um minuto e meio sem tecla, ou sair 
 
 | Decisão | Por quê |
 | --- | --- |
-| Gancho na **tabela virtual** da `dxgi.dll` | Fica embaixo do Streamline e da geração de quadros, não para nenhuma thread e convive com o salto que a Steam põe no começo das funções |
+| Gancho **dentro das funções** da `dxgi.dll`, posto uma vez e nunca tirado | Fica embaixo do Streamline e da geração de quadros. Desligar troca só para onde ele vai. Na tabela virtual, a sobreposição da Steam guardava o nosso endereço como se fosse o do jogo: ou ela não aparecia, ou os dois se chamavam sem fim |
 | Tabela achada por uma swapchain D3D11 por software, sem janela | É a mesma classe da swapchain do jogo. Nada toca no D3D12 nem na placa antes do jogo |
 | **Thread própria** para o headset | `xrWaitFrame` bloqueia. Com o headset dormindo ou o runtime travado, o `Present` do jogo não espera nada |
 | **Travada** não derruba o 3D | A última imagem fica no lugar dela no mundo, e a cabeça continua livre. Só depois de 2 s sem o jogo dizer nada vai para a tela parada. Menu, cena e câmera desligada avisam, e valem na hora ou em 60 ms. O log diz o motivo, a duração e quantos quadros |
@@ -365,9 +378,16 @@ estiver em HDR; se errar, use `image.hdr`.
 ## Limites
 
 - **Overlay da Steam** e contadores desenhados no `Present` não aparecem no headset: a cópia é anterior a eles.
+- **No monitor, com quadros gerados,** a nossa saída cobre a do jogo, onde a Steam desenha. Com o painel dela aberto a nossa sai da
+  frente (`mb_menu::store`). O que fica na tela com o painel fechado (o contador de quadros, o aviso de convite, a conversa presa, e o mesmo de
+  outros programas) é achado comparando a imagem do jogo antes e depois do `Present`, na placa, e vai por cima de cada imagem nossa, também das
+  geradas (`guest`). Limites: ele é do quadro anterior do jogo; um fundo translúcido traz com ele o pedaço do jogo que estava atrás; o contador
+  conta os quadros do jogo, e não os gerados. Programa que entra no `Present` depois de nós já vem na nossa cópia: aparece,
+  mas nas geradas anda alguns pontos com o jogo. **Só em DirectX 12:** em DirectX 11 e 9 esses avisos ainda ficam cobertos, e o convite se aceita
+  na conversa, com Shift+Tab.
 - **Geração de quadros do jogo:** funciona, mas aumenta o atraso, e a cabeça já andou quando ela aparece. Quem usa este crate
   pode desligá-la no `on_change` e usar `more_frames`.
-- **Outro programa enganchou depois de nós:** ao desligar, aquele desvio fica no lugar, só repassando.
+- **Outro programa enganchou depois de nós:** os dois valem. Se ele devolver os bytes de antes ao sair, o nosso é posto de novo.
 - **Runtime travado ao desligar:** os ganchos saem, mas a sessão antiga precisa terminar antes de ligar de novo.
 - **Jogo parado dentro do `Present`:** a thread de VR não espera por ele; repete a última imagem até ele sair.
 - **Placa parada por segundos:** o que ela ainda usa não é solto, porque isso derruba o driver. Essa memória fica reservada

@@ -191,7 +191,12 @@ fn follow(game: u32, dir: &Path, log: &Log) -> Result<(), String> {
         #[cfg(debug_assertions)]
         let began = Instant::now();
         let before = SHOWN[0].load(Relaxed);
-        let shows = needs != want::NOTHING && show.turn(&feed, now.frames, log);
+        // Com a sobreposição da Steam aberta no jogo, a nossa saída a cobriria.
+        let store = shared.store.load(Relaxed) == 1;
+        if store {
+            show.step_aside(&feed);
+        }
+        let shows = needs != want::NOTHING && !store && show.turn(&feed, now.frames, log);
         // Só depois da primeira imagem na tela o jogo pode deixar de mostrar a dele.
         let covers = shows && SHOWN[0].load(Relaxed) > hidden_at;
         if !shows {

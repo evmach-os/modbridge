@@ -20,6 +20,10 @@ A CI ([versao.yml](../.github/workflows/versao.yml)) roda os testes, compila com
 
 Se um teste ou a compilação falhar, nada é publicado.
 
+**Os mods dos jogos têm versão própria**, no [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/VERSOES.md). O pacote do ModBridge não leva nenhum, só uma
+cópia do catálogo deles, e a CI para sem ele. Por isso, quando uma versão muda o que os mods precisam (`needs`), a ordem é: `main` do ModBridge, conectores presos a esse commit e
+publicados, e só então a tag `v*`.
+
 - **Formato:** `v1.2.3`. Com sufixo (`v1.2.3-beta.1`), sai marcada como pré-lançamento.
 - **Também dá pelo site:** em Releases › Draft a new release, crie a tag ali. O pacote é anexado quando a CI terminar.
 - **Só administrador** cria, muda ou apaga tags `v*`, e a tag precisa estar num commit da `main`.
@@ -64,13 +68,13 @@ mundo a atualizar à mão uma vez.
 
 ## Onde a versão aparece
 
-A CI passa o número na variável `MODBRIDGE_VERSAO`, e dali ele vai para o Studio e as propriedades do `.exe`, o bridge, o mod do
-Minecraft, o plugin do Skyrim e o add-on do Blender. No seu computador, `tools/publish.ps1` e `games/skyrim/scripts/build.ps1` usam a
+A CI passa o número na variável `MODBRIDGE_VERSAO`, e dali ele vai para o Studio e as propriedades do `.exe`, o bridge e o
+add-on do Blender. No seu computador, `tools/publish.ps1` usa a
 última tag (`0.8.0-3-gabc1234` = 3 commits depois da `v0.8.0`); sem ela, a versão é `0.0.0-dev`.
 
 O número do protocolo (`PROTOCOL_MINOR`) é outro e continua no código: só muda quando o contrato cresce.
 
 ## O que não vai no pacote
 
-- **Skyrim:** a licença do SKSE não autoriza expressamente redistribuir. `publish.ps1 -ComSkyrim` inclui, só para uso próprio.
+- **Mods dos jogos:** o ModBridge os baixa. O do Skyrim não é baixado: a licença do SKSE não autoriza expressamente redistribuir; quem o compila ao lado o usa.
 - **motor-llm:** tem as próprias versões. O `publish.ps1` monta à parte o pacote completo, com os dois, quando o acha no seu computador.

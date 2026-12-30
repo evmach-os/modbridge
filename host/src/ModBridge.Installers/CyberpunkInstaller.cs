@@ -87,7 +87,7 @@ public sealed class CyberpunkInstallerOptions
 /// (<see cref="PayloadDll"/>). Com o jogo aberto, recusa. Arquivo que não é nosso nunca é trocado nem apagado
 /// (<see cref="DllManifest"/>). A escolha entre VR e monitor fica fora da pasta do jogo e não exige reinstalar.
 /// </summary>
-public sealed class CyberpunkInstaller : IGameModInstaller
+public sealed class CyberpunkInstaller : IConnectorGame
 {
     /// <summary>Id do jogo.</summary>
     public const string Id = "cyberpunk";
@@ -130,12 +130,22 @@ public sealed class CyberpunkInstaller : IGameModInstaller
 
     /// <summary>Instalador padrão.</summary>
     public CyberpunkInstaller()
-        : this(null)
+        : this((CyberpunkInstallerOptions?)null)
     {
     }
 
+    /// <summary>Instalador de um conector.</summary>
+    public CyberpunkInstaller(ConnectorManifest manifest)
+        : this((CyberpunkInstallerOptions?)null) => Manifest = manifest;
+
     /// <summary>Instalador com dependências próprias (testes).</summary>
     public CyberpunkInstaller(CyberpunkInstallerOptions? options) => _options = options ?? new CyberpunkInstallerOptions();
+
+    /// <inheritdoc />
+    public ConnectorManifest Manifest { get; init; } = Connectors.Find(Id)!;
+
+    /// <inheritdoc />
+    public string? FindPayload(string folder) => Plan(folder).Count > 0 ? folder : null;
 
     /// <inheritdoc />
     public string GameId => Id;
@@ -243,7 +253,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
                 [],
                 null)
             {
-                BundledVersion = d.BundledPayload is null ? null : DllPackage.OwnVersion,
+                BundledVersion = d.BundledPayload is null ? null : Manifest.Version,
             };
         }
 
@@ -275,7 +285,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         {
             InstalledVersion = installed ? d.InstalledVersion : null,
             InstalledPath = target.InstalledModFile,
-            BundledVersion = d.BundledPayload is null ? null : DllPackage.OwnVersion,
+            BundledVersion = d.BundledPayload is null ? null : Manifest.Version,
             Notes = Notes(d),
         };
     }
@@ -369,7 +379,7 @@ public sealed class CyberpunkInstaller : IGameModInstaller
         }
 
         var bin = Path.Combine(game, Bin);
-        if (Package.Install(bin, payload, d.GameFileVersion, ct) is { } why)
+        if (Package.Install(bin, payload, d.GameFileVersion, ct, Manifest.Version) is { } why)
         {
             return Fail(why);
         }

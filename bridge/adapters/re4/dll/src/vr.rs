@@ -16,6 +16,9 @@ static VR: OnceLock<Vr> = OnceLock::new();
 /// Um runtime de verdade aberto junto com o jogo pode derrubá-lo.
 const OPENING: Duration = Duration::from_secs(20);
 
+/// As escolhas da tela Jogar são as mesmas do menu dentro do jogo.
+const MANIFEST: &str = include_str!("../../../../../conectores/residentevil4remake/manifest.json");
+
 /// A pessoa acabou de entrar no mundo: a vista se centraliza nela.
 pub fn settle() {
     if let Some(vr) = VR.get() {
@@ -45,6 +48,8 @@ pub fn start(dir: &Path, log: &FileLog) -> Result<(), String> {
     options.more_frames = Arc::new(image::more_frames);
     options.dlss = true;
     options.latency = true;
+    options.mods = |known| mb_menu::settings::of_manifest(MANIFEST, known);
+    options.room = true;
     options.image_overlay = Arc::new(crate::hud::overlay);
     options.on_stereo = Arc::new(camera::stereo);
     options.on_comfort = Arc::new(crate::acts::comfort);

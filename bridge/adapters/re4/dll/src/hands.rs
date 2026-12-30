@@ -19,17 +19,19 @@ use mb_vr::runtime::InputState;
 use mb_vr_hands::aim::{onto, steady};
 use mb_vr_hands::body::Body;
 use mb_vr_hands::fingers::{Context as Doing, Live, shape};
+use mb_vr_hands::flip::turned;
 use mb_vr_hands::gadget::{Did as Lamp, Reach};
 use mb_vr_hands::hand::Hand;
 use mb_vr_hands::limb::{Bone, Limb, hanging, mix, model, quat, reach_toward};
-use mb_vr_hands::mirror;
 use mb_vr_hands::slash::Slash;
 use mb_vr_hands::torso::Room;
+use mb_vr_hands::{mirror, puppet};
 
 use crate::acts::{self, Acts};
 use crate::bag::Bag;
 use crate::camera::AXES;
 use crate::carry::{self, Carry, Holding};
+use crate::coop::limbs::{self, Mine};
 use crate::grenade::Grenade;
 use crate::laser::Laser;
 use crate::magazine::Magazine;
@@ -45,13 +47,13 @@ type GetFour = extern "system-unwind" fn(*mut Four, Object, Object) -> *mut Four
 type Fire = extern "system-unwind" fn(Object, Object, *const Four, *const Four) -> usize;
 
 /// Onde começa cada braço na lista: antes deles, só o peito.
-const ARM: [usize; 2] = [1, 21];
-const EACH: usize = 20;
-const ROOT: u32 = number("root");
+pub const ARM: [usize; 2] = [1, 21];
+pub const EACH: usize = 20;
+pub const ROOT: u32 = number("root");
 const HIP: u32 = number("Hip");
-const HEAD: u32 = number("Head");
-const NECK: u32 = number("Neck_0");
-const SPINE: u32 = number(CHEST);
+pub const HEAD: u32 = number("Head");
+pub const NECK: u32 = number("Neck_0");
+pub const SPINE: u32 = number(CHEST);
 /// Até onde o corpo gira para o peito ficar de frente.
 const TWIST: f32 = 1.0;
 /// O pescoço fica pelo menos isto atrás dos olhos: ele joga curvado, e a gola taparia o que está preso no peito.
@@ -91,7 +93,7 @@ const DIGITS: [usize; 20] = [
 /// Da junta da mão à palma: para a frente e para o lado dela.
 const PALM: [f32; 2] = [0.08, 0.02];
 /// Mais longe que isto da mão, a arma está guardada.
-const HELD: f32 = 0.3;
+pub const HELD: f32 = 0.3;
 /// A outra mão perto disto de onde a animação a põe na arma a segura também; e solta mais longe.
 const JOIN: f32 = 0.12;
 const LEAVE: f32 = 0.2;
@@ -238,12 +240,12 @@ extern "system-unwind" fn fire(
     }
 }
 
-fn pose(p: Place) -> Pose {
+pub fn pose(p: Place) -> Pose {
     let [x, y, z] = p.position;
     Pose::new(Vec3::new(x, y, z), quat(p.rotation).normalized())
 }
 
-fn bone(p: Place) -> Bone {
+pub fn bone(p: Place) -> Bone {
     let [x, y, z] = p.position;
     Bone {
         position: [x, y, z, 1.0],
@@ -284,16 +286,55 @@ impl Lent {
     }
 }
 
+/// O peito e os dois braços, pelos números dos nomes, e a junta de cima de cada um: iguais em todos os personagens de pé.
+pub fn arms() -> (Vec<u32>, Vec<i16>) {
+    let mut names = vec![CHEST.to_string()];
+    let mut parents = vec![-1];
+    for (side, first) in ["L", "R"].into_iter().zip(ARM) {
+        names.extend(PARTS.map(|(name, _)| format!("{side}_{name}")));
+        parents.extend(PARTS.map(|(_, up)| up.map_or(0, |up| (first + up) as i16)));
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    (numbers(&names), parents)
+}
+
+/// As mãos de um esqueleto na pose de repouso. `all` = as juntas de [`arms`].
+pub fn shapes(
+    joints: &Joints,
+    parents: &[i16],
+    context: Object,
+    all: &[Object],
+) -> Option<[Hand; 2]> {
+    let local: Vec<Bone> = std::iter::once(bone(Place {
+        position: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+    }))
+    .chain(all[1..].iter().map(|j| bone(joints.rest(context, *j))))
+    .collect();
+    let rest: Option<Vec<Bone>> = (0..local.len())
+        .map(|i| Some(bone(at_place(model(&local, parents, i)?))))
+        .collect();
+    let rest = rest?;
+    let find = |side: usize| {
+        let digits = DIGITS.map(|d| ARM[side] + d);
+        Hand::find(&rest, parents, ARM[side] + 3, &digits, side == 1)
+    };
+    Some([find(0)?, find(1)?])
+}
+
+/// O contrário de [`pose`].
+pub fn at_place(p: Pose) -> Place {
+    let (p, q) = (p.position, p.rotation);
+    Place {
+        position: [p.x, p.y, p.z],
+        rotation: [q.x, q.y, q.z, q.w],
+    }
+}
+
 impl Hands {
     pub fn find(types: &Db) -> Result<Self, String> {
         let at = |of, name| types.address(of, name, &[]).map(|a| a as usize);
-        let mut names = vec![CHEST.to_string()];
-        let mut parents = vec![-1];
-        for (side, first) in ["L", "R"].into_iter().zip(ARM) {
-            names.extend(PARTS.map(|(name, _)| format!("{side}_{name}")));
-            parents.extend(PARTS.map(|(_, up)| up.map_or(0, |up| (first + up) as i16)));
-        }
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (names, parents) = arms();
         macro_rules! function {
             ($of:literal, $name:literal, $kind:ty) => {{
                 let at = at($of, $name)?;
@@ -316,7 +357,7 @@ impl Hands {
         let torch = optional("a lanterna", Torch::find(types), &mut lacking);
         Ok(Self {
             joints: Joints::find(types)?,
-            names: numbers(&names),
+            names,
             parents,
             body: function!("chainsaw.CharacterContext", "get_BodyGameObject", Get),
             head_updater: function!("chainsaw.CharacterContext", "get_HeadUpdater", Get),
@@ -423,9 +464,46 @@ impl Hands {
         Some((still, at.position.y))
     }
 
+    /// A pessoa está `below` metros abaixo dos olhos do personagem, e o jogo ainda não o agachou: o corpo desce com ela. Logo depois de
+    /// [`Self::face`].
+    pub fn lower_body(&self, player: &Player, below: f32, front: Quat) {
+        let down = puppet::missing(below);
+        if down == 0.0 {
+            return;
+        }
+        let context = player.context;
+        let whole = some((self.body)(context, player.who));
+        let whole = whole.and_then(|b| some((self.transform)(context, b)));
+        if let Some(whole) = whole {
+            _ = limbs::kneel(context, whole, down, front.rotate(Vec3::FORWARD));
+        }
+    }
+
     /// Fora do mundo: só quem foi agarrado se mexe.
     pub fn caught(&self, player: &Player, held: bool) {
-        self.acts.caught(player, held);
+        self.acts.caught(player, held, self.carry.has_knife());
+        if self.acts.grasp().is_none()
+            && let Some(equipment) = self.equipment_of(player)
+        {
+            self.carry.let_go(player.context, equipment);
+        }
+    }
+
+    /// Sem VR, ninguém segura nada por nós.
+    pub fn let_go(&self, player: &Player) {
+        self.acts.let_go();
+        if let Some(equipment) = self.equipment_of(player) {
+            self.carry.let_go(player.context, equipment);
+        }
+    }
+
+    /// Agarrada, a pessoa vê na própria mão a faca que pegou. Logo antes de o motor fechar a pose para o desenho.
+    pub fn grasped(&self, player: &Player, view: &WorldView) -> Option<()> {
+        let (side, part) = self.acts.grasp()?;
+        let (at, way) = place(&HANDS.read()?.hands[side], view)?;
+        let equipment = self.equipment_of(player)?;
+        let hand = Pose::new(at, way);
+        (self.carry).grasp(&self.joints, player.context, equipment, hand, part)
     }
 
     /// A junta da cabeça, no mundo.
@@ -499,7 +577,7 @@ impl Hands {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let state = &mut *state;
         if state.found.is_none() {
-            state.found = self.shapes(context, &all);
+            state.found = shapes(&self.joints, &self.parents, context, &all);
         }
         trace!("sem formas");
         let found = state.found?;
@@ -718,7 +796,11 @@ impl Hands {
             });
             (self.carry).hold(held.transform.expose_provenance(), to);
         }
-        match held.as_ref().filter(|_| carry::holding() == Holding::Knife) {
+        let knife = held.as_ref().filter(|_| carry::holding() == Holding::Knife);
+        if let Some((held, (at, way))) = knife.zip(asked[armed]) {
+            self.flip(context, state, held, Pose::new(at, way), did.flipped);
+        }
+        match knife {
             Some(held) => self.slash(player, state, held, now, did.swung),
             None => state.slash.rest(),
         }
@@ -730,6 +812,27 @@ impl Hands {
         // Com a granada, a mira do jogo segue a mão; ao lançar, o arremesso.
         let grenade = asked[armed].filter(|_| carry::holding() == Holding::Grenade);
         did.thrown.or(aim).or(grenade.map(|(_, way)| way))
+    }
+
+    /// A faca na mão, com a pegada virada `part`: gira em volta do punho `hand`.
+    fn flip(&self, context: Object, state: &mut State, held: &Held, hand: Pose, part: f32) {
+        let now = pose(self.joints.whole(context, held.transform));
+        self.carry.knife_is(hand.inverse() * now);
+        if part <= 0.0 {
+            return;
+        }
+        let to = carry::spot(turned(now, hand, part));
+        let back = self.joints.within(context, held.transform);
+        self.joints.set_whole(context, held.transform, &to);
+        let ours = self.joints.within(context, held.transform);
+        // No canhoto ela já estava num lugar nosso: a volta é para o do jogo.
+        let back = state.lent.map_or(back, |lent| lent.back);
+        state.lent = Some(Lent {
+            object: held.transform.addr(),
+            back,
+            ours,
+        });
+        (self.carry).hold(held.transform.expose_provenance(), to);
     }
 
     /// O jogo só conta o golpe da faca no meio da animação dele: para essa conta, ela refaz o caminho da mão.
@@ -878,32 +981,38 @@ impl Hands {
         }
     }
 
-    /// As mãos do esqueleto na pose de repouso.
-    fn shapes(&self, context: Object, all: &[Object]) -> Option<[Hand; 2]> {
-        let local: Vec<Bone> = std::iter::once(bone(Place {
-            position: [0.0; 3],
-            rotation: [0.0, 0.0, 0.0, 1.0],
-        }))
-        .chain(all[1..].iter().map(|j| bone(self.joints.rest(context, *j))))
-        .collect();
-        let rest: Option<Vec<Bone>> = (0..local.len())
-            .map(|i| {
-                let Pose {
-                    position: p,
-                    rotation: q,
-                } = model(&local, &self.parents, i)?;
-                Some(bone(Place {
-                    position: [p.x, p.y, p.z],
-                    rotation: [q.x, q.y, q.z, q.w],
-                }))
-            })
-            .collect();
-        let rest = rest?;
-        let find = |side: usize| {
-            let digits = DIGITS.map(|d| ARM[side] + d);
-            Hand::find(&rest, &self.parents, ARM[side] + 3, &digits, side == 1)
+    /// O corpo como acabou de ser posto, para os amigos do co-op: a cabeça e as mãos que o headset vê, e para onde ele está virado. `head` = os
+    /// olhos no mundo. Logo depois de [`Self::step`].
+    pub fn shown(&self, player: &Player, head: Pose) -> Option<Mine> {
+        let context = player.context;
+        let input = HANDS.read()?;
+        let whole = some((self.body)(context, player.who))?;
+        let whole = some((self.transform)(context, whole))?;
+        let wrists = ARM.map(|a| self.names[a + 3]);
+        let [root, left, right] = self
+            .joints
+            .of(context, whole, &[ROOT, wrists[0], wrists[1]])?[..]
+        else {
+            return None;
         };
-        Some([find(0)?, find(1)?])
+        let found = (self.state.lock().unwrap_or_else(PoisonError::into_inner)).found?;
+        let hand = |side: usize, joint| {
+            let seen = &input.hands[side];
+            (seen.grip.is_some() && seen.aim.is_some()).then(|| {
+                let wrist = pose(self.joints.world(context, joint));
+                let fingers = shape(seen);
+                let all = [fingers.thumb, fingers.index, fingers.rest];
+                let at = mb_vr_hands::friend::shown(&found[side], wrist, palm(side));
+                (at, all)
+            })
+        };
+        Some(Mine {
+            feet: pose(self.joints.whole(context, whole)).position,
+            heading: pose(self.joints.world(context, root)).rotation.heading(),
+            head,
+            hands: [hand(0, left), hand(1, right)],
+            left_handed: acts::left_handed(),
+        })
     }
 
     /// `chainsaw.PlayerEquipment`.
@@ -1045,7 +1154,7 @@ struct Held {
 }
 
 /// Da junta da mão à palma, nos eixos dela: os dedos vão para fora do corpo na pose de repouso, e a palma olha para baixo.
-fn palm(side: usize) -> Vec3 {
+pub fn palm(side: usize) -> Vec3 {
     let [front, down] = PALM;
     Vec3::new(if side == 0 { front } else { -front }, -down, 0.0)
 }

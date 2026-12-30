@@ -19,6 +19,7 @@ trava-conquistas = ["dep:mb-steam", "mb-steam/trava-conquistas"]
 [target.'cfg(windows)'.dependencies]
 mb-cyberpunk-rtti.workspace = true
 mb-loader.workspace = true
+mb-menu = { workspace = true, features = ["link"] }
 mb-shim.workspace = true
 mb-steam = { workspace = true, optional = true }
 mb-cyberpunk-act.workspace = true

@@ -98,7 +98,7 @@ impl Board {
         image: Image,
         hdr: bool,
     ) {
-        let Some((shown, now)) = notice::showing() else {
+        let Some((shown, now)) = notice::showing([image.width, image.height]) else {
             self.page = None;
             self.page_order = Order::default();
             return;

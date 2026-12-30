@@ -101,6 +101,10 @@ pub struct State {
     count: u64,
     /// Vem um golpe, ou alguém começou a atacar, e a mão se move contra ele: ela defende, não golpeia.
     pub defending: bool,
+    /// O jogo já avisou do golpe?
+    pub warned: bool,
+    /// O botão de defesa espera o aparar perfeito: apertado antes, o jogo não abre a hora certa.
+    pub waiting: bool,
     #[cfg(debug_assertions)]
     noted: Option<(u64, bool)>,
     #[cfg(debug_assertions)]
@@ -310,7 +314,7 @@ fn targets(feet: Vec3, front: Vec3, head: Vec3) -> Option<f32> {
 
 impl State {
     /// A faca acabou de começar um movimento que ainda pode ser o aparar perfeito?
-    fn moving(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.deflect.moving().is_some()
     }
 
@@ -337,17 +341,17 @@ impl Knife {
         }
     }
 
-    /// Uma vez por quadro. `hand` = a mão com a faca, se ela está empunhada.
+    /// Uma vez por quadro. `hand` = a mão com a faca, se ela está empunhada, e se a pegada está virada.
     pub fn step(
         &self,
         now: Instant,
         player: &Player,
         view: &WorldView,
         head: Pose,
-        hand: Option<&HandInput>,
+        hand: Option<(&HandInput, bool)>,
         state: &mut State,
     ) -> Option<Did> {
-        let blade = hand.and_then(|h| Blade::held(h, head.position, LENGTH, false));
+        let blade = hand.and_then(|(h, reversed)| Blade::held(h, head.position, LENGTH, reversed));
         let stab = (state.stabs).step(now, blade, head.rotation.rotate(Vec3::FORWARD));
         let calls = self.parry.as_ref();
         #[cfg(debug_assertions)]
@@ -382,25 +386,24 @@ impl Knife {
         // Depois da hora certa o jogo já não aceita o perfeito.
         state.deflect.slack.late = 0.0;
         let met = state.deflect.step(now, blade, blow.as_slice());
-        state.defending = state.moving()
-            && (coming.is_some()
-                || blade.is_some_and(|b| {
-                    let at = view.place(head, &AXES).position;
-                    let ahead = self.ahead.as_ref();
-                    let feet = ahead.and_then(|a| a.attacker(player.context, at));
-                    feet.is_some_and(|feet| {
-                        let part =
-                            |y| view.seen(feet + Vec3::new(0.0, y, 0.0), &AXES) - head.position;
-                        (state.deflect).defends(b, (part(BODY[0]), part(BODY[1])))
-                    })
-                }));
+        state.warned = coming.is_some();
+        // Antes do aviso, quem está atacando a pessoa.
+        let ahead = self.ahead.as_ref();
+        let ahead = ahead.filter(|_| state.moving() && !state.warned);
+        let at = view.place(head, &AXES).position;
+        let feet = ahead.and_then(|a| a.attacker(player.context, at));
+        let against = blade.zip(feet).is_some_and(|(blade, feet)| {
+            let part = |y| view.seen(feet + Vec3::new(0.0, y, 0.0), &AXES) - head.position;
+            (state.deflect).defends(blade, (part(BODY[0]), part(BODY[1])))
+        });
+        state.defending = state.moving() && (state.warned || against);
+        state.waiting = (state.warned || against) && state.deflect.waits(blow.as_slice());
         #[cfg(debug_assertions)]
         if state.noted_defending != state.defending {
             state.noted_defending = state.defending;
             crate::carry::note(format!(
-                "defende: {}, aviso {}",
-                state.defending,
-                coming.is_some()
+                "defende: {}, aviso {}, o botão espera {}",
+                state.defending, state.warned, state.waiting
             ));
         }
         if let Some(((calls, (sign, ..)), (_, how))) = coming.zip(met) {
@@ -457,7 +460,7 @@ mod watch {
                         "get_Category",
                         &[],
                     )?,
-                    layers: layers::Calls::find(types)?,
+                    layers: layers::Calls::find(types, &[])?,
                     object: function(
                         types,
                         "chainsaw.CharacterContext",

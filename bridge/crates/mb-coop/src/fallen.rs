@@ -48,6 +48,41 @@ pub struct Gaze {
     pub next: bool,
 }
 
+/// O analógico parado no meio nunca lê zero.
+const DEAD_ZONE: f32 = 0.24;
+
+impl Gaze {
+    /// O analógico como o controle o entrega. Fora do meio, o giro começa do zero, sem salto.
+    pub fn read(stick: [i16; 2], next: bool) -> Self {
+        let turn = stick.map(|v| {
+            let v = f32::from(v) / 32767.0;
+            let past = (v.abs() - DEAD_ZONE) / (1.0 - DEAD_ZONE);
+            if past <= 0.0 {
+                0.0
+            } else {
+                past.min(1.0).copysign(v)
+            }
+        });
+        Self { turn, next }
+    }
+}
+
+impl View {
+    /// Direita, cima e frente da câmera, com Y para cima e `cima x frente = direita`. `None` = ela olha para si mesma ou reto para cima.
+    pub fn axes(&self) -> Option<[[f32; 3]; 3]> {
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [0, 1, 2].map(|i| a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3])
+        };
+        let unit = |v: [f32; 3]| {
+            let long = v.iter().map(|v| v * v).sum::<f32>().sqrt();
+            (long > 1e-4).then(|| v.map(|v| v / long))
+        };
+        let ahead = unit([0, 1, 2].map(|i| self.look[i] - self.eye[i]))?;
+        let right = unit(cross([0.0, 1.0, 0.0], ahead))?;
+        Some([right, cross(ahead, right), ahead])
+    }
+}
+
 /// Um amigo da sala, no lugar em que está agora.
 pub struct Friend {
     pub key: u32,
@@ -92,6 +127,8 @@ pub struct Fallen {
     brought: bool,
     rest: Option<(String, i64, bool)>,
     watch: Watch,
+    /// Onde está quem ela assiste, ou vai assistir.
+    beside: Option<[f32; 3]>,
     /// As chaves dos amigos que também estão mortos.
     others: HashSet<u32>,
 }
@@ -219,12 +256,13 @@ impl Fallen {
         let mut news = Vec::new();
         match alive {
             None => {
-                self.rest = None;
+                (self.rest, self.beside) = (None, None);
                 if std::mem::take(&mut self.watch).key.is_some() {
                     game.watch(None);
                 }
             }
             Some(true) => {
+                self.beside = None;
                 if self.since.take().is_some() {
                     self.released = false;
                     self.watch = Watch::default();
@@ -243,13 +281,31 @@ impl Fallen {
                 news.push(News::Fell { home });
             }
             Some(false) => {
-                let waited = self.since.is_some_and(|since| now - since >= SAD_MS);
-                if waited && !self.released {
-                    self.look(game, friends(), now);
+                if let Some(since) = self.since.filter(|_| !self.released) {
+                    let friends = self.standing(friends());
+                    if now - since >= SAD_MS {
+                        self.look(game, &friends, now);
+                    }
+                    // O cenário demora a carregar: começa antes de a câmera ir.
+                    let chosen = friends.iter().find(|f| Some(f.key) == self.watch.key);
+                    let next = || friends.first().filter(|_| self.watch.key.is_none());
+                    self.beside = chosen.or_else(next).map(|f| f.at).or(self.beside);
                 }
             }
         }
         news
+    }
+
+    /// Onde está o amigo que ela assiste, ou vai assistir. O corpo dela ficou para trás, e é por ele que o jogo carrega o cenário.
+    pub fn beside(&self) -> Option<[f32; 3]> {
+        self.beside
+    }
+
+    /// Os amigos de pé, sempre na mesma ordem.
+    fn standing(&self, mut friends: Vec<Friend>) -> Vec<Friend> {
+        friends.retain(|f| !self.others.contains(&f.key));
+        friends.sort_by_key(|f| f.key);
+        friends
     }
 
     /// O amigo que ela assiste agora.
@@ -276,13 +332,11 @@ impl Fallen {
         })
     }
 
-    fn look(&mut self, game: &mut impl Engine, mut friends: Vec<Friend>, now: i64) {
-        friends.retain(|f| !self.others.contains(&f.key));
-        friends.sort_by_key(|f| f.key);
+    fn look(&mut self, game: &mut impl Engine, friends: &[Friend], now: i64) {
         let gaze = game.gaze();
         let next = gaze.next && !self.watch.pressed;
         self.watch.pressed = gaze.next;
-        let new = self.watch.choose(&friends, next, now);
+        let new = self.watch.choose(friends, next, now);
         if let Some(f) = friends.iter().find(|f| Some(f.key) == self.watch.key) {
             let view = self.watch.view(f, gaze, game.ground(), now);
             self.watch.seen_ms = now;
@@ -413,6 +467,28 @@ mod tests {
     }
 
     #[test]
+    fn a_resting_stick_does_not_turn() {
+        let turn = |x, y| Gaze::read([x, y], false).turn;
+        assert_eq!(turn(4_000, -4_000), [0.0; 2]);
+        assert_eq!(turn(32_767, -32_768), [1.0, -1.0]);
+        let [x, _] = turn(9_000, 0);
+        assert!(x > 0.0 && x < 0.1, "{x}: começa devagar");
+    }
+
+    #[test]
+    fn the_watching_camera_has_its_axes() {
+        let view = View {
+            eye: [1.0, 2.0, 3.0],
+            look: [1.0, 2.0, 8.0],
+        };
+        let want = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        assert_eq!(view.axes(), Some(want));
+        for look in [[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]] {
+            assert_eq!(View { look, ..view }.axes(), None);
+        }
+    }
+
+    #[test]
     fn who_dies_watches_from_behind_until_released() {
         let (mut f, mut g) = (Fallen::default(), Game::default());
         dead(&mut f, &mut g);
@@ -465,6 +541,83 @@ mod tests {
         step(&mut f, &mut g, false, 20);
         assert_eq!(step(&mut f, &mut g, false, LOST_MS), None);
         assert!(g.said.last().unwrap().contains("longe"));
+    }
+
+    #[test]
+    fn the_world_beside_the_friend_is_wanted_from_the_fall_to_the_return() {
+        let (mut f, mut g) = (Fallen::default(), Game::default());
+        f.hold(&mut g, true);
+        f.tick(&mut g, Some(true), || vec![friend(2, 5.0)], 0);
+        assert_eq!(f.beside(), None, "de pé, o jogo já sabe onde ela está");
+        f.tick(&mut g, Some(false), Vec::new, 10);
+        f.tick(
+            &mut g,
+            Some(false),
+            || vec![friend(3, 50.0), friend(2, 5.0)],
+            20,
+        );
+        assert_eq!(
+            (f.beside(), g.view),
+            (Some([5.0, 0.0, 0.0]), None),
+            "antes de a câmera ir"
+        );
+        // Assistindo, ele anda; depois some por um instante, e então ela passa para o outro.
+        f.tick(&mut g, Some(false), || vec![friend(2, 9.0)], SAD_MS + 10);
+        f.tick(&mut g, Some(false), || vec![friend(2, 90.0)], SAD_MS + 20);
+        assert_eq!(f.beside(), Some([90.0, 0.0, 0.0]));
+        f.tick(&mut g, Some(false), || vec![friend(3, 50.0)], SAD_MS + 40);
+        assert_eq!(f.beside(), Some([90.0, 0.0, 0.0]), "ainda a mesma cena");
+        f.tick(
+            &mut g,
+            Some(false),
+            || vec![friend(3, 50.0)],
+            SAD_MS + 40 + LOST_MS,
+        );
+        assert_eq!(f.beside(), Some([50.0, 0.0, 0.0]));
+        f.release(&mut g, "casa");
+        f.tick(&mut g, Some(true), Vec::new, 9_000);
+        assert_eq!(f.beside(), None, "de volta");
+        f.tick(&mut g, Some(false), Vec::new, 9_100);
+        f.tick(&mut g, Some(false), || vec![friend(2, 5.0)], 9_200);
+        f.tick(&mut g, None, Vec::new, 9_300);
+        assert_eq!(f.beside(), None, "carregou outra partida");
+    }
+
+    #[test]
+    fn nothing_is_watched_once_there_is_no_one_to_watch() {
+        // Quem caiu e já assiste a um amigo.
+        let watching = || {
+            let (mut f, mut g) = (Fallen::default(), Game::default());
+            f.hold(&mut g, true);
+            f.tick(&mut g, Some(false), Vec::new, 0);
+            for now in [SAD_MS, SAD_MS + 16] {
+                f.tick(&mut g, Some(false), || vec![friend(2, 5.0)], now);
+            }
+            assert!(g.view.is_some());
+            (f, g)
+        };
+        let later = SAD_MS + 32 + LOST_MS;
+        // Ele saiu da sala, foi para longe ou a rede dele caiu.
+        let (mut f, mut g) = watching();
+        f.tick(&mut g, Some(false), Vec::new, later);
+        assert_eq!(g.view, None, "ninguém à vista");
+        // Ele caiu também.
+        let (mut f, mut g) = watching();
+        f.others(&[2]);
+        f.tick(&mut g, Some(false), || vec![friend(2, 5.0)], later);
+        assert_eq!(g.view, None, "o amigo caiu");
+        // O jogo daqui foi ao menu ou carrega um save.
+        let (mut f, mut g) = watching();
+        f.tick(&mut g, None, Vec::new, later);
+        assert_eq!(g.view, None, "carregando");
+        // De pé outra vez, sem a sala mandar.
+        let (mut f, mut g) = watching();
+        f.tick(&mut g, Some(true), || vec![friend(2, 5.0)], later);
+        assert_eq!(g.view, None, "de pé");
+        // A sala acabou.
+        let (mut f, mut g) = watching();
+        f.hold(&mut g, false);
+        assert_eq!(g.view, None, "sem sala");
     }
 
     #[test]

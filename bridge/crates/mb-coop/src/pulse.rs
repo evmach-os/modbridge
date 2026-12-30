@@ -106,6 +106,11 @@ impl Pulse {
         }
     }
 
+    /// O que outra parte tem a dizer no registro.
+    pub fn note(&mut self, lines: Vec<String>) {
+        self.lines.extend(lines);
+    }
+
     pub fn lines(&mut self) -> Vec<String> {
         std::mem::take(&mut self.lines)
     }

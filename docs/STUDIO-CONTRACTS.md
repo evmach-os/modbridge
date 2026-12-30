@@ -545,23 +545,22 @@ Windows); **instalação assistida do mod** por jogo.
 ### 8.1 Pacote
 
 - `tools/publish.ps1` (raiz) gera `dist/ModBridge.exe`: compila o bridge em release
-  (`modbridge-bridge.exe` e `modbridge.exe`), o mod do Minecraft (`gradlew build`, JDK 25), o
+  (`modbridge-bridge.exe` e `modbridge.exe`), o
   Studio (com o Monaco) e publica com `dotnet publish -r win-x64 --self-contained
   -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true
   -p:ModBridgeBundleDir=<staging>`; grava também `dist/ModBridge.exe.sha256`.
 - **Build rápido** (pedido do usuário): compressão do single-file **desligada por padrão**
   (`EnableCompressionInSingleFile=false`; o bundler do .NET não tem nível de compressão, só
   liga/desliga) — `-Compress` liga quando se quer um .exe menor; sem ReadyToRun e sem trimming;
-  `-SkipBridge` / `-SkipMod` reaproveitam os artefatos já compilados; cargo e Gradle são
-  incrementais e o Monaco fica em cache no `obj/`. O script mostra o tempo de cada etapa.
+  `-SkipBridge` reaproveita o bridge já compilado; o cargo é
+  incremental e o Monaco fica em cache no `obj/`. O script mostra o tempo de cada etapa.
 - `IncludeAllContentForSelfExtract`: na primeira execução o .NET extrai tudo (pasta temporária do
   usuário) e o app roda de lá, então `AppContext.BaseDirectory` e `Assembly.Location` funcionam e o
   Roslyn encontra as referências para compilar os scripts.
 - Layout dentro do pacote (relativo a `AppContext.BaseDirectory`): `bridge/modbridge-bridge.exe`,
-  `bridge/modbridge.exe`, `mods/minecraft/modbridge-<versão>.jar`, `mods/cyberpunk/bin/x64/{hid.dll, modbridge_cyberpunk.dll}`
-  e `mods/darksouls3/Game/{dinput8.dll, modbridge_darksouls3.dll}`
-  e `mods/re4-2005/Bin32/{dinput8.dll, modbridge_re4_2005.dll, modbridge-imagem.exe}` (todos os de cada jogo ou nenhum: sem elas o publish avisa e segue), `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
+  `bridge/modbridge.exe`, `catalogo.json` (a cópia da lista dos mods; `-Catalogo <arquivo>` usa outra, `-ExigirCatalogo` para sem ela), `drivers/ViGEmBus_<versão>.exe` (instalador oficial,
   SHA-256 conferido no publish e no uso), `examples/**`, `nativos/**` (§9), `wwwroot/**` (com `wwwroot/monaco/vs/**`).
+- **Nenhum mod de jogo vai dentro**: `tools/conferir-pacote.ps1` recusa a montagem e o `.exe` que tenham um. Eles são baixados (CONTRACTS §28.1).
 - Sem dependências instaladas além do WebView2 Runtime: bridge com runtime C estático (`bridge/.cargo/config.toml`).
 - **Pasta de dados** (`ModBridgeHome.ApplyKnownLocation`): `MODBRIDGE_HOME`; `dados` ao lado do `.exe`; `%ProgramData%\Evmach\ModBridge`, se
   existe. Sem nenhuma, `DataLocationWindow` pergunta antes de gravar qualquer coisa. Onde esta documentação diz
@@ -687,7 +686,7 @@ public interface IGameModInstaller
 
 public static class GameInstallers
 {
-    public static IReadOnlyList<IGameModInstaller> All { get; }   // minecraft, skyrim, cyberpunk, darksouls3 + os "em breve"
+    public static IReadOnlyList<IGameModInstaller> All { get; }   // um por conector: baixado, compilado ao lado ou só conhecido pelo catálogo
     public static string? FindBundledMod(string gameId);          // <base>/mods/<jogo>/...
 }
 ```
@@ -728,7 +727,7 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
     são copiadas com nome temporário, conferidas e só então trocadas, a `hid.dll` por último: se parar no meio, o jogo abre sem o
     ModBridge e o cartão mostra **Reparar**. Um arquivo com o nosso nome e hash desconhecido nunca é trocado nem apagado. O
     `modbridge-dev.json` do `deploy-dev.ps1` é reconhecido e absorvido. Com o jogo aberto, nada muda.
-  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem o painel do controle e os atalhos F8. O Studio só mexe nessa linha e em `[start]`
+  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem o menu do F8, o F8 segurado por 3 s (troca entre monitor e VR) e o painel do controle; nenhum deles grava `enabled`. O Studio só mexe nessa linha e em `[start]`
     (continuar do último save, menu no headset ou no monitor, voltar ao VR); as outras chaves são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não apaga o arquivo. Aqui
     `%LOCALAPPDATA%` é literal, mesmo no modo portátil: é onde a DLL lê.
   - **Última abertura:** vem do `modbridge.log` mais novo (`bin\x64` ou `%LOCALAPPDATA%\ModBridge`) e de
@@ -742,7 +741,10 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
     Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
   - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,
     headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
-- **Jogos que entram por DLL** (`DllGameInstaller`; hoje `DarkSouls3Installer`, `ResidentEvil4Installer` e `ResidentEvil4RemakeInstaller`): o cartão traz `dllGame` (`DllGameCardDto`). As DLLs seguem as mesmas regras do Cyberpunk
+- **Baixar o mod** (`ConnectorStudioService`; tela em `js/connectors.js`, regras em `js/connector-rules.js`): `connectors/state` e `connectors/check` → `ConnectorsStateDto`;
+  `connectors/prepare { gameId }` baixa, confere e deixa pronto, ou atualiza → `ConnectorResultDto`; `connectors/cancel` e `connectors/back { gameId }`; evento `connectors/changed` com o
+  estado inteiro, também durante o download. A procura é a cada 6 horas e ao abrir. Com o jogo aberto, nada é trocado. O cartão do jogo traz `art` (o desenho, em `data:`) e `removing`.
+- **Jogos que entram por DLL** (`DllGameInstaller`): os de `conectores/`, todos pelo `ConnectorInstaller` (CONTRACTS §28). O cartão traz `dllGame` (`DllGameCardDto`), com os textos e o desenho em `screen`; o `app/init` traz `connectors` (`{ id, name, gallery }`), para os nomes e filtros. As DLLs seguem as mesmas regras do Cyberpunk
   (`DllPackage` e `DllManifest`), na pasta do executável, com a `dinput8.dll` por último. Só nas versões conhecidas.
   - **Offline (Dark Souls III):** a tela mostra o aviso antes da primeira instalação, e o atalho `--play` nunca instala sozinho pela primeira vez. Se um arquivo
     nosso mudou e ficou na pasta, remover responde erro, para ninguém voltar ao online achando que a pasta está limpa.
@@ -1042,7 +1044,7 @@ Lógica em `ModBridge.Authoring` (net10.0, sem WPF): `Coding/` (cerca, propostas
 - **Cerca** (`ProjectSandbox`): todo caminho do modelo é conferido ao ler, ao propor, ao aplicar e ao desfazer. Um agente não tem
   outra porta para o disco.
 - **Criar mod** (`ModCreationService`, RPCs `mod/*`): o modelo propõe, o host garante. Três perguntas e as capacidades do cartão são
-  conferidas em `ModPlanner`; a sessão conectada vale mais que a tabela `GameAbilities`, que precisa acompanhar o que cada mod declara.
+  conferidas em `ModPlanner`; a sessão conectada vale mais que a tabela `GameAbilities` (num conector, `supports.abilities` do manifesto), que precisa acompanhar o que cada mod declara.
 - **Nada roda sem clique**: a execução para antes de gravar uma correção (o `ProjectHost` recarregaria), e a IA não mexe no projeto
   ativo. "Aplicar" no Programar é recusado com o mod rodando.
 - **Aviso antes de rodar** (`CodeSafety`): por sintaxe, em `mod/rehearse`, `mod/play` e `run/start` (`RunService.StartGuard`). O aceite

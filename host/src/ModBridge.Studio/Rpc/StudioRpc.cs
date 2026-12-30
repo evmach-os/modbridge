@@ -336,7 +336,8 @@ internal sealed partial class StudioRpc
             _shell.TakePendingAiDialog(),
             _shell.Mode,
             _shell.AskMode,
-            _shell.TakeStartPage()));
+            _shell.TakeStartPage(),
+            [.. ModBridge.Installers.Connectors.All.Select(c => new ConnectorGameDto(c.Game, c.Name, c.Gallery))]));
     }
 
     private async Task<StudioSettings> UpdateSettingsAsync(SettingsPatch patch, CancellationToken ct)

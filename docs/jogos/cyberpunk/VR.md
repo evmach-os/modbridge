@@ -14,7 +14,8 @@ hora, **B** escolhe outro) e a vista se centraliza quando você chega ao mundo. 
 
 | No controle | O que faz |
 | --- | --- |
-| Segurar **Menu** e apertar o **analógico esquerdo** | abre o painel: Centralizar, Imagem, Tela grande, Conforto e Sair do VR |
+| Segurar o botão de **Menu** por **1 segundo** | abre ou fecha o painel: Centralizar a vista (já escolhida), Configuração do mod, Sala co-op, Configuração de vídeo, Conforto em VR, Jogar em tela grande e Voltar ao monitor |
+| Segurar **Menu** e apertar o **analógico esquerdo** | o mesmo |
 | Os mesmos dois, por **2 segundos** | sai do VR. O controle vibra; soltar antes cancela |
 
 Saiu e quer voltar? Em **Jogar**, aperte **Ligar o VR de novo**. Lá também dá para desligar o "Continuar do último save" e para
@@ -30,7 +31,7 @@ O jogo abre sem a janela da CD Projekt RED. Se você usa mods do próprio jogo (
 | **F8 + T** | liga ou desliga só uma tela grande à sua frente |
 | **F8 + D** | troca o 3D: qualidade ou desempenho |
 | **F8 + G** | troca os quadros gerados: desligados, reprojeção 1:1, 2:3, 1:2, 1:3 ou automática, e NVIDIA |
-| **F8** | centraliza |
+| **F8** | abre o painel, com **Centralizar a vista** já escolhida: Enter centraliza |
 
 Desligou, o jogo volta ao normal. Dá para trocar tudo com o jogo aberto.
 
@@ -49,10 +50,10 @@ Pesou? `resolution = "monitor"` em `[stereo]` volta à metade do monitor por olh
 No modo desempenho, escolha o olho que recebe a imagem original: **F8 + O** alterna entre as duas opções, sem dizer qual é
 qual, e **F8 + P** fica com a que você viu melhor.
 
-**Baixa latência:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Imagem: a do
+**Baixa latência:** o jogo lê os comandos mais tarde, e eles aparecem mais cedo. Escolha em **Jogar** ou no painel do headset, em Configuração de vídeo: a do
 ModBridge (padrão), ela com Boost, desligada ou a do jogo (o Reflex da NVIDIA). A baixa latência forçada no painel da NVIDIA vale por cima da escolha.
 
-**Quadros gerados:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Imagem:
+**Quadros gerados:** imagens a mais entre as do jogo. Escolha em **Jogar** ou no painel do headset, em Configuração de vídeo:
 
 - **Reprojeção:** é do ModBridge. Leva a última imagem para a posição atual da cabeça. Serve a qualquer placa e não segura nenhuma imagem.
 - **NVIDIA:** é a geração oficial (DLSS Frame Generation), chamada pelo ModBridge para cada olho. Mostra o instante entre duas imagens
@@ -97,7 +98,7 @@ botão fecha o polegar. Fechar a mão no ar não faz nada no jogo.
 
 ## Andar
 
-Para a frente é para onde você olha. Em **Jogar**, na linha **Andar para onde**, ou no painel, em Conforto, dá para trocar para
+Para a frente é para onde você olha. Em **Jogar**, na linha **Direção ao andar**, ou no painel, em Conforto em VR, dá para trocar para
 onde a mão sem arma aponta.
 
 ## Vida, munição e mapa
@@ -153,7 +154,7 @@ O personagem acompanha o seu corpo com o que o headset consegue ver. O resto o M
   meio segundo eles se ajustam.
 - Se o rastreio falhar, o corpo volta aos poucos para o calculado.
 - Agachar de verdade desce o corpo de V, mas não aperta o botão de agachar do jogo.
-- Para desligar: **Acompanhar o meu corpo**, na tela Jogar ou em Conforto no painel do headset.
+- Para desligar: **Acompanhar o meu corpo**, na tela Jogar ou em Conforto em VR no painel do headset.
 
 Para saber o que está valendo, veja no `modbridge.log` as linhas `sessão aberta: … corpo da pessoa: …` (o que o headset oferece) e
 `corpo da pessoa: …` (o que ele está vendo).
@@ -179,7 +180,7 @@ lugar dela, de onde a mão estiver. **Até eu guardar**: um aperto pega, e ela f
 Nos dois, ela nunca cai no chão, e a mão de apoio solta à vontade. A arma sacada pela roda ou por um botão só segue a regra depois do
 primeiro aperto.
 
-**Mostrar equipamentos no corpo**, na tela Jogar ou em Conforto no painel do headset, desenha tudo isso no corpo de V. Vale na hora.
+**Mostrar equipamentos no corpo**, na tela Jogar ou em Conforto em VR no painel do headset, desenha tudo isso no corpo de V. Vale na hora.
 Desligada, nada aparece até você pegar, e tudo funciona igual. No Cyberpunk ela nasce **desligada**: ainda falta provar que as armas à
 vista nunca entram no save.
 
@@ -201,7 +202,7 @@ Cada arma se recarrega como o modelo dela pede. A outra mão faz tudo, e a muni�
 - Cada passo vibra diferente. Sem carregador ou sem o último passo, o gatilho só dá um toque seco.
 - Vazia, a arma não se recarrega sozinha. O **X** ainda recarrega do jeito do jogo.
 - Guardada sem carregador, ela volta sem carregador. Nenhuma bala se perde.
-- Para usar o gesto simples em todas: a escolha da recarga, na tela Jogar ou em Conforto no painel do headset.
+- Para usar o gesto simples em todas: a escolha da recarga, na tela Jogar ou em Conforto em VR no painel do headset.
 
 ## Conforto
 
@@ -232,7 +233,7 @@ Se enjoar, pare: segure Menu e o analógico esquerdo por 2 segundos. Comece por 
 | --- | --- |
 | Som de erro ao ligar | O motivo está em `<jogo>\bin\x64\modbridge.log`, nas linhas com `VR:` (se a pasta do jogo não aceitar escrita, em `%LOCALAPPDATA%\ModBridge\modbridge.log`) |
 | "sem headset" ou nada aparece | Conecte o headset antes de ligar e confira o runtime OpenXR |
-| Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar** no painel (ou um toque em **F8**) |
+| Imagem torta ou fora do centro | Olhe para a frente e escolha **Centralizar a vista**, a primeira linha do painel (ou **F8** e Enter) |
 | Imagem lavada ou escura | Troque `hdr` e `white_nits` em `[image]` |
 | Pouco fps | Ligue os quadros gerados, escolha um DLSS mais leve, use o modo desempenho ou `resolution = "monitor"` em `[stereo]` |
 | A mão não acha os coldres | Ajuste `body_height`, `body_width` e `posture` |

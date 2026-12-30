@@ -131,9 +131,12 @@ fn moves_a_thread_that_is_inside_the_replaced_bytes() {
     // SAFETY: função do teste.
     let refused = unsafe { InlineHook::new(target, detour as *const () as usize) };
     assert!(matches!(refused, Err(HookError::Prologue(_))));
-    // Laço de 4 bytes inteiro dentro do trecho: nop ; (laço) pause ; jmp só sai quando a memória muda.
-    // test byte [ecx], 1 ; jz laço, com ecx = argumento (thiscall).
-    let target = code(&[0xF6, 0x01, 0x01, 0x74, 0xFB, 0xB8, 0x07, 0, 0, 0, 0xC3]);
+    // nop ; (laço) test byte [ecx], 1 ; jz laço ; mov eax, 7 ; ret, com ecx = argumento (thiscall).
+    // O laço começa depois do primeiro byte: quem está no primeiro não é levado, só executa o salto novo. Num laço
+    // destes, a thread parada aparece quase sempre na leitura da memória, que é a primeira instrução dele.
+    let target = code(&[
+        0x90, 0xF6, 0x01, 0x01, 0x74, 0xFB, 0xB8, 0x07, 0, 0, 0, 0xC3,
+    ]);
     type This = extern "thiscall" fn(*const u32) -> u32;
     static THIS: AtomicUsize = AtomicUsize::new(0);
     extern "thiscall" fn this_detour(at: *const u32) -> u32 {

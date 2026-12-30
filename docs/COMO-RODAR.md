@@ -258,8 +258,9 @@ projeto aberto contra a sessão escolhida, inclusive o `mock-1`. Guia completo: 
 ### Pacote pronto (`ModBridge.exe`) e modo portátil
 
 Para usar sem compilar: baixe o **`ModBridge.exe`** da release (ou gere com `tools/publish.ps1`). É um arquivo só,
-com tudo dentro — Studio, .NET 10, bridge (sem precisar do Visual C++ Redistributable), mod do Minecraft, exemplos e o
-instalador do ViGEmBus. Na primeira execução ele se extrai (cerca de 250 MB) e abre direto.
+com tudo dentro — Studio, .NET 10, bridge (sem precisar do Visual C++ Redistributable), exemplos e o
+instalador do ViGEmBus. Na primeira execução ele se extrai (cerca de 250 MB) e abre direto. O mod do seu jogo é baixado por
+ele, na tela **Jogar** ([STUDIO.md](STUDIO.md#o-mod-de-cada-jogo-tela-jogar)).
 
 | Modo | Como | Onde ficam os dados |
 | --- | --- | --- |

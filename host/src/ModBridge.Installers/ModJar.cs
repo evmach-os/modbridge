@@ -101,6 +101,17 @@ internal static partial class ModJar
         return new ModJarInfo(path, id, version);
     }
 
+    /// <summary>O mod de uma pasta de arquivos nossos: o de versão mais nova, sem os jars auxiliares. Nulo se não houver.</summary>
+    public static string? Pick(string directory) => !Directory.Exists(directory) ? null
+        : Directory.EnumerateFiles(directory)
+            .Where(f => LooksLikeModBridgeJar(System.IO.Path.GetFileName(f)))
+            .Select(Read)
+            .Where(j => j.ModId is null || j.ModId.Equals(ModBridgeModId, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(j => j.Version, Comparer<string?>.Create(VersionText.Compare))
+            .ThenByDescending(j => File.GetLastWriteTimeUtc(j.Path))
+            .Select(j => j.Path)
+            .FirstOrDefault();
+
     /// <summary>
     /// Jars do ModBridge numa pasta de mods: nome <c>modbridge*.jar</c> cujo <c>fabric.mod.json</c> tem id
     /// <c>modbridge</c> (ou não pôde ser lido). Ordenados da versão mais nova para a mais antiga.

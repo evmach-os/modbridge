@@ -69,6 +69,101 @@ pub fn nearest<T>(
         .map(|(who, _)| who)
 }
 
+/// O jogo daqui demora um pouco a prender os dois, e entre um golpe e o seguinte eles se soltam por um instante.
+const SETTLE_MS: i64 = 600;
+/// Por quanto tempo se tenta, e de quanto em quanto.
+const TRY_MS: i64 = 900;
+const TRY_EVERY_MS: i64 = 100;
+/// Nenhum agarrão dura tanto: o fim se perdeu.
+const LONGEST_MS: i64 = 20_000;
+
+/// O que fazer com o corpo de um amigo neste quadro.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Nada o prende: ele segue a sala.
+    Free,
+    /// Peça ao jogo este agarrão e conte com [`Holding::started`]. Até ele pegar, o corpo segue a sala.
+    Try(Grab),
+    /// O jogo daqui move os dois; este é o outro.
+    Kept(u32),
+    /// Acabou: solte-o deste, e os dois voltam a seguir a sala.
+    LetGo(u32),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    grab: Grab,
+    other: u32,
+    since: i64,
+    /// Quando foram vistos presos pela última vez.
+    seen: i64,
+}
+
+/// O agarrão de um amigo, repetido no corpo dele: começa, troca de golpe e acaba quando o jogo do amigo diz.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Holding {
+    wanted: Option<(Grab, i64)>,
+    tried: Option<i64>,
+    on: Option<Held>,
+    /// O jogo daqui já o terminou: não se começa o mesmo de novo.
+    done: bool,
+}
+
+impl Holding {
+    /// O que o amigo faz agora, no texto que veio; vazio ou outra coisa = não está preso.
+    pub fn hear(&mut self, text: &str, now: i64) {
+        let grab = Grab::parse(text);
+        if grab != self.wanted.map(|(grab, _)| grab) {
+            self.wanted = grab.map(|grab| (grab, now));
+            (self.tried, self.done) = (None, false);
+        }
+    }
+
+    pub fn started(&mut self, other: u32, now: i64) {
+        self.on = self.wanted.map(|(grab, _)| Held {
+            grab,
+            other,
+            since: now,
+            seen: now,
+        });
+    }
+
+    /// Com quem ele está preso aqui.
+    pub fn with(&self) -> Option<u32> {
+        self.on.map(|on| on.other)
+    }
+
+    /// Um quadro. `together` = o jogo ainda diz que estes dois estão presos.
+    pub fn step(&mut self, together: bool, now: i64) -> Hold {
+        let wanted = self.wanted.map(|(grab, _)| grab);
+        if let Some(on) = &mut self.on {
+            if together {
+                on.seen = now;
+            }
+            let lost = now - on.seen > SETTLE_MS || now - on.since > LONGEST_MS;
+            if wanted.is_none() || lost {
+                self.done = true;
+                let other = on.other;
+                self.on = None;
+                return Hold::LetGo(other);
+            }
+            if wanted == Some(on.grab) {
+                return Hold::Kept(on.other);
+            }
+        }
+        let kept = self.on.map_or(Hold::Free, |on| Hold::Kept(on.other));
+        let Some((grab, since)) = self.wanted.filter(|_| !self.done) else {
+            return kept;
+        };
+        let waits = self.tried.is_some_and(|at| now - at < TRY_EVERY_MS);
+        if waits || now - since > TRY_MS {
+            return kept;
+        }
+        self.tried = Some(now);
+        Hold::Try(grab)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,6 +195,59 @@ mod tests {
         ] {
             assert_eq!(Grab::parse(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_grab_starts_changes_and_ends_with_the_friends() {
+        let text = GRAB.text();
+        let mut h = Holding::default();
+        assert_eq!(h.step(false, 0), Hold::Free);
+        h.hear(&text, 0);
+        assert_eq!(h.step(false, 0), Hold::Try(GRAB));
+        assert_eq!(h.step(false, 50), Hold::Free, "espera um pouco");
+        assert_eq!(h.step(false, 100), Hold::Try(GRAB));
+        h.started(5, 100);
+        // O jogo leva uns quadros para prender.
+        assert_eq!(h.step(false, 300), Hold::Kept(5));
+        assert_eq!(h.step(true, 3_000), Hold::Kept(5));
+        let next = Grab {
+            number: 12_000,
+            ..GRAB
+        };
+        h.hear(&next.text(), 3_100);
+        assert_eq!(h.step(true, 3_100), Hold::Try(next));
+        assert_eq!(h.step(true, 3_150), Hold::Kept(5), "não o solta no meio");
+        h.started(5, 3_200);
+        assert_eq!(h.step(true, 3_300), Hold::Kept(5));
+        h.hear("", 3_400);
+        assert_eq!(h.step(true, 3_400), Hold::LetGo(5));
+        assert_eq!((h.step(true, 3_420), h.with()), (Hold::Free, None));
+    }
+
+    #[test]
+    fn a_grab_that_ended_here_does_not_start_again() {
+        let mut h = Holding::default();
+        h.hear(&GRAB.text(), 0);
+        h.started(5, 0);
+        assert_eq!(h.step(true, 1_000), Hold::Kept(5));
+        assert_eq!(h.step(false, 1_500), Hold::Kept(5));
+        assert_eq!(h.step(false, 1_601), Hold::LetGo(5));
+        assert_eq!(h.step(false, 1_800), Hold::Free);
+        h.hear(&GRAB.text(), 1_900);
+        assert_eq!(h.step(false, 1_900), Hold::Free, "é o mesmo");
+        h.hear("", 2_000);
+        h.hear(&GRAB.text(), 2_100);
+        assert_eq!(h.step(false, 2_100), Hold::Try(GRAB));
+        // Sem ninguém a quem prender, desiste; e um fim que se perdeu também acaba.
+        assert_eq!(h.step(false, 3_100), Hold::Free);
+        h.hear("", 4_000);
+        h.hear(&GRAB.text(), 4_000);
+        h.started(5, 4_000);
+        let end = 4_000 + LONGEST_MS;
+        for now in (4_000..=end).step_by(500) {
+            assert_eq!(h.step(true, now), Hold::Kept(5));
+        }
+        assert_eq!(h.step(true, end + 1), Hold::LetGo(5));
     }
 
     #[test]

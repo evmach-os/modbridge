@@ -2,9 +2,12 @@
 //! marcas. Cada uma tem na sala um número, igual em qualquer computador. O capítulo também é uma marca: quem entra vai para o de quem
 //! hospeda, e quando um avança os outros vão junto, pela troca de capítulo do próprio jogo.
 
+use std::cell::RefCell;
+use std::ops::Range;
+use std::sync::OnceLock;
 use std::time::Instant;
 
-use mb_coop::{Act, Chapter, Go, Mark, Told};
+use mb_coop::{Act, Chapter, Go, Mark, Told, chapter_at, chapter_split};
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
 use mb_re_types::list::{array, objects};
@@ -20,6 +23,8 @@ type Do = extern "system-unwind" fn(Object, Object);
 type Raise = extern "system-unwind" fn(Object, Object, Object, i32, i32);
 type Create = extern "system-unwind" fn(Object, Object) -> Object;
 type Fill = extern "system-unwind" fn(Object, Object, i32, Object);
+/// A ficha de onde um capítulo começa, pela chave.
+type Begin = extern "system-unwind" fn(Object, Object, i32) -> Object;
 type Clock = extern "system-unwind" fn(Object, Object) -> u64;
 type Ask = extern "system-unwind" fn(Object, Object, Object, Object);
 
@@ -30,6 +35,15 @@ const CHAPTERS: u32 = 0;
 const GROUPS: u32 = 0x1FFF;
 /// O último é o dos chefes, um lugar para cada tipo de inimigo: `chainsaw.CharacterKindID` a partir daqui.
 const BOSSES: u32 = GROUPS - 1;
+/// Quando a sala volta a um capítulo, a história recomeça dali: as marcas passam a levar a vez, nos três bits de cima do grupo. Um
+/// conector que não a conhece recusa essas marcas, e nada se mistura.
+const TIME: u32 = 26;
+const EACH_TIME: u32 = 0x3FF;
+const LAST_TIME: u32 = 6;
+/// Quanto se espera para dizer que a pessoa ficou de fora: as marcas de quem hospeda chegam em partes.
+const SURE_MS: i64 = 6_000;
+/// A vez que não existe: aqui ficam os capítulos a que se pode voltar.
+const BACK: u32 = 7 << 10;
 const FIRST_KIND: i32 = 200_000;
 
 pub fn is_story(id: u32) -> bool {
@@ -37,27 +51,63 @@ pub fn is_story(id: u32) -> bool {
 }
 
 fn number(group: u32, place: u32) -> Option<u32> {
-    (group < GROUPS && place <= 0xFFFF).then_some(STORY | group << 16 | place)
+    let fits = group < EACH_TIME - 1 || matches!(group, BOSSES | BACK);
+    (fits && place <= 0xFFFF).then_some(STORY | group << 16 | place)
 }
 
-/// O chefe que uma marca conta. O jogo não guarda os nomes num lugar que se leia: aqui só os reconhecidos sem dúvida.
+/// A mesma marca, na vez `time`. Um chefe vencido e uma volta não têm vez.
+fn in_time(id: u32, time: u32) -> u32 {
+    match place(id).0 {
+        BOSSES | BACK => id,
+        _ => id & !(7 << TIME) | time << TIME,
+    }
+}
+
+/// De que vez é.
+fn time(id: u32) -> u32 {
+    match place(id).0 {
+        BOSSES | BACK => 0,
+        _ => id >> TIME & 7,
+    }
+}
+
+/// O que se diz de cada capítulo, em ordem.
+static CHAPTER_NAMES: OnceLock<Vec<String>> = OnceLock::new();
+
+const A_BOSS: &str = "um chefe";
+
+/// O chefe que uma marca conta. O jogo não guarda os nomes num lugar que se leia: aqui só os reconhecidos sem dúvida. O registro diz o
+/// número dos outros.
 fn boss(place: u32) -> &'static str {
     match place {
         6 => "El Gigante",
         7 => "Del Lago",
         11 => "Krauser",
-        _ => "um chefe",
+        _ => A_BOSS,
     }
 }
 
 /// O que se fez numa marca da história, para o aviso. As outras não têm palavras: quem fala é o próprio jogo.
 pub fn act(id: u32) -> Option<(Act, String)> {
     let (group, n) = place(id);
-    (group == BOSSES).then(|| (Act::Boss, boss(n).to_string()))
+    match group {
+        BOSSES => Some((Act::Boss, boss(n).to_string())),
+        BACK => {
+            let name = CHAPTER_NAMES.get()?.get(n as usize)?;
+            Some((Act::Back, name.clone()))
+        }
+        _ => None,
+    }
 }
 
+/// O grupo, sem a vez, e o lugar nele.
 fn place(id: u32) -> (u32, u32) {
-    (id >> 16 & GROUPS, id & 0xFFFF)
+    let group = id >> 16 & GROUPS;
+    let group = match group {
+        BOSSES | BACK => group,
+        _ => group & EACH_TIME,
+    };
+    (group, id & 0xFFFF)
 }
 
 /// As lições, os documentos lidos e o que é de teste são de cada um.
@@ -91,13 +141,15 @@ impl Part {
     }
 }
 
-/// Quem volta a um capítulo não leva o que já fez nos seguintes. Um grupo diz de qual é pelo número: 201 é o `cp10_chp2_1`.
-fn is_later(group: &str, number: i32, chapter: &str) -> bool {
+/// Quem volta a um capítulo não leva o que já fez nos seguintes; `again`: nem nele, porque a sala o joga de novo. Um grupo diz de qual é
+/// pelo número: 201 é o `cp10_chp2_1`.
+fn is_later(group: &str, number: i32, chapter: &str, again: bool) -> bool {
     let place = chapter.split_once("_chp").and_then(|(_, c)| {
         let (part, of) = c.split_once('_')?;
         Some(part.parse::<i32>().ok()? * 100 + of.parse::<i32>().ok()?)
     });
-    matches!(group, "Chapter" | "PurposeStart") && place.is_some_and(|p| number > p)
+    matches!(group, "Chapter" | "PurposeStart")
+        && place.is_some_and(|p| number > p || again && number == p)
 }
 
 /// `cp10_chp1_2` começa em `Campaign1001_Chp1_2_Head`.
@@ -134,6 +186,8 @@ pub struct Calls {
     clear: Do,
     campaign: GetStatic,
     chapter: Number,
+    places: GetStatic,
+    begin: Begin,
     parts: Vec<Part>,
     words: Words,
     create: Create,
@@ -146,15 +200,30 @@ pub struct Calls {
     bosses: Get,
     boss_kind: Number,
     boss_end: Clock,
+    /// Os grupos da última leitura, com os objetos do jogo de que saíram.
+    seen: RefCell<(Vec<usize>, Vec<Group>)>,
 }
 
 const CHANGE: &str = "chainsaw.GameStateInGameChapterChange";
 
-/// Um grupo de marcas do jogo.
+/// Um grupo de marcas do jogo. `at` e `data` são os endereços dos objetos: só valem com o grupo ainda na lista do jogo.
+#[derive(Clone)]
 struct Group {
-    at: Object,
+    at: usize,
+    data: usize,
     name: String,
-    data: Object,
+    /// Quantas marcas ele tem.
+    count: u32,
+}
+
+impl Group {
+    fn at(&self) -> Object {
+        std::ptr::with_exposed_provenance_mut(self.at)
+    }
+
+    fn data(&self) -> Object {
+        std::ptr::with_exposed_provenance_mut(self.data)
+    }
 }
 
 impl Calls {
@@ -165,6 +234,7 @@ impl Calls {
         const WHOLE: &str = "System.Int32";
         const CAMPAIGN: &str = "chainsaw.CampaignManager";
         const KEY: &str = "chainsaw.CampaignInitialSettingKey";
+        const PLACES: &str = "chainsaw.EnvSceneStructureDB";
         const FLOW: &str = "share.MainModeManager";
         const STATS: &str = "chainsaw.GameStatsManager";
         const BOSS: &str = "chainsaw.BossLapTime";
@@ -177,6 +247,7 @@ impl Calls {
         if parts.is_empty() {
             return Err("não achei os capítulos".into());
         }
+        CHAPTER_NAMES.get_or_init(|| parts.iter().map(|p| shown(&p.name)).collect());
         // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
         unsafe {
             Ok(Self {
@@ -197,6 +268,8 @@ impl Calls {
                 clear: function(types, GROUP, "clear", &[])?,
                 campaign: function(types, CAMPAIGN, "get_Instance", &[])?,
                 chapter: function(types, CAMPAIGN, "get_CurrentChapter", &[])?,
+                places: function(types, PLACES, "get_Instance", &[])?,
+                begin: function(types, PLACES, "getCampaignInitialSetting", &[KEY])?,
                 parts,
                 words: Words::find(types)?,
                 create: function(
@@ -219,23 +292,55 @@ impl Calls {
                 bosses: function(types, "chainsaw.OngoingStats", "get_BossLaps", &[])?,
                 boss_kind: function(types, BOSS, "get_ID", &[])?,
                 boss_end: function(types, BOSS, "get_EndTime", &[])?,
+                seen: RefCell::default(),
             })
         }
     }
 
     /// Os grupos que se dividem, em ordem de nome: a ordem do jogo não é promessa.
-    fn groups(&self, c: Object) -> Vec<Group> {
+    ///
+    /// Os nomes e a ordem só são lidos de novo quando a lista do jogo muda: são dezenas de textos.
+    fn with_groups<T>(&self, c: Object, read: impl FnOnce(&[Group]) -> T) -> T {
         let all = some((self.all)(c)).and_then(|a| self.groups.get(a));
-        let one = |at: Object| {
-            let at = some(at)?;
-            let data = some((self.data)(c, at))?;
-            let name = is_shared(&text(data)?).then(|| text((self.group_name)(c, at)))??;
-            Some(Group { at, name, data })
-        };
-        let all = all.map(array).unwrap_or_default().into_iter();
-        let mut all: Vec<_> = all.filter_map(one).collect();
-        all.sort_by(|a, b| a.name.cmp(&b.name));
-        all
+        let all = all.map(array).unwrap_or_default();
+        let here: Vec<usize> = all.iter().map(|at| at.expose_provenance()).collect();
+        let mut seen = self.seen.borrow_mut();
+        if seen.0 != here {
+            let one = |at: Object| {
+                let at = some(at)?;
+                let data = some((self.data)(c, at))?;
+                let name = is_shared(&text(data)?).then(|| text((self.group_name)(c, at)))??;
+                Some(Group {
+                    at: at.expose_provenance(),
+                    data: data.expose_provenance(),
+                    name,
+                    count: 0,
+                })
+            };
+            let mut all: Vec<_> = all.into_iter().filter_map(one).collect();
+            all.sort_by(|a, b| a.name.cmp(&b.name));
+            *seen = (here, all);
+        }
+        for group in &mut seen.1 {
+            let marks = some((self.variables)(c, group.at()));
+            group.count = marks.map_or(0, |v| (self.count)(c, v));
+        }
+        read(&seen.1)
+    }
+
+    /// Quantas marcas há, contando todos os grupos.
+    fn many(&self, c: Object) -> usize {
+        self.with_groups(c, |all| all.iter().map(|g| g.count as usize).sum())
+    }
+
+    /// Das marcas dos grupos, em ordem, as ligadas neste trecho.
+    fn between(&self, c: Object, part: Range<usize>) -> Vec<u32> {
+        self.with_groups(c, |all| {
+            let counts = all.iter().map(|g| g.count);
+            let on = |(i, n): &(usize, u32)| (self.is_on)(c, all[*i].at(), *n as i32);
+            let found = within(counts, part).filter(on);
+            found.filter_map(|(i, n)| number(i as u32 + 1, n)).collect()
+        })
     }
 
     /// Os chefes que a pessoa já venceu, pelo tempo que o próprio jogo anota de cada um.
@@ -254,34 +359,34 @@ impl Calls {
             .collect()
     }
 
-    fn on(&self, c: Object) -> Vec<u32> {
-        let mut found: Vec<u32> = self
-            .here(c)
-            .and_then(|i| number(CHAPTERS, i))
-            .into_iter()
-            .collect();
-        for (i, group) in self.groups(c).iter().enumerate() {
-            let count = some((self.variables)(c, group.at)).map_or(0, |v| (self.count)(c, v));
-            let on = (0..count).filter(|n| (self.is_on)(c, group.at, *n as i32));
-            found.extend(on.filter_map(|n| number(i as u32 + 1, n)));
-        }
-        found.extend(self.beaten(c));
-        found
+    /// O capítulo e os chefes: poucos, lidos sempre na hora.
+    fn milestones(&self, c: Object) -> Vec<u32> {
+        let here = self.here(c).and_then(|i| number(CHAPTERS, i));
+        here.into_iter().chain(self.beaten(c)).collect()
+    }
+
+    /// Os capítulos desta campanha, e se dá para voltar a cada um: só aos que já passaram e que o jogo tem de onde começar.
+    fn returns(&self, c: Object) -> Vec<(u32, bool)> {
+        let Some(here) = self.here(c) else {
+            return Vec::new();
+        };
+        let all = (0..).take(self.parts.len());
+        let all = all.filter(|to| self.leads(here, *to));
+        all.filter_map(|to| Some((number(BACK, to)?, to < here && self.begins(c, to))))
+            .collect()
     }
 
     /// Pelo caminho do próprio jogo: quem espera a marca é avisado.
     fn raise(&self, c: Object, id: u32) -> Option<()> {
         let (group, place) = place(id);
-        let group = self
-            .groups(c)
-            .into_iter()
-            .nth(group.checked_sub(1)? as usize)?;
-        let count = some((self.variables)(c, group.at)).map_or(0, |v| (self.count)(c, v));
-        (place < count).then_some(())?;
+        let at = group.checked_sub(1)? as usize;
+        // Uma cópia: quem espera a marca pode mexer na lista do jogo.
+        let group = self.with_groups(c, |all| all.get(at).cloned())?;
+        (place < group.count).then_some(())?;
         let place = place as i32;
-        if !(self.is_on)(c, group.at, place) {
-            let of = (self.group_number)(c, group.at);
-            (self.raise)(c, some((self.all)(c))?, group.data, of, place);
+        if !(self.is_on)(c, group.at(), place) {
+            let of = (self.group_number)(c, group.at());
+            (self.raise)(c, some((self.all)(c))?, group.data(), of, place);
         }
         Some(())
     }
@@ -293,27 +398,91 @@ impl Calls {
         u32::try_from(at).ok()
     }
 
+    fn name(&self, n: u32) -> Option<String> {
+        self.parts.get(n as usize).map(|p| shown(&p.name))
+    }
+
     /// Dá para ir deste capítulo àquele? Só dentro da mesma campanha.
     fn leads(&self, from: u32, to: u32) -> bool {
         let part = |i: u32| self.parts.get(i as usize).map(Part::campaign);
         part(from).is_some() && part(from) == part(to)
     }
 
-    /// A troca de capítulo que o jogo faz no fim de cada um: guarda o que a pessoa leva e carrega o começo do outro.
-    fn go(&self, c: Object, to: u32) -> Option<()> {
+    /// O jogo tem a ficha de onde este capítulo começa? Sem ela, a troca a lê mesmo assim, e o jogo cai.
+    fn begins(&self, c: Object, to: u32) -> bool {
+        let part = self.parts.get(to as usize);
+        part.zip(some((self.places)(c)))
+            .is_some_and(|(part, at)| some((self.begin)(c, at, part.head)).is_some())
+    }
+
+    /// A troca de capítulo que o jogo faz no fim de cada um: guarda o que a pessoa leva e carrega o começo do outro. `again`: a sala o
+    /// joga de novo.
+    fn go(&self, c: Object, to: u32, again: bool) -> Option<()> {
         let part = self.parts.get(to as usize)?;
+        if !self.begins(c, to) {
+            return None;
+        }
         let kind = self.words.class(c, &format!("{CHANGE}.Argument"))?;
         let argument = some((self.create)(c, kind))?;
         (self.fill)(c, argument, part.head, self.scene.get(argument)?);
         let state = self.words.class(c, CHANGE)?;
-        for group in self.groups(c) {
-            let of = (self.group_number)(c, group.at);
-            if text(group.data).is_some_and(|d| is_later(&d, of, &part.name)) {
-                (self.clear)(c, group.at);
+        for group in self.with_groups(c, <[Group]>::to_vec) {
+            let of = (self.group_number)(c, group.at());
+            if text(group.data()).is_some_and(|d| is_later(&d, of, &part.name, again)) {
+                (self.clear)(c, group.at());
             }
         }
         (self.ask)(c, some((self.flow)(c))?, state, argument);
         Some(())
+    }
+}
+
+/// Os lugares `part` de uma fila feita de grupos, um depois do outro: o grupo e o número dentro dele.
+fn within(
+    counts: impl Iterator<Item = u32>,
+    part: Range<usize>,
+) -> impl Iterator<Item = (usize, u32)> {
+    let mut before = 0;
+    counts.enumerate().flat_map(move |(i, count)| {
+        let first = before;
+        before += count as usize;
+        let from = part.start.clamp(first, before) - first;
+        let to = part.end.clamp(first, before) - first;
+        (from as u32..to as u32).map(move |n| (i, n))
+    })
+}
+
+/// Em quantos quadros as marcas são relidas. São milhares, e de uma vez atrasavam um quadro a cada meio segundo.
+const TURNS: usize = 12;
+
+/// As marcas ligadas, lidas aos poucos: a sala pergunta pela última leitura inteira.
+#[derive(Default)]
+struct Slow {
+    /// Quantas há e quantas já foram lidas, nesta volta.
+    many: usize,
+    next: usize,
+    found: Vec<u32>,
+    last: Vec<u32>,
+    /// Já houve uma volta inteira.
+    whole: bool,
+}
+
+impl Slow {
+    /// Um quadro. `many`: quantas há agora; `read`: as ligadas de um trecho.
+    fn step(&mut self, many: usize, read: impl FnOnce(Range<usize>) -> Vec<u32>) {
+        if many != self.many {
+            // O jogo trocou os grupos: o que se leu era dos outros.
+            (self.many, self.next) = (many, 0);
+            self.found.clear();
+        }
+        let to = (self.next + many.div_ceil(TURNS)).min(many);
+        self.found.extend(read(self.next..to));
+        self.next = to;
+        if to == many {
+            self.next = 0;
+            self.last = std::mem::take(&mut self.found);
+            self.whole = true;
+        }
     }
 }
 
@@ -330,6 +499,14 @@ fn shown(name: &str) -> String {
     }
 }
 
+/// Quando a marca de um amigo vale aqui.
+#[derive(Debug, PartialEq, Eq)]
+enum When {
+    Past,
+    Now,
+    Later,
+}
+
 #[derive(Default)]
 pub struct Story {
     told: Told,
@@ -337,6 +514,24 @@ pub struct Story {
     began: Option<Instant>,
     /// Marcas de amigos que esperam a troca de capítulo: ela arruma as do capítulo novo.
     owed: Vec<u32>,
+    slow: Slow,
+    /// A sala já perguntou: a leitura anda a cada quadro.
+    asked: bool,
+    /// Quantas vezes a sala já voltou a um capítulo.
+    time: u32,
+    /// A sala acaba de voltar: as marcas de agora são o novo ponto de partida.
+    came_back: bool,
+    /// Os capítulos que este jogo não tem de onde começar e já foram ditos, e o que ainda falta dizer à pessoa.
+    no_way: Vec<u32>,
+    news: Option<String>,
+    /// O mesmo, para os amigos.
+    apart: Option<String>,
+    /// O capítulo mais adiantado de que um amigo falou, e o recusado, com a hora: quem entra ouve também os que a sala já passou.
+    heard: u32,
+    short: Option<(u32, i64)>,
+    /// Só para as provas: as que já foram para o arquivo.
+    #[cfg(debug_assertions)]
+    noted: std::collections::HashSet<u32>,
 }
 
 impl Story {
@@ -345,84 +540,235 @@ impl Story {
         i64::try_from(began.elapsed().as_millis()).unwrap_or(i64::MAX)
     }
 
+    /// Um pedaço da primeira leitura. Verdadeiro = já houve uma inteira.
+    pub fn begin(&mut self, c: Object, calls: &Calls) -> bool {
+        self.asked = true;
+        if !self.slow.whole {
+            (self.slow).step(calls.many(c), |part| calls.between(c, part));
+        }
+        self.slow.whole
+    }
+
+    /// As marcas ligadas, depois de [`Self::begin`].
     pub fn marks(&mut self, c: Object, calls: &Calls) -> Vec<Mark> {
         #[cfg(debug_assertions)]
         let (began, first) = (Instant::now(), self.told.is_new());
-        let all = self.told.read(calls.on(c));
+        let came_back = std::mem::take(&mut self.came_back);
+        if came_back {
+            // A sala começa por tudo o que já vale.
+            self.slow = Slow::default();
+            self.slow.last = calls.between(c, 0..calls.many(c));
+        }
+        let mut on = calls.milestones(c);
+        on.extend(&self.slow.last);
+        let mut all = self.read(on, came_back);
+        for (id, _) in all.iter().filter(|(_, known)| !known) {
+            let (group, n) = place(*id);
+            if group == BOSSES && boss(n) == A_BOSS {
+                // Com o número, o nome dele entra na lista.
+                crate::arms::tell(&format!("chefe sem nome: tipo {}", FIRST_KIND + n as i32));
+            }
+        }
+        all.extend(calls.returns(c));
         #[cfg(debug_assertions)]
         {
             if first {
                 let (count, took) = (all.len(), began.elapsed());
                 crate::carry::note(format!("história: {count} ligadas, lidas em {took:?}"));
             }
-            let groups: Vec<_> = calls.groups(c).into_iter().map(|g| g.name).collect();
-            for (id, _) in all.iter().filter(|(_, on)| !on) {
-                let (group, n) = place(*id);
-                let name = groups.get((group as usize).wrapping_sub(1));
-                crate::carry::note(format!("história {id} {name:?} {n}"));
+            // Uma vez cada.
+            let new = all.iter().filter(|(id, on)| !on && self.noted.insert(*id));
+            let new: Vec<u32> = new.map(|(id, _)| *id).collect();
+            if !new.is_empty() {
+                let groups = calls.with_groups(c, |all| -> Vec<_> {
+                    all.iter().map(|g| g.name.clone()).collect()
+                });
+                for id in new {
+                    let (group, n) = place(id);
+                    let name = groups.get((group as usize).wrapping_sub(1));
+                    crate::carry::note(format!("história {id} {name:?} {n}"));
+                }
             }
         }
         // Sem nome: do capítulo, quem fala com a pessoa é `step`, na hora de ir; do resto, o próprio jogo.
         let one = |(id, on)| Mark {
             id,
-            milestone: matches!(place(id).0, CHAPTERS | BOSSES),
+            milestone: matches!(place(id).0, CHAPTERS | BOSSES | BACK),
             name: act(id).map_or(String::new(), |(_, who)| who),
             on,
         };
         all.into_iter().map(one).collect()
     }
 
+    /// O que mostrar à sala das marcas ligadas agora, na vez de agora.
+    fn read(&mut self, on: Vec<u32>, came_back: bool) -> Vec<(u32, bool)> {
+        let now = self.time;
+        let on: Vec<u32> = on.into_iter().map(|id| in_time(id, now)).collect();
+        let mut all = Vec::new();
+        if came_back {
+            // As da vez anterior deixam de valer. As de agora já estavam aqui, menos o capítulo: é ele que chama os amigos.
+            let old = |id| !matches!(place(id).0, BOSSES | BACK) && time(id) != now;
+            all.extend(self.told.lose(old).into_iter().map(|id| (id, false)));
+            let given = on.iter().filter(|id| place(**id).0 != CHAPTERS);
+            given.for_each(|id| self.told.given(*id));
+        }
+        all.extend(self.told.read(on));
+        all
+    }
+
     /// Um amigo tem esta marca. Falso = aqui não há como.
     pub fn raise(&mut self, c: Object, calls: &Calls, id: u32) -> bool {
-        self.told.given(id);
         let (group, n) = place(id);
+        if group == BACK {
+            let here = calls.here(c).filter(|here| calls.leads(*here, n));
+            return (here.is_none() || calls.begins(c, n)) && self.go_back(here, n);
+        }
+        self.told.given(id);
         if group == BOSSES {
             // O corpo dele cai pela sala, e o que ele abre está nas outras marcas: esta só conta à pessoa.
             return true;
         }
+        let when = time(id);
         if group == CHAPTERS {
-            let fine = calls.here(c).is_some_and(|here| calls.leads(here, n));
+            let known = when < self.time;
+            let here = calls.here(c).filter(|here| !known && calls.leads(*here, n));
+            // Quem já está nele não precisa de troca.
+            let fine = here.is_some_and(|here| here == n || calls.begins(c, n));
+            if here.is_some() {
+                self.hear(chapter_at(when, n), fine);
+            }
             if fine {
                 let now = self.now();
-                self.chapter.friend_at(n, now);
+                self.chapter.friend_at(chapter_at(when, n), now);
             }
-            return fine;
+            return fine || known;
         }
-        if self.chapter.is_going() {
-            self.owed.push(id);
-            return true;
+        match self.sort(id) {
+            When::Past => true,
+            When::Later => {
+                self.owed.push(id);
+                true
+            }
+            When::Now => calls.raise(c, id).is_some(),
         }
-        calls.raise(c, id).is_some()
+    }
+
+    /// Esta marca vale agora? As de antes de uma volta, não, e as de um capítulo a que ainda se vai esperam por ele.
+    fn sort(&self, id: u32) -> When {
+        let aim = self.chapter.aim().map(|to| chapter_split(to).0);
+        match time(id) {
+            t if t < aim.unwrap_or(self.time) => When::Past,
+            t if aim.is_some() || t > self.time => When::Later,
+            _ => When::Now,
+        }
+    }
+
+    /// Quem hospeda quer a sala de volta no capítulo `to`; está em `here`. Os amigos vão quando o jogo daqui chegar lá.
+    fn go_back(&mut self, here: Option<u32>, to: u32) -> bool {
+        let fine = here.is_some_and(|here| to < here) && self.time < LAST_TIME;
+        if fine {
+            let now = self.now();
+            self.chapter.go_back(chapter_at(self.time + 1, to), now);
+        }
+        fine
+    }
+
+    /// Onde o jogo está, na conta de quem está indo para algum lugar. Chegou: começa a vez nova.
+    fn arrive(&mut self, here: Option<u32>, now: i64) -> Go {
+        let when = self
+            .chapter
+            .aim()
+            .map_or(self.time, |to| chapter_split(to).0);
+        // Quem volta só chega depois de o jogo trocar de capítulo; quem já está nele fica onde está.
+        let go = (self.chapter).step(here.map(|n| chapter_at(when, n)), now);
+        if go == Go::Stay && !self.chapter.is_going() && when != self.time {
+            self.time = when;
+            self.came_back = true;
+        }
+        go
+    }
+
+    /// Um amigo falou deste capítulo. `fine`: dá para ir a ele.
+    fn hear(&mut self, at: u32, fine: bool) {
+        self.heard = self.heard.max(at);
+        if !fine && at == self.heard {
+            self.short = Some((at, self.now()));
+        }
+    }
+
+    /// O capítulo recusado, se depois de um tempo a sala continua nele, e não era só um dos que ela já passou.
+    fn left_out(&mut self, now: i64) -> Option<u32> {
+        let (at, _) = self.short.take_if(|(_, since)| now - *since >= SURE_MS)?;
+        (at == self.heard).then_some(chapter_split(at).1)
+    }
+
+    /// O capítulo a que este jogo não pôde ir, para a sala.
+    pub fn apart(&mut self) -> Option<String> {
+        self.apart.take()
+    }
+
+    /// Este jogo não tem de onde começar o capítulo da sala: a pessoa fica onde está, e nada mais espera por ele. Dito uma vez.
+    fn cannot(&mut self, n: u32, name: Option<String>) {
+        if self.no_way.contains(&n) {
+            return;
+        }
+        self.no_way.push(n);
+        self.apart.clone_from(&name);
+        self.news = name.map(|name| {
+            format!("Seu jogo não consegue abrir o {name}, onde a sala está. Você fica onde está e se junta à sala no próximo capítulo.")
+        });
     }
 
     /// Um amigo já fez isto, e aqui ainda não vale?
     pub fn waits(&self, id: u32) -> bool {
-        place(id).0 == CHAPTERS && self.chapter.is_going() || self.owed.contains(&id)
+        matches!(place(id).0, CHAPTERS | BACK) && self.chapter.is_going() || self.owed.contains(&id)
     }
 
     /// Um quadro de jogo. `free`: dá para trocar de capítulo agora. Devolve o que dizer à pessoa.
     pub fn step(&mut self, c: Object, calls: &Calls, free: bool) -> Option<String> {
+        let now = self.now();
+        if let Some(n) = self.left_out(now)
+            && calls.here(c) != Some(n)
+        {
+            self.cannot(n, calls.name(n));
+            return self.news.take();
+        }
+        if self.asked {
+            (self.slow).step(calls.many(c), |part| calls.between(c, part));
+        }
         if !self.chapter.is_going() {
             // O que esperava o capítulo certo.
-            for id in self.owed.drain(..) {
-                _ = calls.raise(c, id);
+            for id in std::mem::take(&mut self.owed) {
+                match self.sort(id) {
+                    When::Past => {}
+                    When::Later => self.owed.push(id),
+                    When::Now => _ = calls.raise(c, id),
+                }
             }
             return None;
         }
         let here = free.then(|| calls.here(c)).flatten();
-        let now = self.now();
-        let named = |n: u32| calls.parts.get(n as usize).map(|p| shown(&p.name));
-        match self.chapter.step(here, now) {
+        let went = self.arrive(here, now);
+        match went {
             Go::Stay => None,
-            Go::To(n) => {
-                let done = calls.go(c, n);
+            Go::To(to) => {
+                let (when, n) = chapter_split(to);
+                // A pessoa pode ter carregado outro save, até de outra campanha, desde o pedido.
+                if !(here.is_some_and(|here| calls.leads(here, n)) && calls.begins(c, n)) {
+                    self.chapter.forget();
+                    self.cannot(n, calls.name(n));
+                    return self.news.take();
+                }
+                let done = calls.go(c, n, when > self.time);
                 #[cfg(debug_assertions)]
                 crate::carry::note(format!("capítulo: de {here:?} para {n}, pedido {done:?}"));
-                done.and(named(n))
+                done.and(calls.name(n))
                     .map(|n| format!("A sala está no {n}: você vai para lá com o que tem."))
             }
-            Go::Stuck(n) => {
-                named(n).map(|n| format!("Não foi possível levar você ao {n}, onde a sala está."))
+            Go::Stuck(to) => {
+                self.apart = calls.name(chapter_split(to).1);
+                (self.apart.as_ref())
+                    .map(|n| format!("Não foi possível levar você ao {n}, onde a sala está."))
             }
         }
     }
@@ -441,7 +787,54 @@ mod tests {
         let id = number(12, 345).unwrap();
         assert!(is_story(id) && place(id) == (12, 345));
         assert!(number(8191, 3).is_none() && number(1, 65_536).is_none());
+        // Sem volta nenhuma, os números são os mesmos de um conector mais velho.
+        assert_eq!(id, STORY | 12 << 16 | 345);
+        assert_eq!(in_time(id, 0), id);
+        let again = in_time(id, 3);
+        assert_eq!((place(again), time(again)), ((12, 345), 3));
+        for alone in [BOSSES, BACK] {
+            let id = number(alone, 5).unwrap();
+            assert_eq!((in_time(id, 2), time(id)), (id, 0));
+        }
         assert!(!is_story(537_659_132) && !is_story(2_850_283_630));
+    }
+
+    #[test]
+    fn the_marks_are_read_a_little_in_each_frame() {
+        let of = |part| within([3, 0, 4].into_iter(), part).collect::<Vec<_>>();
+        assert_eq!(of(0..7).len(), 7);
+        assert_eq!(of(2..5), [(0, 2), (2, 0), (2, 1)]);
+        assert_eq!(of(7..9), []);
+
+        let mut slow = Slow::default();
+        let mut on = vec![5u32, 990];
+        let turn = |slow: &mut Slow, on: &[u32], many: usize| {
+            let read = |part: Range<usize>| {
+                assert!(part.len() <= many.div_ceil(TURNS));
+                let here = |n: &&u32| part.contains(&(**n as usize));
+                on.iter().filter(here).copied().collect()
+            };
+            slow.step(many, read);
+        };
+        for _ in 0..TURNS {
+            assert!(slow.last.is_empty(), "só vale a volta inteira");
+            turn(&mut slow, &on, 1000);
+        }
+        assert_eq!(slow.last, [5, 990]);
+        // Uma liga no meio da volta: aparece nesta ou na seguinte, e nunca some a que já estava.
+        turn(&mut slow, &on, 1000);
+        on.push(3);
+        for _ in 1..2 * TURNS {
+            turn(&mut slow, &on, 1000);
+            assert!(slow.last.contains(&5) && slow.last.contains(&990));
+        }
+        assert_eq!(slow.last, [5, 3, 990]);
+        // O jogo trocou os grupos no meio: a volta recomeça.
+        turn(&mut slow, &on, 1000);
+        turn(&mut slow, &on, 40);
+        assert_eq!((slow.next, slow.found.as_slice()), (4, &[3][..]));
+        turn(&mut slow, &[], 0);
+        assert!(slow.last.is_empty());
     }
 
     #[test]
@@ -490,12 +883,98 @@ mod tests {
     #[test]
     fn who_goes_back_leaves_what_is_ahead() {
         let back = "cp10_chp2_1";
-        assert!(is_later("Chapter", 202, back) && is_later("PurposeStart", 301, back));
-        assert!(!is_later("Chapter", 201, back) && !is_later("Chapter", 103, back));
-        assert!(
-            !is_later("Location", 501, back),
-            "os lugares valem para tudo"
-        );
+        let later = |group, n| is_later(group, n, back, false);
+        assert!(later("Chapter", 202) && later("PurposeStart", 301));
+        assert!(!later("Chapter", 201) && !later("Chapter", 103));
+        assert!(!later("Location", 501), "os lugares valem para tudo");
+        // Para jogá-lo de novo, também o que é dele.
+        assert!(is_later("Chapter", 201, back, true));
+        assert!(!is_later("Chapter", 103, back, true));
+    }
+
+    #[test]
+    fn the_host_takes_the_room_back_and_the_story_starts_again_from_there() {
+        let chapter = |time, n| in_time(number(CHAPTERS, n).unwrap(), time);
+        let mark = |time, n| in_time(number(9, n).unwrap(), time);
+        // Quem hospeda está no 5, já passou por uma marca, e escolhe o 2.
+        let mut host = Story::default();
+        host.read(vec![chapter(0, 5), mark(0, 40)], false);
+        assert!(!host.go_back(Some(5), 5) && !host.go_back(Some(5), 6));
+        assert!(!host.go_back(None, 2), "sem partida");
+        assert!(host.go_back(Some(5), 2));
+        let now = host.now();
+        assert_eq!(host.arrive(Some(5), now), Go::To(chapter_at(1, 2)), "já");
+        assert_eq!(host.sort(mark(0, 41)), When::Past);
+        // Enquanto não chega, os amigos não são chamados.
+        let seen = host.read(vec![chapter(0, 5)], false);
+        assert_eq!(seen, [(chapter(0, 5), true)]);
+        assert_eq!(host.arrive(Some(2), now), Go::Stay);
+        assert!(host.came_back && host.time == 1);
+        // O capítulo é a novidade; as marcas que ficaram ligadas, não; e as da vez anterior se apagam.
+        let base = vec![chapter(0, 2), mark(0, 7)];
+        let mut first = host.read(base.clone(), true);
+        first.sort_unstable();
+        let mut wanted = [
+            (chapter(0, 5), false),
+            (mark(0, 40), false),
+            (chapter(1, 2), false),
+            (mark(1, 7), true),
+        ];
+        wanted.sort_unstable();
+        assert_eq!(first, wanted);
+        assert!(host.read(base, false).contains(&(chapter(1, 2), true)));
+        // A mesma marca, feita de novo, é novidade outra vez.
+        let again = vec![chapter(0, 2), mark(0, 40)];
+        assert!(host.read(again, false).contains(&(mark(1, 40), false)));
+
+        // O amigo, no 5: o que chega antes do capítulo espera, e o que é da vez anterior não entra.
+        let mut friend = Story::default();
+        assert_eq!(friend.sort(mark(1, 7)), When::Later);
+        friend.chapter.friend_at(chapter_at(1, 2), 0);
+        assert_eq!(friend.sort(mark(0, 41)), When::Past);
+        assert_eq!(friend.sort(mark(1, 7)), When::Later);
+        assert_eq!(friend.arrive(Some(5), 10_000), Go::To(chapter_at(1, 2)));
+        assert_eq!(friend.arrive(Some(2), 20_000), Go::Stay);
+        assert_eq!(friend.sort(mark(1, 7)), When::Now);
+        assert_eq!(friend.sort(mark(0, 41)), When::Past);
+    }
+
+    #[test]
+    fn a_chapter_the_game_cannot_begin_is_told_once_and_holds_nobody() {
+        let mut s = Story::default();
+        s.chapter.friend_at(0, 0);
+        assert!(s.chapter.is_going());
+        s.chapter.forget();
+        s.cannot(0, Some("Capítulo 0.1".into()));
+        assert!(s.news.take().unwrap().contains("Capítulo 0.1"));
+        s.cannot(0, Some("Capítulo 0.1".into()));
+        assert_eq!(s.news, None, "a sala pede de novo, e a pessoa já sabe");
+        // Nada espera por ele, e o capítulo seguinte da sala vale.
+        assert!(!s.waits(number(CHAPTERS, 0).unwrap()));
+        assert_eq!(s.sort(number(9, 7).unwrap()), When::Now);
+        s.chapter.friend_at(1, 0);
+        assert_eq!(s.arrive(Some(5), 10_000), Go::To(1));
+    }
+
+    #[test]
+    fn who_enters_is_left_out_only_of_where_the_room_is_now() {
+        let mut s = Story::default();
+        // A sala já passou pelo 0, que não tem começo, e está no 5.
+        s.hear(chapter_at(0, 0), false);
+        s.hear(chapter_at(0, 5), true);
+        let later = s.now() + SURE_MS;
+        assert_eq!(s.left_out(later), None);
+        assert_eq!(s.left_out(later), None, "não volta a perguntar");
+        // Na mesma ordem trocada, também não.
+        s.hear(chapter_at(0, 0), false);
+        assert_eq!(s.short, None);
+        // A sala voltou ao 0: agora é nele que ela está.
+        s.hear(chapter_at(1, 0), false);
+        assert_eq!(s.left_out(0), None, "ainda pode chegar outro");
+        assert_eq!(s.left_out(later + SURE_MS), Some(0));
+        s.cannot(0, Some("Capítulo 0.1".into()));
+        assert_eq!(s.apart().as_deref(), Some("Capítulo 0.1"));
+        assert_eq!(s.apart(), None);
     }
 
     #[test]

@@ -37,6 +37,12 @@ pub struct Hidden {
 }
 
 impl Hidden {
+    /// Só para os testes: as malhas escondidas.
+    #[cfg(debug_assertions)]
+    pub fn all(&self) -> &[usize] {
+        &self.meshes
+    }
+
     pub const fn new() -> Self {
         Self {
             meshes: Vec::new(),

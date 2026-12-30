@@ -147,6 +147,8 @@ public partial class App : Application, ITrayHost, IAppHost
             OfferOldSettings();
         }
 
+        // Antes de qualquer leitura dos conectores: uma troca pode ter parado no meio.
+        new ModBridge.Runtime.Updates.ConnectorStore(ModBridge.Installers.Connectors.StoreDirectory).Recover();
         _settings = new SettingsStore();
         _runtime = new RuntimeService(_settings);
         _ai = new AiService(_settings);

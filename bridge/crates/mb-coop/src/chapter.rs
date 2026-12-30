@@ -1,11 +1,24 @@
 //! A sala inteira no mesmo capítulo: quem entra vai para o de quem hospeda, e quando um avança, os outros avançam junto. O adaptador diz em
 //! que capítulo o jogo está e faz a troca, pelo caminho do próprio jogo; aqui se decide para qual ir e quando.
+//!
+//! Quem hospeda também pode levar a sala de volta a um capítulo. Cada volta começa uma **vez** nova da história: o que é de uma vez
+//! anterior não vale mais, e o lugar é um número só ([`at`]), que cresce mesmo quando o capítulo é menor.
 
 /// Quem está na mesma cena chega lá sozinho: só depois disto a troca é pedida.
 const ALONE_MS: i64 = 6_000;
 /// Quanto uma troca pode demorar antes de se pedir de novo, e quantas vezes se pede.
 const AGAIN_MS: i64 = 90_000;
 const TRIES: u8 = 2;
+
+/// A vez e o capítulo num número só: numa vez nova, qualquer capítulo está adiante de todos os da anterior.
+pub const fn at(time: u32, chapter: u32) -> u32 {
+    time << 16 | (chapter & 0xFFFF)
+}
+
+/// A vez e o capítulo deste lugar.
+pub const fn split(place: u32) -> (u32, u32) {
+    (place >> 16, place & 0xFFFF)
+}
 
 /// O capítulo é um número que cresce com a história.
 #[derive(Default)]
@@ -41,6 +54,21 @@ impl Chapter {
                 tries: 0,
             });
         }
+    }
+
+    /// Quem hospeda escolheu voltar: já, sem esperar que o jogo chegue lá sozinho.
+    pub fn go_back(&mut self, to: u32, now: i64) {
+        self.wish = Some(Wish {
+            to,
+            since: now - ALONE_MS,
+            asked: None,
+            tries: 0,
+        });
+    }
+
+    /// Para onde vai.
+    pub fn aim(&self) -> Option<u32> {
+        self.wish.as_ref().map(|w| w.to)
     }
 
     /// Ainda vai trocar? Enquanto isso, o que é da história do outro capítulo espera.
@@ -96,6 +124,22 @@ mod tests {
         assert_eq!(c.step(Some(5), 9_000), Go::Stay, "já pediu");
         assert_eq!(c.step(Some(2), 30_000), Go::Stay);
         assert!(!c.is_going());
+    }
+
+    #[test]
+    fn a_return_goes_at_once_and_wins_over_what_was_ahead() {
+        let mut c = Chapter::default();
+        c.go_back(at(1, 2), 50_000);
+        assert_eq!(c.aim(), Some(at(1, 2)));
+        // Um amigo que ainda estava na vez anterior não a desfaz.
+        c.friend_at(at(0, 9), 50_000);
+        assert_eq!(c.step(Some(at(0, 5)), 50_000), Go::To(at(1, 2)));
+        assert_eq!(c.step(Some(at(1, 2)), 60_000), Go::Stay);
+        assert_eq!(c.aim(), None);
+        // E a sala volta a avançar dali.
+        c.friend_at(at(1, 3), 70_000);
+        assert_eq!(c.step(Some(at(1, 2)), 77_000), Go::To(at(1, 3)));
+        assert_eq!(split(at(3, 7)), (3, 7));
     }
 
     #[test]

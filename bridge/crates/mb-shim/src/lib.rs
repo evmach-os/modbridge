@@ -10,6 +10,7 @@
 //! - Configuração: o JSON do `mb_shim_create`, o `modbridge.toml` e `MODBRIDGE_GAMELINK` ([`config`]).
 //! - O que mudou, o que aconteceu e as respostas de leitura, iguais em todo jogo ([`reading`]).
 //! - A conversa inteira de dentro do quadro do jogo: o jogo só diz como ler e como fazer ([`session`]).
+//! - O tempo de cada quadro do jogo, para o registro dos lentos e para o `modbridge medir` ([`frames`]).
 //! - Log em arquivo com rotação de 5 MB e no depurador ([`log`]).
 
 use std::ffi::{CStr, CString, c_char, c_int};
@@ -18,10 +19,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use tracing::{debug, error, info, trace, warn};
 
 pub mod config;
+pub mod errand;
+pub mod frames;
 pub mod invite;
 pub mod json;
 pub mod link;
 pub mod log;
+pub mod menu;
 pub mod reading;
 pub mod session;
 pub mod state_shm;

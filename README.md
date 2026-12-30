@@ -41,6 +41,16 @@ votação entre dois modelos em duas placas.
 > controle virtual e **um loader de terceiros por jogo** quando é instalável num passo e não puxa
 > outras dependências (hoje: o **SKSE64** do Skyrim), ambos instalados só com o aceite do usuário.
 
+## Os repositórios
+
+| Repositório | O que mora nele |
+| --- | --- |
+| **modbridge** (este) | O programa, o bridge, o Studio e tudo o que serve a mais de um jogo |
+| [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores) | O mod de cada jogo, com versão própria. O ModBridge baixa sozinho o do seu |
+| [motor-llm](https://github.com/evmach-os/motor-llm) | A IA local, opcional |
+
+**Vai mexer no código? Baixe os três na mesma pasta, um ao lado do outro.** O ModBridge compilado acha os mods e o motor ao lado, e uma mudança no que é comum pode ser testada num jogo sem publicar nada.
+
 ## Arquitetura em um minuto
 
 | Camada | Linguagem | Faz |

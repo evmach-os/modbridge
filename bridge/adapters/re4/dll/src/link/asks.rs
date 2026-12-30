@@ -51,6 +51,6 @@ impl Asks {
             let answer = answer.unwrap_or_else(|e| format!("ERRO {e}"));
             said += &format!("{line} → {answer}\n");
         }
-        _ = std::fs::write(self.file.with_file_name("resposta.txt"), said);
+        crate::carry::answer(self.file.with_file_name("resposta.txt"), said);
     }
 }

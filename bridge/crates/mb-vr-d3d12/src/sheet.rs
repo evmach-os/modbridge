@@ -11,6 +11,8 @@ use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAIT_TIMEOUT;
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{Error, Interface, Result};
 
+use mb_menu::draw::{self, BACK, INK, LINE, ON_PICKED, PICKED, SOFT};
+
 use crate::canvas::{Canvas, DYING, EMPTY, level, rgb};
 use crate::notice::{self, Mate};
 use crate::panel::{self, View};
@@ -18,72 +20,41 @@ use crate::stereo::{Overlay, Place};
 use crate::wrist::{Layout, PAPER, STATUS, STRIP, Slot, Status};
 use crate::{Log, gpu};
 
-const BACK: COLORREF = rgb(0x1c, 0x1f, 0x24);
-const LINE: COLORREF = rgb(0x34, 0x3a, 0x44);
-const INK: COLORREF = rgb(0xee, 0xf0, 0xf3);
-const SOFT: COLORREF = rgb(0xa6, 0xae, 0xba);
-const PICKED: COLORREF = rgb(0x6a, 0xa5, 0xff);
-const ON_PICKED: COLORREF = rgb(0x0b, 0x14, 0x20);
 const SIDE: i32 = 44;
 const WAIT_MS: u32 = 500;
 
 fn draw(view: &View) -> Result<Canvas> {
-    let size = view.size();
-    let canvas = Canvas::new(size)?;
-    let (w, h) = (size.0 as i32, size.1 as i32);
-    let (head, foot) = (panel::HEAD as i32, h - panel::FOOT as i32);
-    canvas.fill([0, 0, w, h], LINE);
-    canvas.fill([3, 3, w - 3, h - 3], BACK);
-    let inner = |top, bottom| [SIDE, top, w - SIDE, bottom];
-    let open;
-    let hint = match view {
-        View::Rows {
-            title,
-            rows,
-            selected,
-        } => {
-            canvas.text(title, inner(0, head), (46, 600), INK, DT_LEFT);
-            for (i, row) in rows.iter().enumerate() {
-                let top = head + i as i32 * panel::ROW as i32;
-                let bottom = top + panel::ROW as i32;
-                let on = i == *selected;
-                if on {
-                    canvas.fill([20, top + 5, w - 20, bottom - 5], PICKED);
-                }
-                let ink = |other| if on { ON_PICKED } else { other };
-                let [left, right] = [
-                    [SIDE, top, w * 45 / 100, bottom],
-                    [w * 45 / 100, top, w - SIDE, bottom],
-                ];
-                canvas.text(row.label, left, (40, 600), ink(INK), DT_LEFT);
-                canvas.text(&row.value, right, (32, 400), ink(SOFT), DT_RIGHT);
-            }
-            "Analógico escolhe     A confirma     B volta"
-        }
+    let (title, text, seconds, stick) = match view {
+        View::Menu(view) => return draw::in_headset(view),
         View::Ask {
             title,
             text,
             seconds,
             stick,
-        } => {
-            canvas.text(title, inner(0, head), (46, 600), INK, DT_LEFT);
-            canvas.fill([SIDE, head + 14, SIDE + 150, foot - 14], PICKED);
-            let number = [SIDE, head + 14, SIDE + 150, foot - 14];
-            canvas.text(
-                &seconds.to_string(),
-                number,
-                (96, 600),
-                ON_PICKED,
-                DT_CENTER,
-            );
-            let beside = [SIDE + 190, head, w - SIDE, foot];
-            canvas.text(text, beside, (38, 400), INK, DT_LEFT);
-            open = format!("Menu + apertar o analógico {stick} abre o painel");
-            &open
-        }
+        } => (title, text, seconds, stick),
     };
+    let size = view.size();
+    let canvas = Canvas::new(size)?;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let (head, foot) = (draw::HEAD as i32, h - panel::FOOT as i32);
+    canvas.fill([0, 0, w, h], LINE);
+    canvas.fill([3, 3, w - 3, h - 3], BACK);
+    let inner = |top, bottom| [SIDE, top, w - SIDE, bottom];
+    canvas.text(title, inner(0, head), (46, 600), INK, DT_LEFT);
+    let number = [SIDE, head + 14, SIDE + 150, foot - 14];
+    canvas.fill(number, PICKED);
+    canvas.text(
+        &seconds.to_string(),
+        number,
+        (96, 600),
+        ON_PICKED,
+        DT_CENTER,
+    );
+    let beside = [SIDE + 190, head, w - SIDE, foot];
+    canvas.text_to_fit(text, beside, [38, 28], INK, DT_LEFT);
     canvas.fill([SIDE, foot, w - SIDE, foot + 2], LINE);
-    canvas.text(hint, inner(foot, h), (28, 400), SOFT, DT_LEFT);
+    let hint = format!("Menu + apertar o analógico {stick} abre o painel");
+    canvas.text(&hint, inner(foot, h), (32, 400), SOFT, DT_LEFT);
     Ok(canvas)
 }
 
@@ -206,7 +177,19 @@ fn draw_friends(canvas: &Canvas, friends: &[Mate], [l, t, r, _]: [i32; 4]) {
 }
 
 /// A letra de uma arma, da maior à menor.
-const LETTERS: [i32; 2] = [60, 26];
+const LETTERS: [i32; 2] = [60, 16];
+/// Quanto da altura da casa é do nome, quando há algo embaixo dele: um nome comprido ocupa duas linhas.
+const NAME: f32 = 0.66;
+
+/// A casa de uma arma por dentro da moldura.
+fn inside(cell: [i32; 4]) -> [i32; 4] {
+    [cell[0] + 9, cell[1] + 5, cell[2] - 9, cell[3] - 5]
+}
+
+fn name_ends([_, t, _, b]: [i32; 4], below: bool) -> i32 {
+    let part = if below { NAME } else { 1.0 };
+    t + ((b - t) as f32 * part) as i32
+}
 
 /// Uma arma: o nome e, embaixo, quantas há ou onde ela está no corpo. Cheia por baixo = no corpo.
 fn draw_slot(canvas: &Canvas, slot: Option<&Slot>, cell: [i32; 4]) {
@@ -215,17 +198,17 @@ fn draw_slot(canvas: &Canvas, slot: Option<&Slot>, cell: [i32; 4]) {
     };
     let (edge, thick) = if slot.on { (PICKED, 6) } else { (STEEL, 2) };
     canvas.frame(cell, thick, edge);
-    let [l, t, r, b] = [cell[0] + 9, cell[1] + 6, cell[2] - 9, cell[3] - 6];
+    let [l, t, r, b] = inside(cell);
     let below = match (slot.mark, slot.count) {
         ("", None) => None,
         ("", Some(count)) => Some((count.to_string(), SOFT)),
         (mark, None) => Some((mark.to_owned(), PLACE)),
         (mark, Some(count)) => Some((format!("{count}  {mark}"), PLACE)),
     };
-    let low = if below.is_some() { (t + b) / 2 } else { b };
-    canvas.text_to_fit(&slot.name, [l, t, r, low], LETTERS, INK);
+    let low = name_ends([l, t, r, b], below.is_some());
+    canvas.text_to_fit(&slot.name, [l, t, r, low], LETTERS, INK, DT_CENTER);
     if let Some((text, ink)) = below {
-        canvas.text_to_fit(&text, [l, low, r, b], LETTERS, ink);
+        canvas.text_to_fit(&text, [l, low, r, b], LETTERS, ink, DT_CENTER);
     }
 }
 
@@ -243,6 +226,10 @@ fn draw_cells(cells: &[Option<Slot>]) -> Result<Canvas> {
     }
     Ok(canvas)
 }
+
+/// O nome da arma na mão, e o da faca.
+const HELD: [i32; 2] = [54, 26];
+const KNIFE: [i32; 2] = [38, 22];
 
 /// O preto é o que não aparece.
 fn draw_status(status: &Status, friends: &[Mate]) -> Result<Canvas> {
@@ -280,7 +267,7 @@ fn draw_status(status: &Status, friends: &[Mate]) -> Result<Canvas> {
         r - 8
     };
     let name = [l + 10, t, numbers, b];
-    canvas.text(&status.weapon, name, (54, 600), INK, DT_LEFT);
+    canvas.text_to_fit(&status.weapon, name, HELD, INK, DT_LEFT);
     if let Some([loaded, spare]) = status.ammo {
         let ink = if loaded == 0 { DYING } else { INK };
         let to = [r - 300, t, r - 128, b];
@@ -291,7 +278,7 @@ fn draw_status(status: &Status, friends: &[Mate]) -> Result<Canvas> {
 
     if let Some((name, edge)) = &status.knife {
         let [l, t, r, b] = area(2);
-        canvas.text(name, [l + 10, t, l + 330, b], (38, 400), SOFT, DT_LEFT);
+        canvas.text_to_fit(name, [l + 10, t, l + 330, b], KNIFE, SOFT, DT_LEFT);
         let line = [l + 344, t + 26, r - 8, b - 26];
         canvas.bar(line, *edge, if *edge > 0.25 { STEEL } else { DYING });
     }
@@ -463,7 +450,7 @@ pub(crate) fn sheet_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::panel::Row;
+    use mb_menu::Row;
 
     fn save(name: &str, (w, h): (u32, u32), rgba: &[u8]) {
         if let Some(dir) = std::env::var_os("MB_VR_PNG") {
@@ -498,6 +485,46 @@ mod tests {
         assert_eq!([0, 1, 2].map(drawn), [true, true, false]);
     }
 
+    /// Os nomes mais compridos das armas cabem inteiros em cada lugar deles, e a letra dá para ler.
+    #[test]
+    fn nenhum_nome_de_arma_sai_cortado() {
+        let names = [
+            "SG-09 R",
+            "Blacktail",
+            "Handcannon",
+            "Broken Butterfly",
+            "Chicago Sweeper",
+            "Minecart Handgun",
+            "Rifle de assalto CQBR",
+            "Infinite Rocket Launcher",
+            "Lança-foguetes (especial)",
+            "Lança-foguetes infinito",
+            "Granada incapacitante",
+            "Faca de combate do Krauser",
+            "Faca de cozinha",
+        ];
+        let canvas = draw_status(&Status::default(), &[]).unwrap();
+        let area = |i: usize| {
+            let [_, _, w, h] = STATUS[i].from;
+            [w * PAPER.0 as f32, h * PAPER.1 as f32].map(|v| v.round() as i32)
+        };
+        let [wide, tall] = area(3);
+        let cell = inside([5, 5, wide / 4 - 5, tall / 2 - 5]);
+        let low = name_ends(cell, true);
+        let [held, knife] = [area(1), area(2)];
+        for name in names {
+            let places = [
+                ([cell[2] - cell[0], low - cell[1]], LETTERS),
+                ([held[0] - 310, held[1]], HELD),
+                ([320, knife[1]], KNIFE),
+            ];
+            for (size, letters) in places {
+                let (letter, lines, whole) = canvas.fit(name, size, letters);
+                assert!(whole, "{name} em {size:?}: {letter} {lines:?}");
+            }
+        }
+    }
+
     /// Com `MB_VR_PNG`, grava a folha para olhar.
     #[test]
     fn o_hud_desenha_cada_pedaco_no_lugar_dele() {
@@ -520,6 +547,8 @@ mod tests {
         };
         status.slots[0] = slot("SG-09 R", Some(10), true);
         status.slots[5] = slot("Granada de mão", Some(2), false);
+        status.slots[2] = slot("Lança-foguetes (especial)", None, true);
+        status.slots[6] = slot("Chicago Sweeper", None, true);
         let canvas = draw_status(&status, &[]).unwrap();
         let (w, h) = canvas.size;
         let rgba = clear_back(canvas.pixels());
@@ -572,12 +601,12 @@ mod tests {
     /// Com `MB_VR_PNG`, grava a folha para olhar.
     #[test]
     fn desenha_as_linhas_e_a_escolhida() {
-        let row = |label, value: &str| Row {
-            label,
+        let row = |label: &str, value: &str| Row {
+            label: label.into(),
             value: value.into(),
         };
-        let view = View::Rows {
-            title: "ModBridge",
+        let view = View::Menu(mb_menu::View::Rows {
+            title: "ModBridge".into(),
             rows: vec![
                 row("Centralizar", "usa para onde você olha"),
                 row("Imagem", "Qualidade"),
@@ -586,7 +615,9 @@ mod tests {
                 row("Sair do VR", "o jogo segue no monitor"),
             ],
             selected: 1,
-        };
+            hint: String::new(),
+            more: [false; 2],
+        });
         let canvas = draw(&view).unwrap();
         let (w, h) = canvas.size;
         assert_eq!((w, h), view.size());
@@ -595,7 +626,7 @@ mod tests {
             let at = ((y * w + x) * 4) as usize;
             rgb(pixels[at + 2], pixels[at + 1], pixels[at])
         };
-        let middle = |row: u32| panel::HEAD + row * panel::ROW + panel::ROW / 2;
+        let middle = |row: u32| draw::HEAD + row * draw::ROW + draw::ROW / 2;
         assert_eq!(color(30, middle(0)), BACK);
         assert_eq!(color(30, middle(1)), PICKED);
         // Há letras no nome e no valor de cada linha.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use mb_darksouls3_coop::{
-    Act, Deed, Engine, Gaze, Grab, Make, Mark, Someone, Told, View, Way, nearest,
+    Act, Deed, Engine, Fighter, Fights, Gaze, Grab, Make, Mark, Someone, Told, View, Way, nearest,
 };
 use mb_loader::memory::{Memory, ProcessMemory};
 
@@ -51,9 +51,6 @@ const STRIKE: i32 = 3000;
 const STAND: i32 = 0;
 /// Quantas animações diferentes vão para o log.
 const NOTED: usize = 60;
-/// Um golpe dado ou levado há menos que isto é combate.
-const FIGHT: Duration = Duration::from_secs(8);
-const FIGHT_M: f32 = 25.0;
 /// Até onde do corpo do amigo está o inimigo que ele agarrou, ou que o agarrou: a cópia de lá pode estar atrasada.
 const GRAB_M: f32 = 5.0;
 /// Nenhum golpe prende alguém por mais que isto.
@@ -312,29 +309,17 @@ impl Deeds {
     }
 }
 
-/// Quem está lutando: quem perdeu vida há pouco, e a pessoa, se for ela ou alguém perto dela.
-#[derive(Default)]
-pub struct Fights(HashMap<u32, (i32, Option<Instant>)>);
-
-impl Fights {
-    pub fn see(&mut self, all: &mut [Being], now: Instant) {
-        let me = all.first().map(|b| b.position).unwrap_or_default();
-        let mut close = false;
-        for b in &mut *all {
-            let (health, hurt) = self.0.entry(b.handle).or_insert((b.health[0], None));
-            if b.health[0] < *health {
-                *hurt = Some(now);
-            }
-            *health = b.health[0];
-            b.fighting = hurt.is_some_and(|at| now - at < FIGHT);
-            let near = world::distance(b.position, me) < FIGHT_M;
-            close |= b.fighting && near && (b.player || b.hostile());
-        }
-        if let Some(me) = all.first_mut() {
-            me.fighting = close;
-        }
-        let here: HashSet<u32> = all.iter().map(|b| b.handle).collect();
-        self.0.retain(|id, _| here.contains(id));
+/// Quem está lutando, na ordem em que o mundo foi lido.
+pub fn fight(fights: &mut Fights, all: &mut [Being], now: Instant) {
+    let one = |b: &Being| Fighter {
+        id: b.handle,
+        at: b.position,
+        health: b.health[0],
+        counts: b.player || b.hostile(),
+    };
+    let told: Vec<_> = all.iter().map(one).collect();
+    for (b, fighting) in all.iter_mut().zip(fights.see(&told, now)) {
+        b.fighting = fighting;
     }
 }
 
@@ -1045,23 +1030,6 @@ mod tests {
         enemy.held = None;
         friends.see(&[me, enemy]);
         assert!(!friends.is_taken(9));
-    }
-
-    #[test]
-    fn losing_health_is_a_fight_for_a_while() {
-        let start = Instant::now();
-        let mut me = someone_at([0.0; 3]);
-        (me.player, me.handle) = (true, 1);
-        let mut all = [me, someone_at([3.0, 0.0, 0.0])];
-        (all[1].team, all[1].thinks) = (6, true);
-        let mut fights = Fights::default();
-        fights.see(&mut all, start);
-        assert!(!all[0].fighting);
-        all[1].health[0] -= 5;
-        fights.see(&mut all, start);
-        assert!(all[0].fighting && all[1].fighting);
-        fights.see(&mut all, start + FIGHT);
-        assert!(!all[0].fighting && !all[1].fighting);
     }
 
     #[test]

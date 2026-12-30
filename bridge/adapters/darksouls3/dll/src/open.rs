@@ -242,7 +242,7 @@ pub unsafe fn finish() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     const CLASS: u64 = BASE + 0x3F00;
 

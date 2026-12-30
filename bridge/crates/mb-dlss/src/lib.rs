@@ -20,14 +20,17 @@
 pub mod crisp;
 pub mod eyes;
 pub mod keep;
+pub mod later;
 mod layers;
 pub mod middle;
 mod ngx;
+pub mod seats;
 pub mod service;
 
 use std::ffi::{CStr, c_void};
 use std::marker::PhantomData;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Resource};
 use windows::Win32::Graphics::Direct3D12::{
@@ -285,6 +288,11 @@ pub trait Api: sealed::Sealed {
     const NAME: &'static str;
     #[doc(hidden)]
     const RESOURCE_SLOT: usize;
+    /// `None` = o driver segura sozinho o que a placa ainda usa.
+    #[doc(hidden)]
+    fn used(_commands: &Self::Commands) -> Option<later::Use> {
+        None
+    }
 }
 
 mod sealed {
@@ -306,6 +314,10 @@ impl Api for D3d12 {
     type Resource = ID3D12Resource;
     const NAME: &'static str = "D3D12";
     const RESOURCE_SLOT: usize = ngx::SET_D3D12;
+
+    fn used(commands: &Self::Commands) -> Option<later::Use> {
+        Some(later::used(commands))
+    }
 }
 
 impl Api for D3d11 {
@@ -320,7 +332,7 @@ impl Api for D3d11 {
 /// processo na saída, e o jogo pode ter o DLSS dele no mesmo device.
 pub struct Runtime<A: Api> {
     functions: Functions,
-    _api: PhantomData<A>,
+    _api: PhantomData<fn() -> A>,
 }
 
 impl<A: Api> Runtime<A> {
@@ -393,6 +405,7 @@ impl<A: Api> Runtime<A> {
                 p.set_uint(c"DLSS.Use.HW.Depth", 1);
             }
             let handle = self.functions.create(commands.as_raw(), feature, &p)?;
+            MADE.fetch_add(1, Relaxed);
             Ok(Upscaler {
                 runtime: self,
                 parameters: p,
@@ -404,13 +417,16 @@ impl<A: Api> Runtime<A> {
     }
 }
 
+/// Quantos já foram criados. Cada criação custa caro: o número só pode subir quando o tamanho ou o modo muda.
+pub static MADE: AtomicU64 = AtomicU64::new(0);
+
 /// Um DLSS com o seu histórico. No Direct3D 12, só pode ser solto depois de a placa terminar o último [`Self::draw`].
 pub struct Upscaler<'a, A: Api> {
     runtime: &'a Runtime<A>,
     parameters: Parameters,
     handle: Handle,
     setup: Setup,
-    _api: PhantomData<A>,
+    _api: PhantomData<fn() -> A>,
 }
 
 impl<A: Api> Upscaler<'_, A> {

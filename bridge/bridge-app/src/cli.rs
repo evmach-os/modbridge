@@ -8,7 +8,7 @@ use clap::Args;
 use mb_adapter_vrchat::VrchatConfig;
 use tracing::warn;
 
-use crate::{BridgeOptions, MediaMode, home};
+use crate::{BridgeOptions, MediaMode, home, measure};
 
 /// Nome padrão do named pipe do Control API.
 pub const DEFAULT_CONTROL_PIPE: &str = "modbridge-control";
@@ -53,6 +53,10 @@ pub struct ServeArgs {
     /// Não inicializa o mb-media (Input/Media respondem UNAVAILABLE).
     #[arg(long)]
     pub no_media: bool,
+
+    /// Não grava o registro dos quadros lentos dos jogos.
+    #[arg(long)]
+    pub no_slow_log: bool,
 
     /// Não inicia o adaptador do VRChat (OSC/OSCQuery).
     #[arg(long)]
@@ -112,6 +116,7 @@ impl ServeArgs {
             mock: self.mock,
             media,
             vrchat,
+            slow_log: (!self.no_slow_log).then(|| measure::folder(&home::home_dir())),
         })
     }
 

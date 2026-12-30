@@ -92,7 +92,8 @@ Vem **desligado**: a imagem e os controles só mudam ao ligar, pelo atalho, pelo
 | --- | --- |
 | **F8 + T** | liga ou desliga a **tela** virtual |
 | **F8 + V** | liga ou desliga o **VR**: a câmera segue a cabeça |
-| **F8** (um toque) | recentraliza |
+| **F8** (um toque) | abre o menu; em VR, a primeira linha centraliza a vista |
+| **F8** segurado por 3 s | troca entre o monitor e o VR |
 
 As teclas e o resto da configuração estão no
 [README do mb-vr-d3d12](../../bridge/crates/mb-vr-d3d12/README.md#atalhos).
@@ -111,7 +112,7 @@ Comece parado, num lugar vazio, com um save de teste. Se enjoar, F8 + V desliga.
 
 1. Antes do VR, com o jogo aberto num save: `cargo run -p mb-cyberpunk-camera --example camera -- jogo PID 60`. Parado,
    `imagem-jogo` deve ficar perto de zero.
-2. Sentado, olhe para a frente, aperte **F8 + V** e depois **F8**. A câmera fica igual à do jogo normal.
+2. Sentado, olhe para a frente, aperte **F8 + V** e depois **F8** e Enter (Centralizar a vista). A câmera fica igual à do jogo normal.
 3. Vire a cabeça para os lados, para cima e para baixo e deite-a: a imagem vai para o mesmo lado, na mesma medida.
 4. Incline-se para a frente, para os lados e para baixo, também virado para outro lado com o mouse e olhando para o chão.
 5. Atire com a cabeça virada: a bala vai para onde o **mouse** aponta. A mira no centro da imagem não vale nesse caso.

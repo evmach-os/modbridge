@@ -72,6 +72,8 @@ pub struct Shown {
     pub mates: Vec<(String, bool)>,
     /// Os mesmos, em cima da cabeça de cada um.
     pub heads: Vec<(String, bool)>,
+    /// O menu do ModBridge, ou um recado dele.
+    pub menu: Option<mb_menu::View>,
 }
 
 /// Onde a pessoa quer ver a vida de quem joga junto.
@@ -200,6 +202,7 @@ pub fn picture_in(place: Place, text: &str, all: &[(Mate, f32)]) -> (Shown, Now)
         text: text.into(),
         mates: on(place != Place::Head),
         heads: on(place != Place::Corner),
+        menu: None,
     };
     (shown, now)
 }
@@ -263,7 +266,16 @@ struct Said {
 }
 
 impl Said {
+    /// O mesmo aviso de novo não vira outra linha: o que está na tela ganha o tempo inteiro, no lugar dele, e o que espera segue
+    /// esperando uma vez só.
     fn add(&mut self, text: String, now: Instant) {
+        if let Some((until, _)) = self.all.iter_mut().find(|(_, said)| *said == text) {
+            *until = now + SHORTEST + letters_time(&text);
+            return;
+        }
+        if self.waiting.contains(&text) {
+            return;
+        }
         if self.held.is_some() {
             if self.waiting.len() == MOST_WAITING {
                 self.waiting.remove(0);
@@ -274,6 +286,11 @@ impl Said {
             self.all.remove(0);
         }
         self.all.push((now + SHORTEST + letters_time(&text), text));
+    }
+
+    fn remove(&mut self, text: &str) {
+        self.all.retain(|(_, said)| said != text);
+        self.waiting.retain(|said| said != text);
     }
 
     fn hold(&mut self, on: bool, now: Instant) {
@@ -337,6 +354,12 @@ pub fn say(text: &str) {
     WANTED.store(true, Release);
 }
 
+/// O aviso com este texto já não vale: sai da tela e do que espera para voltar.
+pub fn unsay(text: &str) {
+    let text: String = text.chars().take(LETTERS).collect();
+    lock(&SAID).remove(&text);
+}
+
 /// O jogo mostra uma cena, carrega, ou está sem o HUD dele: nada nosso aparece. Os avisos que chegarem esperam, e o que não deu
 /// tempo de ler volta. Pode ser chamado a cada quadro.
 pub fn hold(on: bool) {
@@ -373,16 +396,23 @@ pub fn close() {
 
 /// Talvez haja algo para mostrar. Custa quase nada.
 pub fn any() -> bool {
-    ANY.load(Acquire) && !HELD.load(Acquire)
+    ANY.load(Acquire) && !HELD.load(Acquire) || mb_menu::any()
 }
 
 /// Já houve o que mostrar neste jogo: vale acompanhar a imagem dele.
 pub fn wanted() -> bool {
-    WANTED.load(Acquire)
+    WANTED.load(Acquire) || mb_menu::wanted()
 }
 
-/// O que está na tela agora, uma linha por aviso, e o que muda sem refazer nada. `None` = nada.
-pub fn showing() -> Option<(Shown, Now)> {
+/// O que está na tela agora, uma linha por aviso, e o que muda sem refazer nada. `None` = nada. `screen`: o tamanho da imagem. O menu
+/// aparece mesmo com o jogo ocupado: foi a pessoa que o abriu.
+pub fn showing(screen: [u32; 2]) -> Option<(Shown, Now)> {
+    let menu = mb_menu::on_monitor(screen);
+    let (shown, now) = said_now().or_else(|| menu.is_some().then(Default::default))?;
+    Some((Shown { menu, ..shown }, now))
+}
+
+fn said_now() -> Option<(Shown, Now)> {
     let mut said = lock(&SAID);
     let mut mates = lock(&MATES);
     let now = Instant::now();
@@ -821,6 +851,10 @@ fn soft(mask: &[u8], [wide, _]: [i32; 2], reach: i32, gain: f32) -> Vec<u8> {
 /// As folhas de `shown` para uma imagem de `screen`. As que não cabem ficam de fora.
 pub fn sheets(shown: &Shown, screen: [u32; 2]) -> Result<Vec<Sheet>> {
     let mut all = Vec::new();
+    // Primeiro: onde os dois se encontram, o aviso fica por cima.
+    if let Some(view) = &shown.menu {
+        all.push(menu(view, screen)?);
+    }
     if !shown.text.is_empty() {
         all.push(write(&shown.text, screen)?);
     }
@@ -832,6 +866,20 @@ pub fn sheets(shown: &Shown, screen: [u32; 2]) -> Result<Vec<Sheet>> {
     }
     all.retain(|s| (0..2).all(|i| s.at[i] + s.size[i] <= screen[i]));
     Ok(all)
+}
+
+/// O menu, que cobre tudo o que está embaixo dele.
+fn menu(view: &mb_menu::View, screen: [u32; 2]) -> Result<Sheet> {
+    let canvas = mb_menu::draw::on_screen(view, screen)?;
+    let [left, top, wide, tall] = mb_menu::draw::place(view, screen);
+    let points = canvas.pixels().as_chunks::<4>().0.iter();
+    Ok(Sheet {
+        at: [left, top],
+        size: [wide, tall],
+        points: points.map(|[b, g, r, _]| ([*r, *g, *b, 255], 0)).collect(),
+        head: None,
+        rows: Rows::default(),
+    })
 }
 
 /// Os avisos, no alto e no meio, num fundo leve.
@@ -1028,6 +1076,7 @@ mod tests {
         // Uma janela pequena demais fica sem elas, em vez de com um pedaço; e nunca há mais amigos do que forças.
         for screen in [[640, 360], [1280, 720], [2560, 1440], [3840, 2160]] {
             let shown = Shown {
+                menu: None,
                 text: String::new(),
                 mates: vec![named("Ana", false); FRIENDS + 1],
                 heads: Vec::new(),
@@ -1225,11 +1274,64 @@ mod tests {
     }
 
     #[test]
+    fn the_same_notice_again_only_stays_longer() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut said = Said {
+            all: Vec::new(),
+            waiting: Vec::new(),
+            held: None,
+        };
+        let texts = |said: &mut Said, now| -> Vec<String> {
+            said.turn(now).iter().map(|s| s.1.clone()).collect()
+        };
+        for s in [0, 3] {
+            said.add("não deu".into(), at(s));
+        }
+        said.add("outro".into(), at(3));
+        assert_eq!(texts(&mut said, at(6)), ["não deu", "outro"]);
+        assert!(
+            texts(&mut said, at(9)).is_empty(),
+            "o tempo conta do último"
+        );
+        // Numa cena: uma vez só, e ele volta depois dela.
+        said.add("não deu".into(), at(20));
+        said.hold(true, at(20));
+        for s in [21, 22] {
+            said.add("não deu".into(), at(s));
+            said.add("novo".into(), at(s));
+        }
+        said.hold(false, at(30));
+        assert_eq!(texts(&mut said, at(30)), ["não deu", "novo"]);
+    }
+
+    #[test]
+    fn what_no_longer_holds_does_not_return_after_the_scene() {
+        let now = Instant::now();
+        let mut said = Said {
+            all: Vec::new(),
+            waiting: Vec::new(),
+            held: None,
+        };
+        // Dito antes da cena e durante ela.
+        said.add("a cena vai começar".into(), now);
+        said.add("Bia está com você".into(), now);
+        said.hold(true, now);
+        said.add("a cena vai começar".into(), now);
+        said.remove("a cena vai começar");
+        said.hold(false, now);
+        let left: Vec<_> = said.turn(now).iter().map(|s| s.1.as_str()).collect();
+        assert_eq!(left, ["Bia está com você"]);
+        said.remove("Bia está com você");
+        assert!(said.is_empty(now));
+    }
+
+    #[test]
     fn old_notices_leave_when_there_are_too_many() {
         for i in 0..6 {
             say(&format!("aviso {i}"));
         }
-        let (now, _) = showing().unwrap();
+        let (now, _) = showing([1920, 1080]).unwrap();
         assert_eq!(now.text, "aviso 2\naviso 3\naviso 4\naviso 5");
         assert!(any() && wanted());
     }

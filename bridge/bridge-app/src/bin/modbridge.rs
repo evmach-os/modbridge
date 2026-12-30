@@ -2,11 +2,13 @@
 //!
 //! - `modbridge bridge [...]` — igual a `modbridge-bridge`;
 //! - `modbridge setup gamepad [--yes]` — instala o driver ViGEmBus (controle virtual);
-//! - `modbridge status [--control <pipe://nome|tcp://host:porta>]` — sessões e capacidades.
+//! - `modbridge status [--control <pipe://nome|tcp://host:porta>]` — sessões e capacidades;
+//! - `modbridge medir [--segundos 60] [--json]` — quanto o ModBridge e o jogo gastam, e o tempo dos quadros.
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use modbridge_bridge_app::measure::run::{MeasureArgs, run_measure};
 use modbridge_bridge_app::{ServeArgs, home, init_tracing, run_serve, status};
 
 /// CLI do ModBridge.
@@ -32,6 +34,8 @@ enum CliCommand {
         #[arg(long, value_name = "pipe://NOME|tcp://HOST:PORTA")]
         control: Option<String>,
     },
+    /// Mede processador, memória, resposta e o tempo dos quadros do jogo.
+    Medir(MeasureArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -66,6 +70,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             }
         }
         CliCommand::Status { control } => status::run_status(control).await,
+        CliCommand::Medir(args) => run_measure(args).await,
     }
 }
 

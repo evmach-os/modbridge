@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use mb_loader::memory::{Memory, ProcessMemory};
 use mb_re_types::db::{Db, Type};
 use mb_re_types::engine::Object;
-use mb_re_types::object::{Four, Slot, function, keep, some};
+use mb_re_types::object::{Four, Slot, copy_values, function, keep, some};
 use mb_re_types::words::Words;
 
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
@@ -28,6 +28,7 @@ const SHEET: &str = "chainsaw.CharacterSpawnParam";
 /// Quem está, ou já esteve, numa cena da história.
 const ACTOR: &str = "chainsaw.AppTimelineEventActorBase";
 const FOE: &str = "chainsaw.EnemySpawnParam";
+const SCALE: &str = "chainsaw.EnemySpawnParam.BodyScaleSetting";
 
 /// O que a ficha nova não copia: o que é de cada uma, e o que a liga à campanha.
 const OWN: &[&str] = &[
@@ -48,7 +49,16 @@ const OWN: &[&str] = &[
     "_ShouldDropItem",
     "_ItemData",
     "_StampData",
+    // Guarda o sorteio do tamanho e o número de quem foi sorteado: cada ficha fica com o seu, e só a medida é copiada.
+    "_BodyScale",
 ];
+
+/// Um campo da ficha: onde fica, quantos bytes tem e como se chama.
+type Part = (Slot, usize, String);
+
+/// Só para as provas: o campo, o objeto dividido, a classe dele e os primeiros bytes.
+#[cfg(debug_assertions)]
+type Shared = (String, u64, u64, Vec<u8>);
 
 pub struct Births {
     from: Get,
@@ -79,7 +89,12 @@ pub struct Births {
     set_spawner: Hand,
     id: Slot,
     /// De cada classe de ficha, os campos que se copiam: onde começam e quantos bytes têm.
-    fields: HashMap<u64, Vec<(Slot, usize)>>,
+    fields: HashMap<u64, Vec<Part>>,
+    /// O objeto do tamanho na ficha, e a medida dentro dele.
+    scale: [Slot; 2],
+    /// O que as cópias dividem com o original, como estava quando nasceram.
+    #[cfg(debug_assertions)]
+    shared: std::cell::RefCell<Vec<Shared>>,
     /// Os registros das classes do jogo, para saber o que é um objeto.
     records: std::ops::Range<u64>,
     /// A ficha que o jogo está preparando, e desde quando.
@@ -117,7 +132,11 @@ impl Births {
                     .map_or((field.offset | 7) + 1, |(_, f)| f.offset);
                 if !OWN.contains(&field.name.as_str()) {
                     let size = end.saturating_sub(field.offset) as usize;
-                    copied.push((Slot::of(types, name, &field.name)?, size));
+                    copied.push((
+                        Slot::of(types, name, &field.name)?,
+                        size,
+                        field.name.clone(),
+                    ));
                 }
             }
             fields.insert(types.record(class), copied);
@@ -170,6 +189,12 @@ impl Births {
                 set_spawner: function(types, "chainsaw.CharacterContext", "set_SpawnerID", &[])?,
                 id: Slot::of(types, SHEET, "_ContextID")?,
                 fields,
+                scale: [
+                    Slot::of(types, FOE, "_BodyScale")?,
+                    Slot::of(types, SCALE, "_IsFixedScale")?,
+                ],
+                #[cfg(debug_assertions)]
+                shared: Default::default(),
                 records: types.records(),
                 preparing: Cell::new(None),
                 took: Cell::default(),
@@ -184,7 +209,7 @@ impl Births {
     }
 
     /// Copia um campo. `None` = o objeto que está nele não pode ter outro dono agora.
-    fn copy(&self, (slot, size): &(Slot, usize), from: Object, to: Object) -> Option<()> {
+    fn copy(&self, (slot, size, _name): &Part, from: Object, to: Object) -> Option<()> {
         let (from, to) = (slot.at(from)?, slot.at(to)?);
         let bytes = ProcessMemory.block(from, *size)?;
         if let Ok(value) = <[u8; 8]>::try_from(&bytes[..])
@@ -196,8 +221,45 @@ impl Births {
         {
             // SAFETY: um objeto que a outra ficha guarda, numa etapa do motor.
             unsafe { keep(object) }.then_some(())?;
+            #[cfg(debug_assertions)]
+            self.share(_name, object.addr() as u64);
         }
         ProcessMemory.write(to, &bytes).then_some(())
+    }
+
+    /// Só para as provas: guarda como está um objeto que a cópia divide com o original.
+    #[cfg(debug_assertions)]
+    fn share(&self, name: &str, at: u64) {
+        let mut all = self.shared.borrow_mut();
+        if all.len() < 400
+            && all.iter().all(|(_, known, ..)| *known != at)
+            && let (Some(class), Some(bytes)) = (self.record(at), ProcessMemory.block(at + 16, 32))
+        {
+            all.push((name.to_string(), at, class, bytes));
+        }
+    }
+
+    /// Só para as provas: diz qual objeto dividido o jogo mudou, e em que byte.
+    #[cfg(debug_assertions)]
+    fn watch(&self) {
+        self.shared
+            .borrow_mut()
+            .retain_mut(|(name, at, class, was)| {
+                // Outro objeto no lugar dele: a cena acabou.
+                let Some(now) = ProcessMemory
+                    .block(*at + 16, was.len())
+                    .filter(|_| self.record(*at) == Some(*class))
+                else {
+                    return false;
+                };
+                if let Some(i) = (0..was.len()).find(|i| was[*i] != now[*i]) {
+                    crate::arms::tell(&format!(
+                        "ficha dividida: {name} mudou em +{i:#x}: {was:02x?} para {now:02x?}"
+                    ));
+                    *was = now;
+                }
+                true
+            });
     }
 
     /// Cria e devolve o número dele. Só aparece alguns quadros depois, e no zero do mapa: quem chama o leva ao lugar.
@@ -217,6 +279,9 @@ impl Births {
         for field in fields {
             self.copy(field, from, sheet);
         }
+        // O tamanho do original, no objeto que é só da cópia: dois campos vizinhos, se é fixo e a medida.
+        let [setting, fixed] = &self.scale;
+        copy_values(setting, fixed, 8, from, sheet);
         self.begin(c, sheet, id, stage)
     }
 
@@ -255,6 +320,8 @@ impl Births {
 
     /// Um passo: quem já foi preparado surge.
     pub fn step(&self, c: Object) {
+        #[cfg(debug_assertions)]
+        self.watch();
         let waited = |(_, since): (usize, Instant)| since.elapsed() >= PREPARES;
         if self.preparing.get().is_some_and(waited) {
             self.show(c);
@@ -335,6 +402,19 @@ impl Births {
             Some(sheet) => (self.stop)(c, sheet, true),
             // Depois que ele nasce, o jogo solta a ficha de quem nós criamos.
             None => (self.suspend)(c, (self.all)(c), (self.number)(c, who)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_of_one_foe_alone_is_never_shared_with_its_copy() {
+        // O número, os avisos de morte, o que ele solta e o objeto do tamanho.
+        for own in ["_ContextID", "_DeathNotifyFlag", "_ItemData", "_BodyScale"] {
+            assert!(OWN.contains(&own), "{own}");
         }
     }
 }

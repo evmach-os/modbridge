@@ -5,7 +5,7 @@ namespace ModBridge.Runtime.Updates;
 
 /// <summary>
 /// O que veio num pacote (<c>PACOTE.txt</c>, feito por <c>tools/pacote.ps1</c>): a versão e a soma SHA-256 de cada arquivo. Só o que está aqui
-/// é trocado numa atualização; o resto da pasta é da pessoa.
+/// é trocado numa atualização; o resto da pasta é da pessoa. No pacote de um conector, o cabeçalho traz o jogo, e há subpastas.
 /// </summary>
 public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<string, string> Files)
 {
@@ -15,15 +15,14 @@ public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<str
     /// <summary>O programa, dentro do pacote.</summary>
     public const string Program = "ModBridge.exe";
 
-    private const string Header = "# ModBridge ";
-
     /// <summary>Lê a lista de uma pasta; nulo se não há ou não se entende.</summary>
-    public static PackageList? Read(string directory)
+    /// <param name="connector">O jogo, no pacote de um conector; nulo = o do programa.</param>
+    public static PackageList? Read(string directory, string? connector = null)
     {
         var file = Path.Combine(directory, FileName);
         try
         {
-            return File.Exists(file) ? Parse(File.ReadAllLines(file)) : null;
+            return File.Exists(file) ? Parse(File.ReadAllLines(file), connector) : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -31,9 +30,10 @@ public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<str
         }
     }
 
-    internal static PackageList? Parse(IReadOnlyList<string> lines)
+    internal static PackageList? Parse(IReadOnlyList<string> lines, string? connector = null)
     {
-        if (lines.Count < 2 || !lines[0].StartsWith(Header, StringComparison.Ordinal) || ReleaseVersion.TryParse(lines[0][Header.Length..]) is not { } version)
+        var header = Header(connector);
+        if (lines.Count < 2 || !lines[0].StartsWith(header, StringComparison.Ordinal) || ReleaseVersion.TryParse(lines[0][header.Length..]) is not { } version)
         {
             return null;
         }
@@ -41,19 +41,19 @@ public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<str
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines.Skip(1).Where(l => l.Trim().Length > 0))
         {
-            if (line.Length < 67 || !IsHash(line[..64]) || line[64..66] != "  " || !IsSafeName(line[66..]) || !files.TryAdd(line[66..], line[..64].ToLowerInvariant()))
+            if (line.Length < 67 || !IsHash(line[..64]) || line[64..66] != "  " || !(connector is null ? IsSafeName(line[66..]) : IsSafePath(line[66..])) || !files.TryAdd(line[66..], line[..64].ToLowerInvariant()))
             {
                 return null;
             }
         }
 
-        return files.ContainsKey(Program) ? new PackageList(version, files) : null;
+        return files.ContainsKey(connector is null ? Program : ModBridge.Installers.ConnectorReader.FileName) ? new PackageList(version, files) : null;
     }
 
     /// <summary>Grava a lista numa pasta, de uma vez.</summary>
     public void Write(string directory)
     {
-        var text = new StringBuilder(Header).Append(Version).Append('\n');
+        var text = new StringBuilder(Header(null)).Append(Version).Append('\n');
         foreach (var (name, hash) in Files.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
             text.Append(hash).Append("  ").Append(name).Append('\n');
@@ -78,6 +78,11 @@ public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<str
         return Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
+    /// <summary>A soma SHA-256 de algo na memória.</summary>
+    internal static string HashOf(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    private static string Header(string? connector) => $"# {connector ?? "ModBridge"} ";
+
     internal static bool IsHash(string text) => text.Length == 64 && text.All(char.IsAsciiHexDigit);
 
     /// <summary>Um arquivo solto na pasta do programa: sem subpasta, então sem como sair dela nem chegar à pasta de dados.</summary>
@@ -87,6 +92,9 @@ public sealed record PackageList(ReleaseVersion Version, IReadOnlyDictionary<str
         && !name.StartsWith('.') && !name.EndsWith('.') && name.Trim() == name
         && !name.Equals(FileName, StringComparison.OrdinalIgnoreCase)
         && !Reserved.Contains(name.Split('.')[0]);
+
+    /// <summary>O mesmo, com subpastas separadas por <c>/</c>.</summary>
+    internal static bool IsSafePath(string path) => path.Length < 200 && path.Split('/') is { Length: < 9 } parts && parts.All(IsSafeName);
 
     private static readonly HashSet<string> Reserved = new(
         ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(0, 10).SelectMany(i => new[] { "COM" + i, "LPT" + i })], StringComparer.OrdinalIgnoreCase);

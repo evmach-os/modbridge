@@ -15,9 +15,14 @@ namespace ModBridge.Coop;
 /// <param name="Respawn"><c>respawn</c>: quem morre espera os amigos em vez de voltar sozinho.</param>
 /// <param name="HostBase"><c>host_base</c>, em <c>coop.progress</c>: quem entra recebe o progresso que o host já tinha, sem perder o seu.</param>
 /// <param name="WholeMap"><c>whole_map</c>: a região do host é o mapa inteiro em que ele está, e não só a volta dele.</param>
+/// <param name="Allies"><c>allies</c>, em <c>coop.puppet</c>: o aliado que o jogo dá a quem joga (marca <c>ally</c>) é um só na sala.</param>
+/// <param name="FoeHealth"><c>foe_health</c>: sabe dar outra vida aos inimigos com mais gente na sala.</param>
+/// <param name="Difficulty"><c>difficulty</c>: o convidado joga na dificuldade do host, sem mudar o save dele.</param>
+/// <param name="Confirmed"><c>confirmed</c>: o convidado só vê os inimigos que existem no jogo do host.</param>
 public sealed record CoopSupport(
     bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false,
-    bool Respawn = false, bool HostBase = false, bool WholeMap = false)
+    bool Respawn = false, bool HostBase = false, bool WholeMap = false, bool Allies = false,
+    bool FoeHealth = false, bool Difficulty = false, bool Confirmed = false)
 {
     /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
     public static CoopSupport Of(CapabilitySet capabilities)
@@ -29,7 +34,9 @@ public sealed record CoopSupport(
             capabilities.Has(CapabilityNames.CoopPose) && capabilities.Has(CapabilityNames.CoopPuppet), capabilities.Has(CapabilityNames.CoopCombat),
             capabilities.Has(CapabilityNames.CoopProgress), Flag("respawn", false),
             capabilities.GetParam(CapabilityNames.CoopProgress, "host_base") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
-            Flag("whole_map", false));
+            Flag("whole_map", false),
+            capabilities.GetParam(CapabilityNames.CoopPuppet, "allies") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
+            Flag("foe_health", false), Flag("difficulty", false), Flag("confirmed", false));
     }
 
     /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>
@@ -42,6 +49,7 @@ public sealed record CoopSupport(
             Loot = SingleLoot ? clean.Loot : LootShare.Each,
             Money = SingleLoot || clean.Money != MoneyShare.First ? clean.Money : MoneyShare.Each,
             Xp = Experience ? clean.Xp : XpShare.Fighters,
+            EnemyHealth = FoeHealth ? clean.EnemyHealth : CoopOptions.DefaultEnemyHealth,
         };
     }
 }

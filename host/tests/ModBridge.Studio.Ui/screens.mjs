@@ -40,15 +40,27 @@ const UPDATE = [
   ['versao-convite', update(), "import('/js/updates.js').then((m) => { m.goToVersion('0.7.0', { reason: 'coop', invite: 'modbridge://convite/x' }); })"], ['versao-fim', closeDialog],
 ];
 
+const connector = (moment) => `testNotify('connectors/changed', 'connectors/state${moment ? ` (${moment})` : ''}')`;
+/** O mod de um jogo: preparar, baixar, sem internet, versão nova, voltar e o que pede um ModBridge mais novo. */
+const CONNECTORS = [
+  ['preparar', nav('Jogar'), game('darksouls3')], ['preparar-baixando', connector('baixando')], ['preparar-pondo', connector('pondo')], ['preparar-sem-internet', connector('sem internet')],
+  ['mod-versao', connector(), game('re4'), "[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Versão do mod')).open = true"],
+  ['mod-mudancas', button('O que mudou', '.play-body')], ['mod-pede-mais', closeDialog, game('jogonovo')],
+];
+
+/** Alguns segundos do ao vivo, com um engasgo. */
+const PERFORMANCE = ['', '', ' (engasgo)', '', '', ''].map((n) => `testNotify('performance/now', 'performance/now${n}')`);
+
 /** [nome, passos...]: cada passo é JavaScript da página. */
 const SCREENS = {
   studio: [
     ...UPDATE,
+    ...CONNECTORS,
     ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Projetos prontos')],
     ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-re4-2005-teclas', `[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Comandos')).open = true`, button('F'), `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', keyCode: 86, cancelable: true }))`], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
     ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')],
     ['amigos-sala', nav('Amigos'), "testNotify('coop/changed', 'coop/state (sala)')"], ['ia', nav('IA')],
-    ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
+    ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')], ['desempenho', nav('Ajustes'), button('Medir'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
     ['editor', nav('Início'), button('Abrir')],
     ['memoria', nav('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')],
     ['atualizar', closeDialog, nav('Projeto'), button('Ver o que mudou', '#copy-banner')], ['comparar', button('Comparar', '.modal')],
@@ -58,10 +70,11 @@ const SCREENS = {
   ],
   jogar: [
     ...UPDATE,
+    ...CONNECTORS,
     ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
     ['prontos', nav('Mods'), button('Ver os prontos')], ['opcoes', nav('Mods'), button('Ajustar')], ['personagem', nav('Mods'), button('Personagem')],
     ['memoria', nav('Mods'), button('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')], ['fechar', closeDialog],
-    ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')],
+    ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')], ['desempenho', nav('Ajustes'), button('Medir'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
   ],
 };
 

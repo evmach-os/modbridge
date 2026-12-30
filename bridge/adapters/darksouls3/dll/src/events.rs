@@ -46,7 +46,8 @@ type Push = unsafe extern "system" fn(usize, usize);
 
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// As filas que escutamos, e o que passou nelas.
-static HEARD: Mutex<(Vec<u64>, Vec<(u64, i32)>)> = Mutex::new((Vec::new(), Vec::new()));
+type Heard = (Vec<u64>, Vec<(u64, i32)>);
+static HEARD: Mutex<Heard> = Mutex::new((Vec::new(), Vec::new()));
 
 unsafe extern "system" fn push(queue: usize, event: usize) {
     let mut heard = HEARD.lock().unwrap_or_else(PoisonError::into_inner);
@@ -289,7 +290,7 @@ pub unsafe fn fire(chr: u64, what: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::{BASE, Fake};
+    use mb_loader::fake::{BASE, Fake};
 
     #[test]
     fn a_body_knows_its_moves_by_name() {

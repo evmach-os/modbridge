@@ -47,13 +47,14 @@ pub enum Freed {
 }
 
 impl Free {
-    /// Uma vez por quadro, enquanto dura. `holds` = a faca já estava na mão.
+    /// Uma vez por quadro, enquanto dura. `holds` = a faca já estava na mão; `reversed` = com a pegada virada, veja [`crate::flip`].
     pub fn step(
         &mut self,
         now: Instant,
         head: Pose,
         hand: &HandInput,
         holds: bool,
+        reversed: bool,
     ) -> Option<Freed> {
         let was = self.closed.unwrap_or(true);
         let closed = hand.squeeze > if was { SQUEEZE_OFF } else { SQUEEZE_ON };
@@ -65,7 +66,7 @@ impl Free {
         let body = at.x.hypot(at.z) < TRUNK && (FROM_HEAD[0]..FROM_HEAD[1]).contains(&-at.y);
         let takes = closed && !was && body && !holds && !self.took;
         self.took = closed && (self.took || takes);
-        let blade = Blade::held(hand, head.position, LENGTH, false);
+        let blade = Blade::held(hand, head.position, LENGTH, reversed);
         let blade = blade.filter(|_| holds || self.took);
         let front = head.rotation.rotate(Vec3::FORWARD);
         let stab = self.stabs.step(now, blade, front);
@@ -73,6 +74,11 @@ impl Free {
             return Some(Freed::Took);
         }
         stab.map(|_| Freed::Stabbed)
+    }
+
+    /// A mão pegou a faca neste agarrão, e ainda a segura?
+    pub fn has_it(&self) -> bool {
+        self.took
     }
 }
 
@@ -191,7 +197,7 @@ mod tests {
                 squeeze,
                 ..HandInput::default()
             };
-            seen.extend(free.step(*now, head, &hand, holds));
+            seen.extend(free.step(*now, head, &hand, holds, false));
         }
         seen
     }
@@ -205,6 +211,7 @@ mod tests {
         assert!(moves(&mut free, &mut now, [FOE, CHEST], 300, 0.0, false).is_empty());
         let took = moves(&mut free, &mut now, [CHEST, CHEST], 200, 1.0, false);
         assert_eq!(took, [Freed::Took]);
+        assert!(free.has_it());
         let did = moves(&mut free, &mut now, [CHEST, FOE], 160, 1.0, false);
         assert_eq!(did, [Freed::Stabbed]);
     }
@@ -215,6 +222,31 @@ mod tests {
         moves(&mut free, &mut now, [CHEST, CHEST], 100, 0.0, true);
         let did = moves(&mut free, &mut now, [CHEST, FOE], 160, 0.0, true);
         assert_eq!(did, [Freed::Stabbed]);
+    }
+
+    #[test]
+    fn a_reversed_blade_frees_with_a_stab_down() {
+        let head = Pose::new(Vec3::new(0.0, 1.7, 0.0), Quat::IDENTITY);
+        for (reversed, times) in [(true, 1), (false, 0)] {
+            let (mut free, mut now, mut stabs) = (Free::default(), Instant::now(), 0);
+            for i in 0..30 {
+                now += Duration::from_millis(11);
+                // Parada, e depois meio metro para baixo.
+                let down = (i as f32 - 14.0).clamp(0.0, 12.0) / 12.0 * 0.5;
+                let at = head.position + Vec3::new(0.0, -0.2 - down, -0.35);
+                let hand = HandInput {
+                    grip: Some(Grip {
+                        pose: Pose::new(at, Quat::IDENTITY),
+                        ..Grip::default()
+                    }),
+                    aim: Some(Pose::new(at, Quat::IDENTITY)),
+                    ..HandInput::default()
+                };
+                let did = free.step(now, head, &hand, true, reversed);
+                stabs += u32::from(did == Some(Freed::Stabbed));
+            }
+            assert_eq!(stabs, times, "{reversed}");
+        }
     }
 
     #[test]

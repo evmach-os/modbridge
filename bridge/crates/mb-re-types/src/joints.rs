@@ -13,6 +13,7 @@ use crate::name::number;
 pub struct Four(pub [f32; 4]);
 
 type ByName = extern "system-unwind" fn(Object, Object, u32) -> Object;
+type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type GetFour = extern "system-unwind" fn(*mut Four, Object, Object) -> *mut Four;
 type SetFour = extern "system-unwind" fn(Object, Object, *const Four);
 
@@ -26,6 +27,7 @@ pub struct Place {
 /// As funções do motor, já achadas.
 pub struct Joints {
     by_name: ByName,
+    parent: Get,
     /// No mundo, a partir da junta de cima, e a partir dela no repouso: lugar e giro.
     world: [GetFour; 2],
     local: [GetFour; 2],
@@ -55,6 +57,8 @@ impl Joints {
             by_name: unsafe {
                 std::mem::transmute::<usize, ByName>(at("via.Transform", "getJointByHash")?)
             },
+            // SAFETY: idem.
+            parent: unsafe { std::mem::transmute::<usize, Get>(at(JOINT, "get_Parent")?) },
             world: get(JOINT, "get_Position", "get_Rotation")?,
             local: get(JOINT, "get_LocalPosition", "get_LocalRotation")?,
             rest: get(JOINT, "get_BaseLocalPosition", "get_BaseLocalRotation")?,
@@ -90,6 +94,12 @@ impl Joints {
         let all = names.iter().map(|n| (self.by_name)(context, body, *n));
         all.map(|j| is_user_address(j.addr() as u64).then_some(j))
             .collect()
+    }
+
+    /// A junta de cima. `None` = esta é a primeira.
+    pub fn parent(&self, context: Object, joint: Object) -> Option<Object> {
+        let up = (self.parent)(context, joint);
+        is_user_address(up.addr() as u64).then_some(up)
     }
 
     pub fn world(&self, context: Object, joint: Object) -> Place {

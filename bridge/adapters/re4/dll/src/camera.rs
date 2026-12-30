@@ -18,18 +18,21 @@ use mb_re_types::engine::{Engine, Object};
 use mb_re_types::stages::{self, Around, Chain};
 use mb_vr::camera::{Blend, Source, with_head};
 use mb_vr::coords::EngineAxes;
-use mb_vr::hands::{WORLD, WorldView};
+use mb_vr::hands::{HANDS, WORLD, WorldView};
 use mb_vr::head::{EYES, FOLLOWING, SLOT};
 use mb_vr::math::{Fov, Pose, Quat, Vec3};
 use mb_vr::{Eye, View};
 use mb_vr_d3d12::config::StereoMode;
 use mb_vr_d3d12::stereo::Shot;
+use mb_vr_hands::seat::{self, Seat};
 use mb_vr_hands::seized::Seized;
+use mb_vr_hands::shown::Shown;
 use mb_vr_hands::stroll::Stroll;
 use mb_vr_hands::torso::{Height, Level};
 
 use crate::acts;
 use crate::bars::Bars;
+use crate::coop;
 use crate::dummies::{Dummies, Hidden};
 use crate::effects::{Before, Effects};
 use crate::gaze::{Facing, Gaze};
@@ -37,9 +40,10 @@ use crate::hands::Hands;
 use crate::hud::Hud;
 use crate::hurry::Hurry;
 use crate::menus::Menus;
+use crate::others::{Near, Others};
 use crate::player::{Player, Players};
 use crate::signs::{Seen, Signs};
-use crate::{pad, scenes};
+use crate::{pace, pad, scenes};
 use crate::{size, vr};
 
 /// Os eixos do motor são os do OpenXR.
@@ -88,6 +92,9 @@ struct Game {
     effects: Effects,
     /// Sem isto, sobra a caixa lilás.
     dummies: Option<Dummies>,
+    others: Option<Others>,
+    #[cfg(debug_assertions)]
+    near: Option<crate::near::Near>,
     menus: Menus,
     bars: Bars,
     gaze: Gaze,
@@ -96,6 +103,8 @@ struct Game {
     signs: Signs,
     /// Sem ela, o tiro com a arma baixa espera a animação.
     hurry: Option<Hurry>,
+    /// Sem ela, quem assiste vê o cenário como se estivesse onde caiu.
+    stand: Option<coop::stand::Calls>,
     rate: mb_re_types::rate::Rate,
     types: Db,
     again: Chain,
@@ -118,6 +127,12 @@ static SHOWING: Mutex<Made> = Mutex::new(Made::PLAIN);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static FOLLOWED: AtomicU64 = AtomicU64::new(0);
 static SECOND: AtomicU64 = AtomicU64::new(0);
+
+/// A mira do jogo, que num veículo sai de longe dos olhos, cruza com a da pessoa a esta distância.
+const CROSSES: f32 = 15.0;
+
+/// O gatilho de mirar, apertado.
+const AIMS: u8 = 100;
 
 /// Como uma imagem foi feita.
 #[derive(Debug, Clone, Copy)]
@@ -179,6 +194,14 @@ struct State {
     stroll: Stroll,
     /// Alguém agarrou a pessoa.
     grip: Option<Seized>,
+    /// Um veículo leva a pessoa.
+    seat: Option<Seat>,
+    /// O jogo levou a câmera para uma peça; e se os olhos do personagem servem para ela.
+    piece: Option<(Shown, bool)>,
+    /// O meio dos olhos da pessoa na última imagem em que ela via pelos olhos do personagem.
+    last_eyes: Option<Vec3>,
+    /// Quem está em cima deles.
+    near: Option<Near>,
 }
 
 /// Quanto do que se mede vale a cada quadro: a cabeça e o rosto são objetos separados, e um pode estar um quadro atrás do outro.
@@ -218,6 +241,10 @@ impl State {
             seen: None,
             stroll: Stroll::new(),
             grip: None,
+            seat: None,
+            piece: None,
+            last_eyes: None,
+            near: None,
         }
     }
 }
@@ -264,6 +291,11 @@ fn find() -> Result<String, String> {
         std::thread::sleep(Duration::from_millis(200));
     }
     let types = engine.types()?;
+    if engine.places().morphs.is_none() {
+        crate::arms::tell(
+            "em VR, o rosto pode ficar parado no olho direito: não achei onde o motor guarda as cópias dele",
+        );
+    }
     let game = Game {
         #[cfg(debug_assertions)]
         asker: mb_re_types::ask::Asker::new(engine.types()?),
@@ -274,6 +306,13 @@ fn find() -> Result<String, String> {
         dummies: Dummies::find(&types)
             .map_err(|e| crate::arms::tell(&format!("sem esconder os cubos do jogo: {e}")))
             .ok(),
+        others: Others::find(&types)
+            .map_err(|e| crate::arms::tell(&format!("sem esconder quem encosta nos olhos: {e}")))
+            .ok(),
+        #[cfg(debug_assertions)]
+        near: crate::near::Near::find(&types)
+            .map_err(|e| crate::arms::tell(&format!("sem a lista do que está perto: {e}")))
+            .ok(),
         menus: Menus::find(&types)?,
         bars: Bars::find(&types)?,
         gaze: Gaze::find(&types)?,
@@ -282,6 +321,9 @@ fn find() -> Result<String, String> {
         signs: Signs::find(&types)?,
         hurry: Hurry::find(&types)
             .map_err(|e| crate::arms::tell(&format!("sem a pressa do tiro: {e}")))
+            .ok(),
+        stand: coop::stand::Calls::find(&types)
+            .map_err(|e| crate::arms::tell(&format!("sem a câmera ao lado do amigo: {e}")))
             .ok(),
         rate: mb_re_types::rate::Rate::find(&types)?,
         again: Chain::new(&engine, &FIRST, ["WaitRendering", "EndRendering"], ONCE)?,
@@ -397,6 +439,11 @@ pub fn stereo(mode: StereoMode) -> bool {
     mode != StereoMode::Depth
 }
 
+/// Os dois olhos são desenhados, um depois do outro?
+pub fn both() -> bool {
+    BOTH.load(Acquire)
+}
+
 /// De que olho é a imagem que o jogo está mostrando. Chamada uma vez por imagem.
 pub fn image_shot() -> Option<Shot> {
     #[cfg(debug_assertions)]
@@ -437,8 +484,24 @@ pub fn strolling() -> Option<Quat> {
     *lock(&STROLL)
 }
 
+/// Os corpos dos amigos do co-op, com VR ou sem ele.
+fn friends(what: fn(Object)) {
+    if !coop::limbs::waiting() {
+        return;
+    }
+    let Some(game) = GAME.get() else { return };
+    // SAFETY: estamos dentro de uma etapa do motor.
+    if let Some(context) = unsafe { game.engine.context() } {
+        // SAFETY: o ambiente é o desta thread, e sai no fim da etapa.
+        let _inside = unsafe { game.engine.inside(context) };
+        what(context);
+    }
+}
+
 /// Os braços vão até as mãos da pessoa.
 fn arms() {
+    let _time = pace::ARMS.start();
+    friends(coop::limbs::paint);
     if !ON.load(Acquire) || !WALKING.load(Relaxed) {
         return;
     }
@@ -490,6 +553,12 @@ fn arms() {
         } else {
             (y - eyes.y).clamp(-BOB, BOB)
         };
+        if !game.players.acting(&player)
+            && let Some(to) = known.and_then(|(head, _)| with_head(front, head, &AXES))
+        {
+            let below = eyes.y + under.y - (y + to.offset.y);
+            game.hands.lower_body(&player, below, front);
+        }
         Vec3::new(eyes.x, y, eyes.z) - taken
     });
     acts::aimed(game.players.holding(&player));
@@ -520,13 +589,18 @@ fn arms() {
         aim: front,
         head: Pose::IDENTITY,
     };
-    state.gun = game
-        .hands
-        .step(&player, &view, game.players.acting(&player));
+    let acting = game.players.acting(&player);
+    state.gun = game.hands.step(&player, &view, acting);
+    let head = SLOT.read().filter(|_| !acting && coop::limbs::wanted());
+    let shown = head.and_then(|head| game.hands.shown(&player, view.place(head, &AXES)));
+    coop::limbs::show(shown);
 }
 
 /// As armas guardadas vão para o lugar delas no corpo.
 fn carried() {
+    let _time = pace::GEAR.start();
+    #[cfg(debug_assertions)]
+    friends(coop::mirror::measure);
     let walking = WALKING.load(Relaxed);
     let Some(game) = GAME.get().filter(|g| walking || g.hands.has_light()) else {
         return;
@@ -547,20 +621,57 @@ fn carried() {
             let aimed = lock(&STATE).gun.filter(|_| acts::is_aimed());
             let way = aimed.unwrap_or(view.camera.rotation);
             game.hands.light(&player, way);
+            _ = game.hands.grasped(&player, &view);
         }
     }
 }
 
+/// O rosto do segundo olho é o que o primeiro calculou ([`mb_re_types::morphs`]). Aqui o motor já esperou o desenho anterior acabar.
+fn share_faces(game: &Game) {
+    #[cfg(debug_assertions)]
+    if coop::without("rosto") {
+        return;
+    }
+    #[cfg(debug_assertions)]
+    let begun = Instant::now();
+    let Some(morphs) = &game.engine.places().morphs else {
+        return;
+    };
+    // SAFETY: estamos entre os dois desenhos, na thread do motor, e o executável é o deste processo.
+    let _shared = unsafe { morphs.share(mb_loader::memory::module_base()) };
+    #[cfg(debug_assertions)]
+    {
+        let [times, faces, micros, worst] = &FACES;
+        let took = begun.elapsed().as_micros() as u64;
+        times.fetch_add(1, Relaxed);
+        faces.fetch_add(_shared as u64, Relaxed);
+        micros.fetch_add(took, Relaxed);
+        worst.fetch_max(took, Relaxed);
+    }
+}
+
+/// Só para os testes: quantas vezes, quantos rostos, quantos microssegundos ao todo e a vez mais demorada, desde a última linha do log.
+#[cfg(debug_assertions)]
+static FACES: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
 /// Antes do desenho.
 fn take() {
     FRAMES.fetch_add(1, Relaxed);
+    if lock(&STATE).second.is_none() {
+        pace::begun();
+    }
+    let _time = pace::CAMERA.start();
     let Some(game) = GAME.get() else { return };
     // SAFETY: estamos dentro de uma etapa do motor.
     let camera = unsafe { game.cameras.now() };
+    let nowhere = camera.is_none();
     let made = camera.and_then(|camera| {
         // SAFETY: o ambiente é o desta thread, e sai no fim da etapa.
         let _inside = unsafe { game.engine.inside(camera.context) };
         let mut state = lock(&STATE);
+        if state.second.is_some() {
+            share_faces(game);
+        }
         state.seen = None;
         let made = turn(game, &camera, &mut state);
         let world = made.is_some_and(|m| m.shot.is_some());
@@ -569,6 +680,7 @@ fn take() {
         made
     });
     size::world(made.is_some_and(|m| m.shot.is_some()));
+    pace::aside(nowhere || lock(&STATE).world.is_none());
     let mut coming = lock(&COMING);
     // Sem ninguém a mostrar no headset, a fila não anda.
     if coming.len() >= 4 {
@@ -596,7 +708,24 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     // Agarrada, ou dando um golpe, ela continua no mundo pelos próprios olhos, mesmo com a câmera do jogo do lado de fora. O jogo leva a
     // câmera embora um segundo antes de dizer que a pessoa foi agarrada.
     let now = Instant::now();
-    let caught = |p: &Player| game.players.gripped(p) || game.players.in_blow(p);
+    if state.second.is_none() {
+        let at = player.filter(|p| on && state.entered && game.players.at_piece(p));
+        state.piece = at.map(|p| {
+            let (mut shown, _) = state.piece.take().unwrap_or_default();
+            let trunk = game.hands.trunk(&p);
+            let eyes = trunk.zip(state.own_eyes).and_then(|(t, own)| over(t, own));
+            let serve = trunk.zip(eyes).is_some_and(|(trunk, eyes)| {
+                let [x, y, z, w] = was.rotation;
+                let [a, b, c] = was.position;
+                let camera = Pose::new(Vec3::new(a, b, c), Quat::new(x, y, z, w).normalized());
+                // O corpo do jogo olha para +Z; a vista, para −Z.
+                shown.step(camera, eyes, trunk.rotation.heading() + PI, now)
+            });
+            (shown, serve && !game.players.magnified(&p))
+        });
+    }
+    let at_piece = state.piece.is_some_and(|(_, serve)| serve);
+    let caught = |p: &Player| at_piece || game.players.gripped(p) || game.players.in_blow(p);
     let outside = player.filter(|p| {
         on && state.entered && !game.players.has_camera(p) && game.players.in_scene(p) && caught(p)
     });
@@ -626,31 +755,69 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
         };
     }
     let gripped = state.grip.is_some();
+    let mounted = player.is_some_and(|p| game.players.mounted(&p));
+    let carried = player.filter(|p| on && !gripped && (mounted || game.players.carried(p)));
     let world = player
-        .map(|p| (p, gripped || game.players.has_camera(&p)))
+        .map(|p| {
+            let own = gripped || carried.is_some() || game.players.has_camera(&p);
+            (p, own)
+        })
         .filter(|(p, own)| match own {
+            // Diante de uma peça o jogo para o resto do mundo, e a própria peça ouve os botões.
+            true if at_piece => !game.menus.scene_paused(camera.context),
             true => !game.menus.paused(camera.context) && !game.menus.listening(camera.context),
             false => {
                 scenes::around()
+                    && !game.players.magnified(p)
                     && game.players.in_scene(p)
                     && !game.menus.scene_paused(camera.context)
             }
         });
+    #[cfg(debug_assertions)]
+    if let Some(p) = player.filter(|_| state.second.is_none()) {
+        static LAST: Mutex<String> = Mutex::new(String::new());
+        let said = format!(
+            "vista: mundo {}, câmera dela {}, tipo {}, parado {}, tela ouvindo {}, cena parada {}, cena perto {}, peça {:?}, arma fixa {mounted}",
+            world.is_some(),
+            game.players.has_camera(&p),
+            game.players.camera_kind(&p),
+            game.menus.paused(camera.context),
+            game.menus.listening(camera.context),
+            game.menus.scene_paused(camera.context),
+            scenes::around(),
+            state
+                .piece
+                .map(|(_, eyes)| if eyes { "nos olhos" } else { "outro lugar" }),
+        );
+        let mut last = lock(&LAST);
+        if *last != said {
+            crate::carry::note(said.clone());
+            *last = said;
+        }
+    }
     state.world = world.map(|_| state.world.unwrap_or(now));
     let world = world.filter(|_| state.world.is_some_and(|since| now - since >= SURE));
     let playing = world.filter(|(_, own)| *own).map(|(p, _)| p);
-    WALKING.store(on && playing.is_some(), Relaxed);
+    // Num veículo, numa arma fixa ou numa peça os botões são os dela, e os braços, os da animação: a mão no leme e na arma.
+    let carried = carried.filter(|_| playing.is_some());
+    let theirs = carried.is_some() || at_piece;
+    WALKING.store(on && playing.is_some() && !theirs, Relaxed);
     if !on {
         state.entered = false;
     }
-    if !on || playing.is_none() {
+    if carried.is_none() {
+        state.seat = None;
+    }
+    if !on || playing.is_none() || carried.is_some() {
         state.facing.forget();
         (state.in_head, state.eyes, state.height) = (None, None, Height::new());
         (state.level, state.lift) = (Level::new(), 0.0);
         game.hands.rest();
         if let Some(player) = &player {
             game.hands.straighten(player);
-            if on && state.second.is_none() {
+            if !on {
+                game.hands.let_go(player);
+            } else if state.second.is_none() {
                 game.hands.caught(player, false);
             }
         }
@@ -658,7 +825,7 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     if let (true, None, Some(player)) = (gripped, state.second, &player) {
         game.hands.rest();
         game.hands.straighten(player);
-        game.hands.caught(player, true);
+        game.hands.caught(player, !at_piece);
     }
     if on && state.effects.is_none() {
         state.effects = game.effects.turn_off(camera.context);
@@ -668,8 +835,28 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     if let Some(dummies) = &game.dummies {
         dummies.step(camera.context, on, &mut state.hidden);
     }
+    #[cfg(debug_assertions)]
+    if let Some(near) = &game.near {
+        near.step(
+            &game.types,
+            camera.context,
+            WORLD.read().map_or(was.position, |v| {
+                let at = v.camera.position;
+                [at.x, at.y, at.z]
+            }),
+            state.hidden.all(),
+            state.second.is_some(),
+        );
+    }
     // Nas cenas e fora do VR, a cabeça volta a aparecer.
-    let watching = crate::coop::watching().filter(|_| playing.is_some());
+    let watching = coop::watching().filter(|_| playing.is_some());
+    let mut was = was;
+    if let Some(stand) = game.stand.as_ref().filter(|_| state.second.is_none())
+        && stand.step(camera.context, watching)
+    {
+        // É nela que o jogo passa a ter a câmera: é para lá que ela volta depois do desenho.
+        was = game.cameras.read(camera);
+    }
     let hide = on && playing.is_some() && watching.is_none();
     let mut eyes_at = None;
     if let Some(player) = player.filter(|_| hide || state.headless)
@@ -678,6 +865,10 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
         game.players.show(&player, &face, !hide);
         state.headless = hide;
         eyes_at = face.eyes;
+    }
+    if let Some(others) = game.others.as_ref().filter(|_| state.second.is_none()) {
+        let eyes = state.last_eyes.take().filter(|_| hide);
+        others.step(camera.context, eyes, state.near.get_or_insert_default());
     }
     let scene = on && world.is_some() && playing.is_none();
     if state.second.is_none() {
@@ -724,8 +915,9 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
         }
     };
     world?;
-    let eyes = EYES.read().filter(|_| BOTH.load(Acquire));
-    let eye = eyes.map(|e| match state.second {
+    let eyes = EYES.read();
+    // Sem 3D, uma imagem só, do meio dos olhos, com a mesma lente e o mesmo tamanho da de um olho.
+    let eye = eyes.filter(|_| both()).map(|e| match state.second {
         None => (Eye::Left, e.views[0]),
         Some(_) => (Eye::Right, e.views[1]),
     });
@@ -749,7 +941,31 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
             }
             let turned = if first { 0.0 } else { part.rotation.heading() };
             let look = state.front.heading() + part.rotation.heading();
+            if carried.is_some()
+                && let Some(body) = game.hands.feet(player)
+            {
+                // O corpo do jogo olha para +Z; a vista, para −Z.
+                let heading = body.rotation.heading() + PI;
+                let eyes = start_at(game, camera, player, eyes_at, &was);
+                let turn = match state.seat.as_mut() {
+                    Some(seat) => {
+                        let turned = seat.step(body.position, heading, eyes, now);
+                        // O corpo vai atrás da arma fixa, e ela, da mira: seguindo-o, a vista rodaria sem parar.
+                        if mounted { 0.0 } else { turned }
+                    }
+                    None => {
+                        let seat = Seat::new(body.position, heading, eyes, now);
+                        let look = if first { aim.heading() } else { look };
+                        if first {
+                            state.front = aim;
+                        }
+                        state.seat.insert(seat).faces(look)
+                    }
+                };
+                state.front = Quat::from_yaw(turn) * state.front;
+            }
             state.front = match state.grip.as_mut() {
+                _ if state.seat.is_some() => state.front,
                 Some(grip) => {
                     let trunk = game.hands.trunk(player);
                     let turn = trunk.map_or(0.0, |t| {
@@ -785,6 +1001,7 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     let start = match playing {
         Some(_) if let Some(view) = &watching => view.position,
         Some(_) if let Some(grip) = &state.grip => grip.eyes(),
+        Some(_) if let Some(seat) = &state.seat => seat.viewpoint(),
         Some(player) => {
             let seen = start_at(game, camera, &player, eyes_at, &was);
             if state.second.is_none()
@@ -808,16 +1025,23 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
             aim,
             head: part,
         };
+        state.last_eyes = Some(view.camera.position);
         WORLD.publish(Some(view));
         if let Some(player) = playing.as_ref().filter(|_| !gripped) {
             // Com a arma erguida, o corpo e a mira do jogo vão para onde ela aponta.
             let look = state.gun.take().filter(|_| game.players.holding(player));
-            let look = look.unwrap_or(whole.rotation);
+            let mut look = look.unwrap_or(whole.rotation);
+            if state.seat.is_some() {
+                let [x, y, z] = was.position;
+                let eyes = view.camera.position;
+                look = pointed(&view, mounted).unwrap_or(look);
+                look = seat::converge(Vec3::new(x, y, z), eyes, look, CROSSES);
+            }
             game.gaze.look(player, &mut state.facing, aim, look);
             *lock(&LOOKING) = look;
         }
     }
-    let lens = eye.map_or(was.lens, |_| both_lens(eyes.map(|e| e.views)));
+    let lens = eyes.map_or(was.lens, |e| both_lens(Some(e.views)));
     state.seen = playing.filter(|_| watching.is_none()).map(|_| Seen {
         eye: Pose::new(place, q),
         middle: Pose::new(start + middle_at.offset, middle_at.rotation),
@@ -840,26 +1064,25 @@ fn turn(game: &Game, camera: &Camera, state: &mut State) -> Option<Made> {
     if state.second.is_none() {
         state.pair += 1;
     }
-    let shot = eye.map(|(eye, view)| {
-        let aside = middle(eyes.map_or([view; 2], |e| e.views)).inverse() * view.pose;
-        Shot::Half {
-            pair: state.pair,
-            eye,
-            view: View {
-                pose: head * aside,
-                fov: Fov {
-                    left: -side,
-                    right: side,
-                    up,
-                    down: -up,
-                },
-            },
-        }
-    });
+    let fov = Fov {
+        left: -side,
+        right: side,
+        up,
+        down: -up,
+    };
+    let shot = eyes.map(|e| shot_of(head, fov, e.views, eye.map(|(eye, _)| (state.pair, eye))));
     Some(Made {
         head: Some(head),
         shot,
     })
+}
+
+/// Com o gatilho de mirar apertado, ou `always`, para onde a mão da arma aponta.
+fn pointed(view: &WorldView, always: bool) -> Option<Quat> {
+    let hand = &HANDS.read()?.hands[usize::from(!acts::left_handed())];
+    let aims = always || pad::now().left_trigger > AIMS;
+    let way = view.place(hand.aim.filter(|_| aims)?, &AXES);
+    way.position.is_finite().then_some(way.rotation)
 }
 
 /// De onde a cabeça de verdade parte: do meio dos olhos do personagem.
@@ -880,6 +1103,21 @@ fn start_at(
     let [x, y, z] = was.position;
     let head = game.players.head_joint(player);
     head.map_or(Vec3::new(x, y, z), place)
+}
+
+/// Como a imagem foi feita. `half`: o par e o olho; `None` = uma só, para os dois.
+fn shot_of(head: Pose, fov: Fov, views: [View; 2], half: Option<(u64, Eye)>) -> Shot {
+    let Some((pair, eye)) = half else {
+        return Shot::Same {
+            views: [View { pose: head, fov }; 2],
+        };
+    };
+    let aside = middle(views).inverse() * views[eye.index()].pose;
+    let view = View {
+        pose: head * aside,
+        fov,
+    };
+    Shot::Half { pair, eye, view }
 }
 
 /// O meio dos olhos.
@@ -908,16 +1146,58 @@ fn give_back() {
     let Some(moved) = moved else { return };
     // SAFETY: estamos dentro de uma etapa do motor.
     let camera = unsafe { game.cameras.now() };
-    if let Some(camera) = camera.filter(|c| c.camera.addr() == moved.camera) {
-        game.cameras.place(&camera, &moved.was);
+    if let Some(camera) = (camera.as_ref()).filter(|c| c.camera.addr() == moved.camera) {
+        game.cameras.place(camera, &moved.was);
     }
     if let Some(same) = moved.more {
         lock(&STATE).second = Some(same);
         SECOND.fetch_add(1, Relaxed);
+        #[cfg(debug_assertions)]
+        let other = try_stages(game);
+        #[cfg(debug_assertions)]
+        let again = other.as_deref().unwrap_or(&game.again);
+        #[cfg(not(debug_assertions))]
+        let again = &game.again;
         // SAFETY: acabou de rodar a última etapa da lista, nesta mesma thread.
-        unsafe { game.again.run() };
+        unsafe { again.run() };
         lock(&STATE).second = None;
     }
+}
+
+/// Só para os testes: outras etapas no segundo olho, sem reabrir o jogo. `segundo-olho.txt`, ao lado do arquivo de `MODBRIDGE_PERGUNTA`:
+/// `+Nome` roda antes do trecho principal, `-Nome` deixa de ficar de fora dele. Vazio = as de sempre.
+#[cfg(debug_assertions)]
+fn try_stages(game: &Game) -> Option<std::sync::Arc<Chain>> {
+    static OTHER: Mutex<Option<std::sync::Arc<Chain>>> = Mutex::new(None);
+    let file = std::env::var_os("MODBRIDGE_PERGUNTA")?;
+    let file = std::path::Path::new(&file).with_file_name("segundo-olho.txt");
+    if let Ok(text) = std::fs::read_to_string(&file) {
+        _ = std::fs::remove_file(&file);
+        let words = |sign| {
+            text.split_whitespace()
+                .filter_map(move |w| w.strip_prefix(sign))
+        };
+        let mut first = FIRST.to_vec();
+        first.extend(words('+'));
+        let runs: Vec<_> = words('-').collect();
+        let once = ONCE.iter().copied().filter(|name| !runs.contains(name));
+        let once: Vec<_> = once.collect();
+        let made = Chain::new(
+            &game.engine,
+            &first,
+            ["WaitRendering", "EndRendering"],
+            &once,
+        );
+        crate::arms::tell(&format!(
+            "segundo olho com {text}: {:?}",
+            made.as_ref().err()
+        ));
+        *lock(&OTHER) = made
+            .ok()
+            .filter(|_| !text.trim().is_empty())
+            .map(Into::into);
+    }
+    lock(&OTHER).clone()
 }
 
 #[cfg(debug_assertions)]
@@ -934,7 +1214,7 @@ fn note(game: &Game, camera: &Camera, was: &At, player: Option<&Player>) {
         let body = lock(&crate::carry::SEEN).clone();
         let view = WORLD.read().filter(|_| in_world());
         let spot = lock(&crate::laser::SHOWN).map(|p| [p.x, p.y, p.z]);
-        _ = std::fs::write(
+        crate::carry::answer(
             to,
             format!(
                 "{view:?}\n{body}\nponto {spot:?}\n{}\n",
@@ -1003,7 +1283,7 @@ fn answer(game: &Game, camera: &Camera, player: Option<&Player>) {
         })
         .collect();
     if let Ok(file) = std::env::var("MODBRIDGE_PERGUNTA") {
-        _ = std::fs::write(
+        crate::carry::answer(
             std::path::Path::new(&file).with_file_name("resposta.txt"),
             text,
         );
@@ -1035,8 +1315,9 @@ fn watch(log: &FileLog) {
         let [frames, followed, second, shown] =
             [&FRAMES, &FOLLOWED, &SECOND, &PRESENTED].map(|c| c.load(Relaxed));
         let late = LATE.each_ref().map(|c| c.load(Relaxed));
+        let faces = FACES.each_ref().map(|c| c.swap(0, Relaxed));
         log.line(format!(
-            "câmera: {frames} quadros, {followed} com a cabeça, {second} segundos olhos, {shown} na tela, atraso {late:?}; {last}"
+            "câmera: {frames} quadros, {followed} com a cabeça, {second} segundos olhos, {shown} na tela, atraso {late:?}, rostos {faces:?}; {last}"
         ));
     }
 }
@@ -1049,6 +1330,42 @@ mod tests {
     use mb_re_types::find::places;
 
     use super::*;
+
+    #[test]
+    fn without_3d_one_image_serves_both_eyes_with_the_lens_of_an_eye() {
+        let fov = Fov {
+            left: -0.9,
+            right: 0.7,
+            up: 0.8,
+            down: -0.85,
+        };
+        let at = |x: f32| View {
+            pose: Pose::new(Vec3::new(x, 1.6, 0.0), Quat::IDENTITY),
+            fov,
+        };
+        let views = [at(-0.032), at(0.032)];
+        let head = Pose::new(Vec3::new(0.1, 0.2, 0.3), Quat::from_yaw(0.5));
+        let one = shot_of(head, fov, views, None);
+        assert_eq!(
+            one,
+            Shot::Same {
+                views: [View { pose: head, fov }; 2]
+            }
+        );
+        let places = Eye::BOTH.map(|eye| match shot_of(head, fov, views, Some((7, eye))) {
+            Shot::Half {
+                pair: 7,
+                eye: e,
+                view,
+            } if e == eye => view.pose.position,
+            other => panic!("{other:?}"),
+        });
+        assert!((places[0].distance(places[1]) - 0.064).abs() < 1e-5);
+        assert!(places[0].lerp(places[1], 0.5).distance(head.position) < 1e-5);
+        // A lente cobre o lado mais aberto dos dois.
+        let [side, up] = both_lens(Some(views)).half();
+        assert!((side - 0.95).abs() < 1e-4 && (up - 0.9).abs() < 1e-4);
+    }
 
     struct File(Image);
 
@@ -1072,12 +1389,16 @@ mod tests {
         image.bytes[..0x400].copy_from_slice(&bytes[..0x400]);
         let file = File(image);
         let found = places(&file.0.bytes).unwrap();
+        assert!(found.morphs.is_some(), "as cópias dos rostos");
         let base = file.0.base;
         let types = Db::load(&file, base + found.types, base + found.code).unwrap();
         let all = [
             Players::find(&types).map(drop),
+            coop::stand::Calls::find(&types).map(drop),
             Effects::find(&types).map(drop),
             Dummies::find(&types).map(drop),
+            #[cfg(debug_assertions)]
+            crate::near::Near::find(&types).map(drop),
             Menus::find(&types).map(drop),
             Bars::find(&types).map(drop),
             Gaze::find(&types).map(drop),
@@ -1095,7 +1416,40 @@ mod tests {
             Hurry::find(&types).map(drop),
             mb_re_types::rate::Rate::find(&types).map(drop),
             Hud::find(&types).map(drop),
+            coop::Club::find(&types).map(drop),
+            crate::coop::ally::Calls::find(&types).map(drop),
+            crate::coop::foes::Clock::find(&types).map(drop),
+            crate::coop::veil::Calls::find(&types).map(drop),
+            crate::coop::nests::Nests::find(&types).map(drop),
         ];
+        // A primeira sem endereço esconderia as outras: estas, uma a uma, com quantos parâmetros têm.
+        const PARTNER: &str = "chainsaw.PartnerBaseContext";
+        const LAYER: &str = "via.motion.TreeLayer";
+        let each = [
+            (LAYER, "set_Frame", 1),
+            (LAYER, "get_Speed", 0),
+            (LAYER, "set_Speed", 1),
+            (PARTNER, "get_IsKidnapped", 0),
+            (PARTNER, "get_IsUseHidingGimmick", 0),
+            (PARTNER, "get_IsFollow", 0),
+            (PARTNER, "checkPartnerState", 1),
+            (PARTNER, "get_IsPermitKidnapped", 0),
+            (PARTNER, "set_IsPermitKidnapped", 1),
+            (PARTNER, "get_CurrentPositioningType", 0),
+            ("chainsaw.PartnerHeadUpdater", "setPositioningType", 1),
+        ];
+        for (of, name, params) in each {
+            let all = types.methods(types.find(of).unwrap());
+            let found = all.iter().find(|m| m.name == name);
+            assert_eq!(found.map(|m| m.params.len()), Some(params), "{of}.{name}");
+        }
+        let value = |of: &str, name: &str| {
+            let all = types.constants(of).into_iter();
+            all.into_iter().find(|(n, _)| n == name).map(|(_, v)| v)
+        };
+        let places = ["Open", "Close"].map(|n| value("chainsaw.Npc.PositioningType", n));
+        assert_eq!(places, [Some(0), Some(1)]);
+        assert_eq!(value("chainsaw.Npc.State", "Down"), Some(1));
         // As do motor só ganham endereço com o jogo aberto: ali basta o nome existir.
         let late = |e: &String| e.ends_with("sem código");
         let lacking = Hands::find(&types).map_or(Vec::new(), |h| h.lacking);

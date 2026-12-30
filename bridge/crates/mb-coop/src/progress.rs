@@ -34,6 +34,9 @@ pub enum Act {
     Death,
     /// Um item-chave: um para cada um.
     Key,
+    /// Não é algo feito: um capítulo a que a sala pode voltar. Ligada = dá para voltar agora. Nunca vira novidade, e vai na lista com um
+    /// tipo à parte, que um programa mais velho ignora.
+    Back,
 }
 
 impl Act {
@@ -50,6 +53,7 @@ impl Act {
             Self::Rest => "rest",
             Self::Death => "death",
             Self::Key => "key",
+            Self::Back => "back",
         }
     }
 }
@@ -188,8 +192,15 @@ impl Progress {
         if let Some((act, detail)) = self.acts.get(&mark.id) {
             fields.insert("act".into(), string_value(act.word()));
             fields.insert("detail".into(), string_value(detail));
+            if *act == Act::Back {
+                fields.insert("kind".into(), string_value("back"));
+            }
         }
         fields
+    }
+
+    fn is_back(&self, id: u32) -> bool {
+        matches!(self.acts.get(&id), Some((Act::Back, _)))
     }
 
     /// Uma leitura. Devolve o que acaba de acontecer. Uma marca que ainda não conhecíamos (o mapa dela carregou agora) não é novidade.
@@ -198,7 +209,7 @@ impl Progress {
         self.news.retain(|_, at| now - *at < ON_THE_WAY_MS);
         for mark in marks {
             let old = self.known.get(&mark.id).map(|m| m.on);
-            if old == Some(false) && mark.on && self.watching {
+            if old == Some(false) && mark.on && self.watching && !self.is_back(mark.id) {
                 news.push(self.fields(&mark));
                 self.news.insert(mark.id, now);
             }
@@ -237,7 +248,8 @@ impl Progress {
             let id = id.filter(|id| key(*id) == m.key && m.state <= 1);
             match id.map(|id| (id, self.known.get(&id))) {
                 Some((id, known)) if known.is_some() || (self.unlisted)(id) => {
-                    if m.state == 0 || known.is_some_and(|k| k.on) {
+                    // Uma volta ligada é a que se pode pedir, e não a que já foi feita.
+                    if m.state == 0 || known.is_some_and(|k| k.on && !self.is_back(id)) {
                         all.applied.push(m.key.clone());
                     } else {
                         all.wanted.push(id);
@@ -305,6 +317,28 @@ mod tests {
         assert_eq!(news[0]["act"], string_value("door"));
         assert_eq!(news[0]["detail"], string_value("Torre"));
         assert!(!news[1].contains_key("act"), "o jogo não disse");
+    }
+
+    #[test]
+    fn a_return_is_offered_and_asked_for_but_is_never_news() {
+        let mut p = Progress {
+            watching: true,
+            ..Progress::new(|_| false)
+        };
+        let back = |on| vec![mark(7, on)];
+        p.learn(&back(false), |_| Some((Act::Back, "Capítulo 2".into())));
+        p.read(back(false), 1);
+        assert!(p.read(back(true), 1).is_empty());
+        let Some(Kind::ListValue(all)) = p.catalog().kind else {
+            panic!("sem lista")
+        };
+        let Some(Kind::MapValue(one)) = &all.values[0].kind else {
+            panic!("sem campos")
+        };
+        assert_eq!(one.fields["kind"], string_value("back"));
+        assert_eq!(one.fields["detail"], string_value("Capítulo 2"));
+        assert_eq!(one.fields["state"], number(1));
+        assert_eq!(p.sort(&asked(&[("flag:7", 1)])).wanted, [7]);
     }
 
     #[test]

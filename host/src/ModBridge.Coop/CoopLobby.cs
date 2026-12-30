@@ -104,6 +104,9 @@ public sealed class CoopLobby : IAsyncDisposable
     /// <summary>Algo para o log (nunca conversa nem convite).</summary>
     public event Action<string>? Log;
 
+    /// <summary>O que a partida fez, para o arquivo de registro (<see cref="CoopPlay.Trace"/>).</summary>
+    public event Action<string>? Trace;
+
     /// <summary>Este computador manda nas regras.</summary>
     public bool IsHost { get; }
 
@@ -558,6 +561,7 @@ public sealed class CoopLobby : IAsyncDisposable
 
         play.Changed += PlayChanged;
         play.Log += text => Log?.Invoke(text);
+        play.Trace += text => Trace?.Invoke(text);
         (_problem, _runLink) = (null, link);
         _play = play;
         await TellAsync(ct).ConfigureAwait(false); // antes do primeiro pedido da partida

@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_coop::{Gaze, View};
+use mb_loader::keys;
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
 use mb_re_types::object::{function, some};
@@ -28,8 +29,6 @@ const ALL: i32 = 99_999;
 /// `chainsaw.CharacterControlIndex.Player_1` e `chainsaw.character.PauseLayer.Self`.
 const FIRST_PLAYER: i32 = 0;
 const ITSELF: i32 = 1;
-/// O analógico fora do meio.
-const DEAD_ZONE: f32 = 0.2;
 
 /// Para onde a câmera vai enquanto a pessoa assiste.
 static WATCH: Mutex<Option<View>> = Mutex::new(None);
@@ -214,13 +213,17 @@ impl Fallen {
             return;
         }
         let Some(back) = self.back.take() else {
+            if life <= 1 {
+                // O mesmo golpe ainda descontou depois da cura.
+                (calls.heal)(c, points, ALL);
+            }
             // O pedido do jogo para parar os controles vale por um quadro.
             if let Some(people) = some((calls.people)(c)) {
                 (calls.stop)(c, people, FIRST_PLAYER, ITSELF);
             }
             moves.think(c, me.who, false);
             let down = moves::read(moves::DOWN);
-            moves.play(c, me.who, &mut self.playing, &down, None);
+            moves.play(c, me.who, &mut self.playing, &down);
             return;
         };
         self.down = false;
@@ -228,7 +231,10 @@ impl Fallen {
         (calls.heal)(c, points, ALL);
         moves.think(c, me.who, true);
         if let Some(to) = back {
-            game.warp(me, to.at, Some(to.yaw));
+            let area = Some(to.stage).filter(|area| *area > 0);
+            #[cfg(debug_assertions)]
+            let area = area.filter(|_| !super::without("volta"));
+            game.warp_into(me, area, to.at, Some(to.yaw));
         }
     }
 
@@ -254,14 +260,8 @@ pub fn watch(view: Option<View>) {
 /// O analógico direito gira em volta de quem se assiste; X (ou Tab) passa para outro.
 pub fn gaze() -> Gaze {
     let pad = crate::pad::now();
-    let turn = pad.right.map(|v| {
-        let v = f32::from(v) / 32767.0;
-        if v.abs() < DEAD_ZONE { 0.0 } else { v }
-    });
-    Gaze {
-        turn,
-        next: pad.buttons & button::X != 0 || crate::pad::tab(),
-    }
+    let next = pad.buttons & button::X != 0 || keys::pressed(keys::TAB);
+    Gaze::read(pad.right, next)
 }
 
 #[cfg(test)]
