@@ -74,7 +74,7 @@ Desde a primeira imagem nos dois olhos:
 
 ## 5. Cuidados
 
-- Teste de jogo: só depois de um conjunto de mudanças pronto, num roteiro completo de até 5 minutos, na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar foco, mouse ou teclado. Dark Souls III, só offline.
+- Teste de jogo (com a regra 8): só depois de um conjunto de mudanças pronto, num roteiro completo de até 5 minutos, na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar foco, mouse ou teclado. Dark Souls III, só offline.
 - Commit, push e tag só quando a pessoa pedir. Nenhum arquivo dos jogos ou da NVIDIA vai para o repositório ou o pacote.
 - Código de terceiros só com licença que permita, e com crédito em `AVISOS-DE-TERCEIROS.md`.
 - Textos e comentários em português simples.
@@ -95,10 +95,13 @@ Definido por quem mantém o projeto, para qualquer computador. É uma preferênc
 
 ## 7. Quantas frentes em paralelo
 
-Não há número fixo: quem coordena decide pela folga da máquina e pelo que está parado na fila.
+Não há número fixo. Quem coordena decide pelo que ganha com mais uma frente, pelo que ela custa e, por último, pela folga da máquina.
 
+- **Cada frente gasta o dinheiro de quem usa.** O normal é um só fazendo direto. Abra outra só para trabalho grande, que não espere por ninguém, e feche-a assim que acabar.
+  Máquina com folga não é motivo para abrir frente.
+- **Relatório curto e uma vez só**, no fim: o que mudou de estado, a prova e o que falta. Ninguém relata que está esperando, nem relê o que outro já leu.
 - **Meça antes de abrir outra frente**, por uns 10 segundos e com o trabalho normal rodando: processador, memória livre, placa de vídeo e disco. No Windows: `Get-CimInstance Win32_Processor` (`LoadPercentage`), `Get-CimInstance Win32_OperatingSystem` (`FreePhysicalMemory`) e `nvidia-smi`.
-- **Há folga** com o processador abaixo de 60%, pelo menos 8 GB de memória livre e disco para mais uma compilação: abra uma frente e meça de novo. Sem folga, não abra; se a máquina ficar lenta para a pessoa, reduza.
+- **Há folga** com o processador abaixo de 60%, pelo menos 8 GB de memória livre e disco para mais uma compilação. Sem folga, não abra, mesmo que haja trabalho; se a máquina ficar lenta para a pessoa, reduza.
 - **Mais uma só ajuda se tiver o que fazer sem esperar.** Se todas esperam a mesma coisa, diminua a fila em vez de abrir outra.
 - Cada frente tem os seus arquivos. Duas não mexem no mesmo trecho ao mesmo tempo; o arquivo disputado passa por quem coordena.
 - **Uma compilação pesada por vez e um jogo aberto por vez**, com fila entre as frentes. Medida de desempenho roda sozinha.
@@ -112,3 +115,19 @@ Não há número fixo: quem coordena decide pela folga da máquina e pelo que es
 - Um que falha não impede os outros. Se o programa cair, o suspeito roda sozinho depois.
 - Ficam separados: comparação com outra versão, medida de desempenho e gravação de imagem para mostrar.
 - O resultado sai numa lista só: provado, falhou ou não deu para ver, com a prova.
+
+## 8. Cada abertura do jogo precisa valer
+
+Vale para todo jogo e todo agente. O que mais atrasa é o jogo aberto, um por vez, e não escrever código. A ferramenta que cobra isto é
+`tools/abertura.py` (o começo dela diz como usar): sem o bilhete dela, não se abre o jogo.
+
+1. **Prove no código tudo o que der, antes do jogo.** Cada abertura grava uma fita com o que o jogo disse à sala do co-op (`mb-coop`, `tape`). Defeito visto no
+   jogo vira primeiro um teste com essa fita; o jogo entra para a prova final. O que a fita não mostra (imagem, animação, física) continua se provando no jogo.
+2. **Abra só com a lista fechada:** itens ainda sem prova, roteiro ensaiado do começo ao fim sem o jogo, e jogo, sala e simulador da mesma versão.
+   **O que já foi provado não se repete**, a não ser que o código daquela parte mude depois da prova.
+3. **Uma versão por rodada, para todas as frentes.** Ela sai do código principal, de uma vez. Cada frente testa a sua cópia com os testes do código, e não compila outra
+   versão para o jogo. Ficou pronto depois? Vai na próxima rodada.
+4. **Duas tentativas por item.** Falhou, ou não deu para ver, duas vezes: pare de repetir. Ache a causa no código e anote o arquivo e a linha; só então o item volta à lista.
+   Erro do roteiro também conta.
+
+"Escrito", "testado" e "provado no jogo" são três estados. À pessoa, conte só o que mudou de estado, e não chame de corrigido o que ainda não foi visto no jogo.

@@ -31,7 +31,7 @@ EXECUTAVEIS = {"modbridge-bridge-app", "mb-script"}
 SEM_TESTE = [
     "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig", "blockbench/*", ".claude/*",
     ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/*", ".github/workflows/versao.yml", "tools/LEIA-ME*", "tools/licencas/*",
-    "tools/gerar-licencas.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/conferir-pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
+    "tools/gerar-licencas.py", "tools/abertura.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/conferir-pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
 ]
 
 
