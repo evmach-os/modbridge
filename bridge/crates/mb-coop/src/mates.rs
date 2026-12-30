@@ -45,6 +45,11 @@ impl Mates {
         self.0.get(&key).map(|m| m.name.as_str())
     }
 
+    /// Na ordem de [`Mates::all`].
+    pub fn keys(&self) -> impl Iterator<Item = u32> {
+        self.0.keys().copied()
+    }
+
     pub fn all(&self) -> Vec<Mate> {
         self.0.values().cloned().collect()
     }

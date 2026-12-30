@@ -37,6 +37,9 @@ public sealed class CoopLobby : IAsyncDisposable
     private const int MaxChat = 300;
     private static readonly TimeSpan TryAgain = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan AskLasts = TimeSpan.FromSeconds(60);
+
+    /// <summary>Sem saber o que o jogo do host pede, o convidado se apresenta de novo a cada tanto.</summary>
+    private static readonly TimeSpan AskAgain = TimeSpan.FromSeconds(3);
     private static readonly string s_chat = CoopWire.TopicOf(typeof(ChatNote));
 
     private sealed record Friend(CoopStage Stage, uint Run)
@@ -62,6 +65,7 @@ public sealed class CoopLobby : IAsyncDisposable
     private IReadOnlyDictionary<string, string>? _hostNeeds;
     private DateTimeOffset? _hostAway;
     private string? _toldHost;
+    private DateTimeOffset _toldHostAt;
     private bool _attachDue = true;
     private uint _runs;
     private uint _run;
@@ -405,6 +409,13 @@ public sealed class CoopLobby : IAsyncDisposable
             case StageNote n when IsHost:
                 var known = _friends.GetValueOrDefault(n.From)?.Needs;
                 _friends[n.From] = new Friend(Enum.IsDefined(n.Stage) ? n.Stage : CoopStage.Closed, n.Run) { Needs = n.Needs ?? known };
+                if (n.Needs is not null)
+                {
+                    // Quem se apresenta começou a escutar agora: o que se disse antes pode ter se perdido no caminho.
+                    _told.Remove(n.From);
+                    _needsTold.Remove(n.From);
+                }
+
                 break;
             case LobbyNote n when !IsHost && n.Peers is not null:
                 _hostNeeds = n.Needs ?? _hostNeeds;
@@ -594,10 +605,16 @@ public sealed class CoopLobby : IAsyncDisposable
     {
         if (!IsHost)
         {
+            if (_hostNeeds is null && Now - _toldHostAt >= AskAgain)
+            {
+                _toldHost = null;
+            }
+
             var stage = new StageNote(_here.Stage, _run) { From = Self };
             var text = stage.ToString();
             if (text != _toldHost && Others.Contains(CoopKeys.Host))
             {
+                _toldHostAt = Now;
                 var (topic, data) = CoopWire.Write(_toldHost is null ? stage with { Needs = _here.Needs } : stage);
                 _toldHost = await TryAsync("avisar o host", () => _link.SendAsync(CoopKeys.Host, topic, data, ct)).ConfigureAwait(false) ? text : null;
             }

@@ -8,6 +8,7 @@
 //!   como a do host; sem isso, a inteligência do jogo daqui decide, e a posição só é corrigida quando os dois se separam.
 //! - Saque: cada jogo entrega o seu. O que vale derrotar um inimigo, a sala divide, uma vez para cada um ([`Coop::earned`]).
 
+mod acts;
 mod body;
 mod bounty;
 mod call;
@@ -16,6 +17,7 @@ mod chase;
 mod club;
 mod fallen;
 mod foe;
+mod grab;
 mod looks;
 mod mates;
 mod progress;
@@ -36,6 +38,7 @@ use mb_shim::v1::{
     EntityRef, Event, ResultCode, Value, ValueList, command_result::Payload, value::Kind,
 };
 
+pub use acts::{Deed, Deeds};
 use body::Own;
 pub use body::{BODY_MAX, body_is_fine};
 use bounty::Bounty;
@@ -44,6 +47,7 @@ pub use club::Club;
 use fallen::{Fallen, News};
 pub use fallen::{Gaze, View};
 pub use foe::{Lead, Twin, notices, prey};
+pub use grab::{Grab, nearest};
 pub use looks::{DEFAULT_LOOK, Look, choose, offered};
 pub use mates::Mate;
 use mates::Mates;
@@ -71,6 +75,9 @@ pub struct Rules {
     /// O inimigo dividido faz o que o de quem hospeda faz: anda por onde ele anda e repete os golpes dele, sem decidir nada aqui
     /// ([`Someone::striking`] também para inimigos, e [`Someone::blow`] deles é um número). Falso: a inteligência do jogo daqui luta.
     pub mirrored: bool,
+    /// Com [`Rules::mirrored`]: até onde, em volta do corpo de um amigo, o jogo de quem hospeda também move os inimigos, em metros. Zero = só em volta
+    /// de quem hospeda.
+    pub around: f32,
 }
 
 /// Alguém no mundo, na leitura de agora.
@@ -101,6 +108,9 @@ pub struct Someone {
     /// O que a pessoa está pedindo ao corpo neste instante (golpear, rolar, defender), no nome que o mesmo jogo entende; vazio = nada.
     /// O corpo do amigo recebe os mesmos pedidos e faz tudo com a arma dele.
     pub asks: String,
+    /// O que o jogo faz com o corpo da pessoa sem ser um pedido de luta: um gesto, sentar, abrir uma porta, pegar um item. No nome que o mesmo
+    /// jogo entende; vazio = nada. O corpo do amigo só faz o movimento: nada muda no mundo daqui.
+    pub scene: String,
 }
 
 impl Someone {
@@ -164,6 +174,8 @@ pub trait Engine {
     }
     /// O amigo passa a pedir isto ao corpo dele, até a próxima vez ([`Someone::asks`]).
     fn ask(&mut self, _id: u32, _what: &str) {}
+    /// O corpo do amigo faz este movimento ([`Someone::scene`]); vazio = acabou.
+    fn perform(&mut self, _id: u32, _what: &str) {}
     /// A aparência de quem joga aqui; vazio = a do jogo.
     fn wear(&mut self, _look: &str) {}
     fn place(&mut self, id: u32, at: [f32; 3], yaw: f32);
@@ -243,6 +255,8 @@ pub trait Engine {
 
 /// O nome, na sala, do que a pessoa pede ao corpo.
 const ASK: &str = "ask";
+/// E o do movimento que o jogo faz com o corpo dela.
+const SCENE: &str = "scene";
 
 type Fault = (ResultCode, String);
 type Data = HashMap<String, Value>;
@@ -444,6 +458,11 @@ impl Coop {
         self.mates.all()
     }
 
+    /// O corpo de cada um de [`Coop::mates`], na mesma ordem; `None` = ainda não nasceu aqui.
+    pub fn mates_bodies(&self) -> Vec<Option<u32>> {
+        self.mates.keys().map(|k| self.room.puppet(k)).collect()
+    }
+
     pub fn is_friend(&self, id: u32) -> bool {
         self.room.is_friend(id)
     }
@@ -598,6 +617,8 @@ impl Coop {
                     game.blow(who, &a.hand);
                 } else if a.action == ASK {
                     game.ask(who, &a.hand);
+                } else if a.action == SCENE {
+                    game.perform(who, &a.hand);
                 }
             }
             Action::Life(l) => self.life(game, l, all, now)?,
@@ -839,6 +860,7 @@ impl Coop {
         let alive = me(all).map(Someone::alive);
         let friends = || self.room.friends(all, now);
         let fell = self.fallen.tick(game, alive, friends, now);
+        self.room.watched = self.fallen.watched();
         if self.fallen.brought_back(alive) {
             self.room.settle();
         }
@@ -1042,6 +1064,12 @@ impl Coop {
                 self.owed = None;
             }
         }
+        // Um mapa carregando não gasta o tempo dele: senão o amigo voltaria de cada carregamento com o corpo do costume.
+        if me(all).is_none() {
+            for b in self.births.iter_mut().filter(|b| b.request.is_none()) {
+                b.until = now + BIRTH_MS;
+            }
+        }
         let Some(birth) = self.births.first() else {
             return;
         };
@@ -1148,6 +1176,8 @@ mod tests {
     #[derive(Default)]
     struct Game {
         busy: bool,
+        /// Um mapa carregando: nem a pessoa está no mundo.
+        loading: bool,
         /// Os pedidos aceitos, que ele entrega em ordem, por mais que demore.
         next: std::collections::VecDeque<String>,
         slow: bool,
@@ -1234,7 +1264,8 @@ mod tests {
                 ..Someone::default()
             };
             let made = self.game.people.keys().map(|id| one(*id));
-            std::iter::once(one(1)).chain(made).collect()
+            let all = std::iter::once(one(1)).chain(made);
+            all.filter(|_| !self.game.loading).collect()
         }
 
         /// Um tempo de jogo, com o amigo sempre mandando onde está.
@@ -1275,6 +1306,7 @@ mod tests {
                 unlisted: |_| false,
                 guided: false,
                 mirrored: false,
+                around: 0.0,
             }),
             game: Game::default(),
             now: 1_000,
@@ -1312,8 +1344,22 @@ mod tests {
         s.run(3 * RETRY_MS);
         assert_eq!((s.bodies(), s.game.count), (vec!["rosto"], 4));
 
+        // Um mapa que demora a carregar, com o corpo já pedido: ele volta com o dele.
+        s.game.people.clear();
+        s.game.busy = true;
+        s.run(GONE_MS + 300);
+        s.game.loading = true;
+        s.run(3 * BIRTH_MS);
+        s.game.loading = false;
+        s.run(300);
+        s.game.busy = false;
+        s.run(500);
+        assert_eq!(s.bodies(), ["rosto"]);
+
         // Quem sai da sala não vê mais ninguém na lista: ao voltar, o mesmo amigo não aparece duas vezes.
         assert_eq!(s.coop.mates().len(), 1);
+        let body = s.coop.mates_bodies();
+        assert!(body.len() == 1 && body[0].is_some_and(|id| s.coop.is_friend(id)));
         s.coop.reset(&mut s.game);
         assert!(s.coop.mates().is_empty() && s.bodies().is_empty());
     }
@@ -1327,6 +1373,7 @@ mod tests {
             unlisted: |_| false,
             guided: false,
             mirrored: false,
+            around: 0.0,
         };
         let mut s = Scene {
             coop: Coop::new(rules),

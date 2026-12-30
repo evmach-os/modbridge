@@ -12,6 +12,8 @@ const CONTROL: usize = 0x70;
 const DEBUG_REGISTERS: u32 = 0x0010_0010;
 /// O primeiro ligado, em 4 bytes, só para gravação.
 const WRITES_OF_4: u64 = 0x1 | 0x1 << 16 | 0x3 << 18;
+/// Idem, para leitura também.
+const ALL_OF_4: u64 = 0x1 | 0x3 << 16 | 0x3 << 18;
 const SINGLE_STEP: u32 = 0x8000_0004;
 const ACCESS: u32 = 0x0002 | 0x0008 | 0x0010;
 
@@ -60,7 +62,7 @@ unsafe extern "system" fn seen(about: *const [*mut u8; 2]) -> i32 {
 }
 
 /// Vigia `at` em todas as linhas de execução de agora; 0 = para.
-pub fn watch(at: u64) -> usize {
+pub fn watch(at: u64, reads: bool) -> usize {
     static ONCE: Once = Once::new();
     // SAFETY: só nos testes; a função fica no lugar enquanto o jogo existir.
     ONCE.call_once(|| unsafe {
@@ -81,7 +83,11 @@ pub fn watch(at: u64) -> usize {
                     state.0[FLAGS..FLAGS + 4].copy_from_slice(&DEBUG_REGISTERS.to_le_bytes());
                     SuspendThread(thread);
                     if GetThreadContext(thread, &mut state) != 0 {
-                        let control = if at == 0 { 0 } else { WRITES_OF_4 };
+                        let control = match (at, reads) {
+                            (0, _) => 0,
+                            (_, true) => ALL_OF_4,
+                            _ => WRITES_OF_4,
+                        };
                         state.0[WATCHED..WATCHED + 8].copy_from_slice(&at.to_le_bytes());
                         state.0[CONTROL..CONTROL + 8].copy_from_slice(&control.to_le_bytes());
                         done += usize::from(SetThreadContext(thread, &state) != 0);

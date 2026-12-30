@@ -6,7 +6,6 @@ use mb_vr::math::{Fov, Pose, Quat, Vec3};
 
 use crate::{objects, world};
 
-const FIELD_CAMERA: u64 = 0x28;
 /// Direita, cima, frente e lugar, de 16 em 16 bytes; depois as lentes.
 const CAMERA_AXES: usize = 0x10;
 const CAMERA_LENS: usize = 0x50;
@@ -16,6 +15,8 @@ const NEAR_M: f32 = 30.0;
 /// O tamanho de uma pessoa, com a arma.
 const MIDDLE_M: f32 = 1.0;
 const RADIUS_M: f32 = 2.0;
+/// Do meio até logo acima da cabeça.
+pub const HEAD_M: f32 = 0.85;
 
 /// Do jogo (a frente é +Z) para os nossos eixos (a frente é -Z).
 fn flipped([x, y, z]: [f32; 3]) -> Vec3 {
@@ -59,7 +60,7 @@ pub fn look() -> Option<Scene> {
     let m = &ProcessMemory;
     let field = objects::get(objects::FIELD)?;
     let world = objects::get(objects::WORLD)?;
-    let mut scene = camera(&m.block(m.ptr(field + FIELD_CAMERA)?, CAMERA_SIZE)?)?;
+    let mut scene = camera(&m.block(crate::fallen::camera(m, field)?, CAMERA_SIZE)?)?;
     let beings = world::read(m, world);
     // Sem ninguém, a partida ainda não começou.
     beings.first()?;
@@ -74,7 +75,11 @@ pub fn look() -> Option<Scene> {
                 radius: RADIUS_M,
             }
         })
-        .filter(|b| b.middle.distance(scene.camera.position) < NEAR_M)
+        // Os amigos ficam, de longe também: a vida deles pode ir em cima da cabeça.
+        .filter(|b| {
+            let near = b.middle.distance(scene.camera.position) < NEAR_M;
+            near || world::is_made(b.id as u32)
+        })
         .collect();
     Some(scene)
 }

@@ -26,9 +26,11 @@ public sealed class LinkDiaryTests
     public void EachFriend_ByNumber_WithThePath()
     {
         CoopPlayerView P(uint id, string path, bool six) => new(id, $"Nome{id}", false, false, true, 42, 0.015, 1, false, true, "", "", false) { Path = path, Ipv6 = six, Stage = CoopStage.Closed, Playing = false };
-        var room = new CoopView(true, "MB1-segredo", 47810, [P(2, "Direct", true), P(3, "Direct", false), P(4, "Relay", false)], new CoopOptions(), [], [], [], [], true, null, null, 4);
+        var room = new CoopView(true, "MB1-segredo", 47810, [P(2, "Direct", true), P(3, "Direct", false), P(4, "Relay", false) with { Stage = CoopStage.World, Playing = true }, P(5, "Direct", false) with { Stage = CoopStage.World, Problem = "versão" }], new CoopOptions(), [], [], [], [], true, null, null, 4);
         var text = new LinkDiary().Write("0.8.0", "jogo", room, null);
-        Assert.Contains("Participante 2: direto IPv6, ping 42 ms, perda 1.5%, jogo fechado", text);
+        Assert.Contains("Participante 2: direto IPv6, ping 42 ms, perda 1.5%, jogo fechado, fora da partida", text);
+        Assert.Contains("no mundo, na partida", text);
+        Assert.Contains("no mundo, fora da partida: os jogos não estão iguais", text);
         Assert.Contains("Participante 3: direto IPv4", text);
         Assert.Contains("Participante 4: servidor de passagem", text);
         Assert.DoesNotContain("Nome", text);

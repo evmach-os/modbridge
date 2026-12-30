@@ -2,14 +2,14 @@
 //! recarregar, que faz a pessoa nascer na fogueira, espera a sala (`mb-coop`). Enquanto isso, a câmera livre do próprio jogo acompanha
 //! um amigo. Sem a sala, nada muda. Os endereços são da 1.15.2 (`docs/MARCAS.md`).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
 use mb_darksouls3_coop::{Gaze, View};
 use mb_loader::hooks::InlineHook;
 use mb_loader::memory::{Memory, ProcessMemory, module_base};
 
-use crate::world::{self, WORLD_PLAYER};
+use crate::world::{self, WORLD_FOLLOWED, WORLD_PLAYER};
 use crate::{frame, objects, params};
 
 /// O jogo pede para recarregar o mapa e nascer de novo: liga a marca 8 do `GameMan`. Sem argumentos. Na morte, os eventos do jogo chamam
@@ -54,6 +54,8 @@ const LENS: u64 = 0x50;
 const NEXT: u16 = 0x1000;
 /// O analógico parado nunca está bem no zero.
 const DEAD_ZONE: f32 = 0.24;
+/// A câmera olha para o amigo, com folga de um corpo.
+const SEEN_M: f32 = 4.0;
 
 type Reload = unsafe extern "system" fn(usize) -> usize;
 type SetFire = unsafe extern "system" fn(u32);
@@ -111,6 +113,8 @@ static DUE: Mutex<Option<Option<u32>>> = Mutex::new(None);
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
 /// A câmera livre está ligada por nós.
 static ENGAGED: AtomicBool = AtomicBool::new(false);
+/// Quem o mapa segue por nossa causa; 0 = ninguém.
+static FOLLOWED: AtomicU64 = AtomicU64::new(0);
 /// O controle da pessoa: os botões e o analógico direito.
 static BUTTONS: AtomicU32 = AtomicU32::new(0);
 static STICK: AtomicU32 = AtomicU32::new(0);
@@ -305,6 +309,32 @@ fn axes(view: View) -> Option<[u8; 64]> {
     Some(all)
 }
 
+/// O jogo mostra os pedaços do mapa perto da pessoa, e o corpo dela ficou onde caiu. Ele tem um lugar para dizer que outro personagem é o
+/// seguido: enquanto ela assiste, é o amigo.
+fn follow<M: Memory>(m: &M, world: u64, friend: Option<u64>) -> Option<(u64, [u8; 8])> {
+    let now = m.u64(world + WORLD_FOLLOWED)?;
+    let ours = FOLLOWED.load(Acquire);
+    // Não é nosso: o próprio jogo está seguindo alguém.
+    if now != 0 && now != ours {
+        return None;
+    }
+    let to = friend.unwrap_or(0);
+    FOLLOWED.store(to, Release);
+    (now != to).then(|| (world + WORLD_FOLLOWED, to.to_le_bytes()))
+}
+
+/// O amigo que a câmera mostra.
+fn seen(m: &ProcessMemory, world: u64, view: View) -> Option<u64> {
+    let near = |chr: &u64| {
+        world::where_is(m, *chr).is_some_and(|at| world::distance(at, view.look) < SEEN_M)
+    };
+    let all = world::friends(m, world);
+    // Um pulo dele, à frente da câmera, não devolve o mapa a quem caiu.
+    let still = |chr: &&u64| **chr == FOLLOWED.load(Acquire);
+    let near = all.iter().find(|chr| near(chr));
+    near.or_else(|| all.iter().find(still)).copied()
+}
+
 /// A cada quadro do jogo: solta quem pode voltar, e a câmera livre fica onde a sala diz.
 fn film() {
     let due = lock(&DUE).take();
@@ -318,6 +348,11 @@ fn film() {
         return;
     }
     let m = &ProcessMemory;
+    if let Some(world) = objects::get(objects::WORLD)
+        && let Some((at, who)) = follow(m, world, view.and_then(|v| seen(m, world, v)))
+    {
+        m.write(at, &who);
+    }
     let done = (|| {
         let field = objects::get(objects::FIELD)?;
         let rend = m.ptr(field + REND)?;
@@ -342,6 +377,14 @@ fn film() {
     if done.is_none() && view.is_none() {
         ENGAGED.store(false, Release);
     }
+}
+
+/// A câmera que está na tela: a do jogo, ou a de quem assiste.
+pub fn camera(m: &ProcessMemory, field: u64) -> Option<u64> {
+    if ENGAGED.load(Acquire) {
+        return m.ptr(m.ptr(field + REND)? + REND_FREE);
+    }
+    m.ptr(field + FIELD_CAMERA)
 }
 
 // ---- os controles
@@ -433,6 +476,21 @@ mod tests {
         assert_eq!(home_in(&m, BASE).as_deref(), Some("4002951"));
         m.number(BASE + INSTEAD, 3_002_950);
         assert_eq!(home_in(&m, BASE).as_deref(), Some("3002950"));
+    }
+
+    #[test]
+    fn the_map_follows_the_friend_and_comes_back() {
+        let m = Fake::new(0x1000);
+        let at = BASE + WORLD_FOLLOWED;
+        let who = |chr: u64| Some((at, chr.to_le_bytes()));
+        assert_eq!(follow(&m, BASE, None), None);
+        assert_eq!(follow(&m, BASE, Some(0x70)), who(0x70));
+        m.pointer(at, 0x70);
+        assert_eq!(follow(&m, BASE, Some(0x70)), None);
+        assert_eq!(follow(&m, BASE, None), who(0));
+        m.pointer(at, 0x99);
+        assert_eq!(follow(&m, BASE, Some(0x70)), None, "é do jogo");
+        assert_eq!(follow(&m, BASE, None), None);
     }
 
     #[test]

@@ -34,6 +34,10 @@ Antes de escrever, descubra e anote em `games/<jogo>/README.md`:
 
 `cargo run -p mb-loader --example inspecionar -- "<jogo>.exe"` ajuda com o executável.
 
+**Depois, levante as listas do jogo:** itens, itens-chave, chefes, mapas, portas, personagens principais, animações e comandos, todos de uma vez, nos
+arquivos e no executável. O método, a tabela do que perguntar e a ferramenta (`tools/ler-jogo.py`) estão em
+[DESCOBRIR-O-JOGO.md](DESCOBRIR-O-JOGO.md). O co-op e os mods dependem disso.
+
 ## 2. A DLL
 
 Copie a forma de um conector que já funciona e troque o que é do jogo:
@@ -230,6 +234,10 @@ Erros que já custaram tempo:
 - **O save errado na sala.** Diga em `WorldState.save_id` qual é a partida: sem isso, quem carrega outra no meio da sala mistura as duas histórias.
 - **Chamar uma função do jogo de fora dele.** O motor pode soltar, no meio da chamada, os objetos dela: funciona dez vezes e cai na seguinte.
   Entre como o próprio motor entra (na RE Engine, `mb_re_types::Engine::inside`).
+- **Consertar um caso de cada vez.** Cada relato virava mais um número numa lista. A regra que vale para todos sai da tabela do jogo:
+  [DESCOBRIR-O-JOGO.md](DESCOBRIR-O-JOGO.md).
+- **Deixar os dois mundos decidirem o mesmo golpe.** O que prende dois corpos (golpe pelas costas, agarrão) é decidido por um jogo só; o outro repete
+  com `mb_coop::Grab`.
 - **Não invente o movimento do corpo.** Leia o que o jogo toca em quem joga (camada, banco, movimento, máscara, soma) e toque o mesmo no amigo.
 - **Lista que fica de uma sala para outra:** saia, entre de novo e troque quem hospeda. O amigo não pode aparecer duas vezes, nem o item vir de novo.
 - **Jogo com online que pune mods:** só fora dos servidores dele (passo 2).
@@ -247,7 +255,7 @@ se apresenta como outro jogo. Fotografe **o lado de quem assiste**, antes e depo
 
 ## Pedir a uma IA
 
-> Leia `AGENTS.md`, `docs/CRIAR-CONECTOR.md` e `docs/COMPARTILHADO.md`. Quero o conector do jogo **[nome]**, que está em **[pasta]**, **[com ou
+> Leia `AGENTS.md`, `docs/CRIAR-CONECTOR.md`, `docs/DESCOBRIR-O-JOGO.md` e `docs/COMPARTILHADO.md`. Quero o conector do jogo **[nome]**, que está em **[pasta]**, **[com ou
 > sem]** VR. Comece pelo passo 1 e me mostre as respostas e um plano antes de escrever código. O plano tem de dizer, item por item, qual peça
 > do compartilhado cobre upscaler, quadros gerados, baixa latência, saves, instalação e, se eu quiser, VR e co-op, e o que precisa nascer lá. O que não der para fazer
 > neste jogo, diga agora.

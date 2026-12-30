@@ -54,6 +54,7 @@ const RULES: Rules = Rules {
     unlisted: no_mark,
     guided: true,
     mirrored: false,
+    around: 0.0,
 };
 
 pub fn capabilities() -> Vec<Capability> {

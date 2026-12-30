@@ -218,6 +218,16 @@ pub fn tell_callers(what: &str) {
     let n = unsafe { RtlCaptureStackBackTrace(1, 24, all.as_mut_ptr(), std::ptr::null_mut()) };
     let base = module_base() as usize;
     let of_game = |at: &&usize| (base..base + 0x600_0000).contains(*at);
+    static SEEN: Mutex<Vec<[usize; 6]>> = Mutex::new(Vec::new());
+    let mut key = [0; 6];
+    let inside = all.iter().filter(|at| of_game(at)).take(6);
+    inside.zip(&mut key).for_each(|(at, k)| *k = *at);
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    if what == "gravou" && (seen.contains(&key) || seen.len() > 300) {
+        return;
+    }
+    seen.push(key);
+    drop(seen);
     let all: Vec<_> = all[..usize::from(n)]
         .iter()
         .filter(of_game)
@@ -342,6 +352,14 @@ fn class_of(at: u64) -> Option<String> {
     let name = name.split(|b| *b == 0).next()?;
     let name = std::str::from_utf8(name).ok()?.strip_prefix(".?AV")?;
     Some(name.replace("@NS_SPRJ@@", ""))
+}
+
+fn in_game(work: impl FnOnce() -> String + Send + 'static) -> String {
+    let done = objects::creator().map(|table| crate::frame::run(table, work));
+    done.map_or_else(
+        || "sem partida".into(),
+        |d| d.unwrap_or_else(|e| format!("{e}")),
+    )
 }
 
 fn run(line: &str) -> String {
@@ -472,6 +490,36 @@ fn run(line: &str) -> String {
             }
             text
         }
+        // Os eventos de um corpo, pelo endereço dele: escuta, conta o que ouviu, lista os nomes, dispara.
+        ["ouve", chr] => {
+            crate::events::listen(hex(chr).unwrap_or(0));
+            "ouvindo".into()
+        }
+        ["ouviu", chr] => crate::events::heard(hex(chr).unwrap_or(0)).join(" "),
+        ["nomes", chr] => crate::events::names(hex(chr).unwrap_or(0)).join("\n"),
+        ["evento", chr, name] => {
+            let (chr, name) = (hex(chr).unwrap_or(0), name.to_string());
+            // SAFETY: um quadro do jogo; só nos testes, com o personagem achado por quem pede.
+            in_game(move || unsafe { crate::events::fire(chr, &name) }.to_string())
+        }
+        ["agarra", a, b, number] => {
+            let [a, b] = [a, b].map(|t| hex(t).unwrap_or(0));
+            let number = number.parse().unwrap_or(0);
+            // SAFETY: como acima.
+            in_game(move || unsafe { crate::grab::start(a, b, number) }.to_string())
+        }
+        // Zera a vida, com ou sem o aviso de que morreu preso.
+        ["zera", chr, held] => {
+            let (chr, held) = (hex(chr).unwrap_or(0), held == "1");
+            in_game(move || {
+                let life = ProcessMemory
+                    .ptr(chr + 0x1F90)
+                    .and_then(|m| ProcessMemory.ptr(m + 0x18));
+                let done = life.map(|l| ProcessMemory.write(l + 0xD8, &0i32.to_le_bytes()));
+                // SAFETY: como acima.
+                format!("{done:?} {}", held && unsafe { crate::grab::dies(chr) })
+            })
+        }
         ["rota", path] => route(&std::fs::read_to_string(path).unwrap_or_default()),
         ["chama", at, ref with @ ..] => {
             let at = module_base() + hex(at).unwrap_or(0);
@@ -491,7 +539,25 @@ fn run(line: &str) -> String {
             format!("{done:x?}")
         }
         // Quem grava neste endereço; 0 = para.
-        ["vigia", at] => format!("{} linhas", crate::who_writes::watch(hex(at).unwrap_or(0))),
+        ["vigia", at] => format!(
+            "{} linhas",
+            crate::who_writes::watch(hex(at).unwrap_or(0), false)
+        ),
+        ["vigia", at, "le"] => format!(
+            "{} linhas",
+            crate::who_writes::watch(hex(at).unwrap_or(0), true)
+        ),
+        // Quem assiste: de onde e para onde.
+        ["assiste", x, y, z, a, b, c] => {
+            let n = |t: &str| t.parse::<f32>().unwrap_or(0.0);
+            let (eye, look) = ([n(x), n(y), n(z)], [n(a), n(b), n(c)]);
+            crate::fallen::watch(Some(mb_darksouls3_coop::View { eye, look }));
+            "assistindo".into()
+        }
+        ["assiste"] => {
+            crate::fallen::watch(None);
+            "não assiste".into()
+        }
         ["custo", seconds] => measure(seconds.parse().unwrap_or(5)),
         // Os nossos ganchos só passam adiante, para comparar.
         ["parado", on] => {

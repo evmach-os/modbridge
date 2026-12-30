@@ -106,7 +106,8 @@ const RETRY_MS: i64 = 60;
 const GIVE_UP_MS: i64 = 260;
 /// Golpes que ainda não chegaram à hora deles.
 const COMBO: usize = 8;
-/// Até onde o jogo de quem hospeda move um inimigo, a partir dele ou do corpo de um amigo. Mais longe, quem decide é o jogo daqui.
+/// Até onde o jogo de quem hospeda move um inimigo, a partir dele; em volta do corpo de um amigo, [`Rules::around`]. Mais longe, quem decide é o
+/// jogo daqui.
 const ALIVE_M: f32 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +247,8 @@ struct Pose3 {
 #[derive(Default)]
 pub struct Room {
     place: String,
+    /// O amigo que a pessoa caída assiste.
+    pub watched: Option<u32>,
     streaming: Option<i64>,
     delay_ms: u32,
     beat: Beat,
@@ -256,6 +259,8 @@ pub struct Room {
     striking: bool,
     /// O último pedido ao corpo que a sala recebeu.
     asked: String,
+    /// O movimento que já foi contado ([`Someone::scene`]).
+    scene: String,
     clocks: HashMap<u32, Clock>,
     following: HashMap<u32, Following>,
     guards: HashMap<u32, Guard>,
@@ -411,6 +416,7 @@ impl Room {
         self.news.clear();
         self.striking = false;
         self.asked.clear();
+        self.scene.clear();
         // Os inimigos voltam inteiros quando a área recarrega.
         let friends: Vec<u32> = (self.following.values())
             .filter(|f| f.kind == Kind::Friend)
@@ -461,7 +467,11 @@ impl Room {
             self.asked.clone_from(&player.asks);
             (crate::ASK, player.asks.as_str())
         });
-        blow.into_iter().chain(ask).collect()
+        let scene = (self.scene != player.scene).then(|| {
+            self.scene.clone_from(&player.scene);
+            (crate::SCENE, player.scene.as_str())
+        });
+        blow.into_iter().chain(ask).chain(scene).collect()
     }
 
     /// Quanto falta para a hora de mandar.
@@ -848,6 +858,16 @@ impl Room {
 
     // ---- andar
 
+    /// O meio do mundo daqui: a pessoa ou, caída, o amigo que ela assiste. O corpo dela pode ter ficado longe.
+    fn center(&self, me: [f32; 3], now: i64) -> [f32; 3] {
+        let watched = self.watched.and_then(|key| self.following.get(&key));
+        let at = watched.and_then(|f| {
+            let clock = self.clocks.get(&f.peer)?;
+            f.track.sample(clock.at(now, self.delay_ms), |_| false)
+        });
+        at.map_or(me, |goal| goal.at)
+    }
+
     pub fn steps(
         &mut self,
         all: &[Someone],
@@ -864,6 +884,7 @@ impl Room {
         let Some(me) = all.iter().find(|s| s.player) else {
             return steps;
         };
+        let center = self.center(me.at, now);
         for (key, f) in &mut self.following {
             let who = all.iter().find(|s| s.id == f.id && s.alive());
             let Some((who, clock)) = who.zip(self.clocks.get(&f.peer)) else {
@@ -873,7 +894,7 @@ impl Room {
             let Some(mut goal) = f.track.sample(at, |p| p.flags & AIRBORNE != 0) else {
                 continue;
             };
-            if flat(goal.at, me.at) > FAR_M {
+            if flat(goal.at, center) > FAR_M {
                 continue;
             }
             if rules.guided && f.kind == Kind::Friend {
@@ -889,7 +910,9 @@ impl Room {
             // O mundo é de quem hospeda, enquanto o jogo dele move este inimigo.
             let mirrored = rules.mirrored && f.kind != Kind::Friend;
             if mirrored {
-                if host.is_some_and(|at| flat(at, goal.at) > ALIVE_M) {
+                // Também em volta do corpo da pessoa daqui, enquanto o jogo dele mantém esse corpo.
+                let ours = |at| flat(at, me.at) <= FAR_M && flat(goal.at, me.at) <= rules.around;
+                if host.is_some_and(|at| flat(at, goal.at) > ALIVE_M && !ours(at)) {
                     f.blows.clear();
                     continue;
                 }
@@ -1198,6 +1221,7 @@ impl Room {
         let Some(me) = all.iter().find(|s| s.player) else {
             return Vec::new();
         };
+        let center = self.center(me.at, now);
         let mut back = Vec::new();
         for f in self.following.values_mut() {
             let gone = f.kind == Kind::Friend && now - f.seen_ms >= GONE_MS;
@@ -1205,7 +1229,7 @@ impl Room {
                 continue;
             };
             let goal = f.track.sample(clock.at(now, self.delay_ms), |_| false);
-            let near = goal.filter(|g| gone && flat(g.at, me.at) < FAR_M);
+            let near = goal.filter(|g| gone && flat(g.at, center) < FAR_M);
             if let Some(goal) = near {
                 let [x, y, z] = goal.at.map(f64::from);
                 let spawn = CoopPuppetSpawn {
@@ -1256,6 +1280,7 @@ mod tests {
             unlisted: |_| false,
             guided,
             mirrored: false,
+            around: 0.0,
         }
     }
 
@@ -1347,6 +1372,20 @@ mod tests {
         assert_eq!(r.lost(&all[..1], 9000)[0].1.position.unwrap().x, 3.0);
         assert!(r.replace(9, 6));
         assert_eq!((r.current(5), r.first(6)), (6, 5));
+    }
+
+    #[test]
+    fn who_is_watched_goes_on_however_far_from_the_fallen() {
+        let mut r = open();
+        r.follow(9, 5, Kind::Friend, Some(CoopPuppetSpawn::default()));
+        let all = [someone(1, 0.0, 0), someone(5, 118.0, 100)];
+        r.see(&all, "m40_00", 30);
+        pose(&mut r, 1, 120.0);
+        assert!(r.steps(&all, 200, rules(false), None).is_empty());
+        assert!(r.lost(&all[..1], 9000).is_empty());
+        r.watched = Some(9);
+        assert_eq!(r.steps(&all, 200, rules(false), None).len(), 1);
+        assert_eq!(r.lost(&all[..1], 9000).len(), 1);
     }
 
     #[test]
@@ -1808,6 +1847,73 @@ mod tests {
         assert!(now(false, "4").is_empty());
         assert_eq!(now(true, "5"), ["attack 7", "ask 5"]);
         assert_eq!(now(true, ""), ["ask "]);
+    }
+
+    #[test]
+    fn a_gesture_is_told_when_it_starts_and_when_it_ends() {
+        let mut r = open();
+        let mut now = |scene: &str| {
+            let me = Someone {
+                scene: scene.into(),
+                ..someone(1, 0.0, 100)
+            };
+            let all = r.did(&me);
+            all.into_iter()
+                .map(|(a, w)| format!("{a} {w}"))
+                .collect::<Vec<_>>()
+        };
+        assert!(now("").is_empty());
+        assert_eq!(now("80100"), ["scene 80100"]);
+        assert!(now("80100").is_empty());
+        assert_eq!(now(""), ["scene "]);
+    }
+
+    /// A 80 m de quem hospeda, em volta da pessoa daqui, o golpe do inimigo de lá também vale; a 100 m, o corpo dela lá já não anda.
+    #[test]
+    fn enemies_around_a_far_guest_still_follow_the_hosts() {
+        let blows = |host_at: f32, around: f32| {
+            let mirror = Rules {
+                mirrored: true,
+                around,
+                ..rules(false)
+            };
+            let mut guest = open();
+            guest.follow(7, 60, Kind::Friend, None);
+            guest.follow(9, 5, Kind::Bound, None);
+            guest.delay_ms = 0;
+            let all = [someone(1, 0.0, 100), someone(5, 1.0, 100)];
+            guest.see(&all, "m40_00", 30);
+            let mut seen = 0;
+            for i in 1..6u32 {
+                let now = i64::from(i) * 30 + 30;
+                let pose = |key, x, blows| CoopPose {
+                    key,
+                    x,
+                    blow: 3_000,
+                    blows,
+                    ..CoopPose::default()
+                };
+                guest.incoming(
+                    &CoopPoseFrame {
+                        peer: HOST,
+                        seq: i,
+                        time_ms: i * 30,
+                        world: "m40_00".into(),
+                        poses: vec![pose(7, host_at, 0), pose(9, 1.0, i / 3)],
+                    },
+                    now,
+                );
+                let steps = guest.steps(&all, now, mirror, None);
+                seen += (steps.iter())
+                    .filter(|(_, s)| *s == Step::Blow(3_000))
+                    .count();
+            }
+            seen
+        };
+        assert!(blows(30.0, 0.0) > 0);
+        assert_eq!(blows(80.0, 0.0), 0);
+        assert!(blows(80.0, 35.0) > 0);
+        assert_eq!(blows(100.0, 35.0), 0);
     }
 
     #[test]

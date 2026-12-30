@@ -108,6 +108,19 @@ const ONCE: [(Kind, &[u32]); 6] = [
     (Kind::Bridge, &[14_500_540, 14_500_542]),
 ];
 
+/// A fogueira do Santuário, acesa com a espada. O roteiro dela só confere a marca ao começar: sem voltar ao começo, quem recebeu a fogueira acesa do
+/// amigo ainda gastaria a espada, com a cena inteira.
+pub const SHRINE: u32 = 14_000_101;
+
+/// O dragão da Muralha Alta pousou: o roteiro dele (`13005480`) espera por esta marca. A de ele ter ido embora (`13000481`) fica de fora: vinda antes
+/// da hora, ele sumiria sem dar o prêmio. A vida dele, que é dividida, já o manda embora nos dois jogos.
+pub const DRAGON: u32 = 13_000_480;
+
+/// Um amigo ligou esta marca: há um roteiro a voltar ao começo?
+pub fn restarts(id: u32) -> bool {
+    id == SHRINE || kind_of(id).is_some()
+}
+
 pub fn switches() -> impl Iterator<Item = u32> {
     SWITCHES.into_iter()
 }
@@ -165,6 +178,9 @@ mod tests {
         assert!(all.iter().all(|id| id / 1000 % 10 == 0));
         assert!(is_switch(14_000_400) && kind_of(14_000_400).is_none());
         assert_eq!(kind_of(14_000_430), Some(Kind::Wall));
+        assert!(restarts(SHRINE) && kind_of(SHRINE).is_none() && !all.contains(&SHRINE));
+        assert!(!restarts(DRAGON), "o roteiro dele a vê na hora");
+        assert_eq!(map_of(SHRINE), "m40_00");
         assert_eq!(map_of(15_110_800), "m51_01");
     }
 }

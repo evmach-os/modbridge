@@ -252,6 +252,11 @@ impl Fallen {
         news
     }
 
+    /// O amigo que ela assiste agora.
+    pub fn watched(&self) -> Option<u32> {
+        self.watch.key
+    }
+
     fn rested(&mut self, game: &mut impl Engine, now: i64) -> Option<News> {
         let Some(place) = game.resting() else {
             self.rest = None;

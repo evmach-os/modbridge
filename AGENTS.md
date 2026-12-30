@@ -3,7 +3,8 @@
 Valem para qualquer IA e qualquer jogo. Leia antes de planejar, de escrever código e de passar uma tarefa a outro agente (copie para ele o
 que se aplica: ele não vê a conversa).
 
-Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md).
+Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md). Antes do código, e em toda falha de um jogo que já existe:
+[docs/DESCOBRIR-O-JOGO.md](docs/DESCOBRIR-O-JOGO.md).
 
 ## 1. No compartilhado primeiro
 
@@ -12,6 +13,14 @@ Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md).
 - Antes de criar, procure em [docs/COMPARTILHADO.md](docs/COMPARTILHADO.md) se já existe. Existe quase pronto? Amplie, não copie.
 - No host vale o mesmo: um jogo que entra por DLL usa o `DllGameInstaller` e a tela comum.
 - Criou ou mudou algo comum: atualize o COMPARTILHADO.md na mesma entrega.
+
+### A lista inteira antes do código
+
+- Itens, chefes, mapas, chaves, animações, comandos: ache onde o jogo guarda **todos** e leia a lista completa. Não espere a pessoa achar cada
+  caso jogando.
+- Conserte com uma regra que valha para todos os parecidos. Lista de casos só quando o caso for mesmo único, e dizendo isso.
+- Prefira chamar a função que o próprio jogo usa a imitar o resultado dela.
+- O que a regra não reconhecer vai para o log, uma vez, com o número.
 
 ## 2. Todo jogo novo já nasce com
 

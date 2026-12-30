@@ -451,6 +451,7 @@ const OTHER_RULES: Rules = Rules {
     unlisted: |_| true,
     guided: true,
     mirrored: true,
+    around: 0.0,
 };
 
 fn play(address: String, capabilities: Vec<Capability>, mut game: Fake, stop: &AtomicBool) {

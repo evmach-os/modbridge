@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use mb_darksouls3_coop::{Act, Engine, Gaze, Make, Mark, Someone, Told, View, Way};
+use mb_darksouls3_coop::{
+    Act, Deed, Engine, Gaze, Grab, Make, Mark, Someone, Told, View, Way, nearest,
+};
 use mb_loader::memory::{Memory, ProcessMemory};
 
 use crate::asks;
@@ -14,7 +16,9 @@ use crate::params::{self, Bonfire};
 use crate::person::{self, Person};
 use crate::walk::{self, Course};
 use crate::world::{self, Being};
-use crate::{beaten, fallen, frame, gentle, levers, objects, open, souls, tale, texts, wake};
+use crate::{
+    beaten, events, fallen, frame, gentle, grab, levers, objects, open, souls, tale, texts, wake,
+};
 
 // Quem cria personagens a pedido: o endereço dele no mundo, o passo em que está e o pedido.
 const CREATOR: u64 = 0x3018;
@@ -37,13 +41,23 @@ const FRIEND: (&str, u32) = ("c1280", 128_000);
 const PERSON: (&str, u32) = ("c0000", 0);
 /// Um corpo com rosto que está no mundo há isto não derruba o jogo.
 const SETTLED: Duration = Duration::from_secs(5);
+/// A força do passinho de quem ainda não pisou no chão: a menor com que se anda.
+const FIRST_STEP: f32 = 0.4;
 /// O time de quem ajuda.
 const ALLY: i32 = 2;
 /// O primeiro golpe de quase todo personagem do jogo.
 const STRIKE: i32 = 3000;
+/// Parado, de pé.
+const STAND: i32 = 0;
+/// Quantas animações diferentes vão para o log.
+const NOTED: usize = 60;
 /// Um golpe dado ou levado há menos que isto é combate.
 const FIGHT: Duration = Duration::from_secs(8);
 const FIGHT_M: f32 = 25.0;
+/// Até onde do corpo do amigo está o inimigo que ele agarrou, ou que o agarrou: a cópia de lá pode estar atrasada.
+const GRAB_M: f32 = 5.0;
+/// Nenhum golpe prende alguém por mais que isto.
+const GRAB_LASTS: Duration = Duration::from_secs(12);
 /// Um chefe mais longe que isto não está lutando com a pessoa.
 const ARENA_M: f32 = 60.0;
 
@@ -82,6 +96,26 @@ fn order(model: &str, kind: u32, think: u32, at: [f32; 3], turn: f32) -> Vec<(u6
         (STEP_NEXT, 1i32.to_le_bytes().to_vec()),
         (STEP, 1i32.to_le_bytes().to_vec()),
     ]
+}
+
+/// A viagem provisória para a Muralha Alta, que o jogo dá a quem chega lá pela espada, e a da fogueira de verdade, com o mesmo nome. Acesa a
+/// segunda, um roteiro desliga a primeira, uma vez; ligada depois disso, as duas apareceriam na lista. É o único caso nos roteiros dos mapas.
+const STOPGAP: u32 = 13_000_000;
+const SETTLED_FIRE: u32 = 13_000_009;
+
+/// Esta viagem já deu lugar à da fogueira de verdade.
+fn is_replaced(id: u32, on: impl Fn(u32) -> bool) -> bool {
+    id == STOPGAP && on(SETTLED_FIRE)
+}
+
+/// Para onde ele anda agora. Um amigo que nasce com a pessoa parada fica sem chão, e o jogo não o desenha: ele dá um passo para a frente, até
+/// pisar, e a sala o traz de volta.
+fn first_step(b: &Being, way: Way) -> [f32; 2] {
+    if b.made && !b.landed && way.ahead == [0.0; 2] {
+        let (sin, cos) = way.yaw.to_radians().sin_cos();
+        return [-sin * FIRST_STEP, cos * FIRST_STEP];
+    }
+    way.ahead
 }
 
 fn write(all: impl IntoIterator<Item = world::Write>) -> bool {
@@ -233,11 +267,15 @@ impl Deeds {
                 id,
                 milestone,
                 name: name.clone(),
-                on: on || wake::is_waiting(id),
+                // A que deu lugar a outra conta como feita: ninguém a liga de novo.
+                on: on || wake::is_waiting(id) || is_replaced(id, |id| flags.get(id) == Some(true)),
             }
         });
         let mut marks: Vec<Mark> = marks.collect();
-        let quiet = levers::once().map(|(id, _)| id).chain(tale::all());
+        let quiet = levers::once()
+            .map(|(id, _)| id)
+            .chain([levers::SHRINE, levers::DRAGON]);
+        let quiet = quiet.chain(tale::all());
         let on = quiet.filter(|id| flags.get(*id) == Some(true));
         for (id, on) in self.told.read(on) {
             // Sem palavras: acontece tanto que não se avisa.
@@ -309,6 +347,34 @@ pub struct Friends {
     next: Option<Person>,
     /// Quando nasceu o último deles.
     born: Option<Instant>,
+    /// As animações da pessoa e dos inimigos que já foram para o log: com elas se acha o que ainda não é repetido.
+    noted: HashSet<(u32, i32)>,
+    /// Desde quando cada um está preso num golpe.
+    held: HashMap<u32, Instant>,
+}
+
+/// O que a cópia de um inimigo repete: os golpes e as mudanças de forma, de qualquer um. O chefe que se levanta com o gesto de alguém é de `wake`.
+fn repeats(b: &Being, doing: i32) -> bool {
+    let rise = wake::WAKES.iter().map(|w| &w.rise);
+    let rises = rise
+        .into_iter()
+        .any(|r| r.kind == b.kind && r.animation == doing);
+    world::is_enemy_strike(doing) || world::is_change(doing) && !rises
+}
+
+/// Falta esta cópia fazer isto? Um roteiro do mapa pode já ter levantado ou transformado quem está aqui, e a mudança tocaria de novo.
+fn lacks(b: &Being, doing: i32) -> bool {
+    !world::is_change(doing) || b.doing != doing
+}
+
+/// A pessoa agarrou um inimigo, ou foi agarrada por um.
+fn grabbed(b: &Being) -> Option<Grab> {
+    let (held, kind) = b.held.filter(|_| b.player).zip(b.held_with)?;
+    Some(Grab {
+        number: held.number,
+        kind,
+        holds: held.holds,
+    })
 }
 
 pub fn someone(b: &Being) -> Someone {
@@ -322,7 +388,7 @@ pub fn someone(b: &Being) -> Someone {
         striking: if b.player {
             world::is_strike(b.doing)
         } else {
-            b.hostile() && world::is_enemy_strike(b.doing)
+            b.hostile() && repeats(b, b.doing)
         },
         attacking: asks::attacks(&asks),
         asks,
@@ -331,9 +397,37 @@ pub fn someone(b: &Being) -> Someone {
         } else {
             String::new()
         },
+        scene: match grabbed(b) {
+            Some(grab) => grab.text(),
+            None if b.player && world::is_scene(b.shown) => b.shown.to_string(),
+            None => b.deeds.clone(),
+        },
         alert: b.alert.filter(|_| b.hostile()),
         ..Someone::default()
     }
+}
+
+/// O que o amigo fez, no corpo dele; e o que um inimigo fez perto dele, no mesmo inimigo daqui. Num quadro do jogo.
+fn repeat(friend: u32, all: &[Deed]) -> Option<()> {
+    let (m, world) = (&ProcessMemory, objects::get(objects::WORLD)?);
+    let body = world::made(m, world, friend)?;
+    for deed in all {
+        // SAFETY: isto é um quadro do jogo, e todos foram achados agora.
+        unsafe {
+            let Some(kind) = deed.kind else {
+                events::repeat(body, &deed.name);
+                continue;
+            };
+            let foes = world::read(m, world);
+            let foes = (foes.iter()).filter(|b| b.hostile() && b.health[0] > 0);
+            let foes = foes.map(|b| (b.chr, b.kind, b.position));
+            let foe = nearest(kind, world::where_is(m, body)?, GRAB_M, foes);
+            if foe.is_some_and(|chr| events::startle(chr, &deed.name)) {
+                tracing::info!("{} em {kind}: um amigo aparou", deed.name);
+            }
+        }
+    }
+    Some(())
 }
 
 impl Friends {
@@ -346,6 +440,13 @@ impl Friends {
     pub fn see(&mut self, beings: &[Being]) {
         self.beings.clear();
         self.beings.extend_from_slice(beings);
+        let now = Instant::now();
+        let old = std::mem::take(&mut self.held);
+        let held = (self.beings.iter()).filter(|b| b.held.is_some());
+        self.held = held
+            .map(|b| (b.handle, old.get(&b.handle).copied().unwrap_or(now)))
+            .collect();
+        self.note_unknown();
         if beings.is_empty() {
             beaten::forget();
         }
@@ -355,13 +456,82 @@ impl Friends {
         }
     }
 
+    /// Uma vez cada, só com um amigo no mundo: o que a pessoa ou um inimigo faz e a sala não repete.
+    fn note_unknown(&mut self) {
+        if self.people.is_empty() {
+            return;
+        }
+        for b in &self.beings {
+            // Andar, cair, defender e rolar são de quem anda ou dos pedidos.
+            let hers = b.player && b.shown >= 28_000 && !world::is_strike(b.shown);
+            let hers = hers && !world::is_scene(b.shown) && b.held.is_none();
+            // De 8000 a 13999 é apanhar e cair.
+            let plain = b.doing.rem_euclid(1_000_000);
+            let his = b.hostile()
+                && b.held.is_none()
+                && plain >= 6_000
+                && !(8_000..14_000).contains(&plain);
+            let odd = hers || his && !repeats(b, b.doing);
+            let what = if b.player { b.shown } else { b.doing };
+            if odd && self.noted.len() < NOTED && self.noted.insert((b.kind, what)) {
+                tracing::info!("animação {what} de {} não é repetida", b.kind);
+            }
+        }
+    }
+
     fn find(&self, id: u32) -> Option<&Being> {
         self.beings.iter().find(|b| b.handle == id)
     }
 
-    /// Um chefe que está se levantando ainda não obedece ao mundo do amigo.
-    fn is_rising(&self, id: u32) -> bool {
-        self.find(id).is_some_and(|b| wake::is_rising(b.kind))
+    /// O corpo é do jogo daqui: um chefe que está se levantando, ou alguém preso num golpe. Movê-lo agora soltaria os dois.
+    fn is_taken(&self, id: u32) -> bool {
+        let held = (self.held.get(&id)).is_some_and(|since| since.elapsed() < GRAB_LASTS);
+        held || self.find(id).is_some_and(|b| wake::is_rising(b.kind))
+    }
+
+    /// A vida dele acabou. Se foi preso num golpe, fica no chão: o jogo só sabe disso quando é ele quem dá o golpe.
+    fn finish(&self, id: u32) {
+        let Some((chr, handle)) = self.find(id).map(|b| (b.chr, b.handle)) else {
+            return;
+        };
+        if grab::read(&ProcessMemory, chr).is_none_or(|h| h.holds) {
+            return;
+        }
+        let done = in_frame(move || {
+            let same = ProcessMemory.u32(chr + world::CHR_HANDLE) == Some(handle);
+            // SAFETY: isto é um quadro do jogo, e o personagem ainda é o mesmo.
+            same && unsafe { grab::dies(chr) }
+        });
+        tracing::info!("morreu preso no golpe: {done:?}");
+    }
+
+    /// O amigo agarrou um inimigo no jogo dele, ou foi agarrado: aqui, os mesmos dois.
+    fn grab(&mut self, id: u32, grab: Grab) {
+        let Some(friend) = self.find(id).cloned() else {
+            return;
+        };
+        let done = in_frame(move || {
+            let (m, world) = (&ProcessMemory, objects::get(objects::WORLD)?);
+            // Lidos de novo neste quadro: qualquer um dos dois pode ter saído do mundo.
+            let body = world::made(m, world, friend.handle)?;
+            let all = world::read(m, world);
+            let alive = (all.iter()).filter(|b| b.hostile() && b.health[0] > 0);
+            let all = alive.map(|b| (b.chr, b.kind, b.position));
+            let other = grab.other(world::where_is(m, body)?, GRAB_M, all)?;
+            let (holder, taken) = match grab.holds {
+                true => (body, other),
+                false => (other, body),
+            };
+            // SAFETY: isto é um quadro do jogo, e os dois foram achados agora.
+            Some(unsafe { grab::start(holder, taken, grab.number) })
+        });
+        match done {
+            Ok(Some(true)) => {
+                self.held.insert(id, Instant::now());
+                tracing::info!("agarrão {} com {} repetido aqui", grab.number, grab.kind);
+            }
+            other => tracing::info!("agarrão {grab:?} não repetido: {other:?}"),
+        }
     }
 }
 
@@ -369,6 +539,7 @@ impl Engine for Friends {
     fn make(&mut self, make: &Make) -> Result<(), String> {
         let (mut model, mut kind) = record(&make.record).ok_or("não sei criar esse personagem")?;
         crate::awake::start();
+        crate::prey::start();
         crate::ambush::start();
         self.next = (make.record.is_empty() && person::ready())
             .then(|| person::received(&make.body))
@@ -385,7 +556,8 @@ impl Engine for Friends {
         let think = params::mind(&ProcessMemory, params, kind).ok_or("o jogo não tem esse tipo")?;
         let turn = world::turned(make.yaw).to_radians();
         let order = order(model, kind, think, make.at, turn);
-        in_frame(move || {
+        let hers = next.is_some();
+        let made = in_frame(move || {
             let at = creator().ok_or("sem partida aberta")?;
             let step = ProcessMemory.u32(at + STEP).unwrap_or(1);
             if step != 0 {
@@ -398,8 +570,12 @@ impl Engine for Friends {
             }
             let fine = write(order.into_iter().map(|(off, b)| (at + off, b)));
             fine.then_some(()).ok_or("o jogo não aceitou o pedido")
-        })?
-        .map_err(String::from)
+        })?;
+        if made.is_ok() && make.record.is_empty() {
+            let how = if hers { "dele" } else { "do costume" };
+            tracing::info!("o amigo nasce com o corpo {how}");
+        }
+        made.map_err(String::from)
     }
 
     fn made(&mut self) -> Option<u32> {
@@ -432,10 +608,14 @@ impl Engine for Friends {
     }
 
     fn steer(&mut self, id: u32, way: Way) {
-        if self.is_rising(id) {
+        if self.is_taken(id) {
             return;
         }
-        let Some(mover) = self.find(id).and_then(|b| b.mover) else {
+        // Na escada quem anda são os degraus que o amigo sobe.
+        let climbs =
+            |b: &&Being| !world::shown(&ProcessMemory, b.chr).is_some_and(world::is_ladder);
+        let who = self.find(id).filter(climbs);
+        let Some((mover, ahead)) = who.and_then(|b| Some((b.mover?, first_step(b, way)))) else {
             return;
         };
         let Some(Ok(())) = objects::mover().map(walk::start) else {
@@ -445,9 +625,7 @@ impl Engine for Friends {
         walk::steer(
             mover,
             Course {
-                ahead: way
-                    .ahead
-                    .map(|v| v * if way.sprint { walk::sprint() } else { 1.0 }),
+                ahead: ahead.map(|v| v * if way.sprint { walk::sprint() } else { 1.0 }),
                 yaw,
                 calm: true,
             },
@@ -455,7 +633,7 @@ impl Engine for Friends {
     }
 
     fn place(&mut self, id: u32, at: [f32; 3], yaw: f32) {
-        if self.is_rising(id) {
+        if self.is_taken(id) {
             return;
         }
         let to = self
@@ -467,7 +645,7 @@ impl Engine for Friends {
     }
 
     fn nudge(&mut self, id: u32, by: [f32; 3], _at: [f32; 3], _yaw: f32) {
-        if self.is_rising(id) {
+        if self.is_taken(id) {
             return;
         }
         let all = self
@@ -515,11 +693,12 @@ impl Engine for Friends {
     }
 
     fn blow(&mut self, id: u32, which: &str) {
-        if self.is_rising(id) {
+        if self.is_taken(id) {
             return;
         }
         if let Some(enemy) = self.find(id).filter(|b| b.hostile()) {
-            let blow = which.parse().ok().filter(|n| world::is_enemy_strike(*n));
+            let blow = which.parse().ok().filter(|n| repeats(enemy, *n));
+            let blow = blow.filter(|n| lacks(enemy, *n));
             write(blow.and_then(|n| world::animate(enemy, n)));
             return;
         }
@@ -539,21 +718,68 @@ impl Engine for Friends {
         }
     }
 
+    fn perform(&mut self, id: u32, what: &str) {
+        if let Some(grab) = Grab::parse(what) {
+            if self.people.contains_key(&id) {
+                self.grab(id, grab);
+            }
+            return;
+        }
+        let Some(b) = self.find(id).filter(|_| self.people.contains_key(&id)) else {
+            return;
+        };
+        if let Some(all) = Deed::read(what) {
+            let handle = b.handle;
+            let done = in_frame(move || repeat(handle, &all));
+            if !matches!(done, Ok(Some(()))) {
+                tracing::info!("movimento {what:?} não repetido: {done:?}");
+            }
+            return;
+        }
+        // Ele já saiu da escada, e o corpo daqui não viu o fim dela.
+        if what.is_empty() && world::shown(&ProcessMemory, b.chr).is_some_and(world::is_ladder) {
+            let handle = b.handle;
+            let _ = in_frame(move || {
+                let chr = world::made(&ProcessMemory, objects::get(objects::WORLD)?, handle)?;
+                // SAFETY: isto é um quadro do jogo, e o corpo foi achado agora.
+                Some(unsafe { events::stand(chr) })
+            });
+            return;
+        }
+        let next = match what.parse().ok().filter(|n| world::is_scene(*n)) {
+            Some(n) => n,
+            // Ele parou antes do fim, ou estava num gesto que não acaba sozinho. Se o corpo já faz outra coisa, não se corta o que ele faz.
+            None if world::shown(&ProcessMemory, b.chr).is_some_and(world::is_scene) => STAND,
+            None => return,
+        };
+        write(world::animate(b, next));
+    }
+
     fn strike(&mut self, id: u32) {
         write(self.find(id).and_then(|b| world::animate(b, STRIKE)));
     }
 
     fn set_health(&mut self, id: u32, health: i32) {
         write(self.find(id).map(|b| world::health(b, health)));
+        if health <= 0 {
+            self.finish(id);
+        }
     }
 
     fn add_health(&mut self, id: u32, by: i32) {
         // A vida deste instante, e não a da última leitura.
         let now = self.find(id).and_then(|b| {
             let now = world::health_now(&ProcessMemory, b)?;
-            (now > 0).then(|| world::health(b, (now + by).clamp(0, b.health[1])))
+            let left = (now + by).clamp(0, b.health[1]);
+            (now > 0).then(|| (world::health(b, left), left))
         });
-        write(now);
+        let Some((all, left)) = now else {
+            return;
+        };
+        write(Some(all));
+        if left == 0 {
+            self.finish(id);
+        }
     }
 
     fn act(&mut self, id: u32) -> Option<(Act, String)> {
@@ -592,6 +818,15 @@ impl Engine for Friends {
                 if off && wake::ask(id, &who) {
                     return (id, true);
                 }
+                if is_replaced(id, |id| flags.get(id) == Some(true)) {
+                    return (id, true);
+                }
+                if id == SETTLED_FIRE
+                    && let Some(old) = flags.find(STOPGAP)
+                {
+                    // SAFETY: como abaixo.
+                    unsafe { flags::set(old, false) };
+                }
                 // Só um ponto da história de cada personagem vale por vez.
                 let others = tale::group(id).filter(|_| off).into_iter().flatten();
                 for old in others.filter_map(|other| flags.find(other)) {
@@ -605,7 +840,7 @@ impl Engine for Friends {
                     // SAFETY: achado agora, neste processo e neste quadro, com a partida aberta.
                     unsafe { flags::set(spot, true) };
                 }
-                if off && levers::kind_of(id).is_some() && levers::map_of(id) == place {
+                if off && levers::restarts(id) && levers::map_of(id) == place {
                     beaten::again(id);
                 }
                 if off {
@@ -661,6 +896,7 @@ impl Engine for Friends {
     /// O cavaleiro do costume deixaria cair um item: ele só some até o amigo voltar.
     fn fell(&mut self, id: u32) {
         if self.people.contains_key(&id) {
+            write(self.find(id).and_then(|b| world::mortal(&ProcessMemory, b)));
             self.set_health(id, 0);
         } else {
             self.remove(id);
@@ -681,8 +917,7 @@ impl Engine for Friends {
 
     fn resting(&self) -> Option<String> {
         let me = self.beings.first().filter(|b| b.player)?;
-        let sat = crate::session::RESTING.contains(&me.doing);
-        sat.then(fallen::resting).flatten()
+        crate::session::sits(me).then(fallen::resting).flatten()
     }
 
     fn watch(&mut self, view: Option<View>) {
@@ -700,6 +935,16 @@ mod tests {
     use crate::world::tests::someone_at;
 
     #[test]
+    fn the_stopgap_travel_gives_way_to_the_real_bonfire() {
+        assert!(
+            !is_replaced(STOPGAP, |_| false),
+            "ainda não acendeu a de lá"
+        );
+        assert!(is_replaced(STOPGAP, |id| id == SETTLED_FIRE));
+        assert!(!is_replaced(SETTLED_FIRE, |_| true));
+    }
+
+    #[test]
     fn a_record_makes_another_like_it() {
         assert_eq!(record(""), Some(FRIEND));
         assert_eq!(record("c1430:143040"), Some(("c1430", 143_040)));
@@ -713,6 +958,93 @@ mod tests {
         assert_eq!(at(ORDER + ORDER_MODEL_SIZE)[..8], 5u64.to_le_bytes());
         // Primeiro o pedido inteiro, depois a ordem de começar.
         assert_eq!(all.last().unwrap().0, STEP);
+    }
+
+    #[test]
+    fn a_friend_born_standing_takes_a_step_until_it_lands() {
+        let mut b = someone_at([0.0; 3]);
+        let still = Way {
+            ahead: [0.0; 2],
+            yaw: 90.0,
+            sprint: false,
+        };
+        (b.made, b.landed) = (true, false);
+        let [x, z] = first_step(&b, still);
+        // 90 graus olha para -x.
+        assert!((x + FIRST_STEP).abs() < 1e-5 && z.abs() < 1e-5);
+        let walking = Way {
+            ahead: [0.0, 1.0],
+            ..still
+        };
+        assert_eq!(first_step(&b, walking), [0.0, 1.0]);
+        b.landed = true;
+        assert_eq!(first_step(&b, still), [0.0; 2]);
+        // As criaturas do mapa são do jogo.
+        (b.made, b.landed) = (false, false);
+        assert_eq!(first_step(&b, still), [0.0; 2]);
+    }
+
+    #[test]
+    fn whoever_changes_shape_is_repeated_and_the_boss_rising_is_not() {
+        let mut b = someone_at([0.0; 3]);
+        (b.team, b.thinks, b.kind) = (6, true, 511_000);
+        b.doing = 20_010;
+        assert!(someone(&b).striking && someone(&b).blow == "20010");
+        b.doing = 20_002;
+        assert!(!someone(&b).striking, "quem o levanta é `wake`");
+        (b.kind, b.doing) = (110_010, 20_001);
+        assert!(someone(&b).striking, "os comuns também");
+        assert!(!lacks(&b, 20_001), "esta cópia já está nisso");
+        assert!(lacks(&b, 7_000) && lacks(&b, 3_000));
+        b.doing = 3_000;
+        assert!(someone(&b).striking);
+    }
+
+    #[test]
+    fn only_the_persons_gestures_travel() {
+        let mut me = someone_at([0.0; 3]);
+        (me.player, me.shown) = (true, 80_100);
+        assert_eq!(someone(&me).scene, "80100");
+        me.shown = 68_000;
+        assert!(
+            crate::session::sits(&me),
+            "é assim que a sala sabe do descanso"
+        );
+        me.shown = 27_117;
+        assert!(!crate::session::sits(&me));
+        assert_eq!(someone(&me).scene, "");
+        (me.player, me.shown) = (false, 68_010);
+        assert_eq!(someone(&me).scene, "");
+    }
+
+    #[test]
+    fn holding_an_enemy_travels_and_nobody_moves_who_is_held() {
+        let held = |holds| crate::grab::Held {
+            number: 110_080,
+            holds,
+            other: 9,
+        };
+        let mut me = someone_at([0.0; 3]);
+        (me.player, me.handle, me.shown) = (true, 1, 20_030_400);
+        (me.held, me.held_with) = (Some(held(true)), Some(7));
+        assert_eq!(someone(&me).scene, "grab 110080 7 1");
+        me.held = Some(held(false));
+        assert_eq!(someone(&me).scene, "grab 110080 7 0");
+        // Preso com alguém que não é inimigo, ou longe demais para saber quem é.
+        me.held_with = None;
+        assert_eq!(someone(&me).scene, "");
+
+        let mut friends = Friends::default();
+        let mut enemy = someone_at([1.0, 0.0, 0.0]);
+        (enemy.handle, enemy.held) = (9, Some(held(false)));
+        friends.see(&[me.clone(), enemy.clone()]);
+        assert!(friends.is_taken(9));
+        let since = friends.held[&9];
+        friends.see(&[me.clone(), enemy.clone()]);
+        assert_eq!(friends.held[&9], since, "conta desde o começo");
+        enemy.held = None;
+        friends.see(&[me, enemy]);
+        assert!(!friends.is_taken(9));
     }
 
     #[test]

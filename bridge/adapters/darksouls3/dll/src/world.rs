@@ -9,6 +9,7 @@ use mb_shim::v1::{
     value::Kind,
 };
 
+use crate::grab::{self, Held};
 use crate::story::Place;
 use crate::texts;
 
@@ -23,6 +24,8 @@ const MANY: u32 = 1000;
 // O mundo (`WorldChrManImp`).
 const WORLD_BLOCKS: u64 = 0x20;
 pub const WORLD_PLAYER: u64 = 0x80;
+/// Quem manda no mapa mostrado no lugar da pessoa; 0 = ela mesma. O jogo o zera quando esse personagem sai do mundo.
+pub const WORLD_FOLLOWED: u64 = 0x150;
 /// Os personagens criados a pedido.
 const WORLD_MADE: u64 = 0x68;
 /// A área onde a pessoa está, e o código do mapa nela.
@@ -37,6 +40,8 @@ const SEAT_SIZE: usize = 0x38;
 pub const CHR_HANDLE: u64 = 0x08;
 /// Quem decide o movimento dele, e que tipo de personagem ele é.
 const CHR_MOVER: u64 = 0x58;
+/// O pedaço de chão em que ele pisa; -1 = ainda nenhum. É dele que o jogo tira se o personagem aparece na tela.
+const CHR_FLOOR: u64 = 0x38;
 const MOVER_MIND: u64 = 0x320;
 /// Quem a inteligência procura, e em que ponto está: 0 = não viu ninguém, 3 = em combate.
 const MIND_TARGETS: u64 = 0x7AB8;
@@ -61,6 +66,11 @@ const PLAYER_PROGRESS: u64 = 0x1FA0;
 /// mistura as camadas do corpo: lido ali, um golpe some quando outra camada toca junto.
 const MODULE_ACTION: u64 = 0x10;
 const ACTION_NOW: u64 = 0xD0;
+/// Esse rodízio: a animação, de onde a onde neste quadro e quanto ela dura; e a posição da última. É o único lugar que mostra o que não é golpe nem
+/// andar: rolar, pegar um item, os gestos.
+const ACTION_LAST: u64 = 0x20;
+const ACTION_EACH: usize = 0x10;
+const ACTIONS: usize = 10;
 const MODULE_EVENT: u64 = 0x58;
 const MODULE_ASKS: u64 = 0x80;
 const EVENT_ANIMATION: u64 = 0x20;
@@ -135,6 +145,11 @@ pub struct Being {
     pub kind: u32,
     /// A animação em curso.
     pub doing: i32,
+    /// Só da pessoa: a animação que se vê, inclusive as que `doing` não mostra. Uma cena ([`is_scene`]) vale sobre as outras camadas.
+    pub shown: i32,
+    /// Preso no golpe de alguém, ou com alguém preso no dele; e o tipo do outro, se ele está por perto.
+    pub held: Option<Held>,
+    pub held_with: Option<u32>,
     /// Quem decide o movimento dele.
     pub mover: Option<u64>,
     /// A inteligência do jogo está ligada nele. Os corpos do cenário também são personagens, sem ela.
@@ -146,13 +161,17 @@ pub struct Being {
     pub team: u32,
     /// Criado a pedido: não vem do mapa.
     pub made: bool,
+    /// Já pisou em algum chão. Quem nasce parado não pisa até dar um passo, e até lá o jogo não o desenha.
+    pub landed: bool,
     /// As almas que ele vale.
     pub worth: i32,
     /// Deu ou levou um golpe há pouco, posto por quem compara as leituras.
     pub fighting: bool,
     /// O mapa onde a pessoa está, igual para todos à volta dela.
     pub place: String,
-    chr: u64,
+    /// Só da pessoa: os últimos movimentos que o jogo mandou o corpo dela fazer, posto por quem os escuta (`events`).
+    pub deeds: String,
+    pub chr: u64,
     event: Option<u64>,
     /// Onde o jogo guarda o que ele pede ao corpo.
     pub asks: Option<u64>,
@@ -229,6 +248,9 @@ pub fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
         doing: (m.ptr(modules + MODULE_ACTION))
             .and_then(|a| m.u32(a + ACTION_NOW))
             .map_or(-1, |a| a as i32),
+        shown: -1,
+        held: grab::read(m, chr),
+        held_with: None,
         mover: m.ptr(chr + CHR_MOVER),
         thinks: (m.ptr(chr + CHR_MOVER)).is_some_and(|at| m.ptr(at + MOVER_MIND).is_some()),
         targets,
@@ -237,9 +259,11 @@ pub fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
             .map(|state| state == IN_BATTLE),
         team: m.u32(chr + CHR_TEAM).unwrap_or(0),
         made: false,
+        landed: m.u32(chr + CHR_FLOOR) != Some(u32::MAX),
         worth: 0,
         fighting: false,
         place: String::new(),
+        deeds: String::new(),
         chr,
         event: m.ptr(modules + MODULE_EVENT),
         asks: m.ptr(modules + MODULE_ASKS),
@@ -247,6 +271,16 @@ pub fn being<M: Memory>(m: &M, chr: u64) -> Option<Being> {
         body,
         progress: None,
     })
+}
+
+/// O que se vê este personagem fazer ([`Being::shown`]).
+pub fn shown<M: Memory>(m: &M, chr: u64) -> Option<i32> {
+    let action = m.ptr(m.ptr(chr + CHR_MODULES)? + MODULE_ACTION)?;
+    let all = m.block(action + ACTION_LAST, ACTIONS * ACTION_EACH + 8)?;
+    let one = |i: usize| i32_at(&all, i * ACTION_EACH);
+    let scene = (0..ACTIONS).filter_map(one).find(|a| is_scene(*a));
+    let last = usize::try_from(i32_at(&all, ACTIONS * ACTION_EACH + 4)?).ok()?;
+    scene.or_else(|| one(last).filter(|_| last < ACTIONS))
 }
 
 /// Quantas almas este inimigo vale nas tabelas do jogo.
@@ -300,6 +334,11 @@ pub fn made<M: Memory>(m: &M, world: u64, handle: u32) -> Option<u64> {
         .find(|chr| m.u32(chr + CHR_HANDLE) == Some(handle))
 }
 
+/// O número de um personagem criado a pedido, que aqui é sempre um amigo.
+pub fn is_made(handle: u32) -> bool {
+    handle >> 16 == 0x1007
+}
+
 /// Os corpos que nós criamos: os amigos.
 pub fn friends<M: Memory>(m: &M, world: u64) -> Vec<u64> {
     seated(m, world + WORLD_MADE)
@@ -340,6 +379,7 @@ pub fn read<M: Memory>(m: &M, world: u64) -> Vec<Being> {
         return Vec::new();
     };
     player.player = true;
+    player.shown = shown(m, chr).unwrap_or(-1);
     player.progress = progress(m, chr);
     let mut others = Vec::new();
     let blocks = m.u32(world + WORLD_BLOCKS).filter(|n| *n <= MANY);
@@ -375,6 +415,9 @@ pub fn read<M: Memory>(m: &M, world: u64) -> Vec<Being> {
     others.sort_by(|a, b| far(a).total_cmp(&far(b)));
     others.dedup_by_key(|b| b.handle);
     others.truncate(LIMIT);
+    let other = player.held.map(|h| h.other);
+    let other = others.iter().find(|b| Some(b.handle) == other);
+    player.held_with = other.filter(|b| b.hostile()).map(|b| b.kind);
     others.insert(0, player);
     others
 }
@@ -639,6 +682,13 @@ pub fn ally<M: Memory>(m: &M, b: &Being, team: i32) -> Vec<Write> {
     bits.into_iter().chain([team]).collect()
 }
 
+/// Pode morrer de novo: desfaz o que [`ally`] ligou. O corpo de quem morreu cai pelo caminho do jogo, com a queda.
+pub fn mortal<M: Memory>(m: &M, b: &Being) -> Option<Write> {
+    let spared = b.data + DATA_SPARED;
+    let [bits] = m.array::<1>(spared)?;
+    Some((spared, vec![bits & !1]))
+}
+
 /// A pessoa está golpeando? Dois algarismos de cima são a arma; o resto, o golpe.
 pub fn is_strike(doing: i32) -> bool {
     doing >= 20_000_000 && (30_000..40_000).contains(&(doing % 1_000_000))
@@ -668,6 +718,26 @@ pub fn yaw_now<M: Memory>(m: &M, chr: u64) -> Option<f32> {
 /// Um inimigo dando um golpe: os dele vão de 3000 a 3999, e um corpo com variações põe milhões na frente.
 pub fn is_enemy_strike(doing: i32) -> bool {
     doing > 0 && (3_000..4_000).contains(&(doing % 1_000_000))
+}
+
+/// Um inimigo mudando de forma ou se levantando, ou um chefe numa cena da luta dele. A inteligência da cópia está contida e não faria isto sozinha; e os golpes da segunda forma
+/// não acertam ninguém num corpo que ficou na primeira.
+pub fn is_change(doing: i32) -> bool {
+    let doing = if doing > 0 { doing % 1_000_000 } else { 0 };
+    (7_000..7_600).contains(&doing) || (20_000..20_030).contains(&doing)
+}
+
+/// O que o jogo faz com o corpo da pessoa sem ser luta: usar portas e alavancas, pegar um item, tirar a espada, sentar na fogueira, os gestos. As de
+/// 63000 ficam de fora: são as de sumir numa viagem.
+pub fn is_scene(doing: i32) -> bool {
+    (60_000..63_000).contains(&doing)
+        || (64_000..70_000).contains(&doing)
+        || (80_000..86_000).contains(&doing)
+}
+
+/// Numa escada, da hora de segurar à de soltar.
+pub fn is_ladder(doing: i32) -> bool {
+    (28_000..29_000).contains(&doing)
 }
 
 /// Faz o corpo tocar uma animação dele, pelo número.
@@ -767,6 +837,14 @@ pub mod tests {
     }
 
     #[test]
+    fn who_never_stepped_on_the_floor_is_known() {
+        let m = game();
+        assert!(being(&m, PLAYER).unwrap().landed);
+        m.number(PLAYER + CHR_FLOOR, -1);
+        assert!(!being(&m, PLAYER).unwrap().landed);
+    }
+
+    #[test]
     fn changes_land_where_they_are_read() {
         let m = game();
         let me = read(&m, WORLD).remove(0);
@@ -812,6 +890,9 @@ pub mod tests {
         put(&m, health(&b, 999));
         assert_eq!(health_now(&m, &b), Some(100));
         assert!(is_enemy_strike(3_005) && !is_enemy_strike(0) && !is_enemy_strike(8_000));
+        assert!(is_change(20_010) && is_change(1_007_001) && !is_change(3_000) && !is_change(-1));
+        assert!(is_scene(68_010) && is_scene(80_100) && is_scene(60_070));
+        assert!(!is_scene(63_010) && !is_scene(22_100) && !is_scene(23_030_000));
         assert!(is_strike(23_030_000) && !is_strike(23_000_000) && !is_strike(-1));
     }
 
@@ -824,6 +905,29 @@ pub mod tests {
         assert!(b.hostile(), "o inimigo de quem hospeda, criado aqui");
         b.team = 2;
         assert!(!b.hostile(), "o corpo de um amigo");
+    }
+
+    #[test]
+    fn a_gesture_shows_even_among_other_layers() {
+        let m = game();
+        let chr = read(&m, WORLD).remove(0).chr;
+        let modules = m.ptr(chr + CHR_MODULES).unwrap();
+        let action = BASE + 0x4200;
+        m.pointer(modules + MODULE_ACTION, action);
+        let put = |i: u64, a| m.number(action + ACTION_LAST + i * ACTION_EACH as u64, a);
+        let last = action + ACTION_LAST + (ACTIONS * ACTION_EACH) as u64 + 4;
+        put(2, 27_117);
+        m.number(last, 2);
+        assert_eq!(shown(&m, chr), Some(27_117), "a última");
+        put(1, 80_100);
+        assert_eq!(
+            read(&m, WORLD)[0].shown,
+            80_100,
+            "o gesto, com outra camada por cima"
+        );
+        put(1, 0);
+        m.number(last, 99);
+        assert_eq!(shown(&m, chr), None);
     }
 
     #[test]

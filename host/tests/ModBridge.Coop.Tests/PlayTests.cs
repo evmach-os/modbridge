@@ -143,6 +143,25 @@ public sealed partial class PlayTests
         await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "a pose dele volta a sair");
     }
 
+    [Fact]
+    public async Task Enemy_ThatComesBackOnlyHere_FallsAgain_ButNotWhileSomeoneWaits()
+    {
+        await using var party = await Party.OpenAsync(new(), new(Respawn: true));
+        var enemy = party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o inimigo ligado na Bia");
+        party[3].Emit(EventTypes.CoopFell, "jogador", "", ("place", "casa3"));
+        await party.Until(() => party[2].Did(r => r.Respawn?.Fallen.Count == 1), "a Bia soube do Caio");
+        // Morre no host; no da Bia, que descansou, está de pé.
+        (enemy.Alive, enemy.Health) = (false, 0);
+        await party.Until(() => party[2].Did(r => r.Life is { Dead: true }), "a morte do host na Bia");
+        await Task.Delay(5_000, TestContext.Current.CancellationToken);
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetBind?.EntityId == "lobo"));
+
+        party[3].Emit(EventTypes.CoopReturned, "jogador", "");
+        await party.Until(() => party[2].Requests.Count(r => r.PuppetBind?.EntityId == "lobo") == 2, "ligado de novo");
+        await party.Until(() => party[2].Requests.Count(r => r.Life is { Dead: true }) >= 2, "e cai de novo");
+    }
+
     [Theory]
     [InlineData(XpShare.Fighters)]
     [InlineData(XpShare.Killer)]

@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mb_darksouls3_coop::{about, coop};
+use mb_loader::choices;
 use mb_loader::memory::ProcessMemory;
 use mb_shim::link::{Identity, Link, STATE_CONNECTED, string_value};
 use mb_shim::reading::{self, Tracker};
@@ -25,8 +26,14 @@ const TICK: Duration = Duration::from_millis(50);
 const QUICK: Duration = Duration::from_millis(12);
 /// Chefes, fogueiras e lugares mudam devagar.
 const SLOW: Duration = Duration::from_millis(500);
-/// Sentar numa fogueira, ficar e levantar.
-pub const RESTING: std::ops::Range<i32> = 68_000..69_000;
+/// De quanto em quanto tempo olha se a pessoa mudou uma escolha na tela Jogar.
+const CHOICES: Duration = Duration::from_secs(2);
+/// Sentar numa fogueira, ficar e levantar. Só [`world::Being::shown`] mostra isto.
+const RESTING: std::ops::Range<i32> = 68_000..69_000;
+
+pub fn sits(me: &world::Being) -> bool {
+    me.player && (RESTING.contains(&me.shown) || RESTING.contains(&me.doing))
+}
 
 /// O que esta DLL faz. A mesma lista do adaptador no bridge.
 const NAMES: [&str; 26] = [
@@ -107,6 +114,7 @@ pub fn start(dir: &Path, version: &'static str) -> Result<(), String> {
         },
         std::env::var(config::ENV_ADDRESS).ok(),
     );
+    let dir = dir.to_path_buf();
     let run = move || {
         if let Err(e) = log::configure(settings.log_path.as_deref(), settings.log_level) {
             tracing::warn!("sem arquivo de log: {e}");
@@ -128,7 +136,8 @@ pub fn start(dir: &Path, version: &'static str) -> Result<(), String> {
             HashMap::new(),
         );
         // Um pânico aqui não pode derrubar o jogo.
-        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| publish(&link))).is_err() {
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| publish(&link, &dir))).is_err()
+        {
             pad::release();
             tracing::error!("a leitura do jogo parou por um erro interno");
         }
@@ -194,7 +203,7 @@ fn news(story: &mut Story, me: &Being) -> Vec<Event> {
     };
     let mut all = story.deeds(m, from);
     let who = world::state(me).r#ref;
-    let resting = RESTING.contains(&me.doing);
+    let resting = sits(me);
     let fire = resting.then(|| world::last_fire(m, objects::get(objects::GAME)?));
     let here = (fire.flatten())
         .and_then(|entity| story.fire(m, from.texts, entity))
@@ -203,7 +212,8 @@ fn news(story: &mut Story, me: &Being) -> Vec<Event> {
     all
 }
 
-fn publish(link: &Link) {
+fn publish(link: &Link, dir: &Path) {
+    let mut asked = None::<Instant>;
     let mut tracker = Tracker::default();
     let mut before = Vec::new();
     let mut orders = Orders::default();
@@ -215,6 +225,7 @@ fn publish(link: &Link) {
     let mut told = began;
     let (mut expected, mut fresh) = (souls::Expected::default(), true);
     let mut busy = screen::Busy::default();
+    let mut ears = crate::events::Ears::default();
     let mut connected = false;
     loop {
         if spent::still() {
@@ -225,7 +236,9 @@ fn publish(link: &Link) {
         let captured_us = unix_us();
         let mut beings = beings();
         fights.see(&mut beings, Instant::now());
+        ears.see(&mut beings, began.elapsed().as_millis() as i64);
         friends.see(&beings);
+        crate::prey::see(&beings);
         crate::notice::tick(beings.first().map(|b| b.position));
         let now: Vec<_> = beings.iter().map(world::state).collect();
         let people: Vec<_> = beings.iter().map(friends::someone).collect();
@@ -264,6 +277,11 @@ fn publish(link: &Link) {
         if !coop.is_sharing() {
             friends.alone();
         }
+        if asked.is_none_or(|at| at.elapsed() >= CHOICES) {
+            asked = Some(Instant::now());
+            let place = choices::read(dir, "friend_life").unwrap_or_default();
+            mb_d3d11::notice::place(mb_d3d11::notice::Place::named(&place));
+        }
         let mates = coop.mates().into_iter();
         mb_d3d11::notice::mates(
             mates
@@ -275,6 +293,8 @@ fn publish(link: &Link) {
                 })
                 .collect(),
         );
+        let bodies = coop.mates_bodies().into_iter();
+        mb_d3d11::notice::bodies(bodies.map(|id| id.map(u64::from)).collect());
         souls::hold(coop.is_open());
         if fresh
             && !beings.is_empty()

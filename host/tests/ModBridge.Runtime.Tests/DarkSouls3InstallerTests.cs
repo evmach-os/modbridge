@@ -197,6 +197,17 @@ public sealed class DarkSouls3InstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task FriendLife_StartsInTheCorner_AndKeepsTheImageChoices()
+    {
+        var installer = New();
+        Assert.Equal("corner", installer.Chosen["friend_life"]);
+        Assert.True((await installer.SetMonitorPlayAsync(dlss: "quality", ownDlss: true, ct: TestUtil.Ct)).Success);
+        Assert.True((await installer.SetChoiceAsync("friend_life", "both", TestUtil.Ct)).Success);
+        Assert.Equal(("both", "quality"), (installer.Chosen["friend_life"], installer.MonitorPlay.Dlss));
+        await Assert.ThrowsAsync<ArgumentException>(() => installer.SetChoiceAsync("friend_life", "pés", TestUtil.Ct));
+    }
+
+    [Fact]
     public async Task NvidiaFiles_AreCopiedFromAnotherGame_NewestFirst_AndTheSourceStays()
     {
         Assert.Equal(["nvngx_dlss.dll", "nvngx_dlssg.dll"], New().Inspect().MissingNvidia);

@@ -5,14 +5,15 @@
 //! (`shaders/aviso.hlsl`), pelo `board` no DirectX 12 e pelo `mb-d3d11` no 11: a folha só é refeita quando um texto muda, fora da thread do jogo ([`Order`]), e a força
 //! e a vida de cada um ([`Now`]) são números que vão junto a cada quadro.
 
-use std::sync::atomic::{AtomicBool, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use mb_vr::math::{Fov, Pose, Vec3};
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::Win32::Graphics::Gdi::DT_LEFT;
+use windows::Win32::Graphics::Gdi::{DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT};
 use windows::core::Result;
 
 use crate::canvas::{Canvas, DYING, level, measure};
@@ -40,6 +41,9 @@ const MATES_TOP: f32 = 0.3;
 const MATE: [f32; 2] = [0.17, 0.036];
 const MATE_LETTER: f32 = 1.0 / 66.0;
 const MATE_BAR: f32 = 1.0 / 240.0;
+/// A largura de um amigo quando a vida vai em cima da cabeça dele, e a folga até ela.
+const HEAD_WIDE: f32 = 0.11;
+const HEAD_GAP: f32 = 1.0 / 120.0;
 /// Em partes da largura.
 const WIDEST: f32 = 0.5;
 
@@ -64,8 +68,77 @@ pub struct Mate {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     pub text: String,
-    /// O nome de quem joga junto, e se caiu.
+    /// O nome de quem joga junto, e se caiu: a lista do canto.
     pub mates: Vec<(String, bool)>,
+    /// Os mesmos, em cima da cabeça de cada um.
+    pub heads: Vec<(String, bool)>,
+}
+
+/// Onde a pessoa quer ver a vida de quem joga junto.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Place {
+    #[default]
+    Corner = 0,
+    Both = 1,
+    /// Só em cima da cabeça: quem está fora da vista não aparece.
+    Head = 2,
+}
+
+impl Place {
+    /// O nome dela no `vr.toml`; o que não se conhece é o de costume.
+    pub fn named(name: &str) -> Self {
+        match name {
+            "both" => Self::Both,
+            "head" => Self::Head,
+            _ => Self::Corner,
+        }
+    }
+
+    fn now() -> Self {
+        match PLACE.load(Relaxed) {
+            1 => Self::Both,
+            2 => Self::Head,
+            _ => Self::Corner,
+        }
+    }
+}
+
+static PLACE: AtomicU8 = AtomicU8::new(0);
+/// O corpo de cada um da lista, na ordem dela.
+static BODIES: Mutex<Vec<Option<u64>>> = Mutex::new(Vec::new());
+
+/// Muda onde a vida aparece. Só vale em cima da cabeça onde quem desenha sabe onde ela está na imagem (hoje, o `mb-d3d11`).
+pub fn place(at: Place) {
+    PLACE.store(at as u8, Relaxed);
+}
+
+/// O corpo de cada um da última lista de [`mates`], na ordem dela; `None` = ainda não tem um aqui.
+pub fn bodies(now: Vec<Option<u64>>) {
+    *lock(&BODIES) = now;
+}
+
+/// Os corpos a procurar na imagem; vazio = nada vai em cima de cabeça nenhuma.
+pub fn wanted_heads() -> Vec<Option<u64>> {
+    if Place::now() == Place::Corner || !any() {
+        return Vec::new();
+    }
+    lock(&BODIES).clone()
+}
+
+/// Onde este ponto do mundo cai na imagem, de 0 a 1, da esquerda e do alto. `None` = atrás de quem olha, ou fora da imagem.
+pub fn seen_at(camera: Pose, fov: Fov, point: Vec3) -> Option<[f32; 2]> {
+    let p = camera.inverse().transform_point(point);
+    let ahead = -p.z;
+    if ahead < 0.1 {
+        return None;
+    }
+    let [left, right, up, down] = [fov.left, fov.right, fov.up, fov.down].map(f32::tan);
+    let at = [
+        (p.x / ahead - left) / (right - left),
+        (up - p.y / ahead) / (up - down),
+    ];
+    at.iter().all(|v| (0.0..=1.0).contains(v)).then_some(at)
 }
 
 /// O que muda sem refazer folha nenhuma, na ordem da lista.
@@ -88,6 +161,15 @@ impl Default for Now {
 }
 
 impl Now {
+    /// Só o amigo `i`, na primeira linha: o que a folha de uma cabeça mostra.
+    pub fn only(&self, i: usize) -> Self {
+        let mut one = Self::default();
+        if i < FRIENDS {
+            (one.force[0], one.life[0]) = (self.force[i], self.life[i]);
+        }
+        one
+    }
+
     fn set(&mut self, i: usize, force: f32, life: f32) {
         let [r, g, b] = parts(level(life));
         // Enquanto há algo, aparece algo.
@@ -102,14 +184,22 @@ impl Now {
 
 /// O que mostrar para estes amigos, cada um com a força dele.
 pub fn picture(text: &str, all: &[(Mate, f32)]) -> (Shown, Now) {
+    picture_in(Place::Corner, text, all)
+}
+
+/// O mesmo, com a vida nestes lugares.
+pub fn picture_in(place: Place, text: &str, all: &[(Mate, f32)]) -> (Shown, Now) {
     let mut now = Now::default();
     for (i, (mate, force)) in all.iter().enumerate() {
         now.set(i, *force, mate.life);
     }
     let named = |(m, _): &(Mate, f32)| (m.name.clone(), m.life <= 0.0);
+    let names: Vec<_> = all.iter().map(named).collect();
+    let on = |on: bool| if on { names.clone() } else { Vec::new() };
     let shown = Shown {
         text: text.into(),
-        mates: all.iter().map(named).collect(),
+        mates: on(place != Place::Head),
+        heads: on(place != Place::Corner),
     };
     (shown, now)
 }
@@ -274,6 +364,7 @@ pub(crate) fn friends() -> Vec<Mate> {
 pub fn close() {
     let said = lock(&SAID);
     lock(&MATES).clear();
+    lock(&BODIES).clear();
     if said.is_empty(Instant::now()) {
         ANY.store(false, Release);
         WANTED.store(false, Release);
@@ -307,7 +398,7 @@ pub fn showing() -> Option<(Shown, Now)> {
     let mates: Vec<_> = (mates.iter_mut())
         .map(|s| (s.mate.clone(), s.turn(now)))
         .collect();
-    Some(picture(&lines.join("\n"), &mates))
+    Some(picture_in(Place::now(), &lines.join("\n"), &mates))
 }
 
 /// Por que os avisos não aparecem, para o log.
@@ -486,6 +577,8 @@ pub struct Sheet {
     pub at: [u32; 2],
     pub size: [u32; 2],
     pub points: Vec<([u8; 4], u32)>,
+    /// Vai em cima da cabeça deste amigo: `at` não vale, e o lugar é o de [`Sheet::over`] a cada quadro.
+    pub head: Option<usize>,
     /// Só na lista de amigos.
     rows: Rows,
 }
@@ -503,6 +596,18 @@ struct Rows {
 }
 
 impl Sheet {
+    /// O canto de uma folha deste tamanho com a cabeça em `head` ([`seen_at`]), numa imagem de `screen`. `None` = não cabe inteira.
+    pub fn over(size: [u32; 2], head: [f32; 2], screen: [u32; 2]) -> Option<[u32; 2]> {
+        let [x, y] = std::array::from_fn(|i| head[i] * screen[i] as f32);
+        let left = x - size[0] as f32 / 2.0;
+        let top = y - size[1] as f32 - screen[1] as f32 * HEAD_GAP;
+        if left < 0.0 || top < 0.0 {
+            return None;
+        }
+        let at = [left.round() as u32, top.round() as u32];
+        (0..2).all(|i| at[i] + size[i] <= screen[i]).then_some(at)
+    }
+
     /// `order`: a de [`blend`]. `white`: onde fica o branco numa imagem HDR; 0 = imagem comum.
     pub fn mix(&self, order: u32, white: f32) -> Mix {
         Mix {
@@ -644,6 +749,7 @@ impl Page {
         };
         Sheet {
             at,
+            head: None,
             size: self.size.map(|v| v as u32),
             points: (self.points.iter().enumerate())
                 .map(|(i, p)| (point(p), rim.get(i).map_or(0, |v| u32::from(*v))))
@@ -721,6 +827,9 @@ pub fn sheets(shown: &Shown, screen: [u32; 2]) -> Result<Vec<Sheet>> {
     if !shown.mates.is_empty() {
         all.push(list(&shown.mates, screen)?);
     }
+    for (i, mate) in shown.heads.iter().take(FRIENDS).enumerate() {
+        all.push(over_head(mate, i, screen)?);
+    }
     all.retain(|s| (0..2).all(|i| s.at[i] + s.size[i] <= screen[i]));
     Ok(all)
 }
@@ -755,13 +864,34 @@ fn reach(tall: f32) -> i32 {
 
 /// Quem joga junto: o nome em cima da barra de vida, um embaixo do outro, direto na imagem.
 fn list(mates: &[(String, bool)], screen: [u32; 2]) -> Result<Sheet> {
+    lines(mates, screen, (MATE, DT_LEFT))
+}
+
+/// O nome e a barra de um só, mais estreitos e com o nome no meio.
+fn over_head(mate: &(String, bool), i: usize, screen: [u32; 2]) -> Result<Sheet> {
+    let one = std::slice::from_ref(mate);
+    let sheet = lines(one, screen, ([HEAD_WIDE, 0.0], DT_CENTER))?;
+    Ok(Sheet {
+        at: [0; 2],
+        head: Some(i),
+        ..sheet
+    })
+}
+
+/// `mate`: a largura e a altura de cada um, em partes da altura da imagem.
+fn lines(
+    mates: &[(String, bool)],
+    screen: [u32; 2],
+    (mate, align): ([f32; 2], DRAW_TEXT_FORMAT),
+) -> Result<Sheet> {
+    let sides = mate;
     let tall = screen[1] as f32;
     let of = |part: f32| (tall * part).round() as i32;
     let font = (of(MATE_LETTER).max(12), 600);
     // A sobra em volta é da sombra.
     let (near, pad) = (reach(tall), 2 * reach(tall));
     let (name, bar) = (font.0 * 4 / 3, of(MATE_BAR).max(3));
-    let (wide, row) = (of(MATE[0]), of(MATE[1]).max(name + bar + 2 * pad));
+    let (wide, row) = (of(sides[0]), of(sides[1]).max(name + bar + 2 * pad));
     let size = [wide + 2 * pad, row * mates.len() as i32 + pad];
     let canvas = Canvas::new((size[0] as u32, size[1] as u32))?;
     canvas.fill([0, 0, size[0], size[1]], color([0; 3]));
@@ -770,7 +900,7 @@ fn list(mates: &[(String, bool)], screen: [u32; 2]) -> Result<Sheet> {
         let top = pad + i as i32 * row;
         let text = called(mate, wide, font)?;
         let area = [left, top, right, top + name];
-        canvas.text(&text, area, font, color([255; 3]), DT_LEFT);
+        canvas.text(&text, area, font, color([255; 3]), align);
     }
     let ink = letters(&canvas);
     let bars = |i: usize| {
@@ -900,9 +1030,58 @@ mod tests {
             let shown = Shown {
                 text: String::new(),
                 mates: vec![named("Ana", false); FRIENDS + 1],
+                heads: Vec::new(),
             };
             assert!(sheets(&shown, screen).unwrap().is_empty());
         }
+    }
+
+    #[test]
+    fn the_life_goes_where_the_person_chose() {
+        let all = [(mate("Ana", 1.0), 1.0), (mate("Bia", 0.3), 0.5)];
+        let of = |name| {
+            let shown = picture_in(Place::named(name), "", &all).0;
+            (shown.mates.len(), shown.heads.len())
+        };
+        assert_eq!(
+            ["corner", "both", "head", "?"].map(of),
+            [(2, 0), (2, 2), (0, 2), (2, 0)]
+        );
+        let screen = [2560, 1440];
+        let (shown, now) = picture_in(Place::Head, "", &all);
+        let sheets = sheets(&shown, screen).unwrap();
+        assert_eq!(
+            sheets.iter().map(|s| s.head).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
+        // Cada folha tem uma linha só: a força e a vida vão na primeira.
+        let bia = now.only(1);
+        assert_eq!((bia.force[0], bia.life[0]), (now.force[1], now.life[1]));
+        // No meio, em cima da cabeça; perto da borda, não sai um pedaço.
+        let size = sheets[0].size;
+        let at = Sheet::over(size, [0.5, 0.5], screen).unwrap();
+        assert!(at[0].abs_diff(1280 - size[0] / 2) <= 1 && at[1] + size[1] < 720);
+        assert_eq!(Sheet::over(size, [0.01, 0.5], screen), None);
+        assert_eq!(Sheet::over(size, [0.5, 0.01], screen), None);
+    }
+
+    #[test]
+    fn a_head_is_found_in_the_image() {
+        let fov = Fov {
+            left: -0.7,
+            right: 0.7,
+            up: 0.4,
+            down: -0.4,
+        };
+        let camera = Pose::new(Vec3::new(5.0, 1.0, 0.0), mb_vr::math::Quat::IDENTITY);
+        let seen = |x, y, z| seen_at(camera, fov, Vec3::new(x, y, z));
+        let middle = seen(5.0, 1.0, -10.0).unwrap();
+        assert!(middle.iter().all(|v| (v - 0.5).abs() < 1e-5), "{middle:?}");
+        // À direita e no alto.
+        let [x, y] = seen(7.0, 2.0, -10.0).unwrap();
+        assert!(x > 0.5 && y < 0.5);
+        assert_eq!(seen(5.0, 1.0, 10.0), None, "atrás");
+        assert_eq!(seen(50.0, 1.0, -10.0), None, "fora da imagem");
     }
 
     #[test]

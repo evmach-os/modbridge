@@ -13,6 +13,7 @@ mod camera;
 #[cfg(debug_assertions)]
 mod console;
 mod doors;
+mod events;
 #[cfg(test)]
 mod fake;
 mod fallen;
@@ -21,6 +22,7 @@ mod frame;
 mod friends;
 mod gentle;
 mod gifts;
+mod grab;
 mod levers;
 mod notice;
 mod objects;
@@ -30,6 +32,7 @@ mod orders;
 mod pad;
 mod params;
 mod person;
+mod prey;
 mod saves;
 mod scene;
 mod screen;
@@ -137,6 +140,7 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
     let options = Options {
         scene: scene::look,
         marks: Some(MARKS),
+        head: scene::HEAD_M,
     };
     let to_log = Log::new(move |text| vr_log.line(text));
     if let Err(e) = mb_d3d11::service::start(&dir, options, to_log) {

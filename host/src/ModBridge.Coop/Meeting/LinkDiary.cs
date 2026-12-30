@@ -55,7 +55,7 @@ public sealed partial class LinkDiary(TimeProvider? clock = null)
         foreach (var p in room?.Players.Where(p => !p.Self) ?? [])
         {
             var state = p.Connected ? string.Create(CultureInfo.InvariantCulture, $"{PathText(p)}, ping {p.RttMs} ms, perda {(p.Loss < 0 ? "ainda sem pacotes bastantes" : string.Create(CultureInfo.InvariantCulture, $"{p.Loss * 100:0.0}%"))}") : "sem resposta";
-            text.AppendLine(CultureInfo.InvariantCulture, $"Participante {p.Id}: {state}, {StageText(p.Stage)}{(p.Playing ? ", na partida" : "")}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"Participante {p.Id}: {state}, {StageText(p.Stage)}{(p.Playing ? ", na partida" : p.Problem is not null ? ", fora da partida: os jogos não estão iguais" : ", fora da partida")}");
         }
 
         text.AppendLine("Passos:");

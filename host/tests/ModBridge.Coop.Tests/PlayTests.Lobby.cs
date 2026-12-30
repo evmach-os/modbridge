@@ -51,6 +51,23 @@ public sealed partial class PlayTests
         await house.TogetherAsync();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public async Task Lobby_WhoStartsListeningLate_StillEntersTheGame(int lost)
+    {
+        // O host conta tudo assim que alguém entra, e o ModBridge de quem entrou pode ainda não estar escutando.
+        await using var house = new House(2, lostAtFirst: lost, playing: true);
+        await house.Until(
+            () =>
+            {
+                house.Time.Advance(TimeSpan.FromSeconds(1));
+                return house.Views.All(v => v.Playing);
+            },
+            "os dois na partida");
+        await house.TogetherAsync();
+    }
+
     [Fact]
     public async Task Lobby_GuestClosesTheGame_StaysInTheRoom_AndComesBackAlone()
     {
@@ -220,15 +237,26 @@ public sealed partial class PlayTests
         private readonly Random _random = new(7);
         private readonly int _delay;
         private readonly int _jitter;
+        private int _lost;
 
-        public House(int people, int delayMs = 0, int jitterMs = 0)
+        /// <param name="people">Quantos.</param>
+        /// <param name="delayMs">O atraso da rede.</param>
+        /// <param name="jitterMs">A oscilação dele.</param>
+        /// <param name="lostAtFirst">Quantas mensagens do host se perdem no começo, com o convidado ainda sem escutar.</param>
+        /// <param name="playing">Os jogos já estavam abertos, com o personagem no mundo, antes da sala.</param>
+        public House(int people, int delayMs = 0, int jitterMs = 0, int lostAtFirst = 0, bool playing = false)
         {
+            _lost = lostAtFirst;
             (_delay, _jitter) = (delayMs, jitterMs);
             for (var peer = 1; peer <= people; peer++)
             {
                 _inbox.Add(Channel.CreateUnbounded<CoopUpdate>());
                 _wires.Add(Channel.CreateUnbounded<(DateTime, CoopUpdate)>());
                 _seats.Add(new Seat(this, (uint)peer));
+                if (playing)
+                {
+                    _seats[^1].Go(CoopStage.World);
+                }
             }
 
             for (var peer = 1; peer <= people; peer++)
@@ -351,6 +379,11 @@ public sealed partial class PlayTests
 
         private void Send(int from, int to, string topic, byte[] data)
         {
+            if (from == 1 && Interlocked.Decrement(ref _lost) >= 0)
+            {
+                return;
+            }
+
             int wait;
             lock (_random)
             {

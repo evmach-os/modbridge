@@ -1,10 +1,12 @@
 //! As emboscadas do mapa: o inimigo ajoelhado, deitado ou escondido que só acorda quando a pessoa chega perto. Quem o acorda é um roteiro do
-//! jogo, que procura a pessoa pelo número dela; aqui, nesses roteiros e só neles, um amigo vale como a pessoa.
+//! jogo, que procura a pessoa pelo número dela; aqui, nesses roteiros e só neles, um amigo vale como a pessoa. Os do dragão da Muralha Alta também:
+//! ele pousa e cospe fogo conforme onde a pessoa está, e com isto faz o mesmo nos dois jogos.
 //!
 //! Os outros roteiros (chefes, névoas, elevadores, conversas) continuam olhando só para a pessoa: um amigo não começa nada sozinho no
 //! mundo dela por andar numa área.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering::*};
@@ -23,6 +25,79 @@ const RUN_CODE: [u8; 16] = [
 const SCRIPT: u64 = 0x28;
 /// Os roteiros comuns de emboscada, iguais em todos os mapas.
 const AMBUSHES: RangeInclusive<u32> = 20_005_100..=20_005_299;
+/// Os do dragão (entidade 3000850): pousar, e o fogo de cada parte da muralha. O `13005481`, que o manda embora e dá o prêmio, só olha a vida dele.
+const DRAGON: RangeInclusive<u32> = 13_005_480..=13_005_494;
+/// O que um roteiro que só acorda inimigos pode fazer, em qualquer mapa: tocar uma animação (e o ajuste dela), ligar a inteligência, mandá-la decidir de novo, pôr
+/// e tirar efeitos, a gravidade e a colisão. Um de chefe, névoa, porta, elevador ou conversa sempre faz mais do que isto.
+const WAKING: [(u32, u32); 8] = [
+    (2003, 18),
+    (2003, 75),
+    (2004, 1),
+    (2004, 8),
+    (2004, 10),
+    (2004, 20),
+    (2004, 21),
+    (2004, 31),
+];
+/// E uma destas ele faz: ligar a inteligência, ou mandá-la decidir de novo.
+const WAKES: [(u32, u32); 2] = [(2004, 1), (2004, 20)];
+/// E o que faz, além disso, um que troca um inimigo por outro (o soldado que vira um monstro) ou mostra um que estava escondido: ligar e desligar
+/// quem está ali, a barra e as partes dele, a casa, a vida, e as marcas do próprio roteiro.
+const SWAPPING: [(u32, u32); 8] = [
+    SHOWS,
+    (2004, 13),
+    (2004, 22),
+    (2004, 24),
+    (2004, 30),
+    (2004, 39),
+    (2004, 42),
+    (2003, 62),
+];
+const SHOWS: (u32, u32) = (2004, 5);
+const ANIMATES: (u32, u32) = (2003, 18);
+/// Os números que cada mapa guarda para o chefe dele: ali um amigo não começa nada.
+const BOSSES: RangeInclusive<u32> = 5_800..=5_899;
+/// Os grupos abaixo deste são condições, esperas e desvios.
+const DEEDS: u32 = 2000;
+
+fn listed(script: u32) -> bool {
+    AMBUSHES.contains(&script) || DRAGON.contains(&script)
+}
+
+/// Este roteiro só acorda, mostra ou troca inimigos?
+fn only_wakes(steps: &[(u32, u32)]) -> bool {
+    let mut deeds = steps.iter().filter(|(group, _)| *group >= DEEDS);
+    let wakes = steps.iter().any(|s| WAKES.contains(s));
+    let swaps = steps.contains(&SHOWS) && steps.contains(&ANIMATES);
+    deeds.all(|d| WAKING.contains(d) || SWAPPING.contains(d)) && (wakes || swaps)
+}
+
+/// É de um chefe? Os comuns, de vinte milhões em diante, não são de mapa nenhum.
+fn of_a_boss(script: u32) -> bool {
+    script < 20_000_000 && BOSSES.contains(&(script % 10_000))
+}
+
+fn counts_friends<M: Memory>(m: &M, script: u64, number: u32, line: u64) -> bool {
+    if listed(number) {
+        return true;
+    }
+    if of_a_boss(number) {
+        return false;
+    }
+    KNOWN.with_borrow_mut(|known| {
+        if let Some(wakes) = known.get(&(number, line)) {
+            return *wakes;
+        }
+        // Outro mapa, outros endereços: o que já não se usa sai.
+        if known.len() > MANY {
+            known.clear();
+        }
+        let steps = crate::beaten::kinds(m, script, line);
+        let wakes = steps.is_some_and(|s| only_wakes(&s));
+        known.insert((number, line), wakes);
+        wakes
+    })
+}
 
 /// A função por onde todo roteiro acha um personagem pelo número: ela o mostra a quem confere a condição.
 const VISIT: u64 = 0x52_E380;
@@ -50,12 +125,15 @@ static RUN_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static VISIT_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
+    /// Se cada roteiro, pelo número e pela linha dele no arquivo, só acorda inimigos. Lido uma vez.
+    static KNOWN: RefCell<HashMap<(u32, u64), bool>> = RefCell::new(HashMap::new());
     /// O roteiro avaliado agora é uma emboscada.
     static AMBUSH: Cell<bool> = const { Cell::new(false) };
     /// Quem está no mundo, e quando foi lido: uma vez por quadro. São uns cem roteiros seguidos, e cada um procura muitos personagens.
     static ABOUT: RefCell<Option<(Instant, Option<About>)>> = const { RefCell::new(None) };
 }
 
+const MANY: usize = 4_000;
 /// Menos que um quadro, e mais do que os roteiros de um quadro levam.
 const SAME_FRAME: Duration = Duration::from_millis(4);
 
@@ -92,7 +170,9 @@ unsafe extern "system" fn run(script: usize, b: usize, c: usize, d: usize) -> us
         let which = unsafe { peek::<u32>(script as u64 + SCRIPT) };
         // SAFETY: como acima.
         unsafe { crate::beaten::before(script, which) };
-        let ambush = AMBUSHES.contains(&which);
+        // SAFETY: como acima; a linha dele, se não servir, é recusada na leitura.
+        let line = unsafe { peek::<u64>(script as u64 + crate::beaten::LINE) };
+        let ambush = counts_friends(&ProcessMemory, script as u64, which, line);
         before = AMBUSH.replace(ambush);
     }
     drop(time);
@@ -247,8 +327,46 @@ mod tests {
     }
 
     #[test]
-    fn bosses_and_doors_are_not_ambushes() {
-        assert!(AMBUSHES.contains(&20_005_210));
-        assert!(!AMBUSHES.contains(&20_005_800) && !AMBUSHES.contains(&14_005_800));
+    fn only_what_wakes_enemies_counts_a_friend() {
+        assert!(listed(20_005_210) && listed(13_005_485));
+        assert!(![20_005_800, 14_005_800].map(listed).contains(&true));
+        // Como estão no mapa da Muralha Alta: um que reza, e outro que se levanta para lutar.
+        let prayer = [
+            (1003, 2),
+            (3, 23),
+            (3, 3),
+            (0, 0),
+            (1003, 11),
+            (2003, 18),
+            (1014, 0),
+            (2004, 20),
+        ];
+        assert!(only_wakes(&prayer));
+        assert!(only_wakes(&[(4, 1), (2003, 18), (2004, 1)]));
+        // O do Vordt mostra a barra dele, o de um elevador move um objeto, e o de um item só liga uma marca.
+        assert!(!only_wakes(&[(3, 2), (2003, 11), (2003, 18), (2004, 1)]));
+        assert!(!only_wakes(&[(3, 2), (2003, 18), (2005, 7)]));
+        assert!(!only_wakes(&[(3, 2), (2003, 2)]));
+        // O 20005417: o soldado da Muralha Alta que vira um monstro.
+        let swap = [
+            (2004, 22),
+            (2004, 24),
+            (2004, 5),
+            (2004, 39),
+            (2004, 10),
+            (2004, 30),
+            (2003, 18),
+            (4, 7),
+            (2003, 62),
+            (3, 3),
+            (2004, 42),
+            (2004, 13),
+        ];
+        assert!(only_wakes(&swap));
+        // Só mostrar alguém, ou só uma marca, não basta.
+        assert!(!only_wakes(&[(3, 2), (2004, 5)]) && !only_wakes(&[(3, 2), (2003, 62)]));
+        assert!(of_a_boss(13_015_830) && !of_a_boss(13_005_501) && !of_a_boss(20_005_830));
+        // Um que só anima, sem acordar ninguém.
+        assert!(!only_wakes(&[(3, 2), (2003, 18)]));
     }
 }
