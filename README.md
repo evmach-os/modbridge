@@ -10,8 +10,8 @@ roda no seu PC modelos de linguagem, transcrição de fala, voz e geração de 3
 consumidor, e os dois conversam por gRPC (`\\.\pipe\motor-llm`). **O motor é opcional:** sem ele, só as funções de IA ficam
 desligadas. Guia: [docs/IA.md](docs/IA.md).
 
-*In English: one C# API to control games through mods (Minecraft, Skyrim, VRChat), with an IDE and optional local AI provided by
-its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The interface and docs are in Brazilian Portuguese.*
+*In English: one scripting API (C#, Lua or TypeScript) to control PC games through mods: Minecraft, Skyrim, VRChat, Cyberpunk 2077,
+Dark Souls III and Resident Evil 4 (2005 and remake). It comes with an IDE and optional local AI provided by its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The interface and docs are in Brazilian Portuguese.*
 
 ## Situação
 
@@ -24,6 +24,8 @@ its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The int
 | The Witcher 3 | planejado – fase 10 (idem) | [docs/jogos/witcher3](docs/jogos/witcher3/README.md) |
 | Cyberpunk 2077 (só a versão 2.51) | **em desenvolvimento**: DLL própria, sem outros mods. Funciona no jogo real: ler o jogador e os NPCs; criar personagens, mandar andar, seguir, olhar, atacar e falar (legenda); teleportar, ler o inventário e sacar arma. O VR ainda está em teste | [docs/jogos/cyberpunk](docs/jogos/cyberpunk/README.md) |
 | Dark Souls III 1.15.2 (Steam) | **funciona, só offline**: DLL própria. Ler e comandar o jogador e os personagens por perto, trocar de arma, usar itens, teleportar, avisar na tela, reagir a chefes derrotados e fogueiras; jogar com amigos, com chefes, fogueiras e portas valendo para todos; DLSS, quadros gerados e baixa latência do ModBridge em DirectX 11 | [docs/jogos/darksouls3](docs/jogos/darksouls3/README.md) |
+| Resident Evil 4, remake (Steam, versão 22377325) | **em desenvolvimento**: DLL própria. VR testado só com headset simulado; a campanha inteira ainda não foi jogada | [docs/jogos/re4](docs/jogos/re4/README.md) |
+| Resident Evil 4, 2005 (Steam, versão 1.1.0) | **em desenvolvimento**: DLL própria. Funciona nas primeiras áreas; a campanha inteira ainda não foi testada | [docs/jogos/re4-2005](docs/jogos/re4-2005/README.md) |
 | ModBridge Studio (IDE) + `ModBridge.exe` | **v0.2.0 verificado**: IDE com Monaco e Roslyn, bandeja, bridge supervisionado, "Jogos e mods", mídia (prints, clipes, replay) | [docs/STUDIO.md](docs/STUDIO.md) |
 | IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
 
