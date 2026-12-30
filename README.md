@@ -5,13 +5,13 @@ protagonista, mexe no mundo, comanda NPCs e um companheiro, e enxerga e ouve o j
 script roda em outro jogo sem mudança, desde que o adaptador desse jogo declare as capacidades
 que o script usa.
 
-A inteligência dos personagens vem do **[motor-llm](https://github.com/evmach-os/motor-llm)**, um projeto irmão: um programa que
+A inteligência dos personagens vem do **[Motor LLM](https://github.com/evmach-os/motor-llm)**, um projeto irmão: um programa que
 roda no seu PC modelos de linguagem, transcrição de fala, voz e geração de 3D. Ele foi feito tendo o ModBridge como principal
 consumidor, e os dois conversam por gRPC (`\\.\pipe\motor-llm`). **O motor é opcional:** sem ele, só as funções de IA ficam
 desligadas. Guia: [docs/IA.md](docs/IA.md).
 
 *In English: one scripting API (C#, Lua or TypeScript) to control PC games through mods: Minecraft, Skyrim, VRChat, Cyberpunk 2077,
-Dark Souls III and Resident Evil 4 (2005 and remake). It comes with an IDE and optional local AI provided by its sister project, [motor-llm](https://github.com/evmach-os/motor-llm). The interface and docs are in Brazilian Portuguese.*
+Dark Souls III and Resident Evil 4 (2005 and remake). It comes with an IDE and optional local AI provided by its sister project, [Motor LLM](https://github.com/evmach-os/motor-llm). The interface and docs are in Brazilian Portuguese.*
 
 ## Situação
 
@@ -27,7 +27,7 @@ Dark Souls III and Resident Evil 4 (2005 and remake). It comes with an IDE and o
 | Resident Evil 4, remake (Steam, versão 22377325) | **em desenvolvimento**: DLL própria. VR testado só com headset simulado; a campanha inteira ainda não foi jogada | [docs/jogos/re4](docs/jogos/re4/README.md) |
 | Resident Evil 4, 2005 (Steam, versão 1.1.0) | **em desenvolvimento**: DLL própria. Funciona nas primeiras áreas; a campanha inteira ainda não foi testada | [docs/jogos/re4-2005](docs/jogos/re4-2005/README.md) |
 | ModBridge Studio (IDE) + `ModBridge.exe` | **v0.2.0 verificado**: IDE com Monaco e Roslyn, bandeja, bridge supervisionado, "Jogos e mods", mídia (prints, clipes, replay) | [docs/STUDIO.md](docs/STUDIO.md) |
-| IA local (motor-llm) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
+| IA local (Motor LLM) + cérebros | **v0.3.0 verificada** em 2026-12-19 ([registro](docs/VERIFICACAO-v0.3.md)) – IA só local e opcional (`MotorLLM.exe`): `ctx.Ai()` com print, contexto e ferramentas do jogo, perfis com reserva, votação, cérebros em `Cerebros/`, painel IA no Studio | [docs/IA.md](docs/IA.md) |
 
 Na verificação da v0.2: 235 testes Rust e 240 testes C# passando, Studio testado na interface real,
 multiplayer com servidor dedicado e 3 clientes, mídia no jogo real e ida e volta host → bridge → jogo com
@@ -95,7 +95,7 @@ Edite e salve um arquivo de `host/scripts/`: o host recarrega em menos de 1 s. P
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Escrever scripts e projetos: `IModScript`, `ScriptContext`, eventos, ações síncronas e assíncronas, capacidades, catálogo de eventos, boas práticas |
 | [docs/STUDIO.md](docs/STUDIO.md) | Guia do ModBridge Studio: projetos, modelos, exemplos, editor, validação, autocomplete, execução, atalhos, configurações |
 | [docs/MIDIA.md](docs/MIDIA.md) | Ferramentas de mídia do bridge: prints, clipes de áudio e de vídeo, replay, privacidade |
-| [docs/IA.md](docs/IA.md) | Guia da IA local (motor-llm): requisitos, `ctx.Ai()`, perfis, contexto e ferramentas do jogo, várias IAs, cérebros, Studio, desempenho, privacidade |
+| [docs/IA.md](docs/IA.md) | Guia da IA local (Motor LLM): requisitos, `ctx.Ai()`, perfis, contexto e ferramentas do jogo, várias IAs, cérebros, Studio, desempenho, privacidade |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Camadas, fluxos, threads, sessões, mídia, hot reload, como os outros jogos entram |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Referência do Control API, do Game Link e da memória compartilhada |
 | [docs/CONTRACTS.md](docs/CONTRACTS.md) | Contrato fixo entre os componentes (endereços, nomes, capacidades, eventos, versões) |
@@ -128,7 +128,7 @@ Documentação técnica dos shims (para quem implementa): [games/README.md](game
 ```
 modbridge/
 ├── proto/modbridge/v1/        common.proto · control.proto · gamelink.proto · coop.proto · vr.proto (fonte da verdade)
-├── proto/motorllm/v1/         motorllm.proto (cópia exata do contrato do motor-llm, a IA local)
+├── proto/motorllm/v1/         motorllm.proto (cópia exata do contrato do Motor LLM, a IA local)
 ├── bridge/                    workspace Rust
 │   ├── crates/                mb-proto · mb-core · mb-gamelink · mb-server · mb-media · mb-loader · mb-peer · mb-gesture · mb-vr* · mb-framegen · …
 │   ├── adapters/              mock · minecraft · skyrim · vrchat · cyberpunk* · darksouls3 · bg3 · witcher3
@@ -143,7 +143,7 @@ modbridge/
 ├── host/                      solução .NET 10 (ModBridge.sln)
 │   ├── src/ModBridge.Sdk/              cliente gRPC, API tipada, leitores de memória compartilhada
 │   ├── src/ModBridge.Scripting/        Roslyn, AssemblyLoadContext coletável, modo projeto, biblioteca de comandos, cérebros
-│   ├── src/ModBridge.Llm/              cliente do motor-llm (IA local)
+│   ├── src/ModBridge.Llm/              cliente do Motor LLM (IA local)
 │   ├── src/ModBridge.Ai/               IA para jogos: perfis, contexto do jogo, ferramentas, votação, rastro
 │   ├── src/ModBridge.Host/             app console que roda scripts e projetos
 │   ├── src/ModBridge.Studio/           IDE (WPF + WebView2 + Monaco)
@@ -153,7 +153,7 @@ modbridge/
 │   ├── tests/ModBridge.IntegrationTests/  testes contra o bridge com o adaptador mock
 │   ├── tests/ModBridge.Studio.Tests/   testes do Studio e dos serviços de linguagem
 │   ├── tests/ModBridge.Ai.Tests/       testes do cliente do motor e da camada de IA
-│   ├── tests/ModBridge.Testing/        FakeMotor (motor-llm falso para os testes)
+│   ├── tests/ModBridge.Testing/        FakeMotor (Motor LLM falso para os testes)
 │   ├── scripts/                        scripts soltos (recarregados ao salvar)
 │   └── examples/                       projetos de exemplo: geral/ (8), minecraft/ (5), vrchat/ (5), midia/ (3), ia/ (5)
 ├── blockbench/                modelo do companheiro (.bbmodel) e ferramentas Python que o geram
