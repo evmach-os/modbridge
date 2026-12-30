@@ -21,7 +21,7 @@ public sealed partial class CoopPlay
     private bool _rulesKnown;
 
     // Vai do convidado para todos, passando pelo host.
-    private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote;
+    private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote or ApartNote;
 
     /// <summary>Host: o que um convidado pode dizer, já limpo. Nulo = descartar.</summary>
     private CoopNote? Accept(CoopNote note)

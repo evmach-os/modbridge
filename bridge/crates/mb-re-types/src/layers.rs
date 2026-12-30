@@ -322,6 +322,9 @@ fn kept_or_made<T: Copy, W>(
     wanted.iter().filter_map(one).collect()
 }
 
+/// Misturas que uma camada pode guardar: o número vem do jogo, e cada uma custa memória e tempo.
+const MOST_KEPT: u32 = 8;
+
 const EXTRA: &str = "via.motion.DynamicMotionBank";
 
 impl Playing {
@@ -411,6 +414,8 @@ pub struct Calls {
     set_mirrored: Switch,
     /// Os quadros, o modo e a curva da última passagem.
     fade: (Real, Number, Number),
+    /// Quantas misturas a camada guarda além da que corre (`AdditionalInterpolationNum`). Falta em versões do motor.
+    kept: Option<(Number, Set)>,
     has: Has,
     change: Change,
     extra_count: Number,
@@ -460,6 +465,9 @@ impl Calls {
                     function(types, LAYER, "get_LastInterpolationMode", &[])?,
                     function(types, LAYER, "get_InterpolationCurve", &[])?,
                 ),
+                kept: function(types, LAYER, "get_AdditionalInterpolationNum", &[])
+                    .ok()
+                    .zip(function(types, LAYER, "set_AdditionalInterpolationNum", &[]).ok()),
                 has: function(types, MOTION, "hasMotion", &[U, U])?,
                 change: function(
                     types,
@@ -578,7 +586,7 @@ impl Calls {
         self.hush(c, motion, playing, quiet);
         for m in new {
             if (self.has)(c, motion, m.bank, m.id) {
-                self.start(c, motion, playing, m, None);
+                self.start(c, motion, playing, m, None, None);
             }
         }
     }
@@ -619,6 +627,32 @@ impl Calls {
         }
     }
 
+    /// Quantas misturas cada camada de um corpo guarda, para o registro.
+    pub fn kept(&self, c: Object, motion: Object) -> Vec<u32> {
+        let Some((get, _)) = self.kept else {
+            return Vec::new();
+        };
+        let all = 0..(self.count)(c, motion).min(LAYERS);
+        all.filter_map(|l| Some(get(c, some((self.layer)(c, motion, l))?)))
+            .collect()
+    }
+
+    /// A camada `at` guarda tantas misturas quanto a camada `layer` de quem empresta. Um movimento que corta uma mistura no meio precisa de lugar
+    /// para ela: sem ele, o motor larga parada a pose de antes, e o quadril do amigo ia até 30 graus para longe a cada golpe encadeado.
+    fn keep_as_many(&self, c: Object, lender: Object, layer: u32, at: Object) {
+        let Some((get, set)) = self.kept else { return };
+        if layer >= (self.count)(c, lender) {
+            return;
+        }
+        let Some(from) = some((self.layer)(c, lender, layer)) else {
+            return;
+        };
+        let wanted = get(c, from).min(MOST_KEPT);
+        if get(c, at) < wanted {
+            set(c, at, wanted);
+        }
+    }
+
     /// Começa um movimento, no quadro em que o amigo está nele.
     fn start(
         &self,
@@ -627,11 +661,15 @@ impl Calls {
         playing: &mut Playing,
         m: Move,
         beat: Option<(Beat, f32)>,
+        lender: Option<Object>,
     ) {
         let at = playing.place(m.layer, (self.count)(c, motion));
         let Some(at) = at.and_then(|at| some((self.layer)(c, motion, at))) else {
             return;
         };
+        if let Some(lender) = lender {
+            self.keep_as_many(c, lender, m.layer, at);
+        }
         let before = playing.now.get(&m.layer).copied();
         // Trocaram-se só os bancos: o movimento é o mesmo, e a passagem do jogo dele já foi.
         let same = before.is_some_and(|on| on.what == m);
@@ -714,7 +752,7 @@ impl Calls {
             if (self.has)(c, motion, m.bank, m.id) {
                 playing.lacks.remove(&(m.bank, m.id));
                 let beat = heard.beat(m.layer).map(|b| (b, heard.due(&b, 0.0, now)));
-                self.start(c, motion, playing, m, beat);
+                self.start(c, motion, playing, m, beat, Some(lender));
                 continue;
             }
             let (lacks, first) = playing.lacking(&m, now);
@@ -730,7 +768,7 @@ impl Calls {
                 && playing.now.get(&0).map(|on| on.what) != Some(*other)
                 && (self.has)(c, motion, other.bank, other.id)
             {
-                self.start(c, motion, playing, *other, None);
+                self.start(c, motion, playing, *other, None, Some(lender));
             }
         }
         self.keep_up(c, motion, playing, heard, passed, now);
@@ -1077,6 +1115,9 @@ mod fit_tests {
         frames: Vec<(u32, f32)>,
         rates: Vec<f32>,
         masks: Vec<u32>,
+        /// Quantas misturas cada camada guarda, e as vezes em que isso mudou.
+        kept: HashMap<usize, u32>,
+        kept_writes: usize,
     }
 
     thread_local!(static WORLD: RefCell<World> = RefCell::default());
@@ -1335,6 +1376,72 @@ mod fit_tests {
         assert_eq!(hear("0:0.5.0.0.0"), (Some((5, FADE)), vec![]));
     }
 
+    /// A camada de cada corpo é outra.
+    extern "system-unwind" fn own_layer(_: Object, body: Object, layer: u32) -> Object {
+        at(body.addr() + 0x10 + layer as usize)
+    }
+
+    extern "system-unwind" fn kept(_: Object, layer: Object) -> u32 {
+        world(|w| w.kept.get(&layer.addr()).copied().unwrap_or(0))
+    }
+
+    extern "system-unwind" fn keep(_: Object, layer: Object, to: u32) {
+        world(|w| {
+            w.kept.insert(layer.addr(), to);
+            w.kept_writes += 1;
+        });
+    }
+
+    /// A guarda com a faca, apertada depressa: a subida corta a descida no meio. O corpo de um policial não guardava a mistura cortada.
+    #[test]
+    fn the_friends_body_keeps_as_many_blends_as_the_lender() {
+        begin();
+        world(|w| w.add(0, 0));
+        let calls = Calls {
+            count: two,
+            layer: own_layer,
+            kept: Some((kept, keep)),
+            ..calls()
+        };
+        let layer = |body: usize, l: usize| body + 0x10 + l;
+        world(|w| {
+            // As camadas de mentira.
+            for body in [LEON, FRIEND] {
+                (0..2).for_each(|l| _ = w.banks.insert(layer(body, l), Bank::default()));
+            }
+            w.kept.extend([
+                (layer(LEON, 0), 3),
+                (layer(LEON, 1), 5000),
+                (layer(FRIEND, 0), 1),
+            ]);
+        });
+        let mut playing = Playing::default();
+        let now = Instant::now();
+        let mut hear = |text: &str| {
+            let heard = Heard::read(text, now);
+            let (c, banks) = (std::ptr::null_mut(), Banks::default);
+            playing.fitted = Some(now);
+            let playing = &mut playing;
+            calls.mirror(c, at(FRIEND), playing, &heard, at(LEON), banks, &[], now);
+            let all = [0, 1].map(|l| world(|w| w.kept.get(&layer(FRIEND, l)).copied()));
+            (all, world(|w| std::mem::take(&mut w.kept_writes)))
+        };
+        assert_eq!(hear("0:0.1.0.0.0.0.100.100.0.90"), ([Some(3), None], 1));
+        assert_eq!(
+            hear("0:0.2.0.0.0.0.100.100.0.90"),
+            ([Some(3), None], 0),
+            "só uma vez"
+        );
+        let arms = "0:0.2.0.0.0.0.100.100.0.90 1:0.7.0.0.0.0.100.100.0.90";
+        assert_eq!(
+            hear(arms),
+            ([Some(3), Some(MOST_KEPT)], 1),
+            "um número absurdo não passa"
+        );
+        let leon = world(|w| w.kept[&layer(LEON, 0)]);
+        assert_eq!(leon, 3, "nada muda no corpo de quem empresta");
+    }
+
     extern "system-unwind" fn two(_: Object, _: Object) -> u32 {
         2
     }
@@ -1421,6 +1528,7 @@ mod fit_tests {
             mirrored: switched::<0>,
             set_mirrored: switch::<0>,
             fade: (real, number, number),
+            kept: None,
             has,
             change,
             extra_count: count,

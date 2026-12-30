@@ -158,6 +158,21 @@ pub fn has_beside(name: &str) -> bool {
     here.iter().any(|n| n == name)
 }
 
+/// Só para as provas: a fita da partida, ao lado do arquivo de `MODBRIDGE_PERGUNTA`. Numa medida de desempenho, `MODBRIDGE_SEM_FITA` a desliga.
+#[cfg(debug_assertions)]
+fn recorded(mut room: mb_coop::Club) -> mb_coop::Club {
+    let beside = std::env::var_os("MODBRIDGE_PERGUNTA");
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    if let (Some(beside), Ok(at), None) = (beside, at, std::env::var_os("MODBRIDGE_SEM_FITA")) {
+        let name = format!("fita-{}.jsonl", at.as_millis());
+        let file = std::path::PathBuf::from(beside).with_file_name(name);
+        room.record(mb_coop::tape::Tape::new(move |line| {
+            mb_loader::filelog::append_later(file.clone(), line);
+        }));
+    }
+    room
+}
+
 /// As funções do jogo que o co-op usa.
 pub struct Tools {
     body: body::Calls,
@@ -296,6 +311,9 @@ impl Club {
         #[cfg(debug_assertions)]
         catalog::find(types);
         Ok(Self {
+            #[cfg(debug_assertions)]
+            room: recorded(mb_coop::Club::new(RULES)),
+            #[cfg(not(debug_assertions))]
             room: mb_coop::Club::new(RULES),
             tools: Tools {
                 body: body::Calls::find(types)?,

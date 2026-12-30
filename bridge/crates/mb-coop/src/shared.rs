@@ -301,6 +301,10 @@ struct Net {
 
 impl Net {
     fn new(old: &[usize]) -> Self {
+        Self::with(old, |_| None)
+    }
+
+    fn with(old: &[usize], tape: impl Fn(usize) -> Option<tape::Tape>) -> Self {
         let base = Instant::now();
         let rules = Rules {
             game: "teste",
@@ -352,6 +356,11 @@ impl Net {
             asked: false,
             log: Vec::new(),
         };
+        for (i, pc) in net.pcs.iter_mut().enumerate() {
+            if let Some(tape) = tape(i) {
+                pc.coop.record(tape);
+            }
+        }
         for i in 0..3u32 {
             let at = i as usize;
             net.ask(
@@ -1160,4 +1169,58 @@ fn who_joins_after_the_death_does_not_count_it() {
     net.run(500, |_, _, _| {});
     assert_eq!(net.pcs[1].game.all[&FOE].health, 0);
     assert_eq!(net.pcs[1].game.defeats, 0);
+}
+
+#[test]
+fn the_tape_of_a_fight_plays_back_the_same_and_shows_what_changes() {
+    use std::sync::{Arc, Mutex};
+    let tapes: [Arc<Mutex<String>>; 3] = Default::default();
+    let mut net = Net::with(&[], |i| {
+        let to = tapes[i].clone();
+        Some(tape::Tape::new(move |line| {
+            to.lock().unwrap().push_str(&line);
+        }))
+    });
+    for step in 0..600 {
+        net.frame(&mut |_, i, game: &mut Game| {
+            let me = game.all.get_mut(&1).unwrap();
+            me.at[0] += [0.02, -0.01, 0.0][i];
+            // O convidado bate no inimigo, até ele cair.
+            if i == 1 && step % 40 == 0 {
+                game.add_health(FOE, -200);
+            }
+        });
+    }
+    assert!(net.pcs[0].game.all[&FOE].health <= 0, "ele caiu");
+    let pc = &mut net.pcs[1];
+    pc.coop.reset(&mut pc.game);
+    for (i, text) in tapes.iter().enumerate() {
+        let text = text.lock().unwrap();
+        let played = tape::play(&text).unwrap();
+        assert!(played.steps > 600, "{i}: {}", played.steps);
+        assert_eq!(
+            (played.lost, played.changes.len()),
+            (0, 0),
+            "{i}: {:?}",
+            played.changes.first()
+        );
+        assert!(played.unknown.is_empty(), "{i}: {:?}", played.unknown);
+    }
+    // Uma regra que mudou: aqui, tira-se da fita o que a sala fez com a vida dele.
+    let text = tapes[1].lock().unwrap().clone();
+    let other = text.replace("set_health(", "outra(");
+    assert_ne!(text, other);
+    let played = tape::play(&other).unwrap();
+    assert!(
+        played
+            .changes
+            .iter()
+            .any(|c| c.new.iter().any(|w| w.starts_with("set_health(")))
+    );
+    // O disco não deu conta de uma linha, e o jogo caiu no meio da última.
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.remove(300);
+    let cut = lines.join("\n");
+    assert_eq!(tape::play(&cut[..cut.len() - 5]).unwrap().lost, 2);
+    assert!(tape::play("").is_err());
 }

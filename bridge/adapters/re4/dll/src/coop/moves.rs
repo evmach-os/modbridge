@@ -222,7 +222,8 @@ impl Calls {
         let one = |m| {
             let map = some((self.map)(c, m)).and_then(|m| self.layers.file(c, m));
             let (count, root) = (self.layers.layers(c, m), (self.root)(c, m));
-            format!("camadas {count} máscaras {map:?} raiz {root}")
+            let kept = self.layers.kept(c, m);
+            format!("camadas {count} máscaras {map:?} raiz {root} misturas {kept:?}")
         };
         self.motion_of(c, who).map_or_else(String::new, one)
     }

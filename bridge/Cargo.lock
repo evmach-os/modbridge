@@ -1162,6 +1162,8 @@ version = "0.0.0"
 dependencies = [
  "mb-coop-pose",
  "mb-shim",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

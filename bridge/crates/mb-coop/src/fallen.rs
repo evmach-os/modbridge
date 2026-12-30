@@ -40,7 +40,7 @@ pub struct View {
 }
 
 /// O que quem assiste faz com os controles.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gaze {
     /// De -1 a 1: para a direita e para cima.
     pub turn: [f32; 2],

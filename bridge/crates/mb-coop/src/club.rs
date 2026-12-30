@@ -36,6 +36,11 @@ impl Club {
         }
     }
 
+    /// Ver [`Coop::record`].
+    pub fn record(&mut self, tape: crate::tape::Tape) {
+        self.coop.record(tape);
+    }
+
     pub fn is_open(&self) -> bool {
         self.coop.is_open()
     }

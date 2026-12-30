@@ -16,7 +16,7 @@ const FAR_M: f32 = 1_000_000.0;
 const SAME_M: f32 = 0.5;
 
 /// Como a ficha estava quando o jogo o autorizou a nascer.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Nest {
     pub at: [f32; 3],
     /// Em graus do contrato.

@@ -8,7 +8,7 @@ use crate::Engine;
 use crate::room::Room;
 
 /// Como ele está.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AllyState {
     #[default]
     Following,
@@ -45,7 +45,7 @@ impl AllyState {
 }
 
 /// O que se pede a ele.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AllyOrder {
     Near,
     Away,
@@ -67,7 +67,7 @@ impl AllyOrder {
 }
 
 /// Um aliado, na leitura de agora.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ally {
     pub id: u32,
     pub state: AllyState,

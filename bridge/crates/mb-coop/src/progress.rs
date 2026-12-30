@@ -9,7 +9,7 @@ use mb_shim::link::string_value;
 use mb_shim::v1::{CoopProgressMark, Value, ValueList, ValueMap, value::Kind};
 
 /// Uma marca que o jogo divide, como está agora.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     pub id: u32,
     /// Marco (chefe, fogueira); senão, do mundo (porta).
@@ -19,7 +19,7 @@ pub struct Mark {
 }
 
 /// O que se fez, para a sala contar com palavras. Quem monta a frase é o programa.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Act {
     Door,
     Cell,

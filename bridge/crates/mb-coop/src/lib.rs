@@ -50,6 +50,7 @@ mod stand;
 mod state;
 mod swap;
 mod switches;
+pub mod tape;
 mod tempo;
 mod terms;
 mod told;
@@ -127,7 +128,7 @@ pub struct Rules {
 }
 
 /// Alguém no mundo, na leitura de agora.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Someone {
     pub id: u32,
     pub player: bool,
@@ -143,6 +144,7 @@ pub struct Someone {
     /// Para cima, em graus.
     pub pitch: f32,
     /// Quem joga em VR: a cabeça e as mãos, no espaço do corpo (`mb-coop-pose`), a partir de `at` e de `yaw`. `None` = no monitor.
+    #[serde(with = "tape::limbs")]
     pub body: Option<Body>,
     /// `CoopPoseFlag` que só o jogo sabe: arma na mão, agachado, caído.
     pub flags: u32,
@@ -167,6 +169,7 @@ pub struct Someone {
     /// Os valores que o jogo põe por cima do movimento em curso, numa ordem que é do jogo e só cresce no fim: de um inimigo ou aliado, os que
     /// escolhem a mistura; de uma pessoa, o que mais o corpo dela precisa. A ordem de uma pessoa pode ser outra que a dos inimigos. NaN = este
     /// não se sabe; vazio = o jogo não os tem. Um valor que deixa de ir deixa valer o último: para desfazer, mande o neutro.
+    #[serde(with = "tape::loose")]
     pub blend: Vec<f32>,
     /// O que o jogo faz com o corpo da pessoa sem ser um pedido de luta: um gesto, sentar, abrir uma porta, pegar um item. No nome que o mesmo
     /// jogo entende; vazio = nada. O corpo do amigo só faz o movimento: nada muda no mundo daqui.
@@ -193,7 +196,7 @@ pub struct Make {
 }
 
 /// O que houve com quem se pediu em [`Engine::summon`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Summoned {
     /// Nasce com o mesmo número, ou já existe.
     Comes,
@@ -509,6 +512,8 @@ pub struct Coop {
     lives: HashMap<u32, CoopLife>,
     veil: Veil,
     wake: Wake,
+    /// Só nas provas.
+    tape: Option<tape::Tape>,
 }
 
 fn wrong(why: &str) -> Fault {
@@ -613,7 +618,32 @@ impl Coop {
             lives: HashMap::new(),
             veil: Veil::default(),
             wake: Wake::default(),
+            tape: None,
         }
+    }
+
+    /// Daqui em diante, tudo o que o jogo disser vai para a fita ([`tape::play`] a repete sem o jogo). Só nas provas, e antes de a sala abrir.
+    pub fn record(&mut self, mut tape: tape::Tape) {
+        tape.begin(&self.rules);
+        self.tape = Some(tape);
+    }
+
+    /// Um passo com a fita ligada; sem ela, só o passo.
+    fn taped<E: Engine, T>(
+        &mut self,
+        game: &mut E,
+        all: &[Someone],
+        line: impl FnOnce() -> serde_json::Value,
+        plain: impl FnOnce(&mut Self, &mut E) -> T,
+        work: impl FnOnce(&mut Self, &mut tape::Taped<'_, E>) -> T,
+        said: impl FnOnce(&T) -> Vec<String>,
+    ) -> T {
+        let Some(mut tape) = self.tape.take() else {
+            return plain(self, game);
+        };
+        let out = tape.around(game, all, line(), |g| work(self, g), said);
+        self.tape = Some(tape);
+        out
     }
 
     /// Há sala aberta: as leituras precisam ser rápidas.
@@ -704,6 +734,24 @@ impl Coop {
 
     /// `None` = a resposta sai depois, em [`Coop::tick`].
     pub fn answer(
+        &mut self,
+        game: &mut impl Engine,
+        command: &Command,
+        request: &CoopRequest,
+        all: &[Someone],
+        now: i64,
+    ) -> Option<CommandResult> {
+        self.taped(
+            game,
+            all,
+            || serde_json::json!({ "o": "ask", "t": now, "id": command.request_id, "r": request }),
+            |me, game| me.answer_now(game, command, request, all, now),
+            |me, game| me.answer_now(game, command, request, all, now),
+            tape::said_back,
+        )
+    }
+
+    fn answer_now(
         &mut self,
         game: &mut impl Engine,
         command: &Command,
@@ -885,7 +933,7 @@ impl Coop {
                 data.insert("later".into(), later);
                 return Ok(data);
             }
-            Action::Reset(_) => self.reset(game),
+            Action::Reset(_) => self.reset_now(game),
             Action::Confirmed(word) => {
                 if self.room.is_host() {
                     return Err(wrong("quem hospeda tem todos os inimigos"));
@@ -1129,6 +1177,17 @@ impl Coop {
 
     /// Fim da sala: tudo volta a ser do jogo.
     pub fn reset(&mut self, game: &mut impl Engine) {
+        self.taped(
+            game,
+            &[],
+            || serde_json::json!({ "o": "reset" }),
+            |me, game| me.reset_now(game),
+            |me, game| me.reset_now(game),
+            |()| Vec::new(),
+        );
+    }
+
+    fn reset_now(&mut self, game: &mut impl Engine) {
         self.fallen.hold(game, false);
         for id in self.veil.clear() {
             game.veil(id, false);
@@ -1160,6 +1219,9 @@ impl Coop {
     }
 
     pub fn incoming(&mut self, frame: &CoopPoseFrame, now: i64) {
+        if let Some(tape) = &mut self.tape {
+            tape.poses(frame, now);
+        }
         self.room.incoming(frame, now);
     }
 
@@ -1181,11 +1243,29 @@ impl Coop {
 
     /// Só isto, sem o resto de um passo.
     pub fn settle(&mut self, game: &mut impl Engine, all: &[Someone]) {
-        self.agree(game, all);
+        self.taped(
+            game,
+            all,
+            || serde_json::json!({ "o": "settle" }),
+            |me, game| drop(me.agree(game, all)),
+            |me, game| drop(me.agree(game, all)),
+            |()| Vec::new(),
+        );
     }
 
     /// Um passo, com quem está no mundo agora; vazio = no menu ou carregando. `place` = o mapa da pessoa.
     pub fn tick(&mut self, game: &mut impl Engine, all: &[Someone], place: &str, now: i64) -> Out {
+        self.taped(
+            game,
+            all,
+            || serde_json::json!({ "o": "tick", "t": now, "p": place }),
+            |me, game| me.tick_now(game, all, place, now),
+            |me, game| me.tick_now(game, all, place, now),
+            tape::said,
+        )
+    }
+
+    fn tick_now(&mut self, game: &mut impl Engine, all: &[Someone], place: &str, now: i64) -> Out {
         let mut out = Out::default();
         let refused = || {
             let why = "o pedido do corpo foi retirado";

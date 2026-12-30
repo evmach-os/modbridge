@@ -18,7 +18,7 @@ const HELD_MS: i64 = 90_000;
 const MOST_ONCE: usize = 1_024;
 
 /// Alguém de um grupo.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     /// O mesmo em todos os computadores.
     pub id: String,
@@ -54,7 +54,7 @@ impl Member {
 }
 
 /// Como uma coisa está no save.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Now {
     Mark(bool),
     /// `round`: cresce quando a sala volta a um ponto anterior da história, e recomeça do zero com ela. `last`: a última etapa.
@@ -99,7 +99,7 @@ impl Now {
 }
 
 /// Quando algo vindo de fora passa a valer aqui.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum When {
     #[default]
     Now,
@@ -122,7 +122,7 @@ impl When {
 }
 
 /// O assunto, para a pessoa ligar e desligar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Topic {
     World,
     Boss,
@@ -150,7 +150,7 @@ impl Topic {
 }
 
 /// Uma linha da lista do progresso.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Line {
     /// Igual em todos os computadores com a mesma versão do jogo. `flag:` e `item:` no começo são das marcas antigas.
     pub key: String,
