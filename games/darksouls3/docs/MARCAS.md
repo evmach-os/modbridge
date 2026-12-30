@@ -142,7 +142,7 @@ depois da vitória do amigo. Apertar o botão tocaria o gesto sem o Iudex ali e 
 ao começo e termina: **visto no jogo**, o aviso sumiu, e o botão não fez nada. Nos outros 24 chefes nenhum roteiro tem esse caso.
 
 **Do Iudex ao Santuário.** O `14000816` espera a `14000800` e então libera a porta, também para quem recebeu a vitória ("Abrir" já foi visto).
-A fogueira do Santuário (`14005101`) tem um roteiro próprio, que gasta a espada e liga a `14000101`; a DLL não mexe nele. **Visto no jogo** em
+A fogueira do Santuário (`14005101`) tem um roteiro próprio, que gasta a espada e liga a `14000101`. **Visto no jogo** em
 29/12/2026, com a espada que veio da vitória do amigo: a porta abriu pelo botão e, depois de fechar e abrir o jogo, a fogueira acendeu e assim ficou. O botão da
 porta pede a pessoa a até 1,2 m dela; o da fogueira, a até 2 m e de frente. O `14005101` só espera o
 botão, e roda uma vez a cada vez que o mapa é aberto. Na mesma partida da vitória, sem recarregar, a fogueira também acendeu. Num teste anterior ela não ofereceu
@@ -192,7 +192,7 @@ Lido no executável e nas tabelas da 1.15.2; **ainda não visto no jogo**. Códi
 ## Morte e volta no co-op
 
 Código: `fallen.rs`. A espera e a volta numa fogueira escolhida pela sala funcionaram numa partida de verdade entre dois computadores, em
-29/12/2026 (`0.8.1-beta.6`). A câmera que acompanha o amigo ainda não foi conferida.
+29/12/2026 (`0.8.1-beta.6`). A câmera que acompanha o amigo foi conferida em foto.
 
 | O quê | Endereço |
 | --- | --- |
@@ -221,12 +221,15 @@ segundo. A trava não foi contornada.
 
 - **Corpo com o rosto da pessoa** (`person.rs`, visto no jogo): o passo que monta o personagem (`0x89E020`) recebe uma ficha
   (`PlayerGameData`) vazia, preenchida pela classe e depois com o rosto, o sexo e a roupa do amigo. Tipo de personagem 0.
+- **Invisível até dar um passo** (visto no jogo em 29/12/2026, `0.9.1`): o jogo tira do chão em que o personagem pisa o que desenhar. Quem
+  nasce parado fica com o chão (`+0x38`) em -1 e as máscaras de desenho (`+0x1A5C`, `+0x1A7C`, `+0x1A9C`) em zero: tem corpo e colisão, mas não
+  aparece. Ao andar, tudo se preenche. Por isso o amigo sem chão dá um passo sozinho (`friends.rs`, `first_step`).
 - **Um inimigo nota alguém**: `0x41F590(alvos, personagem)`, com `alvos = [inteligência + 0x7AB8]`. Em `alvos + 0xCC`, 0 = não viu
   ninguém e 3 = em combate.
 - **Quem um inimigo pode ver** (visto no jogo): a lista em `[0x4750A98]` (começo e fim), refeita por `0x4179B0` a cada 5 s só com o grupo da
   pessoa e as criaturas dos mapas. `0x4184B0` acrescenta um personagem. Fora dela, o amigo era invisível para todos (`awake.rs`).
 - **Longe da pessoa**, os inimigos quase não pensam: `0x8DDFA0` decide quem atualiza no quadro; o bit 2 de `personagem + 0x1A08` é "sempre".
-- **Emboscadas** (visto no jogo; `ambush.rs`): os roteiros comuns `200051xx` e `200052xx` acordam o inimigo pela distância da pessoa.
+- **Emboscadas** (visto no jogo; `ambush.rs`): os roteiros comuns `200051xx` e `200052xx`, e os de cada mapa que fazem só isso, acordam o inimigo pela distância da pessoa.
   `0x4568F0` avalia um roteiro (número em `+0x28`), e `0x52E380(lista, número, conferência)` acha um personagem pelo número; 10000 é a pessoa.
   A ficha que os roteiros leem fica em `personagem + 0x2090` (`EventChrEntity`: tabela, número, dono); o amigo não tem uma.
 - **O que o corpo do amigo faz** (visto no jogo; `asks.rs`): `0x991100` lê os pedidos em `+0x18` (antes) e `+0x10` (agora). O jogo só o chama
@@ -303,7 +306,7 @@ de classe) `+ 0xF10`, com 82 linhas. Em cada linha: a marca (`+0`), a entidade (
 232 e 272 nas expansões). A DLL lê a tabela ao abrir a partida.
 
 A última fogueira usada está em `GameMan + 0xACC` (variável em `0x475AC00`): o número da entidade mais 1000. Sentado nela, a
-pessoa está numa animação entre 68000 e 68999.
+pessoa está numa animação entre 68000 e 68999, que só o rodízio de animações mostra: em `+0xD0` fica 0 (medido em 29/12/2026).
 
 **Um mapa, duas versões.** O cemitério (`m40_00`) é também o cemitério escuro, do Campeão Gundyr. O evento comum 231 deixa a escura valendo (10)
 sempre que a pessoa está em outro mapa. Quem morria longe e voltava numa fogueira de lá caía na versão errada (visto no jogo). A viagem do próprio
@@ -385,6 +388,68 @@ botões (`SoloParamRepositoryImp + 0xAD8`, texto em `+0x30`): perto de uma fogue
 "Descansar na fogueira" (`notice.rs`), e desfaz ao sair de perto. Quem já estava com o aviso na tela continua lendo o antigo até dar alguns passos e
 voltar (visto no jogo); o toque, nos dois casos, já abre o descanso.
 
+**Muralha Alta, duas viagens com o mesmo nome.** `13000000` (fogueira 3001960, escondida) é a provisória, de quem chega pela espada; `13000009` (3001950) é
+a de verdade. O roteiro `13000210` desliga a primeira quando a segunda liga. A sala a ligava de novo, e a lista de viagem mostrava as duas (relatado em
+29/12/2026). Nos roteiros lidos, é a única fogueira que outra desliga.
+
+## O mapa de quem morreu e assiste
+
+O jogo mostra os pedaços do mapa em volta de `[mundo + 0x150]` ou, se for 0, da pessoa (`0x8D9D70` faz essa escolha para os outros). É o lugar próprio
+do jogo para dizer quem é seguido, e ele mesmo o zera quando esse personagem sai do mundo (`0x8E6760`). Enquanto a pessoa caída assiste, `fallen.rs` põe
+ali o corpo do amigo e, no fim, tira. O corpo caído, a mancha e as almas ficam onde estão. E a sala mede as distâncias a partir de quem é assistido
+(`Room::watched`): antes, um amigo a mais de 90 m do corpo caído ficava parado para quem assistia.
+
+Provado no jogo em 29/12/2026: com a pessoa morta na primeira fogueira da Muralha Alta e o amigo a 113 m, o lugar dele apareceu inteiro, com chão; ao
+voltar, o jogo seguiu a pessoa de novo.
+
+## A escada, beber e aparar: os eventos do corpo
+
+Todo movimento começa por um evento com nome (`W_LadderUpLeft`, `W_ItemDrinkStart`, `W_DamageParryEnemy1`), e todos passam por uma função só. Por isso
+não há lista de animações: a sala ouve o nome e o repete no outro jogo (`events.rs`, `mb-coop::Deeds`).
+
+| Onde | O quê |
+| --- | --- |
+| `0xD913E0(fila, evento)` | Todo evento de todo personagem; o evento começa pelo número dele, de 4 bytes, e tem 24 |
+| `[[[personagem + 0x1F90] + 0x28] + 0x10] + 0x28` | O gráfico de movimentos do personagem |
+| Nele | `+0xB8` a fila; `+0xA0` os nomes: `+0x40` os endereços (o bit 0 é uma marca), `+0x48` quantos são. O número é a posição do nome |
+
+O corpo do amigo repete só `W_Item...`, `W_QuickItem...` e `W_Ladder...`; um inimigo, só `W_DamageParry...`, uma vez a cada 1,5 s. Na escada quem move o corpo são os
+próprios degraus, 0,5 m cada, e a sala não o empurra. Quando o amigo sai dela e o corpo daqui não, vale `W_Idle`.
+
+Provado no jogo em 29/12/2026, pelo caminho da sala: beber estus (50110, 50111, 50112, com o brilho da cura), entrar na escada (28100), subir e descer
+degrau a degrau (28012, 28011, 28022, 28021) e sair em pé; o amigo que apara atordoa o inimigo daqui na hora (8500), e a pessoa que apara manda o aviso
+uma vez. Escorregar na escada foi ouvido, mas não repetido até o fim. Os outros itens usam a mesma regra e não foram vistos um a um.
+
+## O inimigo que vira outro
+
+Os roteiros comuns `20005415` e `20005417` (Muralha Alta, Castelo de Lothric e Cemitério das Cinzas) escondem o monstro, esperam a pessoa chegar perto e a
+luta começar, tocam `3010` no soldado e, no efeito 100 dela, trocam um pelo outro. Valores recebidos: a marca da derrota, o soldado, o monstro, as duas
+animações de levantar, a casa, as marcas "levantou" e "virou". Cada jogo decidia isso só pela própria pessoa: no de quem hospeda virava antes (relatado em
+29/12/2026). Agora um amigo conta neles, e em todo roteiro que só acorda, mostra ou troca inimigos (`ambush.rs`): `13105230`, `13205330`, `13205340`,
+`13415350` e `13505270` entraram pela mesma regra. Ainda sem prova no jogo; pode sobrar a diferença da conexão.
+
+## De quem cada inimigo vai atrás
+
+Visto no jogo em 29/12/2026 (`prey.rs`). O inimigo guarda uma lista de quem conhece e ataca o de maior nota; quem já é o alvo ganha perto de 50 a mais,
+e por isso ele quase não troca.
+
+| Endereço | O quê |
+| --- | --- |
+| `0x4213B0` | A escolha: recebe `alvos + 0x10` e devolve o conhecido de maior nota (a partir do `+0x20` dele) |
+| conhecido `+0x10`, `+0x30`, `+0x50` | O próximo, a nota e o número do personagem |
+| `0x2760500` | A classe de um adversário; as outras são sons, lugares e companheiros |
+
+Entre a pessoa e os amigos, a DLL troca o escolhido pelo mais perto (`mb_coop::prey`), só se o inimigo já o conhece. Com o amigo mais perto, os
+golpes para o lado dele passaram de 26 em 255 para 155 em 182.
+
+## A defesa e a morte do amigo
+
+Visto no jogo em 29/12/2026, com o corpo de um amigo:
+
+- Os 64 escudos do jogo, no pedido `0x4`: pequenos 19020, médios 19000, grandes 19010 e tochas 19030 (alguns escudos usam a de outro grupo). Com as duas mãos, 15019000 e 10019000. Nos
+  escudos, armas e estilos provados na mão da pessoa, o botão dá sempre o `0x4`.
+- Com a proteção tirada (`world::mortal`) e a vida em zero, ele cai com a 17002 e fica no chão.
+
 ## O inimigo que só existe no jogo de quem hospeda
 
 Criado aqui a pedido, ele nasce no time certo (6) e obedece ao nosso rumo, mas **sem a inteligência do jogo** (`[personagem + 0x58] + 0x320` vazio).
@@ -406,13 +471,71 @@ Medido a cada 5 ms: mesmo com a cópia em 1, a espada e o arco do corpo do amigo
 garantia, e o efeito dela não pôde ser medido. Feitiço (catalisador `13060000`, magia `1300000`, pedido `0x8000` por uns 0,8 s): o corpo ergue o
 catalisador e o brilho sai (visto no jogo). Solto em 0,1 s, nada acontece.
 
-A animação de agora está em `[módulos + 0x10] + 0xD0`. De `+0x20` a `+0xB0` há um rodízio com as últimas dez, de várias camadas do corpo: lido
+A animação de agora está em `[módulos + 0x10] + 0xD0`. De `+0x20` a `+0xB0` há um rodízio com as últimas dez
+(16 bytes cada: a animação, de onde a onde neste quadro e a duração; `+0xC4` = a posição da última), de várias camadas do corpo. Só ele mostra o que não é
+golpe nem andar, como o rolamento (27115, 27117), e é dali que saem os gestos da pessoa. Um golpe não serve: lido
 ali, um golpe às vezes some e aparece 40000 ou 20010 no lugar.
+
+## O que o corpo de um jogador faz por ordem do jogo
+
+O número pedido em `[módulos + 0x58] + 0x20` toca uma animação. Os números que o corpo aceita estão na memória do jogo, como nomes `W_Event<número>`
+(lidos em 29/12/2026; tocá-los no corpo do amigo só tem teste de unidade): 60000 a 62999, portas, alavancas, pegar item; 63000 a 63070, sumir e surgir numa
+viagem (não são repetidas); 68000 a 68101, a fogueira; 80000 a 85601, os gestos. Chefes: 20000 a 20029 e 7000 a 7522, cenas e mudanças de forma. A cópia de qualquer inimigo repete essas duas
+faixas, menos quando já está na mesma animação (`friends::lacks`).
+O golpe pelas costas e o contra-ataque depois de aparar não têm número nessa lista: são agarrões (abaixo).
+
+**O golpe pelas costas** (um, medido em 29/12/2026): a pessoa faz o golpe comum (pedido `0x1`) e, uns 0,26 s depois, passa à 20030400 (arma 20, 30400), que só o
+rodízio mostra, por 3 s; no mesmo instante o inimigo (110080) passa à 11000. Quem decide é cada jogo, pelo lugar dos dois corpos: por isso, em dois
+mundos, o mesmo inimigo podia ser agarrado duas vezes. A saída está em "Os agarrões".
+O contra-ataque depois de aparar também sai do pedido `0x1`: o corpo do amigo aparou (150032100) e, 1,2 s depois, no jogo do host, deu só o golpe comum
+(23030000), sem passar a uma animação de agarrar. Os números de quem o faz e de quem o sofre ainda não foram lidos.
+
+**Os agarrões** (lido no executável 1.15.2 e provado no jogo em 29/12/2026). Todo golpe que prende dois corpos passa por aqui, com qualquer arma:
+
+| Onde | O quê |
+| --- | --- |
+| `[módulos + 0x88]` | O módulo de agarrões do personagem (`SprjChrThrowModule`); em `+0x28`, o agarrão dele (`ThrowNode`) |
+| No agarrão | `+0x00` o dono, `+0x10` a linha da tabela, `+0x18` o papel (0 livre, 1 agarra, 2 é agarrado), `+0x20` o outro |
+| `0x5FB0C0` | Prende os dois: (agarrão de um, agarrão do outro, linha, 0, 0, -1). Devolve a linha, ou -1 |
+| `0x9ED6F0` | A escolha do próprio jogo, pelo lugar dos corpos; termina chamando a de cima |
+| `0x7F73C0` | O endereço de uma linha: `+0x00` e `+0x04` = o corpo de cada um (`personagem + 0x6C`), `+0x24` e `+0x28` = as animações |
+| `[0x475A7A8]` | Quem cuida de todos (`ThrowMan`) |
+
+Quem decide é o jogo da pessoa envolvida; o outro prende os mesmos dois (`grab.rs`). Enquanto dura, a sala não move nenhum deles.
+
+**Quem morre preso no golpe** fica no chão, sem levantar, só se o jogo souber que foi o golpe que o matou: `0x9EC2D0([módulos + 0x88])` muda os papéis para
+5 (matou) e 6 (morreu). É a função que o jogo chama nas próprias partidas pela rede. Sem ela, a vida zerada durante o golpe levava o inimigo da 11000 à 10000:
+levantava e caía de novo. Com ela, da 11001 à 10001. As duas foram medidas com o corpo do amigo agarrando, em 29/12/2026 (`grab::dies`).
+
+**Os pedidos ao corpo são 25**, um por bit (o laço de `0x991100` vai até `0x19`). Os que a sala não manda, fora usar e pegar, vão para o log.
+
+**Os que rezam na Muralha Alta.** Os roteiros `13005200` a `13005240` e `13005510` do `m30_00` os levantam (20000 a 20002) e terminam. Eles ficam parados
+na 30000, mesmo com o alvo a 1,5 m (medido em 10 deles). Os que lutam se levantam com 17xx.
+Os cinco primeiros esperam a pessoa (10000) chegar perto de cada um, no jogo dela: visto numa partida, ele se levantou só para quem chegou perto, e mais tarde
+para o host. Agora um amigo vale como a pessoa em todo roteiro que só
+acorda inimigos, de qualquer mapa: `ambush.rs` lê as ordens dele, e aceita só animação, inteligência, efeito, gravidade e colisão. Conferido nos roteiros comuns
+e nos da Muralha Alta: pega estes e mais o `13005025` e o `13005535`, e nenhum de chefe, névoa, porta ou conversa. Ainda não visto no jogo.
+
+**A fogueira do Santuário.** A `14000101` é dividida, e o `14005101` volta ao começo quando ela vem de um amigo (`levers::SHRINE`). Ainda não visto no jogo.
+
+## O dragão da Muralha Alta
+
+Entidade 3000850, tipo 314110. Lido nos roteiros do `m30_00`; ainda não visto a dois no jogo.
+
+| Roteiro ou marca | O quê |
+| --- | --- |
+| `13005480`, `13000480` | Pousa (20003) quando a pessoa entra na região 3002620, ou quando a marca liga. A marca é dividida |
+| `13005485` | O fogo (20001) com a pessoa na região 3002621 |
+| `13005486` a `13005494` | Conforme a região da pessoa, põem nele os efeitos 11003 a 11011, que guiam o fogo |
+| `13005481`, `13000481` | Com pouca vida, vai embora (20007) e dá o lote 31410000. A marca não é dividida |
+
+Nesses roteiros um amigo vale como a pessoa (`ambush.rs`).
 
 ## Correr e disparar
 
 O rumo de um personagem (`+0x10` e `+0xA0` de quem decide o movimento dele) tem a força no comprimento: 1 = correndo (animação 22100, 3,9 m/s),
-2 = disparando (22200, 5,8 m/s). O pedido `0x20` sozinho não faz o corpo do amigo disparar. Um rolamento sai para onde o corpo olha no
+2 = disparando (22200, 5,8 m/s). O pedido `0x20` sozinho não faz o corpo do amigo disparar. O pulo é o
+pedido `0x4000`, por um quadro, com o `0x20` apertado (animação 27410, visto em 4 pulos da pessoa); rolar é `0x202000`. Um rolamento sai para onde o corpo olha no
 começo dele. Medido em 29/12/2026.
 
 ### Marcas que o jogo liga sozinho

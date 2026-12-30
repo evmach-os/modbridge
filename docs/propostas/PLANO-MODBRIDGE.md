@@ -3,7 +3,7 @@
 > 29/12/2026. **Este é o único plano geral.** Junta e substitui os planos antigos, com o que ainda valia deles. Os dois Resident Evil 4 têm plano próprio:
 > [2005](PLANO-RE4-2005.md) e [remake](PLANO-RE4-REMAKE.md). A [assinatura](PLANO-ASSINATURA.md) também, porque ficou para depois.
 >
-> **Proposta, ainda não implementada.** Começa depois que o Resident Evil 4 em VR subir.
+> **Proposta, ainda não implementada.** Começa depois que o Resident Evil 4 em VR subir. Já em uso: o [padrão de conhecer o jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
 > **(hipótese)** = ainda precisa ser medido ou provado. **(proposta)** = número ou escolha a confirmar.
 
 ## Resumo
@@ -40,6 +40,36 @@
 - As Partes 4 e 5 começam depois da J3: usam o mesmo manifesto, a mesma instalação e a mesma tela.
 - Até a J5, o pacote completo de hoje continua saindo, para ninguém ficar sem jogo no meio do caminho.
 - Um jogo novo que comece depois da J2 já nasce como pacote.
+
+## Padrão: conhecer o jogo inteiro antes do código
+
+**Decidido em 29/12.** Vale para todas as partes e para todo jogo, novo ou já ligado. Antes de escrever, levantar de uma vez os números de tudo: itens, itens-chave, chefes,
+mapas, portas, personagens principais, animações e comandos. A pessoa não descobre caso por caso jogando; ela só confirma no fim.
+
+| Regra | Em vez de |
+| --- | --- |
+| Achar onde o jogo guarda a lista completa, e ler toda | Somar um número a cada relato |
+| Uma regra que valha para todos os parecidos | Uma correção por chefe, porta ou golpe |
+| Chamar a função que o próprio jogo usa | Imitar o resultado dela |
+| Um jogo só decide cada coisa, e os outros repetem | Cada mundo decidir por si |
+| O que a regra não reconhece vai para o log, com o número | Esperar alguém perceber |
+
+| Ferramenta ou guia | Para quê | Situação |
+| --- | --- | --- |
+| [DESCOBRIR-O-JOGO.md](../DESCOBRIR-O-JOGO.md) | O método, o que perguntar de cada coisa e como anotar o que é lido, visto ou suposto | pronto |
+| `tools/ler-jogo.py` | Ler o executável no disco: classes, textos, funções e quem chama cada uma. Só 64 bits do Windows, e não abre o jogo | pronto; provado no Dark Souls III |
+| `AGENTS.md`, "A lista inteira antes do código" | Fazer toda IA seguir o padrão | pronto |
+| `mb-coop` (`Grab`) | Primeira peça comum feita assim: golpes que prendem dois corpos, sem lista de golpes | testes passam; falta ver no jogo, a dois |
+| Executáveis de 32 bits (RE4 de 2005) | A mesma leitura para jogos antigos | não existe |
+| Tabelas e roteiros nos arquivos do jogo | Tirar as listas sem abrir o jogo. Cada motor tem o seu formato | não existe; hoje são lidos da memória, com o jogo aberto |
+
+**Cada jogo tem um levantamento** em `games/<jogo>/docs/`, com a lista completa de cada assunto ou a frase "não encontrei, e procurei aqui".
+
+| Jogo | Levantamento |
+| --- | --- |
+| Dark Souls III | [MARCAS.md](../../games/darksouls3/docs/MARCAS.md), o mais completo. Falta conferir os roteiros próprios dos mapas além da Muralha Alta |
+| Cyberpunk 2077 | [rtti-notes.md](../../games/cyberpunk/docs/rtti-notes.md): os tipos do jogo. Falta a lista de missões e escolhas (P4) |
+| Os outros | Falta organizar no formato do guia, na etapa de cada um (J5 ou P6 e P7) |
 
 ## Parte 1. Jogos separados
 
@@ -185,6 +215,7 @@ O manifesto ganha `install.kind`. O jeito é comum e não sabe de que jogo se tr
 | | Cyberpunk | Skyrim | Minecraft | VRChat |
 | --- | --- | --- | --- | --- |
 | Manifesto, cartão, diagnóstico e guia iguais | sim | sim | sim | sim |
+| [Levantamento do jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código) | tem os tipos; faltam as listas | falta | falta | só o que ele publica |
 | Medir (Parte 2) | sim | sim | sim | só o programa e o bridge |
 | Upscaler, quadros gerados e baixa latência | já tem; conferir com a lista do AGENTS | estudar: não tem as peças do ModBridge | estudar: não tem as peças do ModBridge | não se aplica |
 | Saves: onde ficam e cópia conferida | falta no instalador | falta no instalador | falta no instalador | não se aplica |
@@ -201,7 +232,7 @@ O manifesto ganha `install.kind`. O jeito é comum e não sabe de que jogo se tr
 - **Nenhum mod criado para eles para de funcionar:** nomes de ações, eventos e capacidades continuam os mesmos.
 - **Um jogo por vez.** O instalador antigo só é apagado depois que o novo passar.
 
-**Pronto, para cada jogo:** instalar, atualizar, remover e voltar funcionam, também por cima da versão antiga; os exemplos dele rodam; o roteiro no jogo passa; o consumo não
+**Pronto, para cada jogo:** instalar, atualizar, remover e voltar funcionam, também por cima da versão antiga; os exemplos dele rodam; o roteiro no jogo passa; o levantamento dele está escrito; o consumo não
 piorou; e não sobra o nome dele no programa nem no bridge.
 
 ### Saves separados
@@ -454,7 +485,7 @@ Uma **lista do progresso**, com uma linha por coisa que ele sabe ler:
 | `seen` | A cena que não pode aparecer antes do tempo: evita contar a história a quem ainda não chegou |
 
 - Um jogo grande publica a lista **por partes**: primeiro o que está em andamento, e o resto quando for preciso.
-- A lista sai do próprio jogo sempre que der. Uma tabela escrita à mão só entra para dizer o que é **seguro**, com a origem de cada linha.
+- A lista sai do próprio jogo sempre que der, inteira, pelo [padrão](#padrão-conhecer-o-jogo-inteiro-antes-do-código). Uma tabela escrita à mão só entra para dizer o que é **seguro**, com a origem de cada linha.
 - Mods podem acrescentar linhas próprias em C#, com o nome do projeto na chave. Sem o mesmo mod nos dois lados, a linha não é dividida.
 
 **O adaptador do jogo faz só quatro coisas, todas no formato padrão:** publicar a lista, avisar quando algo mudou, gravar o que a sala pedir e responder o que ficou gravado. Regras,
@@ -534,8 +565,9 @@ Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de a
 | **P4. Cyberpunk, só leitura** | Publica missões, escolhas e relação, sem gravar. Já serve ao modo "Ajudar o host" | Dois saves comparados corretamente |
 | **P5. Cyberpunk, gravando** | Uma secundária em linha reta; depois uma com escolha; depois as principais | A missão termina normalmente no save que recebeu, depois de salvar, fechar e reabrir |
 | **P6. Skyrim** | O mesmo caminho: ler, uma missão simples, facções, seguidores | Igual à P5 |
-| **P7. Outros** | RE4 completo, The Witcher 3 e os próximos. Guia para conector novo | Um conector novo chega ao nível 1 só com a lista e as quatro funções |
+| **P7. Outros** | RE4 completo, The Witcher 3 e os próximos. O progresso entra nos guias que já existem para conector novo | Um conector novo chega ao nível 1 só com a lista e as quatro funções |
 
+- **Cada jogo começa pelo levantamento** de missões, escolhas, chefes, itens-chave e personagens, antes da primeira linha publicada.
 - **P4 antes de P5 é de propósito.** Ler não estraga save, e mostra o que existe antes de qualquer gravação.
 - Toda prova de gravação usa uma cópia de save, com conquistas travadas e sem a nuvem da loja, e só vale depois de **salvar, fechar e reabrir**.
 - `COMPARTILHADO.md` e `CRIAR-CONECTOR.md` são atualizados na etapa em que cada parte ficar pronta.
@@ -597,6 +629,7 @@ vem junto.
 - **Interface só com tipos C**, com tamanho e versão. Os ganchos ficam numa DLL nossa, que carrega o conector e consegue remover todos ao desligar.
 - **O conector não pode ter** `unsafe`, arquivos, rede, processos nem outra DLL. A DLL tem o acesso da pessoa ao computador, e o Studio diz isso antes.
 - **Anti-cheat:** jogo só online é recusado. Com opção oficial de desligar, quem desliga é a pessoa, e só no modo de um jogador. O ModBridge nunca contorna.
+- **A IA lê antes de perguntar:** primeiro o que o jogo já descreve (tipos, tabelas, textos), depois a busca guiada com a pessoa.
 - **A IA nunca inventa** endereço, assinatura ou resultado. Pista da internet só vale depois de conferida no jogo.
 - A pesquisa na internet roda numa conversa separada, sem ferramentas que mexem no jogo ou no código, porque uma página pode trazer ordens escondidas.
 - **Desfazer tudo** em qualquer passo. Duas quedas seguidas desligam o conector.
@@ -610,7 +643,7 @@ vem junto.
 | **C0** | Kit em conta comum, com o antivírus ligado | Passa sem bloqueio, ou sabemos o que falta |
 | **C1** | Interface em C, DLL que carrega o conector, SDK e jogo de laboratório | O teste automático repete a prova |
 | **C2** | Um conector feito à mão, só com a busca guiada, nos dois jogos | Vida e dinheiro certos, também depois de reabrir |
-| **Decisão** | Seguir, ou antes criar a extração automática de classes e métodos (Unity, IL2CPP, Unreal) | O usuário decide com o resultado da C2 |
+| **Decisão** | Seguir, ou antes criar a extração automática de classes e métodos (Unity, IL2CPP, Unreal). A leitura de classes em C++ já existe (`tools/ler-jogo.py`), mas pede Python e quem entenda o código: falta ligá-la ao Studio | O usuário decide com o resultado da C2 |
 | **C3** | Kit e compilação pelo Studio; descoberta com IA; tela e aprovação | Uma pessoa leiga cria um conector sozinha |
 
 **O ponto mais incerto é descobrir qual instrução do jogo muda um valor.** Se falhar na C2, a primeira versão não atende um leigo.
@@ -632,7 +665,8 @@ Hoje, mandar um mod a um amigo exige que ele tenha o projeto. A ideia são dois 
 
 ## Parte 6. Ideias guardadas
 
-Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar.
+Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. Todo jogo desta lista começa pelo
+[levantamento](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
 
 | Assunto | Ideia |
 | --- | --- |
@@ -654,6 +688,8 @@ Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar.
 | Padronizar quebra um jogo que já funciona | Um por vez, comparado com o antigo; o instalador antigo só sai no fim |
 | Quem usa a versão atual perde os jogos ao atualizar | O ModBridge novo reconhece o que está instalado e baixa o conector na primeira abertura |
 | O WebView2 sozinho passa de 256 MB | A J0 mede. Se passar: tela mais simples no modo ModBridge, ou uma janela sem WebView2 para a sala |
+| Uma regra geral pega algo que não devia, como começar uma luta de chefe | Rodar a regra contra a lista inteira do jogo, contar o que ela pega e ler as exceções antes de entregar |
+| O jogo cifra o executável, ou o motor não guarda nomes | Passar para a próxima fonte do guia, e dizer à pessoa o que não deu para levantar |
 | Medir deixa o jogo mais lento | Desligada por padrão; o próprio custo de medir aparece no resultado |
 
 ## Decisões que faltam

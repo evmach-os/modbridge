@@ -31,8 +31,15 @@ const NOW: u64 = 0x10;
 const BEFORE: u64 = 0x18;
 /// A tabela de funções do tempo de um quadro.
 const TIME: u64 = 0x274_57D8;
-/// Golpe, golpe forte, defender, habilidade da outra mão (aparar), correr, recuar, rolar e o feitiço de cada mão. Usar e pegar ficam de fora: agiriam no mundo daqui.
-const SHARED: u64 = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x1000 | 0x2000 | 0x8000 | 0x1_0000 | 0x20_0000;
+/// Pular: dura um quadro, e só vale disparando, com o `0x20` junto.
+const JUMP: u64 = 0x4000;
+/// Golpe, golpe forte, defender, habilidade da outra mão (aparar), correr, recuar, rolar, pular e o feitiço de cada mão. Usar e pegar ficam de fora: agiriam no mundo daqui.
+const SHARED: u64 =
+    0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x1000 | 0x2000 | JUMP | 0x8000 | 0x1_0000 | 0x20_0000;
+/// O jogo tem 25 pedidos, e este é o de todos eles.
+const ALL: u64 = 0x1FF_FFFF;
+/// Ficam de fora de propósito: usar e pegar, e usar um item.
+const LEFT_OUT: u64 = 0x10 | 0x80;
 /// Se a sala se cala, ninguém fica defendendo para sempre.
 const LASTS: Duration = Duration::from_secs(60);
 /// Um toque dura pelo menos isto: a pessoa pode soltar antes de o amigo saber que ela apertou.
@@ -81,6 +88,9 @@ static MINE: AtomicU64 = AtomicU64::new(0);
 /// O que a pessoa pede agora, e o que pediu desde a última pergunta.
 static HELD: AtomicU64 = AtomicU64::new(0);
 static SINCE: AtomicU64 = AtomicU64::new(0);
+/// Os pedidos da pessoa que o corpo do amigo não recebe, e os que já foram para o log.
+static UNKNOWN: AtomicU64 = AtomicU64::new(0);
+static NOTED: AtomicU64 = AtomicU64::new(0);
 static AMMO_LEFT: AtomicU64 = AtomicU64::new(1);
 static AMMO_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static GIVEN: Mutex<Option<HashMap<u64, Given>>> = Mutex::new(None);
@@ -88,7 +98,9 @@ static GIVEN: Mutex<Option<HashMap<u64, Given>>> = Mutex::new(None);
 unsafe extern "system" fn read(asks: usize, time: usize) -> usize {
     let at = asks as u64;
     if at == MINE.load(Acquire) {
-        let bits = asked(at) & SHARED;
+        let raw = asked(at);
+        UNKNOWN.fetch_or(raw & ALL & !SHARED & !LEFT_OUT, AcqRel);
+        let bits = raw & SHARED;
         HELD.store(bits, Release);
         SINCE.fetch_or(bits, AcqRel);
     }
@@ -217,6 +229,11 @@ pub fn mine(at: u64) -> String {
         HELD.store(0, Release);
         SINCE.store(0, Release);
     }
+    let unknown = UNKNOWN.load(Acquire);
+    let new = unknown & !NOTED.swap(unknown, AcqRel);
+    if new != 0 {
+        tracing::info!("pedidos {new:x} da pessoa não vão para os amigos");
+    }
     let left = energy(at).and_then(|e| ProcessMemory.u32(e + ENERGY));
     let bits = SINCE.swap(0, AcqRel) | HELD.load(Acquire);
     text([bits, left.unwrap_or(0).into(), AMMO_LEFT.load(Acquire)])
@@ -231,9 +248,9 @@ fn text([bits, energy, ammo]: [u64; 3]) -> String {
     }
 }
 
-/// O que [`mine`] deu tem um ataque? Defender, correr, recuar e rolar não ferem.
+/// O que [`mine`] deu tem um ataque? Defender, correr, recuar, rolar e pular não ferem.
 pub fn attacks(asks: &str) -> bool {
-    parse(asks)[0] & !(0x4 | 0x20 | 0x1000 | 0x2000) != 0
+    parse(asks)[0] & !(0x4 | 0x20 | 0x1000 | 0x2000 | JUMP | 0x20_0000) != 0
 }
 
 /// Vem de outro computador: só passa o que conhecemos.
@@ -271,6 +288,9 @@ mod tests {
         assert_eq!(parse("ff"), [0x2F, 0, 0]);
         assert_eq!(parse("1 fffffff fffff"), [1, 9999, 999]);
         assert_eq!(parse("x"), [0; 3]);
+        // O pulo e o rolamento vão como o jogo os pede, e não são ataques.
+        assert_eq!(parse("4020 0 0")[0], 0x4020);
+        assert!(!attacks("4020 0 0") && !attacks("202000 0 0") && attacks("1 0 0"));
     }
 
     #[test]

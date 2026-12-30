@@ -49,6 +49,7 @@ const RULES: Rules = Rules {
     unlisted: |id| things::is_from_elsewhere(id) || story::is_story(id),
     guided: true,
     mirrored: true,
+    around: 0.0,
 };
 
 pub fn capabilities() -> Vec<Capability> {

@@ -71,9 +71,14 @@ type Redraw = unsafe extern "system" fn();
 /// As fogueiras a que pedimos que se acendam, e quantas vezes já conferimos.
 static ASKED: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
 
-/// Os objetos com esta marca: o bloco e a posição nele. Ficam de fora o que não tem corpo e o que já está se mexendo. Os lados de uma porta são
+/// Portas que ainda não puderam se abrir aqui, e quantas vezes já tentamos: trancada por um roteiro, no meio de um movimento ou sem corpo.
+static STUCK: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+/// Uns dez segundos.
+const TRIES: u32 = 20;
+
+/// Os objetos com esta marca: o bloco, a posição nele e se ele pode se abrir agora. Não pode o que não tem corpo e o que já está se mexendo. Os lados de uma porta são
 /// objetos à parte, que seguem o principal.
-fn usables<M: Memory>(m: &M, all: u64, states: &[u64], flag: u32) -> Vec<(u64, i32)> {
+fn usables<M: Memory>(m: &M, all: u64, states: &[u64], flag: u32) -> Vec<(u64, i32, bool)> {
     let count = m
         .u32(all + BLOCKS)
         .filter(|n| (1..=MANY_BLOCKS).contains(n));
@@ -89,15 +94,14 @@ fn usables<M: Memory>(m: &M, all: u64, states: &[u64], flag: u32) -> Vec<(u64, i
         });
         let is = |object: &[u8]| {
             let state = u64_at(object, OBJECT_STATE).filter(|s| *s != 0)?;
-            let ready = i32_at(object, OBJECT_SIDE)? == 0
-                && i32_at(object, OBJECT_BODY)? != -1
-                && i32_at(object, OBJECT_DOING)? != MOVING;
-            let ours = ready && states.contains(&m.ptr(state)?);
-            (ours && m.u32(state + STATE_FLAG)? == flag).then_some(())
+            let ready =
+                i32_at(object, OBJECT_BODY)? != -1 && i32_at(object, OBJECT_DOING)? != MOVING;
+            let ours = i32_at(object, OBJECT_SIDE)? == 0 && states.contains(&m.ptr(state)?);
+            (ours && m.u32(state + STATE_FLAG)? == flag).then_some(ready)
         };
         let objects = objects.unwrap_or_default();
         let ours = (0..).zip(objects.as_chunks::<OBJECT>().0);
-        found.extend(ours.filter_map(|(i, o)| is(o).map(|()| (at, i))));
+        found.extend(ours.filter_map(|(i, o)| is(o).map(|ready| (at, i, ready))));
     }
     found
 }
@@ -129,13 +133,9 @@ pub unsafe fn show(flag: u32) {
     }
     let (m, base) = (&ProcessMemory, module_base());
     let f = |at: u64| (base + at) as usize;
-    if let Some(all) = m.ptr(base + USABLES) {
-        for (block, i) in usables(m, all, &STATES.map(|s| base + s), flag) {
-            // SAFETY: função conferida pelo começo; o objeto está agora na lista do jogo, e isto é um quadro dele.
-            let done =
-                unsafe { std::mem::transmute::<usize, Use>(f(USE))(block, i, NOBODY, OPEN) != 0 };
-            tracing::info!("marca {flag}: objeto {i} aberto agora: {done}");
-        }
+    // SAFETY: as condições são as desta função.
+    if !unsafe { unlock(flag) } {
+        stuck().push((flag, 0));
     }
     let fires = objects::get(objects::PARAMS).and_then(|p| params::bonfires(m, p));
     let mut fires = (fires.into_iter().flatten()).filter(|fire| fire.flag == flag);
@@ -154,6 +154,35 @@ pub unsafe fn show(flag: u32) {
     }
 }
 
+/// Abre os objetos desta marca. Falso = algum está aqui e não abriu: vale tentar de novo.
+///
+/// # Safety
+/// Como em [`show`], com as funções conferidas.
+unsafe fn unlock(flag: u32) -> bool {
+    let (m, base) = (&ProcessMemory, module_base());
+    let Some(all) = m.ptr(base + USABLES) else {
+        return true;
+    };
+    let mut fine = true;
+    for (block, i, ready) in usables(m, all, &STATES.map(|s| base + s), flag) {
+        // SAFETY: função conferida pelo começo; o objeto está agora na lista do jogo, e isto é um quadro dele.
+        let done = ready
+            && unsafe {
+                std::mem::transmute::<usize, Use>((base + USE) as usize)(block, i, NOBODY, OPEN)
+                    != 0
+            };
+        if done {
+            tracing::info!("marca {flag}: objeto {i} aberto agora");
+        }
+        fine &= done;
+    }
+    fine
+}
+
+fn stuck() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
+    STUCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn asked() -> std::sync::MutexGuard<'static, Vec<(u32, u32)>> {
     ASKED.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -164,16 +193,25 @@ fn fires_are_here() -> bool {
     owner.is_some_and(|o| ProcessMemory.ptr(o + FIRES).is_some())
 }
 
-/// Falta conferir alguma fogueira.
+/// Falta abrir alguma porta, ou conferir alguma fogueira.
 pub fn any() -> bool {
-    !asked().is_empty()
+    !asked().is_empty() || !stuck().is_empty()
 }
 
-/// Confere as fogueiras pedidas. A de um mapa que não está carregado não se acende sozinha: ganha o nível, e aparece acesa quando o mapa vier.
+/// Tenta de novo as portas que não abriram, e confere as fogueiras pedidas. A de um mapa que não está carregado não se acende sozinha: ganha o nível, e aparece acesa quando o mapa vier.
 ///
 /// # Safety
 /// Só dentro de um quadro do jogo, com a partida aberta.
 pub unsafe fn finish() {
+    stuck().retain_mut(|(flag, tries)| {
+        *tries += 1;
+        // SAFETY: só há portas aqui com as funções conferidas, e as condições são as desta função.
+        let done = unsafe { unlock(*flag) };
+        if !done && *tries >= TRIES {
+            tracing::warn!("marca {flag}: a porta não abriu aqui; abre quando o mapa recarregar");
+        }
+        !done && *tries < TRIES
+    });
     if !fires_are_here() {
         return;
     }
@@ -230,16 +268,16 @@ mod tests {
         }
         m.number(object(0) + OBJECT_SIDE as u64, 1); // o outro lado de uma porta
         m.number(states + 0x40 + STATE_FLAG, 64_000_251);
-        assert_eq!(find(64_000_250), [(block, 1)]);
-        assert_eq!(find(64_000_251), [(block, 2)]);
+        assert_eq!(find(64_000_250), [(block, 1, true)]);
+        assert_eq!(find(64_000_251), [(block, 2, true)]);
         assert_eq!(find(64_000_252), []);
 
         m.number(object(1) + OBJECT_DOING as u64, MOVING);
-        assert_eq!(find(64_000_250), []);
+        assert_eq!(find(64_000_250), [(block, 1, false)], "fica para depois");
         m.number(object(1) + OBJECT_DOING as u64, 4);
-        assert_eq!(find(64_000_250), [(block, 1)]);
+        assert_eq!(find(64_000_250), [(block, 1, true)]);
         m.number(object(1) + OBJECT_BODY as u64, -1); // ainda sem corpo no mundo
-        assert_eq!(find(64_000_250), []);
+        assert_eq!(find(64_000_250), [(block, 1, false)]);
         m.pointer(states + 0x40, CLASS + 8); // uma classe que não guarda a marca
         assert_eq!(find(64_000_251), []);
     }

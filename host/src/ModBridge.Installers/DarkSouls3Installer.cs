@@ -30,6 +30,13 @@ public sealed class DarkSouls3Installer(DllGameInstallerOptions? options) : DllG
     public override bool HasCoop => true;
 
     /// <inheritdoc />
+    public override IReadOnlyList<GameChoice> Choices { get; } =
+    [
+        new("friend_life", "Vida dos amigos na tela", "Em cima da cabeça, o nome e a barra acompanham o corpo do amigo, também atrás de paredes. Vale na hora, com o jogo aberto",
+            [new("corner", "No canto"), new("both", "No canto e em cima da cabeça"), new("head", "Só em cima da cabeça")]),
+    ];
+
+    /// <inheritdoc />
     protected override string AppId => "374320";
 
     /// <inheritdoc />

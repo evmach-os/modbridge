@@ -390,6 +390,7 @@ public sealed partial class CoopPlay
             return;
         }
 
+        await UnlinkRisenAsync(ct).ConfigureAwait(false);
         var world = _where.GetValueOrDefault(Self)?.World;
         // Quem falhou há mais tempo vai antes, e quem nunca falhou, antes de todos: o que este jogo não sabe criar não segura a fila.
         var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && e.World == world)
@@ -422,6 +423,40 @@ public sealed partial class CoopPlay
                 await LinkedAsync(e.Key, ct).ConfigureAwait(false);
             }
         }
+    }
+
+    // Quem descansa aqui traz os inimigos de volta só neste jogo. O que segue morto no do host é ligado de novo, e cai.
+    private async Task UnlinkRisenAsync(CancellationToken ct)
+    {
+        // Com alguém esperando, o descanso traz todos de volta e o mundo do host recomeça: logo os inimigos dele também vivem.
+        if (_dead.Count > 0)
+        {
+            _risen.Clear();
+            _worldsMeet = Now + WorldsMeetTime;
+        }
+
+        if (Now < _worldsMeet || !Due("renascidos", 2))
+        {
+            return;
+        }
+
+        var dead = _enemyInfo.Values.Where(e => e.Dead && _puppets.Contains(e.Key)).ToList();
+        if (dead.Count == 0)
+        {
+            _risen.Clear();
+            return;
+        }
+
+        var alive = (await _game.NpcsAsync(ct).ConfigureAwait(false)).Where(n => n.Alive).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var up = dead.Where(e => _entities.TryGetValue(e.Key, out var id) && alive.Contains(id)).Select(e => e.Key).ToHashSet();
+        // Visto duas vezes: um que acabou de morrer lá ainda pode estar caindo aqui.
+        foreach (var key in up.Where(_risen.Contains).ToList())
+        {
+            up.Remove(key);
+            await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
+        }
+
+        _risen = up;
     }
 
     private async Task LinkedAsync(uint key, CancellationToken ct)

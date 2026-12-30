@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISwapChain};
 use windows::core::{Error, Interface, Result};
 
 use crate::grow::{Grow, Paper, Small};
-use crate::notice::Board;
+use crate::notice::{Board, Head};
 use crate::targets::{self, Answer, Bound};
 use crate::{present, views};
 
@@ -81,6 +81,8 @@ pub struct Options {
     /// Perguntado na thread do jogo, uma vez por quadro, quando a cena começa a ser desenhada. `None` = no menu.
     pub scene: fn() -> Option<Scene>,
     pub marks: Option<Marks>,
+    /// Do meio de um corpo até logo acima da cabeça, em metros.
+    pub head: f32,
 }
 
 #[repr(C)]
@@ -905,16 +907,35 @@ fn look(bound: &Bound) -> Option<Answer> {
     Some(answer)
 }
 
+/// Onde está a cabeça de cada amigo nesta imagem. `seen`: a cena com que o quadro foi feito, se já a perguntamos.
+fn heads(seen: Option<&Scene>) -> Vec<Head> {
+    let wanted = crate::notice::wanted_heads();
+    let Some(options) = OPTIONS.get().filter(|_| wanted.iter().any(Option::is_some)) else {
+        return Vec::new();
+    };
+    let asked = seen.is_none().then(options.scene).flatten();
+    let Some(scene) = seen.or(asked.as_ref()) else {
+        return Vec::new();
+    };
+    let at = |id: u64| {
+        let body = scene.bodies.iter().find(|b| b.id == id)?;
+        let top = body.middle + Vec3::UP * options.head;
+        crate::notice::seen_at(scene.camera, scene.fov, top)
+    };
+    wanted.into_iter().map(|id| at(id?)).collect()
+}
+
 fn put_notices(
     boards: &mut [Board; 2],
     device: &ID3D11Device,
     images: [Option<&ID3D11Texture2D>; 2],
+    heads: &[Head],
 ) -> Result<()> {
     // SAFETY: o device do jogo, na thread que apresenta.
     let context = unsafe { device.GetImmediateContext()? };
     for (board, image) in boards.iter_mut().zip(images) {
         if let Some(image) = image {
-            board.draw(device, &context, image)?;
+            board.draw(device, &context, image, heads)?;
         }
     }
     Ok(())
@@ -948,7 +969,12 @@ fn on_present(swapchain: &IDXGISwapChain) {
         let theirs = back.as_ref().ok().filter(|_| !making.redirected);
         let images = [theirs, grow.map(Grow::canvas)];
         // Um aviso que não sai não pode parar a imagem.
-        if let Err(e) = put_notices(&mut inner.boards, device, images) {
+        if let Err(e) = put_notices(
+            &mut inner.boards,
+            device,
+            images,
+            &heads(making.scene.as_ref()),
+        ) {
             crate::notice::cannot(e.message());
         }
     }

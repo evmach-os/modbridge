@@ -462,6 +462,15 @@ mod room {
                         }
                     });
                 }
+                // O movimento, como o jogo dele o manda; vazio = acabou.
+                "cena" => {
+                    let act = CoopPuppetAction {
+                        key: self.key,
+                        action: "scene".into(),
+                        hand: rest.join(" "),
+                    };
+                    self.a.ask(Action::PuppetAction(act)).await?;
+                }
                 "atira" => {
                     let act = CoopPuppetAction {
                         key: self.key,

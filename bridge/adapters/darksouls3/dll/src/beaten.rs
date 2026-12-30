@@ -21,7 +21,7 @@ const RESTART_CODE: [u8; 16] = [
 // Um roteiro em andamento: o número, quem tem o arquivo (e nele o arquivo), a linha dele no arquivo e a próxima instrução.
 const HOLDER: u64 = 0x80;
 const HOLDER_FILE: u64 = 0x08;
-const LINE: u64 = 0x88;
+pub const LINE: u64 = 0x88;
 /// Os valores com que o mapa chamou este roteiro: os comuns servem a várias peças, e a marca de cada uma vem aqui.
 const GIVEN: u64 = 0x98;
 const NEXT: u64 = 0xA0;
@@ -209,6 +209,18 @@ fn steps<M: Memory>(m: &M, script: u64, line: u64) -> Option<Steps> {
     })
 }
 
+/// O grupo e o número de cada instrução de um roteiro. `line` = a linha dele, em [`LINE`].
+pub fn kinds<M: Memory>(m: &M, script: u64, line: u64) -> Option<Vec<(u32, u32)>> {
+    let all = steps(m, script, line)?;
+    // Mais do que isto é memória estragada, ou um roteiro que faz bem mais do que acordar alguém.
+    let count = Some(all.count).filter(|n| (1..=LONG).contains(n))?;
+    let whole = m.block(all.at, (count * STEP) as usize)?;
+    let whole = whole.as_chunks::<{ STEP as usize }>().0.iter();
+    whole
+        .map(|s| Some((u32_at(s, 0)?, u32_at(s, 4)?)))
+        .collect()
+}
+
 /// O que este roteiro tem a ver com a marca, lido de uma vez.
 fn looks<M: Memory>(m: &M, all: &Steps, flag: u32, boss: bool) -> Option<Looks> {
     if all.count == 0 {
@@ -375,6 +387,16 @@ mod tests {
             m.number(file + values + i * 8 + 4, *flag);
         }
         at
+    }
+
+    #[test]
+    fn the_kinds_of_a_script_are_read_in_order() {
+        let m = Fake::new(0x4000);
+        let at = script(&m, 1, 0, &INTRO);
+        let line = m.ptr(at + LINE).unwrap();
+        let all = [(2004, 1), (1003, 2), (0, 0), (2002, 4), (2003, 11)];
+        assert_eq!(kinds(&m, at, line), Some(all.to_vec()));
+        assert_eq!(kinds(&m, at, 0), None);
     }
 
     const VORDT: i32 = 13_000_800;

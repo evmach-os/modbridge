@@ -2,8 +2,9 @@
 //! mistura e devolve. Tudo com um estado só nosso no contexto; o do jogo volta inteiro, como estava.
 
 pub(crate) use mb_vr_d3d12::notice::cannot;
-pub use mb_vr_d3d12::notice::{Mate, hold, mates, say, trouble};
+pub use mb_vr_d3d12::notice::{Mate, Place, bodies, hold, mates, place, say, trouble};
 use mb_vr_d3d12::notice::{Mix, Now, Order, PROGRAM_11, Sheet, Shown, blend, sheets, showing};
+pub(crate) use mb_vr_d3d12::notice::{seen_at, wanted_heads};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
@@ -28,12 +29,16 @@ struct Loaded {
     write: ID3D11UnorderedAccessView,
     constants: ID3D11Buffer,
     at: [u32; 2],
+    head: Option<usize>,
     /// O que está em `constants`.
     mix: Mix,
 }
 
 /// O que faz as folhas serem refeitas: o que está escrito e a imagem.
 type Key = (Shown, [u32; 2], DXGI_FORMAT);
+
+/// Onde a cabeça de um amigo está na imagem, de 0 a 1. `None` = fora dela, ou sem corpo aqui.
+pub(crate) type Head = Option<[f32; 2]>;
 
 /// Os avisos numa imagem de um tamanho. As folhas são desenhadas na nossa thread; até ficarem prontas, nada aparece.
 #[derive(Default)]
@@ -44,6 +49,7 @@ pub(crate) struct Board {
     onto: Option<([u32; 2], DXGI_FORMAT)>,
     /// A força e as vidas de quem está em `loaded`.
     now: Now,
+    heads: Vec<Head>,
     /// Só a partir do primeiro aviso.
     mixer: Option<Mixer>,
     /// Uma imagem que não sabemos escrever, já contada.
@@ -51,18 +57,21 @@ pub(crate) struct Board {
 }
 
 impl Board {
-    /// Põe os avisos em cima de `onto`. Na thread do jogo, com o contexto principal.
+    /// `heads`: onde está a cabeça de cada amigo neste quadro. Põe os avisos em cima de `onto`. Na thread do jogo, com o contexto principal.
     pub fn draw(
         &mut self,
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
         onto: &ID3D11Texture2D,
+        heads: &[Head],
     ) -> Result<()> {
         let Some((shown, now)) = showing() else {
             self.order = Order::default();
             self.loaded.clear();
             return Ok(());
         };
+        self.heads.clear();
+        self.heads.extend_from_slice(heads);
         self.put(device, context, onto, shown, &now).map(drop)
     }
 
@@ -113,7 +122,8 @@ impl Board {
         let Some(mixer) = self.mixer.as_ref().filter(|_| ready) else {
             return Ok(false);
         };
-        mixer.draw(onto, &mut self.loaded, &self.now);
+        let screen = (screen, self.heads.as_slice());
+        mixer.draw(onto, &mut self.loaded, &self.now, screen);
         Ok(true)
     }
 }
@@ -145,7 +155,13 @@ impl Mixer {
         })
     }
 
-    fn draw(&self, onto: &ID3D11Texture2D, all: &mut [Loaded], now: &Now) {
+    fn draw(
+        &self,
+        onto: &ID3D11Texture2D,
+        all: &mut [Loaded],
+        now: &Now,
+        (screen, heads): ([u32; 2], &[Head]),
+    ) {
         let c = &self.context;
         // SAFETY: tudo deste device, na thread que usa o contexto principal; cada pedaço cabe na imagem e tem a mesma família de formato.
         views::ours(|| unsafe {
@@ -153,7 +169,14 @@ impl Mixer {
             c.SwapDeviceContextState(&self.ours, Some(&mut theirs));
             c.CSSetShader(&self.program, None);
             for l in all {
-                let ([x, y], [width, height]) = (l.at, l.mix.size);
+                let (mut at, mut now) = (Some(l.at), *now);
+                if let Some(i) = l.head {
+                    let head = heads.get(i).copied().flatten();
+                    at = head.and_then(|h| Sheet::over(l.mix.size, h, screen));
+                    now = now.only(i);
+                }
+                let Some([x, y]) = at else { continue };
+                let [width, height] = l.mix.size;
                 let part = D3D11_BOX {
                     left: x,
                     top: y,
@@ -163,7 +186,7 @@ impl Mixer {
                     back: 1,
                 };
                 c.CopySubresourceRegion(&l.piece, 0, 0, 0, 0, onto, 0, Some(&part));
-                let mix = l.mix.with(now);
+                let mix = l.mix.with(&now);
                 if mix != l.mix {
                     c.UpdateSubresource(&l.constants, 0, None, (&raw const mix).cast(), 0, 0);
                     l.mix = mix;
@@ -261,6 +284,7 @@ impl Loaded {
             write: made(view)?,
             constants,
             at: sheet.at,
+            head: sheet.head,
             mix,
         })
     }
@@ -424,6 +448,45 @@ mod tests {
         let mut board = Board::default();
         board.put(&device, &context, &strange, shown, &now).unwrap();
         assert!(read(&strange) == whole);
+    }
+
+    #[test]
+    fn the_life_follows_the_head_and_leaves_with_it() {
+        let (device, context) = device(D3D_DRIVER_TYPE_WARP);
+        let (size, format) = ([1280, 720], DXGI_FORMAT_R8G8B8A8_UNORM);
+        let plain = vec![0xFF40_4040; (size[0] * size[1]) as usize];
+        let all = [(
+            Mate {
+                name: "Ana".into(),
+                life: 0.5,
+            },
+            1.0,
+        )];
+        let (shown, now) = mb_vr_d3d12::notice::picture_in(Place::Head, "", &all);
+        let mut board = Board::default();
+        // Onde a imagem mudou: o meio, de lado, e a linha mais baixa.
+        let mut changed = |head: Head| {
+            board.heads = vec![head];
+            let onto = image(&device, size, format, &plain);
+            until(|| {
+                board
+                    .put(&device, &context, &onto, shown.clone(), &now)
+                    .unwrap()
+            });
+            let after = read(&onto);
+            let all: Vec<_> = (0..after.len() as u32)
+                .filter(|i| after[*i as usize] != plain[0])
+                .map(|i| [i % size[0], i / size[0]])
+                .collect();
+            let of = |i: usize| all.iter().map(move |p| p[i]);
+            of(0)
+                .min()
+                .map(|left| [(left + of(0).max().unwrap()) / 2, of(1).max().unwrap()])
+        };
+        let near = |at: [u32; 2], want: [u32; 2]| (0..2).all(|i| at[i].abs_diff(want[i]) <= 12);
+        assert!(near(changed(Some([0.5, 0.5])).unwrap(), [640, 354]));
+        assert!(near(changed(Some([0.25, 0.75])).unwrap(), [320, 534]));
+        assert_eq!(changed(None), None);
     }
 
     /// Tudo o que o jogo pode ter ligado nas partes que tocamos, e um pouco das outras.

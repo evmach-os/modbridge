@@ -54,11 +54,15 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private WhereNote? _sentWhere;
     private string _place = "";
     private static readonly TimeSpan ProblemShown = TimeSpan.FromSeconds(30);
+    // Da ordem de voltar até a tela de carregamento, em que tudo é ligado de novo.
+    private static readonly TimeSpan WorldsMeetTime = TimeSpan.FromSeconds(8);
 
     private string? _problem;
     private string? _passing;                                   // o que o jogo só recusou por estar carregando
     private DateTimeOffset _problemAt;                         // a última vez: o que já passou sai da tela
     private bool _near;
+    private HashSet<uint> _risen = [];                         // vivos aqui e mortos no jogo do host, na última olhada
+    private DateTimeOffset _worldsMeet;                        // até aqui o mundo do host pode estar recomeçando
     private bool _begun;
     private Task _running = Task.CompletedTask;
     private Task _worker = Task.CompletedTask;

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use mb_shim::v1::{Value, value::Kind};
 
 pub use mb_coop::{
-    Act, Coop, Engine, Gaze, Look, Make, Mark, Out, Pose, Rules, Someone, Told, View, Way,
-    entity_id, offered,
+    Act, Coop, Deed, Deeds, Engine, Gaze, Grab, Look, Make, Mark, Out, Pose, Rules, Someone, Told,
+    View, Way, entity_id, nearest, offered, prey,
 };
 
 pub const GAME_ID: &str = "darksouls3";
@@ -62,6 +62,8 @@ pub fn coop() -> Coop {
         unlisted: |id| is_door(id) || is_tale(id) || is_of_map(id),
         guided: false,
         mirrored: true,
+        // A DLL mantém acordado quem está a até 40 m do corpo de um amigo (`awake.rs`).
+        around: 35.0,
     })
 }
 
