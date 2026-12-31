@@ -1934,6 +1934,45 @@ fn sem_vr_aparece_um_quadro_nosso_para_cada_um_do_jogo() {
     *mesa.profundidade.lock().unwrap() = None;
 }
 
+/// Num monitor de 240 Hz, o jogo pode passar de 120: cada quadro dele ainda ganha um nosso.
+#[test]
+#[ignore = "medida: depende da frequência da tela, que segura quantas imagens por segundo aparecem"]
+fn acima_de_120_cada_quadro_do_jogo_ainda_ganha_um() {
+    let mesa = Mesa::nova("rapido");
+    let jogo = Jogo::abrir(Video {
+        tamanho: (2560, 1440),
+        ..Video::default()
+    });
+    let vr = andando(&mesa, &jogo);
+    let vistos = || [0, 1].map(|i| mb_vr_d3d12::flat::SHOWN[i].load(SeqCst));
+    let antes = vistos();
+    ate("os quadros gerados", || vistos()[1] > antes[1] + 30);
+    let mut ruins = Vec::new();
+    for fps in [60, 100, 120, 144, 165, 200, 240] {
+        jogo::RITMO.store(1_000_000 / fps, SeqCst);
+        std::thread::sleep(Duration::from_millis(500));
+        let conta = || (vistos(), jogo.quadros.load(SeqCst));
+        let (antes, inicio) = (conta(), Instant::now());
+        std::thread::sleep(Duration::from_secs(2));
+        let (depois, foi) = (conta(), inicio.elapsed().as_secs_f32());
+        let feitos = (depois.1 - antes.1) as f32;
+        let [reais, nossos] = [0, 1].map(|i| (depois.0[i] - antes.0[i]) as f32);
+        println!(
+            "{fps}: o jogo fez {:.0}, na tela {:.0} dele e {:.0} gerados",
+            feitos / foi,
+            reais / foi,
+            nossos / foi
+        );
+        if nossos < feitos * 0.9 || reais < feitos * 0.9 {
+            ruins.push(fps);
+        }
+    }
+    jogo::RITMO.store(0, SeqCst);
+    drop(vr);
+    *mesa.profundidade.lock().unwrap() = None;
+    assert!(ruins.is_empty(), "{ruins:?}");
+}
+
 /// Sem headset e sem quadros gerados: quem joga junto e os avisos aparecem na imagem do jogo, sem mudar o resto dela.
 #[cfg(debug_assertions)]
 #[test]

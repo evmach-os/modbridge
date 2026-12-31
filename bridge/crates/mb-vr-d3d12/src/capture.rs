@@ -1207,6 +1207,11 @@ impl Capture {
         inner.source.as_ref().map(|s| (s.device.clone(), s.image))
     }
 
+    /// Já se sabe qual é a imagem do jogo? Ao contrário de [`Capture::source`], responde também com ele dentro do `Present`.
+    pub fn is_known(&self) -> bool {
+        self.known.load(Acquire) != 0
+    }
+
     /// Device cuja fila de apresentação ainda procuramos. `None` = o jogo está no `Present`, não dá para saber.
     pub fn searching(&self) -> Option<Option<ID3D12Device>> {
         Some(self.try_lock()?.search.clone())
@@ -1641,6 +1646,8 @@ fn read_object(object: *mut c_void) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::gpu_de_teste::{Gpu, transicao};
 
@@ -1650,6 +1657,26 @@ mod tests {
             ready: true,
             half,
         }
+    }
+
+    /// Com o jogo no `Present`, a thread do monitor achava que não o conhecia e dormia 20 ms: quanto mais quadros por segundo, mais
+    /// vezes, e acima de 100 metade das imagens se perdia.
+    #[test]
+    fn a_busy_game_is_still_known() {
+        let capture = Capture::new(
+            Log::new(|_| {}),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| None),
+            Arc::new(|| true),
+        );
+        assert!(!capture.is_known());
+        capture.known.store(1, Release);
+        let _in_present = capture.lock();
+        assert!(capture.source().is_none());
+        assert!(capture.is_known());
     }
 
     #[test]

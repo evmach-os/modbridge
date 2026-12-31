@@ -193,7 +193,8 @@ impl Flat {
     }
 
     fn serves(&self, feed: &dyn Feed, taken: &Taken) -> bool {
-        let device = feed.device().is_some_and(|d| d == self.device);
+        // Sem resposta, o jogo está no meio de um `Present`, e não noutra placa.
+        let device = feed.device().is_none_or(|d| d == self.device);
         let window = feed.window().map(|w| w.handle());
         device && window.is_some_and(|w| self.over.fits(w, taken.image))
     }

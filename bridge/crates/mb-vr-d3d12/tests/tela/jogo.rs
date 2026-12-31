@@ -35,6 +35,8 @@ pub type Roteiro = Box<dyn FnMut(u64) -> (Option<Shot>, Cena) + Send>;
 pub static ROTEIRO: Mutex<Option<Roteiro>> = Mutex::new(None);
 /// A fila da imagem, para quem desenha por cima dela.
 pub static FILA: Mutex<Option<ID3D12CommandQueue>> = Mutex::new(None);
+/// De quanto em quanto tempo sai um quadro, em microssegundos. 0 = perto de 200 por segundo, sem ocupar a máquina.
+pub static RITMO: AtomicU64 = AtomicU64::new(0);
 /// Como foi feita a imagem que está sendo apresentada.
 pub static FEITA: Mutex<Option<Shot>> = Mutex::new(None);
 
@@ -353,6 +355,7 @@ impl Desenho {
     ) -> Result<()> {
         let mut pausado = false;
         let mut ultimo = Instant::now();
+        let mut proximo = ultimo;
         while !parar.load(SeqCst) {
             if let Ok((pedido, pronto)) = pedidos.try_recv() {
                 self.atender(pedido, &mut pausado)?;
@@ -365,8 +368,15 @@ impl Desenho {
                 ultimo = Instant::now();
                 quadros.fetch_add(1, SeqCst);
             }
-            // Perto de 200 fps, sem ocupar a máquina.
-            std::thread::sleep(Duration::from_millis(4));
+            match RITMO.load(SeqCst) {
+                0 => std::thread::sleep(Duration::from_millis(4)),
+                cada => {
+                    proximo = (proximo + Duration::from_micros(cada)).max(Instant::now());
+                    while Instant::now() < proximo {
+                        std::thread::yield_now();
+                    }
+                }
+            }
         }
         esvaziar(&self.fila, &self.fence, &mut self.valor)
     }
