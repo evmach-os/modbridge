@@ -298,7 +298,7 @@ fn write(level: Level, rate: Option<Rate>, frames: &Frames, around: &Around) -> 
     let m = around.machine;
     let percent = |v: u32| format!("{v}%");
     let each = (rate.game > 0).then(|| 1000.0 / f64::from(rate.game));
-    row("Tempo de quadro", each.map(|ms| comma(ms) + " ms"));
+    row("Frame", each.map(|ms| comma(ms) + " ms"));
     row("1%", frames.slowest().map(|v| format!("{v} fps")));
     row("Latência", answer);
     row("CPU", m.cpu.map(percent));
