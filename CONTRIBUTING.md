@@ -1,6 +1,7 @@
 # Como contribuir com o ModBridge
 
-Correções, exemplos, adaptadores de jogos e relatos de problema são bem-vindos. Para algo grande, abra antes uma
+Correções, exemplos e relatos de problema são bem-vindos. Os mods dos jogos moram no
+[modbridge-conectores](https://github.com/evmach-os/modbridge-conectores), que se baixa ao lado deste. Para algo grande, abra antes uma
 [issue](https://github.com/evmach-os/modbridge/issues/new/choose) para combinarmos o caminho.
 
 ## Preparar
@@ -12,7 +13,6 @@ bridge tem um jogo simulado (`--mock`).
 cd bridge; cargo build --release; cargo test      # bridge (Rust)
 dotnet build host/ModBridge.sln                    # Studio, host e SDK (.NET 10)
 dotnet test --solution host/ModBridge.sln          # precisa do bridge compilado
-cd games/minecraft; ./gradlew build                # mod do Minecraft (Java 25)
 ```
 
 A estratégia de testes está em [docs/TESTING.md](docs/TESTING.md).

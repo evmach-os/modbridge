@@ -8,7 +8,7 @@ html, body {
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);
-  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font: 14px/1.45 "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
 
 body.resizing-h { cursor: col-resize; user-select: none; }
@@ -35,15 +35,17 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 34px; padding: 0 14px;
-  border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg-elev2); color: var(--fg-strong);
-  font: inherit; font-weight: 550; cursor: pointer; white-space: nowrap;
+  height: 36px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg-input); color: var(--fg-strong);
+  font: inherit; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap;
 }
 .btn:hover:not(:disabled) { background: var(--bg-hover); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 650; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn.inverse { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-fg); font-weight: 600; }
+.btn.inverse:hover:not(:disabled) { background: color-mix(in srgb, var(--inverse) 88%, var(--bg)); }
 .btn.danger { color: var(--error); }
 .btn.primary.danger { background: var(--danger); border-color: var(--danger); color: var(--accent-fg); }
 .btn.small { height: 28px; padding: 0 10px; border-radius: 7px; font-size: 13px; }
@@ -71,9 +73,9 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 .input {
   width: 100%; min-width: 0;
   height: 34px; padding: 4px 11px;
-  border: 1px solid var(--border-strong); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: 7px;
   background: var(--bg-input); color: var(--fg);
-  font: inherit;
+  font: inherit; font-size: 13px;
 }
 textarea.input { height: auto; resize: vertical; padding: 8px 11px; }
 /* Escolha: sempre com a seta, para não parecer um campo de texto. */
@@ -108,9 +110,6 @@ input[type="checkbox"] { width: 18px; height: 18px; flex: none; }
   background: var(--bg-elev2); color: var(--fg-muted);
 }
 /* O que é pouco usado fica recolhido aqui, com o mesmo jeito em todas as telas. */
-.more > summary { cursor: pointer; color: var(--link); }
-.more[open] { display: flex; flex-direction: column; gap: 8px; }
-.more[open] > summary { margin-bottom: 8px; }
 .badge.ok { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
 .badge.warn { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
 .badge.simple { background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); }
@@ -118,7 +117,7 @@ input[type="checkbox"] { width: 18px; height: 18px; flex: none; }
 
 kbd {
   display: inline-block; padding: 0 5px; border: 1px solid var(--border-strong); border-bottom-width: 2px;
-  border-radius: 7px; font: 11px "Segoe UI", sans-serif; background: var(--bg-elev);
+  border-radius: 7px; font: 11px "Inter", "Segoe UI", sans-serif; background: var(--bg-elev);
 }
 
 /* ---------------------------------------------------------------- layout */
@@ -406,7 +405,7 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 #statusbar {
   display: flex; align-items: center; justify-content: space-between;
   height: 28px; padding: 0 8px; gap: 8px;
-  background: var(--statusbar-bg); color: var(--statusbar-fg); font-size: 13px; border-top: 1px solid var(--border);
+  background: var(--statusbar-bg); color: var(--statusbar-fg); font-size: 12px; border-top: 1px solid var(--border);
 }
 .sb-left, .sb-right { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .sb-left { flex: 1 1 auto; overflow: hidden; }
@@ -421,7 +420,7 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 .modal-backdrop {
   position: fixed; inset: 0; z-index: 100;
   display: flex; align-items: flex-start; justify-content: center;
-  top: 44px; /* a barra de título fica livre: dá para mover a janela com uma caixa aberta */
+  top: 32px; /* a barra de título fica livre: dá para mover a janela com uma caixa aberta */
   padding: min(5vh, 40px) 16px 16px;
   background: rgba(0, 0, 0, 0.5);
 }
@@ -618,13 +617,13 @@ table.shortcuts td { padding: 3px 12px 3px 0; }
 .ai-panel .ai-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 /* Abas de escolha: uma faixa só, com a escolhida em destaque. Usada em todas as telas. */
 .seg-group {
-  display: inline-flex; max-width: 100%; padding: 3px; overflow-x: auto; scrollbar-width: none;
+  display: inline-flex; max-width: 100%; padding: 2px; overflow-x: auto; scrollbar-width: none;
   border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input);
 }
 .seg-group::-webkit-scrollbar { display: none; }
 .btn.seg { flex: 1 0 auto; height: 30px; padding: 0 14px; border: 0; border-radius: 7px; background: none; color: var(--fg-muted); font-weight: 500; }
 .btn.small.seg { height: 26px; padding: 0 10px; }
-.btn.seg.active { background: var(--bg-selected); color: var(--fg-strong); font-weight: 600; }
+.btn.seg.active { background: var(--inverse); color: var(--inverse-fg); font-weight: 600; }
 .ai-calls-list { flex: 1; overflow: auto; }
 .ai-call-line {
   display: grid; grid-template-columns: 92px minmax(100px, 0.6fr) minmax(140px, 1fr) 110px 56px 84px minmax(120px, 2fr);

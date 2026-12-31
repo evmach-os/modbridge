@@ -4,7 +4,7 @@ namespace ModBridge.Authoring.Avatars;
 public static class DropPoint
 {
     /// <summary>
-    /// Um ponto na frente do jogador (metros, z para cima; <paramref name="yaw"/> em graus, 0 = +y, horário, a convenção do Skyrim),
+    /// Um ponto na frente do jogador (metros, z para cima; <paramref name="yaw"/> em graus, 0 = +y, horário, a convenção do jogo),
     /// à altura do peito: cai no chão mesmo numa subida. Objeto grande vai mais longe, para não nascer em cima dele.
     /// </summary>
     public static (double X, double Y, double Z) InFront(double x, double y, double z, double yaw, IReadOnlyList<double> size)

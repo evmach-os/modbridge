@@ -73,11 +73,8 @@ internal sealed partial class RuntimeService : IAsyncDisposable
     {
         _settings = settings;
         _monitorOptions.IsScriptsRunning = IsScriptsRunning;
-        Cyberpunk.ChosenDirectory = settings.Current.CyberpunkDirectory;
-        foreach (var game in GameInstallers.All.OfType<DllGameInstaller>())
-        {
-            game.ChosenDirectory = settings.Current.GetGameDirectory(game.GameId);
-        }
+        BringDirectories();
+        Connectors.Changed += BringDirectories;
     }
 
     /// <summary>Algo do status mudou (bridge, agente, projeto ativo, preferências).</summary>
@@ -980,7 +977,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         }
     }
 
-    /// <summary>Painel "Jogos e mods": um cartão por instalador (+ jogos sem instalador com sessão, ex.: mock).</summary>
+    /// <summary>Tela Jogar: um cartão por instalador (+ jogos sem instalador com sessão, ex.: mock).</summary>
     public async Task<GamesStatusDto> GetGamesAsync(bool refresh, CancellationToken ct)
     {
         var monitor = _monitor;
@@ -1012,9 +1009,11 @@ internal sealed partial class RuntimeService : IAsyncDisposable
                 installer.DisplayName,
                 current is null ? null : ToDto(current),
                 ToDto(status, bundled),
-                installer is SkyrimInstaller skyrim ? SafeSkyrimCard(skyrim) : null,
-                installer is CyberpunkInstaller cyberpunk ? SafeCyberpunkCard(cyberpunk) : null,
-                installer is DllGameInstaller dll ? SafeDllGameCard(dll) : null));
+                installer is SkseInstaller skse ? SafeSkseCard(skse) : null,
+                installer is DllGameInstaller dll ? SafeDllGameCard(dll) : null,
+                (installer as IConnectorGame)?.Manifest.Screen.Art,
+                (installer as IConnectorGame)?.Manifest.Screen.Removing,
+                (installer as IConnectorGame)?.Manifest.Coop == true));
         }
 
         foreach (var extra in live.Where(s => !installs.Any(i => string.Equals(i.Installer.GameId, s.GameId, StringComparison.OrdinalIgnoreCase))))
@@ -1042,9 +1041,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
 
         if (mod is null)
         {
-            throw new StudioException(
-                $"O mod do {installer.DisplayName} não veio neste pacote. Em desenvolvimento, compile o mod (games/{installer.GameId}) " +
-                "ou use o ModBridge.exe publicado (tools/publish.ps1).");
+            throw new StudioException($"O mod de {installer.DisplayName} ainda não está neste computador. Em Jogar, escolha Preparar.");
         }
 
         WriteLog(ScriptLogLevel.Info, "jogos", $"Instalando {Path.GetFileName(mod)} em {target.DisplayName} ({target.ModsDirectory})...");
@@ -1059,10 +1056,14 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         }
 
         WriteLog(result.Success ? ScriptLogLevel.Info : ScriptLogLevel.Error, "jogos", result.Message);
-        if (result.Success && installer.GameId == SkyrimInstaller.Id)
+        if (result.Success && installer is SkseInstaller skse)
         {
-            await ReapplyAvatarsQuietlyAsync(ct);
-            await ReapplyRemoteDesktopQuietlyAsync(ct);
+            if (skse.Skse.Avatars is not null)
+            {
+                await ReapplyAvatarsQuietlyAsync(ct);
+            }
+
+            await ReapplyRemoteDesktopQuietlyAsync(skse, ct);
         }
 
         await RefreshMonitorQuietlyAsync();

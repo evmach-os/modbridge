@@ -58,9 +58,6 @@ fn pose(key: u32, seq: u32, hands: bool) -> CoopPose {
         fingers: l.fingers,
     };
     CoopPose {
-        seen_by: 0,
-        blow: 0,
-        blows: 0,
         key,
         x: 1_500.0 + 3.0 * t.sin(),
         y: -900.0 + 3.0 * t.cos(),
@@ -76,6 +73,7 @@ fn pose(key: u32, seq: u32, hands: bool) -> CoopPose {
             left: b.left.map(wire),
             right: b.right.map(wire),
         }),
+        ..CoopPose::default()
     }
 }
 

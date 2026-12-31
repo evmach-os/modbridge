@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::frames::Scene;
 use crate::link::{Identity, Link, STATE_CONNECTED, plain_result, string_value};
 use crate::reading::{self, Tracker};
 use crate::v1::{
@@ -157,6 +158,13 @@ impl Session {
         self.connected
     }
 
+    /// Manda o tempo dos quadros uma vez por segundo, para o registro dos lentos e para quem mede ([`crate::frames`]).
+    pub fn report_frames(&self, hooks: Vec<String>, look: fn() -> Scene) {
+        if let Err(e) = crate::frames::report(&self.link, &crate::frames::RING, hooks, look) {
+            tracing::warn!("sem o tempo dos quadros: {e}");
+        }
+    }
+
     /// Uma vez por quadro. Entre uma leitura e outra passam 50 ms; sem ninguém do outro lado, não lê nada.
     pub fn frame(&mut self, game: &mut impl Game) {
         let resting = self.told.is_some_and(|at| at.elapsed() < TICK);
@@ -175,29 +183,31 @@ impl Session {
             return;
         }
         let captured_us = unix_us();
-        let now = game.beings();
+        // Nos quadros do meio, com uma sala aberta, contar tudo de todos só vale se alguém perguntar: o resto usa a última leitura.
+        let mut read = (!resting).then(|| game.beings());
         while let Some(command) = self.link.poll_command() {
             let id = command.request_id;
-            self.link.send_result(match game.act(&command, &now) {
+            let now = &*read.get_or_insert_with(|| game.beings());
+            self.link.send_result(match game.act(&command, now) {
                 Ok(Reply::Done(payload)) => result(id, Ok(payload)),
                 Ok(Reply::Later) => continue,
-                Ok(Reply::Read) => reading::answer(&command, &now),
+                Ok(Reply::Read) => reading::answer(&command, now),
                 Err(why) => result(id, Err(why)),
             });
         }
         for (id, done) in game.late() {
             self.link.send_result(result(id, done));
         }
-        for event in game.news(&now) {
+        for event in game.news(read.as_deref().unwrap_or(&self.before)) {
             self.link.emit_event(event);
         }
         let arrived: Vec<_> = std::iter::from_fn(|| self.link.poll_coop_poses()).collect();
         if let Some(frame) = game.poses(arrived) {
             self.link.send_coop_poses(frame);
         }
-        if resting {
+        let Some(now) = read.filter(|_| !resting) else {
             return;
-        }
+        };
         // Entrar numa partida não é "apareceu todo mundo", nem sair é "sumiu todo mundo".
         if !self.before.is_empty() && !now.is_empty() {
             for event in reading::events(&self.before, &now) {

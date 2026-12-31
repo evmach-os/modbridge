@@ -1,6 +1,6 @@
 // HeroSensing — a PERCEPÇÃO do reflexo de combate do JOGADOR (nível 1): o que ele sente num tique (250 ms).
 //
-// O pacote pronto do Minecraft (ModBridge.Scripting.Minecraft) é do PARCEIRO (o companheiro do ModBridge); aqui está a
+// O pacote pronto (CompanionReflex, CompanionLearning) é do PARCEIRO (o companheiro do ModBridge); aqui está a
 // versão do protagonista, com as MESMAS características e rótulos onde fazem sentido (ameaca_tipo, ameaca_distancia,
 // minha_vida...) — assim a frase canônica que vai ao nível 2 (motor) se parece com a do parceiro — e algumas próprias do
 // jogador: fome, comida à mão, escudo na mão secundária e "atirador puxando o arco" (o caso do esqueleto, do 05 simples).
@@ -12,7 +12,6 @@
 // inventário vem do Principal (Hero.Inventory, relido a cada 1 s). Sem o jogador (ou morto), a percepção não devolve nada e
 // o reflexo não age.
 
-using ModBridge.Scripting.Minecraft;
 
 /// <summary>O que o jogador percebe num tique do reflexo.</summary>
 public sealed record HeroSense
@@ -125,13 +124,13 @@ public static class HeroSensing
         // A ordem aqui é a ordem da frase canônica (nível 2): ameaça, eu, equipamento, lugar.
         p.Category(CombatFeatures.ThreatType, s => s.Threat?.ShortType, "ameaça")
          .Category(CombatFeatures.ThreatCategory, s => s.Threat?.Category, "tipo da ameaça")
-         .Buckets(CombatFeatures.ThreatDistance, s => s.Threat?.Distance, MinecraftLearning.ThreatDistanceEdges, "distância da ameaça", "blocos")
+         .Buckets(CombatFeatures.ThreatDistance, s => s.Threat?.Distance, CompanionLearning.ThreatDistanceEdges, "distância da ameaça", "blocos")
          .Category(CombatFeatures.ThreatDirection, s => s.Threat is null ? null : s.Threat.Behind ? ThreatDirections.Behind : ThreatDirections.Front, "direção da ameaça")
          .Category(CombatFeatures.ThreatCount, s => s.ThreatCount switch { <= 0 => null, 1 => "1", 2 => "2", _ => "3+" }, "ameaças por perto")
          .Category(CombatFeatures.ThreatAim, s => s.Threat?.Aim, "a ameaça mira em")
          .Flag(CombatFeatures.CreeperSwelling, s => s.Threat is { ShortType: "creeper" } t ? t.Swelling : null, "creeper chiando")
          .Flag(HeroFeatures.ArcherDrawing, s => s.Threat is { Archer: true } t ? t.Drawing : null, "atirador puxando o arco")
-         .Buckets(CombatFeatures.MyHealth, s => Math.Clamp(s.HealthPct * 100, 0, 99.9), MinecraftLearning.HealthEdges, "minha vida", "%")
+         .Buckets(CombatFeatures.MyHealth, s => Math.Clamp(s.HealthPct * 100, 0, 99.9), CompanionLearning.HealthEdges, "minha vida", "%")
          .Flag(CombatFeatures.MeAttacked, s => s.AttackedRecently, "levei golpe agora")
          .Buckets(HeroFeatures.Hunger, s => s.HasHunger ? Math.Clamp(s.Food, 0, 19.9) : null, FoodEdges, "fome", "de 20")
          .Flag(CombatFeatures.Night, s => s.IsNight, "noite")
@@ -142,7 +141,7 @@ public static class HeroSensing
          .Cross(CombatFeatures.ThreatType, CombatFeatures.ThreatDistance)
          .Key(CombatFeatures.ThreatType, CombatFeatures.ThreatCategory, CombatFeatures.ThreatDistance, CombatFeatures.CreeperSwelling, CombatFeatures.MyHealth)
          .Describe(s => s.Threat is { CanBeAttacked: false } ? "quem está perto é um jogador ou companheiro" : null)
-         .Critical(s => s.HealthPct < MinecraftLearning.CriticalHealth)
+         .Critical(s => s.HealthPct < CompanionLearning.CriticalHealth)
          .Entities(s => new[] { s.Threat?.Id, s.LastAttackerId }.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal))
          .Subject(s => s.Id)
          .Categorize(type => MobKinds.Category(type));
@@ -286,7 +285,7 @@ public static class HeroSensing
     private static bool? Extra(EntityState e, string key) => e.Extra.TryGetValue(key, out var value) ? value.AsBool() : null;
 }
 
-/// <summary>Características próprias do jogador (as outras são as de CombatFeatures, do pacote do Minecraft).</summary>
+/// <summary>Características próprias do jogador (as outras são as de CombatFeatures, do pacote pronto).</summary>
 public static class HeroFeatures
 {
     /// <summary>Fome em faixas (0-6, 6-14, 14-20).</summary>

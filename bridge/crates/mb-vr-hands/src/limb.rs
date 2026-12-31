@@ -21,6 +21,9 @@ const DEPTH: usize = 32;
 /// O braço nunca fica reto: o cotovelo mantém uns 28 graus de dobra, como numa pessoa à vontade.
 pub const STRETCH: f32 = 0.97;
 
+/// A perna de quem está em pé.
+const STRAIGHT: f32 = 0.999;
+
 /// Quanto um braço pode crescer para a mão chegar ao lugar: o do V é mais curto que muitos. Mais que isto se nota, e então é
 /// melhor a mão ficar a alguns centímetros.
 pub const LONGER: f32 = 1.13;
@@ -103,6 +106,35 @@ impl Limb {
         }
         lengthen(bones, parents, self.arm, to)
     }
+
+    /// Leva o pulso a `to`, por cima da animação: `weight` 0 = como ela o deixou, 1 = no lugar. No meio, cada osso fica entre os dois.
+    pub fn follow(
+        &self,
+        bones: &mut [Bone],
+        parents: &[i16],
+        to: Pose,
+        pole: Vec3,
+        weight: f32,
+    ) -> Option<()> {
+        let all = [self.shoulder]
+            .into_iter()
+            .flatten()
+            .chain(self.arm)
+            .map(|i| Some((i, *bones.get(i)?)))
+            .collect::<Option<Vec<_>>>()?;
+        self.extend(bones, parents, to.position)?;
+        let there = reach_toward(bones, parents, self.arm, to, pole);
+        let weight = there.map_or(0.0, |_| weight.clamp(0.0, 1.0));
+        for (i, was) in all {
+            let bone = &mut bones[i];
+            for (now, was) in bone.position.iter_mut().zip(was.position) {
+                *now = was + (*now - was) * weight;
+            }
+            let q = mix(quat(was.rotation), quat(bone.rotation), weight);
+            bone.rotation = [q.x, q.y, q.z, q.w];
+        }
+        there.map(|_| ())
+    }
 }
 
 /// Gira a clavícula só o bastante para o braço alcançar `to`, até [`SHRUG`].
@@ -181,6 +213,17 @@ pub fn reach_toward(
     pole: Vec3,
 ) -> Option<Vec3> {
     solve(bones, parents, arm, target, STRETCH, Some(pole))
+}
+
+/// Uma perna: o pé vai a `target`, com o joelho para o lado de `pole`. Em pé ela fica quase reta, ao contrário do braço.
+pub fn step_to(
+    bones: &mut [Bone],
+    parents: &[i16],
+    leg: Arm,
+    target: Pose,
+    pole: Vec3,
+) -> Option<Vec3> {
+    solve(bones, parents, leg, target, STRAIGHT, Some(pole))
 }
 
 /// Para onde cai o cotovelo de quem segura algo à frente: para baixo, um pouco para fora e para trás. `shoulder` é o deste braço e `other`, o
@@ -321,6 +364,26 @@ mod tests {
             assert!(bend.acos().to_degrees() > 25.0, "{ahead}: {bend}");
             assert!(ahead > 0.6 || end.distance(to.position) < 1e-3, "{ahead}");
         }
+    }
+
+    #[test]
+    fn an_arm_goes_little_by_little_from_the_animation_to_the_hand() {
+        let (start, parents, limb) = body();
+        let to = Pose::new(Vec3::new(0.2, 0.4, 1.2), Quat::from_yaw(0.4));
+        let wrist = |weight| {
+            let mut bones = start.clone();
+            let pole = Vec3::new(0.3, 0.0, -1.0);
+            limb.follow(&mut bones, &parents, to, pole, weight).unwrap();
+            model(&bones, &parents, limb.arm[2]).unwrap()
+        };
+        let was = model(&start, &parents, limb.arm[2]).unwrap().position;
+        assert!(wrist(0.0).position.distance(was) < 1e-4);
+        let there = wrist(1.0);
+        assert!(there.position.distance(to.position) < 1e-3);
+        let ahead = there.rotation.rotate(Vec3::FORWARD);
+        assert!(ahead.distance(to.rotation.rotate(Vec3::FORWARD)) < 1e-3);
+        let far = |w| wrist(w).position.distance(to.position);
+        assert!(far(0.1) < far(0.0) && far(0.9) < far(0.5) && far(0.5) < far(0.1));
     }
 
     #[test]

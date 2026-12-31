@@ -13,3 +13,5 @@ doctest = false
 [dependencies]
 mb-coop-pose.workspace = true
 mb-shim.workspace = true
+serde.workspace = true
+serde_json.workspace = true

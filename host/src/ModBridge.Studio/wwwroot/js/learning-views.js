@@ -699,7 +699,7 @@ function impactRow(i, ctx) {
   const unitTitle = i.kind === 'continuo'
     ? 'Soma este valor a cada segundo enquanto a condição valer'
     : i.perAmount
-      ? `Multiplica pela quantidade do evento${typeof i.perAmount === 'string' ? ` ("${i.perAmount}")` : ''} (no Minecraft, 1 coração = 2 pontos)`
+      ? `Multiplica pela quantidade do evento${typeof i.perAmount === 'string' ? ` ("${i.perAmount}")` : ''} (onde a vida é em corações, 1 coração = 2 pontos)`
       : 'Valor fixo por evento';
 
   return h('div', { class: `lr-tr${i.enabled === false ? ' off' : ''}${i.overridden ? ' changed' : ''}`, attrs: { role: 'row' } },

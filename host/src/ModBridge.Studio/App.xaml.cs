@@ -87,6 +87,7 @@ public partial class App : Application, ITrayHost, IAppHost
             StudioDiagnostics.Write("tarefa com erro não observado", args.Exception);
             args.SetObserved();
         };
+        global::ModBridge.Runtime.ConnectorKnowledge.Use();
         base.OnStartup(e);
 
         // "ModBridge.exe mcp --project <pasta>": servidor MCP das ferramentas de IA por stdio — sem janela, sem bandeja,
@@ -147,6 +148,8 @@ public partial class App : Application, ITrayHost, IAppHost
             OfferOldSettings();
         }
 
+        // Antes de qualquer leitura dos conectores: uma troca pode ter parado no meio.
+        new ModBridge.Runtime.Updates.ConnectorStore(ModBridge.Installers.Connectors.StoreDirectory).Recover();
         _settings = new SettingsStore();
         _runtime = new RuntimeService(_settings);
         _ai = new AiService(_settings);

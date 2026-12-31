@@ -275,8 +275,51 @@ public sealed partial class PlayTests
         Assert.Equal("item:7", Assert.Single(book.Since(0)).Key); // quem caiu e voltou recebe o que perdeu
     }
 
+    [Fact]
+    public async Task Progress_TheHostTakesTheRoomBack_AndOnlyTheHost()
+    {
+        await using var party = await Party.OpenProgressAsync(p =>
+        {
+            foreach (var game in p.Games)
+            {
+                game.Returns = [("volta-1", "Capítulo 1", 1), ("volta-2", "Capítulo 2", 0)];
+            }
+        }, hostBase: true);
+        // Só o que dá para pedir agora, e só na tela de quem hospeda.
+        await party.Until(() => party.Plays[0].View.Progress is { Returns.Count: 1 }, "a lista do host");
+        Assert.Equal(new CoopReturn("volta-1", "Capítulo 1"), Assert.Single(party.Plays[0].View.Progress!.Returns));
+        await party.Until(() => party.Plays[1].View.Progress is { Ready: true }, "o amigo pronto");
+        Assert.Empty(party.Plays[1].View.Progress!.Returns);
+
+        party.Plays[1].GoBack("volta-1");
+        party.Plays[0].GoBack("volta-2");
+        party.Plays[0].GoBack("volta-1");
+        await party.Until(() => party[1].WentBack.Count > 0, "o pedido ao jogo do host");
+        await party.Until(() => party[1].Notices.Any(t => t.StartsWith("A sala vai voltar ao Capítulo 1", StringComparison.Ordinal)), "o aviso");
+        Assert.Equal(["volta-1"], party[1].WentBack);
+        Assert.True(party[1].CopiedFirst, "cópia do save antes");
+        // O pedido não é progresso: não viaja, e não aparece na lista do que foi feito.
+        Assert.Empty(party[2].WentBack);
+        Assert.Empty(party.Plays[0].View.Progress!.Items);
+    }
+
+    [Fact]
+    public async Task Progress_WhoCannotFollowTheRoom_IsToldToTheOthers()
+    {
+        await using var party = await Party.OpenProgressAsync();
+        party[2].Emit(EventTypes.CoopApart, "", "", ("place", "Capítulo 3"));
+        await party.Until(() => party[1].Notices.Any(t => t.Contains("não conseguiu abrir o Capítulo 3", StringComparison.Ordinal)), "o aviso a quem hospeda");
+        await party.Until(() => party[3].Notices.Any(t => t.Contains("não conseguiu abrir o Capítulo 3", StringComparison.Ordinal)), "o aviso ao outro amigo");
+        Assert.DoesNotContain(party[2].Notices, t => t.Contains("não conseguiu abrir", StringComparison.Ordinal));
+    }
+
     private sealed partial class Game : ICoopSaves
     {
+        /// <summary>Os capítulos que o jogo lista: a chave, o nome, e se dá para voltar a eles agora.</summary>
+        public volatile (string Key, string Name, long Open)[] Returns = [];
+
+        public ConcurrentQueue<string> WentBack { get; } = new();
+
         private static readonly (string Key, string Kind, uint Max)[] s_marks =
             [("porta", CoopProgressKinds.World, 1), ("alavanca", CoopProgressKinds.World, 2), ("chefe", CoopProgressKinds.Milestone, 1)];
 
@@ -346,6 +389,16 @@ public sealed partial class PlayTests
                     list.Values.Add(new Value { MapValue = map });
                 }
 
+                foreach (var (key, name, open) in Returns)
+                {
+                    var map = new ValueMap();
+                    map.Fields["key"] = Value.From(key);
+                    map.Fields["kind"] = Value.From("back");
+                    map.Fields["detail"] = Value.From(name);
+                    map.Fields["state"] = Value.From(open);
+                    list.Values.Add(new Value { MapValue = map });
+                }
+
                 reply.Data["marks"] = new Value { ListValue = list };
                 reply.Data["saves"] = Value.From("pasta");
                 reply.Data["save_files"] = Value.From("*.sav");
@@ -356,6 +409,13 @@ public sealed partial class PlayTests
                 var applied = new ValueList();
                 foreach (var mark in apply.Marks)
                 {
+                    if (Returns.Any(r => r.Key == mark.Key))
+                    {
+                        WentBack.Enqueue(mark.Key);
+                        applied.Values.Add(Value.From(mark.Key));
+                        continue;
+                    }
+
                     Save[mark.Key] = Math.Max(Save[mark.Key], mark.State);
                     applied.Values.Add(Value.From(mark.Key));
                 }

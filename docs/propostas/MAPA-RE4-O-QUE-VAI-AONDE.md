@@ -2,8 +2,8 @@
 
 Complementa [PLANO-RE4-2005.md](PLANO-RE4-2005.md) e [PLANO-RE4-REMAKE.md](PLANO-RE4-REMAKE.md).
 
-**Regra:** o que outro jogo pode usar fica no compartilhado (`bridge/crates`). No adaptador (`bridge/adapters/<jogo>`) fica só o que depende
-daquele jogo: endereços, estruturas, nomes e a ligação de cada peça comum a eles. O compartilhado não cita jogo nenhum.
+**Regra:** o que outro jogo pode usar fica no Kit (`bridge/crates`). No adaptador (`bridge/adapters/<jogo>`) fica só o que depende
+daquele jogo: endereços, estruturas, nomes e a ligação de cada peça comum a eles. O Kit não cita jogo nenhum.
 
 ## Compartilhado
 

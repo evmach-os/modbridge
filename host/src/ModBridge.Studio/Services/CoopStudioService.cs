@@ -134,6 +134,8 @@ internal sealed record CoopPeerParams(uint Peer, bool Accept);
 
 internal sealed record CoopChatParams(string Text);
 
+internal sealed record CoopGoBackParams(string Key);
+
 /// <summary><c>coop/keepSkin</c> e <c>coop/dropSkin</c>: o nome de um visual do jogo da tela.</summary>
 internal sealed record CoopSkinParams(string Name);
 
@@ -153,7 +155,7 @@ internal sealed record CoopAddressesDto(IReadOnlyList<string> Addresses);
 /// uma ligação própria com o bridge, para a sala não cair se a sessão do Studio for trocada. A sala não depende do jogo aberto: ver
 /// <see cref="CoopLobby"/>.
 /// </summary>
-internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
+internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDoor
 {
     internal static readonly string Version = typeof(CoopStudioService).Assembly.GetName().Version?.ToString(3) ?? "?";
 
@@ -169,6 +171,8 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
     private readonly System.Threading.Timer _notify;
     private readonly CancellationTokenSource _closing = new();
     private readonly Task _invites;
+    private readonly MenuDesk _desk;
+    private readonly Task _menu;
     private CoopSettings _settings;
     private ModBridgeClient? _client;
     private CoopLobby? _lobby;
@@ -207,18 +211,12 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         rpc.Handle<CoopOpenedDto>("coop/opened", _ => Task.FromResult(new CoopOpenedDto(Interlocked.Exchange(ref _opened, null))));
         rpc.Handle<CoopStateDto>("coop/leave", async _ =>
         {
-            _entering?.Cancel(); // ainda esperando o host aceitar
-            if (_lobby is { } lobby)
-            {
-                await lobby.LeaveAsync();
-            }
-
+            await LeaveAsync();
             return State();
         });
         rpc.Handle<CoopPeerParams, CoopStateDto>("coop/approve", async (p, ct) =>
         {
-            _diary.Add(p.Accept ? "você aceitou um pedido; esperando a pessoa chegar" : "você recusou um pedido");
-            await Room().ApproveAsync(p.Peer, p.Accept, ct);
+            await AnswerAsync(p.Peer, p.Accept, ct);
             return State();
         });
         rpc.Handle<CoopPeerParams, CoopStateDto>("coop/kick", async (p, ct) =>
@@ -228,6 +226,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         });
         rpc.Handle<CoopPeerParams, CoopStateDto>("coop/answerVisit", (p, _) => Do(_ => Play().AnswerVisit(p.Peer, p.Accept)));
         rpc.Handle<CoopStateDto>("coop/visit", _ => Do(_ => Play().Visit()));
+        rpc.Handle<CoopGoBackParams, CoopStateDto>("coop/goBack", (p, _) => Do(_ => Play().GoBack(p.Key)));
         rpc.Handle<CoopChatParams, CoopStateDto>("coop/chat", (p, _) => Do(r => r.Chat(p.Text)));
         rpc.Handle<CoopSkinParams, CoopStateDto>("coop/keepSkin", (p, _) => Task.FromResult(KeepSkin(p.Name)));
         rpc.Handle<CoopSkinParams, CoopStateDto>("coop/dropSkin", (p, _) => Task.FromResult(DropSkin(p.Name)));
@@ -237,7 +236,9 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         rpc.Handle<CoopStateDto>("coop/invite", InviteAsync);
         TellProgram();
         SyncLinks();
+        _desk = new MenuDesk(this);
         _invites = Task.Run(WatchInvitesAsync);
+        _menu = Task.Run(WatchMenuAsync);
     }
 
     // ------------------------------------------------------------------ convites pela Steam (§26.10)
@@ -256,11 +257,17 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
 
     void IInviteDoor.Say(string text)
     {
-        _console.Write(ScriptLogLevel.Info, "co-op", text);
         _rpc.Notify("coop/invited", new CoopInvitedDto(text));
-        if (_bridge.Session is { } session)
+        if (_bridge.Session is { } session && ShowsMenu(session))
         {
-            _ = NoticeAsync(session, text);
+            _desk.Say(text); // por cima de qualquer tela do jogo, também no menu dele
+            return;
+        }
+
+        _console.Write(ScriptLogLevel.Info, "co-op", text);
+        if (_bridge.Session is { } other)
+        {
+            _ = NoticeAsync(other, text);
         }
     }
 
@@ -296,6 +303,149 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         }
 
         return State();
+    }
+
+    private async Task LeaveAsync()
+    {
+        _entering?.Cancel(); // ainda esperando o host aceitar
+        if (_lobby is { } lobby)
+        {
+            await lobby.LeaveAsync();
+        }
+    }
+
+    private async Task AnswerAsync(uint peer, bool accept, CancellationToken ct)
+    {
+        _diary.Add(accept ? "você aceitou um pedido; esperando a pessoa chegar" : "você recusou um pedido");
+        await Room().ApproveAsync(peer, accept, ct);
+    }
+
+    // ------------------------------------------------------------------ a sala no menu dentro do jogo (§26.14)
+
+    CoopMenu? IMenuDoor.Look() => _bridge.Session is { } session && ShowsMenu(session)
+        ? MenuDesk.Of(_lobby?.View, _busy is null && Plays(session) && Unavailable() is null, Invites(session))
+        : null;
+
+    Task IMenuDoor.ShowAsync(CoopMenu room, CancellationToken ct) => _bridge.Session?.Coop.ShowMenuAsync(room, ct) ?? Task.CompletedTask;
+
+    Task IMenuDoor.OpenAsync(CancellationToken ct) => EnterAsync("opening", null, null, ct);
+
+    Task IMenuDoor.InviteAsync(CancellationToken ct) => InviteAsync(ct);
+
+    // O link, como na tela. Sem o serviço dos links, o código da sala.
+    async Task IMenuDoor.CopyAsync(CancellationToken ct)
+    {
+        if (Room().View is not { IsHost: true, Invite: { Length: > 0 } invite })
+        {
+            throw new StudioException("Só quem abriu a sala convida.");
+        }
+
+        if (Server is not null)
+        {
+            try
+            {
+                invite = (await LinkAsync(ct)).Url;
+            }
+            catch (StudioException)
+            {
+                // o motivo já está no diagnóstico, e o código também serve
+            }
+        }
+
+        try
+        {
+            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => System.Windows.Clipboard.SetText(invite));
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            throw new StudioException("Outro programa está usando a área de transferência. Tente copiar de novo.");
+        }
+    }
+
+    Task IMenuDoor.AnswerAsync(uint peer, bool accept, CancellationToken ct) => AnswerAsync(peer, accept, ct);
+
+    Task IMenuDoor.LeaveAsync(CancellationToken ct) => LeaveAsync();
+
+    void IMenuDoor.Said(string text) => _console.Write(ScriptLogLevel.Info, "co-op", text);
+
+    private static bool ShowsMenu(GameSession session) => session.Capabilities.Has(CapabilityNames.CoopMenu);
+
+    private async Task WatchMenuAsync()
+    {
+        var desk = _desk;
+        CancellationTokenSource? hearing = null;
+        GameSession? heard = null;
+        using var timer = new PeriodicTimer(MenuDesk.Every);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_closing.Token))
+            {
+                try
+                {
+                    var session = _bridge.Session is { } open && ShowsMenu(open) ? open : null;
+                    if (!ReferenceEquals(session, heard))
+                    {
+                        hearing?.Cancel();
+                        hearing?.Dispose();
+                        hearing = null;
+                        heard = session;
+                        if (session is not null)
+                        {
+                            hearing = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+                            _ = HearMenuAsync(desk, session, hearing.Token);
+                        }
+                    }
+
+                    await desk.StepAsync(_closing.Token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    StudioDiagnostics.Write("menu no jogo", ex);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // o Studio está fechando
+        }
+        finally
+        {
+            hearing?.Cancel();
+            hearing?.Dispose();
+        }
+    }
+
+    // Um pedido já aceito vai até o fim mesmo que o jogo feche: a sala não depende dele.
+    private async Task HearMenuAsync(MenuDesk desk, GameSession session, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var e in session.SubscribeAsync(EventFilter.ForTypes(EventTypes.CoopMenu), ct))
+                {
+                    await desk.DoAsync(e.GetString("action") ?? "", e.GetString("peer") ?? "", _closing.Token);
+                }
+
+                await Task.Delay(MenuDesk.Every, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                StudioDiagnostics.Write("pedidos do menu no jogo", ex);
+                try
+                {
+                    await Task.Delay(MenuDesk.Repeats, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
     }
 
     private async Task WatchInvitesAsync()
@@ -480,6 +630,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         FriendsVoice.Relay = null;
         await _closing.CancelAsync();
         await _invites;
+        await _menu;
         if (_lobby is { } lobby)
         {
             await lobby.LeaveAsync();
@@ -538,7 +689,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
     }
 
     private static bool Plays(GameSession session) =>
-        session.Game != "minecraft" && (session.Capabilities.Has(CapabilityNames.CoopPuppet) || session.Capabilities.Has(CapabilityNames.CoopProgress));
+        GameInstallers.Find(session.Game) is not { HasCoop: false } && (session.Capabilities.Has(CapabilityNames.CoopPuppet) || session.Capabilities.Has(CapabilityNames.CoopProgress));
 
     private IReadOnlyList<CoopGameDto> Games()
     {
@@ -601,7 +752,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
     {
         { Client: null } => "O ModBridge ainda está ligando.",
         { Session: { } s } when GameInstallers.Find(s.Game)?.HasCoop == true && !Plays(s) =>
-            $"O mod instalado em {GameInstallers.Find(s.Game)!.DisplayName} não tem co-op: atualize em \"Jogos e mods\".",
+            $"O mod instalado em {GameInstallers.Find(s.Game)!.DisplayName} não tem co-op: atualize na tela Jogar.",
         _ => null,
     };
 
@@ -728,6 +879,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
             var lobby = new CoopLobby(seat, joined, room, here, _settings.Options);
             lobby.Changed += Changed;
             lobby.Log += Warn;
+            lobby.Trace += text => StudioDiagnostics.Note("co-op", text);
             lobby.Closed += why =>
             {
                 _ended = why;
@@ -765,7 +917,11 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         return State();
     }
 
-    private void Warn(string text) => _console.Write(ScriptLogLevel.Warning, "co-op", text);
+    private void Warn(string text)
+    {
+        _console.Write(ScriptLogLevel.Warning, "co-op", text);
+        StudioDiagnostics.Note("co-op", text);
+    }
 
     /// <summary>Uma partida nova, com os ajustes de agora.</summary>
     internal async Task<CoopPlay> PlayAsync(SessionGame game, string id, string save, ICoopLink link, CoopRoom room, CoopOptions options)
@@ -777,7 +933,8 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
             Name = PlayerName, Avatar = Wearing(id, game.Looks), TakeAll = s.TakeAll, Token = s.Token,
             ShareWorld = s.ShareWorld, ShareMilestones = s.ShareMilestones,
         };
-        var play = new CoopPlay(game, link, room, me, options, LedgerPath(save), saves: new CoopSaveFolder(id, CopiesFolder));
+        var play = new CoopPlay(game, link, room, me, options, LedgerPath(save), saves: new CoopSaveFolder(id, CopiesFolder),
+            campaignPath: CampaignFile.PathOf(ModBridgeHome.PathOf(Path.Combine("coop", "campanhas")), id, save));
         play.UseSkin(SkinOf(id));
         return play;
     }
@@ -855,7 +1012,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
 
     private async Task CopySavesAsync(string game)
     {
-        if (!_settings.CopySaves || GameInstallers.Find(game) is not SkyrimInstaller skyrim)
+        if (!_settings.CopySaves || GameInstallers.Find(game) is not SkseInstaller skse)
         {
             return;
         }
@@ -863,7 +1020,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor
         try
         {
             var folder = await Task.Run(() => SaveCopies.Copy(
-                Path.Combine(skyrim.IniDirectory, "Saves"), ".ess", ModBridgeHome.PathOf(Path.Combine("coop", "saves")), DateTime.Now));
+                Path.Combine(skse.IniDirectory, "Saves"), ".ess", ModBridgeHome.PathOf(Path.Combine("coop", "saves")), DateTime.Now));
             if (folder is not null)
             {
                 _console.Write(ScriptLogLevel.Info, "co-op", $"Saves copiados para {folder}");

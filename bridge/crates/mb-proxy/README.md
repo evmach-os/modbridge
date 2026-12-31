@@ -22,7 +22,7 @@ Para outro jogo, antes de compilar:
 | Variável | Padrão | |
 | --- | --- | --- |
 | `MODBRIDGE_PROXY_DLL` | `hid.dll` | DLL imitada. Precisa de `exports/<nome>.txt` |
-| `MODBRIDGE_PROXY_PAYLOAD` | `modbridge_cyberpunk.dll` | DLL carregada ao lado |
+| `MODBRIDGE_PROXY_PAYLOAD` | `modbridge_jogo.dll` | DLL carregada ao lado |
 
 A lista de exports sai de `cargo run -p mb-loader --example inspecionar -- --exports <dll>`. Um nome que não exista no
 Windows do usuário só falha se alguém o pedir, como na DLL original.

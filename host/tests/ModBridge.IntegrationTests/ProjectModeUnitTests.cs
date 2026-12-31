@@ -226,8 +226,8 @@ public sealed class ProjectModeUnitTests
         // 1.9: companion.control_released/restored, downed, recovered, lost, dialogue.line, quest.updated, location.changed
         // 0.5: player.voice e hearing.speech (a escuta, sem capacidade do jogo).
         // 1.11: os oito coop.*; mais coop.message (mensagens do mod, criado pelo host).
-        // 1.13: vr.gesture; 1.14: vr.rule; 1.15: coop.progress, coop.body, coop.fell, coop.rested e coop.returned.
-        Assert.Equal(54, constants.Count);
+        // 1.13: vr.gesture; 1.14: vr.rule; 1.15: coop.progress, coop.body, coop.fell, coop.rested, coop.returned, coop.difficulty, coop.apart, coop.menu e coop.stray.
+        Assert.Equal(58, constants.Count);
         foreach (var type in constants)
         {
             var info = EventCatalog.Find(type);

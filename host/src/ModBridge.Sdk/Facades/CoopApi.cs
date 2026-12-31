@@ -117,7 +117,7 @@ public sealed class CoopApi
 
 /// <summary>
 /// As primitivas de co-op num jogo (<c>Coop.Control</c>, §26.3). O jogo só executa: quem é dono do quê e quanto dano vale é
-/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c>, <c>coop.combat</c>, <c>coop.progress</c> e <c>coop.invite</c>.
+/// decisão do host. Capacidades: <c>coop.pose</c>, <c>coop.puppet</c>, <c>coop.combat</c>, <c>coop.progress</c>, <c>coop.invite</c> e <c>coop.menu</c>.
 /// </summary>
 public sealed class CoopGameApi : SessionApi
 {
@@ -162,6 +162,9 @@ public sealed class CoopGameApi : SessionApi
         return reply.Data.TryGetValue("invite", out var invite) && invite.StringValue is { Length: > 0 } text ? text : null;
     }
 
+    /// <summary>Conta ao menu do ModBridge dentro do jogo como está a sala. O convite nunca vai: quem o copia é o ModBridge.</summary>
+    public Task ShowMenuAsync(CoopMenu room, CancellationToken ct = default) => ControlAsync(new CoopRequest { Menu = room }, ct);
+
     /// <summary>A capacidade que a primitiva exige.</summary>
     public static string CapabilityFor(CoopRequest request)
     {
@@ -177,6 +180,7 @@ public sealed class CoopGameApi : SessionApi
                 or CoopRequest.ActionOneofCase.Respawn => CapabilityNames.CoopCombat,
             CoopRequest.ActionOneofCase.ProgressWatch or CoopRequest.ActionOneofCase.ProgressApply => CapabilityNames.CoopProgress,
             CoopRequest.ActionOneofCase.Invite => CapabilityNames.CoopInvite,
+            CoopRequest.ActionOneofCase.Menu => CapabilityNames.CoopMenu,
             _ => CapabilityNames.CoopPose,
         };
     }

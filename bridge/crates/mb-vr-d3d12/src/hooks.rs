@@ -1,25 +1,28 @@
 //! Os ganchos do DXGI e do D3D12.
 //!
-//! São de **tabela virtual**, na `dxgi.dll` do Windows. Motivos:
+//! Ficam **dentro das funções** da `dxgi.dll` do Windows, e a tabela virtual nunca muda. Motivos:
 //!
 //! - Ficam embaixo do Streamline (`sl.interposer.dll`) e da geração de quadros do FSR e do XeSS, que entregam ao jogo
 //!   um objeto deles e no fim chamam o DXGI de verdade. Aqui chega sempre o que vai para o monitor.
-//! - Convivem com overlays que trocam o começo da função (Steam): o nosso desvio chama a função, com o salto deles.
-//! - Trocar um ponteiro é atômico: nenhuma thread do jogo precisa parar.
+//! - A sobreposição da Steam (Shift+Tab) lê a tabela quando nasce uma swapchain e se prende à função que achar lá, e só à última.
+//!   Com o nosso desvio na tabela, ela se prendia a ele: sumia quando ele saía, ou os dois ficavam se chamando sem fim. Provado com a
+//!   DLL dela em `tests/tela/steam.rs`.
+//! - Convivem com quem também troca o começo da função, antes ou depois de nós: o salto de um leva ao do outro.
 //!
-//! As funções originais e os desvios ficam para sempre; o que entra e sai é o ponteiro na tabela. Com o VR desligado a
-//! tabela é a original. Só se outro programa tiver enganchado **depois** de nós o desvio fica, apenas repassando.
+//! Cada gancho entra uma vez, na primeira vez em que o jogo é acompanhado, com as outras threads paradas por um instante. Depois fica:
+//! ligar e desligar só diz quem ouve, sem parar ninguém, e sem ouvinte o desvio apenas repassa. Quem nunca ligou nada não tem gancho.
 
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::mem::{offset_of, transmute};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::time::Duration;
 
 use mb_loader::cost::Cost;
-use mb_loader::hooks::{HookError, VtableHook};
+use mb_loader::hooks::{HookError, InlineHook, VtableHook};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL};
 use windows::Win32::Graphics::Direct3D11::*;
@@ -185,6 +188,12 @@ unsafe fn window(this: &*mut c_void, flags: DXGI_PRESENT) -> Option<DXGI_PRESENT
     })
 }
 
+/// Quantos são os do DXGI.
+const DXGI: usize = 9;
+
+/// Procurando a fila do jogo.
+static QUEUES: AtomicBool = AtomicBool::new(false);
+
 /// Quem recebe os avisos dos desvios.
 static TARGET: RwLock<Option<Arc<Capture>>> = RwLock::new(None);
 
@@ -194,13 +203,37 @@ pub fn device() -> Option<ID3D12Device> {
     target.source().map(|s| s.0)
 }
 
-/// Um gancho por posição de tabela já usada. Nunca é descartado: se a remoção for recusada, o mesmo gancho volta a
-/// valer na próxima vez, em vez de um segundo apontando para o primeiro (laço infinito).
+enum Way {
+    Function(InlineHook),
+    /// Só se o começo da função não puder ser copiado.
+    Table(VtableHook),
+}
+
+/// Um por desvio, para sempre: um segundo apontaria para o primeiro (laço infinito).
 struct Entry {
-    table: usize,
-    index: usize,
     detour: usize,
-    hook: VtableHook,
+    way: Way,
+}
+
+impl Entry {
+    /// Põe o gancho. Se já está lá, não faz nada; se outro programa o apagou, põe de novo.
+    fn put(&mut self) -> Result<(), HookError> {
+        // SAFETY: funções e tabelas de DLLs do sistema, que nunca são descarregadas; o original já está guardado.
+        let mut put = || unsafe {
+            match &mut self.way {
+                Way::Function(hook) => hook.install(),
+                Way::Table(hook) => hook.install(),
+            }
+        };
+        for _ in 0..50 {
+            match put() {
+                // Uma thread do jogo estava bem no começo da função.
+                Err(HookError::Busy(_)) => std::thread::sleep(Duration::from_millis(2)),
+                done => return done,
+            }
+        }
+        put()
+    }
 }
 
 static ENTRIES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
@@ -291,6 +324,8 @@ static SHOW: Cost = Cost::new("mostrar (Windows e placa)");
 static AFTER: Cost = Cost::new("a nossa parte depois de mostrar");
 static SUBMIT: Cost = Cost::new("entregar trabalho à placa");
 pub const COSTS: &[&Cost] = &[&OURS, &SHOW, &AFTER, &SUBMIT];
+/// Só o que é nosso, para somar à parte do conector.
+pub const OWN_COSTS: [&Cost; 2] = [&OURS, &AFTER];
 
 unsafe extern "system" fn present(this: *mut c_void, sync: u32, flags: DXGI_PRESENT) -> HRESULT {
     let outer = Outer::enter();
@@ -487,9 +522,11 @@ unsafe extern "system" fn execute_command_lists(
 ) {
     let outer = Outer::enter();
     unsafe {
-        tell(&outer, false, |c| {
-            borrow(&this).into_iter().for_each(|q| c.queue_used(q))
-        });
+        if QUEUES.load(Acquire) {
+            tell(&outer, false, |c| {
+                borrow(&this).into_iter().for_each(|q| c.queue_used(q))
+            });
+        }
         let _time = SUBMIT.start();
         EXECUTE.get::<ExecuteFn>()(this, count, lists);
     }
@@ -592,7 +629,7 @@ fn dxgi_tables() -> Result<(IDXGIFactory2, IDXGISwapChain3), String> {
     }
 }
 
-/// Instala um gancho, ou reaproveita o que já existe na mesma posição.
+/// Põe um gancho, ou confere o que já existe.
 fn install_one(
     entries: &mut Vec<Entry>,
     table: usize,
@@ -600,37 +637,29 @@ fn install_one(
     original: &'static Original,
     detour: usize,
 ) -> Result<(), HookError> {
-    let position = entries
-        .iter()
-        .position(|e| e.table == table && e.index == index);
-    if let Some(i) = position {
-        // SAFETY: a tabela é de uma DLL do sistema que nunca é descarregada, e o original já está guardado.
-        match unsafe { entries[i].hook.install() } {
-            // Outro programa enganchou a posição depois que saímos: refaz com o dele como original.
-            Err(HookError::Changed) => drop(entries.remove(i)),
-            done => return done,
-        }
-    }
-    // Um desvio só guarda uma função original: não pode servir a duas tabelas ao mesmo tempo.
-    if entries
-        .iter()
-        .any(|e| e.detour == detour && e.hook.is_installed())
-    {
-        return Err(HookError::Changed);
+    if let Some(entry) = entries.iter_mut().find(|e| e.detour == detour) {
+        return entry.put();
     }
     let object = &raw const table;
-    // SAFETY: `object` faz o papel de um objeto COM: a primeira palavra é a tabela, que tem mais de `index` funções
-    // (posição tirada do tipo dela). O desvio tem a assinatura da função trocada.
-    let mut hook = unsafe { VtableHook::new(object.cast_mut().cast(), index, detour) }?;
-    original.0.store(hook.original(), Release);
-    // SAFETY: o original foi guardado na linha acima.
-    unsafe { hook.install() }?;
-    entries.push(Entry {
-        table,
-        index,
-        detour,
-        hook,
-    });
+    // SAFETY: a tabela tem mais de `index` funções (posição tirada do tipo dela), de uma DLL do sistema que nunca é descarregada. O
+    // desvio tem a assinatura da função trocada. `object` faz o papel de um objeto COM: a primeira palavra é a tabela.
+    let way = unsafe {
+        match InlineHook::new(*(table as *const usize).add(index), detour) {
+            Ok(hook) => {
+                original.0.store(hook.trampoline(), Release);
+                Way::Function(hook)
+            }
+            Err(HookError::Prologue(_) | HookError::NoMemory) => {
+                let hook = VtableHook::new(object.cast_mut().cast(), index, detour)?;
+                original.0.store(hook.original(), Release);
+                Way::Table(hook)
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let mut entry = Entry { detour, way };
+    entry.put()?;
+    entries.push(entry);
     Ok(())
 }
 
@@ -640,10 +669,18 @@ pub fn install(capture: &Arc<Capture>) -> Result<(), String> {
     if capture.is_stopped() {
         return Ok(());
     }
-    *TARGET.write().unwrap_or_else(PoisonError::into_inner) = Some(capture.clone());
+    listen(Some(capture.clone()));
+    // Já postos: só conferir, sem criar nada.
+    if entries.len() >= DXGI {
+        let done = entries.iter_mut().try_for_each(Entry::put);
+        if done.is_err() {
+            listen(None);
+        }
+        return done.map_err(|e| e.to_string());
+    }
     let done = dxgi_tables().and_then(|(factory, swapchain)| {
         let (f, s) = (table(&factory), table(&swapchain));
-        let all: [(usize, usize, &'static Original, usize); 9] = [
+        let all: [(usize, usize, &'static Original, usize); DXGI] = [
             // A criação primeiro: uma swapchain que nasça agora já chega com a fila certa.
             (
                 f,
@@ -705,22 +742,12 @@ pub fn install(capture: &Arc<Capture>) -> Result<(), String> {
             .map_err(|e| e.to_string())
     });
     if done.is_err() {
-        remove_all(&mut entries);
+        listen(None);
     }
     done
 }
 
-/// Faz `f` com as tabelas do DXGI como o jogo as deixou. Uma sobreposição (a da Steam) olha a tabela quando uma swapchain nasce e
-/// quando aparece pela primeira vez: se visse o nosso desvio ali, passaria a chamá-lo como se fosse a função do Windows, e ele a
-/// ela, sem fim. Os quadros do jogo deste intervalo passam sem nós.
-pub(crate) fn untouched<T>(capture: &Arc<Capture>, f: impl FnOnce() -> T) -> Result<T, String> {
-    remove();
-    let done = f();
-    install(capture)?;
-    Ok(done)
-}
-
-/// Liga o gancho que mostra quais filas do D3D12 estão em uso. Temporário: sai com [`unwatch_queues`].
+/// Liga o gancho que mostra quais filas do D3D12 estão em uso, até [`unwatch_queues`].
 pub fn watch_queues(capture: &Capture, device: &ID3D12Device) -> Result<(), String> {
     let mut entries = entries();
     if capture.is_stopped() {
@@ -736,36 +763,33 @@ pub fn watch_queues(capture: &Capture, device: &ID3D12Device) -> Result<(), Stri
     .map_err(|e| format!("CreateCommandQueue: {e}"))?;
     let index = index!(ID3D12CommandQueue_Vtbl, ExecuteCommandLists);
     let detour = execute_command_lists as *const () as usize;
-    install_one(&mut entries, table(&queue), index, &EXECUTE, detour).map_err(|e| e.to_string())
+    install_one(&mut entries, table(&queue), index, &EXECUTE, detour).map_err(|e| e.to_string())?;
+    QUEUES.store(true, Release);
+    Ok(())
 }
 
 pub fn unwatch_queues() {
-    let execute = execute_command_lists as *const () as usize;
-    for e in entries().iter_mut().filter(|e| e.detour == execute) {
-        // SAFETY: a tabela é da D3D12Core, que nunca é descarregada.
-        let _ = unsafe { e.hook.uninstall() };
-    }
+    QUEUES.store(false, Release);
 }
 
-fn remove_all(entries: &mut [Entry]) -> usize {
-    let mut stuck = 0;
-    // O `Present` sai primeiro.
-    for e in entries.iter_mut().rev() {
-        // SAFETY: tabelas de DLLs do sistema, que nunca são descarregadas.
-        stuck += unsafe { e.hook.uninstall() }.is_err() as usize;
-    }
-    *TARGET.write().unwrap_or_else(PoisonError::into_inner) = None;
-    stuck
+fn listen(who: Option<Arc<Capture>>) {
+    *TARGET.write().unwrap_or_else(PoisonError::into_inner) = who;
 }
 
-/// Desliga tudo. Devolve quantos desvios ficaram porque outro programa enganchou por cima: esses só repassam.
-pub fn remove() -> usize {
-    remove_all(&mut entries())
+/// Ninguém mais ouve: os desvios só repassam.
+pub fn remove() {
+    let _one = entries();
+    unwatch_queues();
+    listen(None);
 }
 
-/// Quantos ganchos estão na tabela agora.
+/// Quantos ganchos estão em uso agora.
 pub fn installed() -> usize {
-    entries().iter().filter(|e| e.hook.is_installed()).count()
+    let entries = entries();
+    match &*TARGET.read().unwrap_or_else(PoisonError::into_inner) {
+        Some(_) => entries.len(),
+        None => 0,
+    }
 }
 
 #[cfg(test)]

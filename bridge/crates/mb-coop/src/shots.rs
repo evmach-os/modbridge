@@ -49,9 +49,10 @@ const REST: Duration = Duration::from_millis(900);
 pub struct Hurt(HashMap<u32, Instant>);
 
 impl Hurt {
-    pub fn may(&mut self, id: u32, now: Instant) -> bool {
+    /// `helps` = ele segura alguém, e o golpe é para soltar: esse vale sempre.
+    pub fn may(&mut self, id: u32, helps: bool, now: Instant) -> bool {
         self.0.retain(|_, at| now - *at < REST);
-        if self.0.contains_key(&id) {
+        if !helps && self.0.contains_key(&id) {
             return false;
         }
         self.0.insert(id, now);
@@ -81,9 +82,10 @@ mod tests {
     #[test]
     fn a_burst_does_not_hold_a_foe() {
         let (mut all, start) = (Hurt::default(), Instant::now());
-        assert!(all.may(1, start));
-        assert!(!all.may(1, start + REST / 2));
-        assert!(all.may(2, start + REST / 2), "o outro também sente");
-        assert!(all.may(1, start + REST));
+        assert!(all.may(1, false, start));
+        assert!(!all.may(1, false, start + REST / 2));
+        assert!(all.may(1, true, start + REST / 2), "ele agarrou alguém");
+        assert!(all.may(2, false, start + REST / 2), "o outro também sente");
+        assert!(all.may(1, false, start + REST * 2));
     }
 }

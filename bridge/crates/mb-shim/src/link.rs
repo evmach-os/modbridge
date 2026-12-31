@@ -125,7 +125,7 @@ struct Inner {
     local_state: StatePublisher,
 }
 
-struct Shared {
+pub(crate) struct Shared {
     id: Identity,
     address: String,
     state: AtomicI32,
@@ -154,6 +154,29 @@ impl Shared {
 
     fn set_state(&self, s: i32) {
         self.state.store(s, Ordering::SeqCst);
+    }
+
+    pub(crate) fn connected(&self) -> bool {
+        self.state.load(Ordering::SeqCst) == STATE_CONNECTED
+    }
+
+    pub(crate) fn emit(&self, mut event: Event) {
+        if event.timestamp_ms == 0 {
+            event.timestamp_ms = unix_ms();
+        }
+        let mut g = self.lock();
+        if g.events.len() >= MAX_EVENTS {
+            g.events.pop_front();
+            note_drop(
+                &mut g.drop_warn,
+                "fila de eventos cheia; evento mais antigo descartado",
+            );
+        }
+        g.events.push_back(event);
+        if g.events_since.is_none() {
+            g.events_since = Some(Instant::now());
+        }
+        self.cv.notify_all();
     }
 
     /// Enfileira na saída com teto: cheia → descarta a mais antiga (se for snapshot, pede resync ao jogo).
@@ -255,7 +278,7 @@ impl Link {
                 heartbeat: DEFAULT_HEARTBEAT,
                 link_timeout: DEFAULT_LINK_TIMEOUT,
                 stream: None,
-                capabilities: crate::invite::announce(capabilities),
+                capabilities: announce(capabilities),
                 caps_version: 0,
                 caps_reason: String::new(),
                 hello_extra,
@@ -277,6 +300,7 @@ impl Link {
             vr,
             vr_rules: Arc::default(),
         });
+        crate::menu::attach(&shared);
         let thread = if enabled {
             shared.set_state(STATE_CONNECTING);
             let s = shared.clone();
@@ -299,6 +323,11 @@ impl Link {
         Link { shared, thread }
     }
 
+    /// A versão do conector, como vai no `Hello`.
+    pub(crate) fn version(&self) -> &str {
+        &self.shared.id.shim_version
+    }
+
     /// `MB_STATE_*`.
     pub fn state(&self) -> i32 {
         self.shared.state.load(Ordering::SeqCst)
@@ -317,7 +346,7 @@ impl Link {
     /// Troca as capacidades (próximo `Hello`; se conectado, manda `CapabilitiesUpdate`).
     pub fn set_capabilities(&self, capabilities: Vec<Capability>, reason: &str) {
         let mut g = self.shared.lock();
-        g.capabilities = crate::invite::announce(capabilities);
+        g.capabilities = announce(capabilities);
         g.caps_reason = reason.to_string();
         g.caps_version += 1;
         if g.connected {
@@ -473,23 +502,30 @@ impl Link {
 
     /// Enfileira um evento (sai no próximo snapshot ou, em 50 ms, num snapshot só com eventos).
     /// `timestamp_ms` vazio é preenchido com a hora atual.
-    pub fn emit_event(&self, mut event: Event) {
-        if event.timestamp_ms == 0 {
-            event.timestamp_ms = unix_ms();
-        }
-        let mut g = self.shared.lock();
-        if g.events.len() >= MAX_EVENTS {
-            g.events.pop_front();
-            note_drop(
-                &mut g.drop_warn,
-                "fila de eventos cheia; evento mais antigo descartado",
-            );
-        }
-        g.events.push_back(event);
-        if g.events_since.is_none() {
-            g.events_since = Some(Instant::now());
-        }
-        self.shared.cv.notify_all();
+    pub fn emit_event(&self, event: Event) {
+        self.shared.emit(event);
+    }
+
+    /// Uma vez por segundo, `make` diz se há algo a mandar. Roda numa thread própria até a conexão ser desfeita; sem ninguém do outro
+    /// lado, o que ele devolver é descartado.
+    pub(crate) fn every_second(
+        &self,
+        mut make: impl FnMut() -> Option<Event> + Send + 'static,
+    ) -> io::Result<()> {
+        let shared = self.shared.clone();
+        let work = move || {
+            while !shared.stopping() {
+                std::thread::sleep(Duration::from_secs(1));
+                let event = make();
+                if shared.state.load(Ordering::SeqCst) == STATE_CONNECTED
+                    && let Some(event) = event
+                {
+                    shared.emit(event);
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("mb-shim-quadros".into());
+        thread.spawn(work).map(drop)
     }
 
     /// Lê e zera o pedido de snapshot completo.
@@ -567,6 +603,11 @@ fn caps_update(g: &Inner) -> ShimMessage {
 }
 
 // ------------------------------------------------------------------ thread de conexão / leitura
+
+/// O que o jogo sabe fazer, mais o que este crate atende por ele.
+fn announce(capabilities: Vec<Capability>) -> Vec<Capability> {
+    crate::menu::announce(crate::invite::announce(capabilities))
+}
 
 enum Outcome {
     Failed(String),
@@ -737,6 +778,7 @@ fn connect_once(shared: &Arc<Shared>) -> Outcome {
     }
     shared.vr().publisher.close();
     shared.vr_rules.clear();
+    crate::menu::lost();
     let _ = stream.shutdown(Shutdown::Both);
     if let (true, Ok(reason)) = (was_connected, &outcome) {
         info!("desconectado do bridge: {reason}");
@@ -963,6 +1005,19 @@ fn read_loop(shared: &Arc<Shared>, reader: &mut FrameReader, link_timeout: Durat
                 ..
             })) => {
                 let r = crate::invite::answer(request_id, &ask);
+                let mut g = shared.lock();
+                shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
+            }
+            Some(bridge_message::Msg::Command(Command {
+                request_id,
+                op:
+                    Some(command::Op::Coop(CoopRequest {
+                        action: Some(coop_request::Action::Menu(room)),
+                        ..
+                    })),
+                ..
+            })) => {
+                let r = crate::menu::answer(request_id, &room);
                 let mut g = shared.lock();
                 shared.push_outbound(&mut g, msg(shim_message::Msg::Result(r)), false);
             }

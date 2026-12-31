@@ -8,15 +8,28 @@ import * as commands from './commands.js';
 import { toast } from './dialogs.js';
 import { sidebarStore } from './sidebar-store.js';
 import { LANGUAGES, preferredLanguage, setPreferredLanguage } from './language.js';
-import { go } from './pages.js';
 import { updateSettings } from './updates.js';
 
-export async function openSettingsPage(page, { focus = null } = {}) {
+export const openSettingsPage = (page, options) => settings(page, 'general', options);
+/** A aba Editor, só no Studio. */
+export const openEditorSettingsPage = (page, options) => settings(page, 'editor', options);
+
+/** A aba Atualizações: o ModBridge; o mod de cada jogo se atualiza na tela Jogar. */
+export async function openUpdatesPage(page) {
+  const updates = updateSettings();
+  await page.show({
+    title: 'Atualizações', body: [section('Programa', setRow('Versão', state.version, news())), updates.root],
+  });
+  updates.stop();
+}
+
+const news = () => h('button', { type: 'button', class: 'btn', text: 'Ver as novidades', onclick: () => rpc.request('app/openExternal', { url: 'https://github.com/evmach-os/modbridge/releases' }).catch((e) => toast(errorMessage(e), 'error')) });
+
+async function settings(page, part, { focus = null } = {}) {
   const root = h('div', { class: 'settings' });
   const save = (patch) => commands.updateSettings(patch);
   const autoOpen = select({ options: [['', 'Nenhuma']], value: '', label: 'Ferramenta de IA ao abrir um projeto', onChange: (v) => save({ autoOpenAiTool: v }) });
 
-  const updates = updateSettings();
   const render = () => {
     const s = state.settings;
     const studio = state.mode === 'studio';
@@ -39,16 +52,13 @@ export async function openSettingsPage(page, { focus = null } = {}) {
         else save({ controlAddress: value });
       },
     });
-    const opened = new Set([...root.querySelectorAll('details[open]')].map((d) => d.dataset.key));
     const advanced = more('Avançado',
       toggleRow('Conectar aos jogos ao abrir', 'Desligado, a conexão é feita à mão no painel Execução', !!s.autoConnect, (v) => save({ autoConnect: v })),
       setRow('Endereço de conexão', 'pipe://nome ou tcp://host:porta. Vazio usa o automático', address),
       h('p', { class: 'muted small mono', text: `Arquivo: ${state.settingsPath || 'studio.json'}` }));
-    advanced.dataset.key = 'advanced';
-    advanced.open = opened.has('advanced');
 
     clear(root);
-    root.append(
+    if (part === 'general') root.append(
       section('Aparência',
         setRow('Tema', 'A barra de título acompanha', select({ options: [['system', 'Igual ao Windows'], ['dark', 'Escuro'], ['light', 'Claro']], value: s.theme, label: 'Tema', onChange: (v) => save({ theme: v }) })),
         setRow('Tamanho do texto', '', select({ options: [['100', 'Normal'], ['115', 'Grande'], ['130', 'Maior']], value: String(s.textScale || 100), label: 'Tamanho do texto', onChange: (v) => save({ textScale: Number(v) }) }))),
@@ -58,7 +68,7 @@ export async function openSettingsPage(page, { focus = null } = {}) {
         toggleRow('Continuar ao lado do relógio', 'Fechar a janela não encerra. Para encerrar, use Sair no ícone', s.closeToTray !== false, (v) => save({ closeToTray: v })),
         toggleRow('Avisar quando um jogo conectar', '', s.gameNotifications !== false, (v) => save({ gameNotifications: v })),
         toggleRow('Iniciar com o Windows', 'Só para o seu usuário', !!s.startWithWindows, (v) => save({ startWithWindows: v }))));
-    if (studio) {
+    if (part === 'editor') {
       root.append(section('Editor',
         setRow('Barra lateral', 'Estreita, mostra só os ícones', select({
           options: [['auto', 'Encolher com projeto aberto'], ['open', 'Sempre aberta'], ['narrow', 'Sempre estreita']], value: sidebarStore.choice(), label: 'Barra lateral',
@@ -73,14 +83,9 @@ export async function openSettingsPage(page, { focus = null } = {}) {
         setRow('Abrir com cada projeto', 'Uma ferramenta de IA que abre junto. Cada projeto pode ter a sua', autoOpen)));
     }
 
-    root.append(updates.root, section('Programa',
-      setRow('Versão', state.version, h('button', { type: 'button', class: 'btn', text: 'Ver as novidades', onclick: () => rpc.request('app/openExternal', { url: 'https://github.com/evmach-os/modbridge/releases' }).catch((e) => toast(errorMessage(e), 'error')) })),
+    if (part === 'general') root.append(section('Programa',
       setRow('Atalhos na área de trabalho', 'Um para jogar, outro para criar', h('button', { type: 'button', class: 'btn', text: 'Criar', onclick: () => commands.createShortcuts() })),
-      setRow('Diagnóstico', 'Confere jogos, IA e conexão', h('button', { type: 'button', class: 'btn', text: 'Conferir', onclick: () => go('diagnostico') })),
-      studio
-        ? setRow('Só jogar', 'Fecha o editor e usa menos memória', h('button', { type: 'button', class: 'btn', text: 'Abrir o ModBridge', onclick: () => commands.switchMode('jogar') }))
-        : setRow('Criar mods', 'Abre o editor, os exemplos e as ferramentas', h('button', { type: 'button', class: 'btn', text: 'Abrir o Studio', onclick: () => commands.switchMode('studio') })),
-      advanced));
+      ), advanced);
   };
 
   render();
@@ -100,7 +105,7 @@ export async function openSettingsPage(page, { focus = null } = {}) {
     autoOpen.value = state.settings.autoOpenAiTool || '';
     if (label) [...root.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === label)?.focus();
   };
-  await page.show({ title: 'Ajustes', intro: 'As mudanças valem na hora.', body: root });
+  const other = state.mode === 'studio' ? ['Ir para o modo Jogar', 'jogar'] : ['Abrir o Studio', 'studio'];
+  await page.show({ title: 'Ajustes', actions: h('button', { type: 'button', class: 'btn inverse', text: other[0], onclick: () => commands.switchMode(other[1]) }), body: root });
   off();
-  updates.stop();
 }

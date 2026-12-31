@@ -1,61 +1,104 @@
 //! A textura em que a imagem grande nasce, e a cópia dela para a do jogo.
 
 use std::mem::ManuallyDrop;
-use std::time::{Duration, Instant};
 
+use mb_dlss::later::{self, Later, Uses};
+use mb_dlss::seats::Seats;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
 use windows::core::{Error, Interface, Result};
 
-/// Depois disto a placa já não usa o que foi trocado.
-const LINGER: Duration = Duration::from_secs(2);
+/// Imagens trocadas que ainda esperam a placa.
+const MOST: usize = 16;
 
 type Kind = (usize, [u32; 2], u16);
 
-#[derive(Default)]
 pub struct Own {
-    made: Option<(Kind, ID3D12Resource)>,
-    old: Vec<(Instant, ID3D12Resource)>,
+    /// Uma por vista do jogo.
+    made: Seats<Kind, (ID3D12Resource, Uses)>,
+    old: Later<ID3D12Resource>,
+}
+
+impl Default for Own {
+    fn default() -> Self {
+        Self {
+            made: Seats::new(),
+            old: Later::new(MOST),
+        }
+    }
+}
+
+impl Drop for Own {
+    fn drop(&mut self) {
+        for (old, uses) in self.made.take() {
+            self.old.put(old, uses);
+        }
+    }
 }
 
 impl Own {
-    /// Em `UNORDERED_ACCESS`. `like`: uma textura do mesmo device.
+    #[cfg(test)]
+    pub fn waiting(&self) -> usize {
+        self.old.len()
+    }
+
+    /// Em `UNORDERED_ACCESS`, para usar em `list`. `like`: uma textura do mesmo device. Depois do último uso, [`later::seal`].
     pub fn texture(
         &mut self,
+        list: &ID3D12GraphicsCommandList,
         like: &ID3D12Resource,
         size: [u32; 2],
         format: u16,
     ) -> Option<ID3D12Resource> {
-        self.old.retain(|(at, _)| at.elapsed() < LINGER);
+        let now = Some(later::used(list));
+        self.old.tidy();
         let mut device: Option<ID3D12Device> = None;
         // SAFETY: textura viva.
         unsafe { like.GetDevice(&mut device) }.ok()?;
         let device = device?;
         let kind = (device.as_raw() as usize, size, format);
-        if let Some((made, texture)) = &self.made
-            && *made == kind
-        {
+        for (old, uses) in self.made.forgotten() {
+            self.old.put(old, uses);
+        }
+        if let Some(((texture, uses), _)) = self.made.find(&kind) {
+            uses.add(now);
             return Some(texture.clone());
+        }
+        if self.old.is_full() {
+            return None;
         }
         let format = DXGI_FORMAT(format.into());
         let made = texture(&device, size, format, D3D12_RESOURCE_STATE_UNORDERED_ACCESS).ok()?;
-        if let Some((_, old)) = self.made.replace((kind, made.clone())) {
-            self.old.push((Instant::now(), old));
+        if let Some((old, uses)) = self.made.room() {
+            self.old.put(old, uses);
         }
+        let mut uses = Uses::default();
+        uses.add(now);
+        self.made.put(kind, (made.clone(), uses));
         Some(made)
     }
 
     /// Copia `ours` para `output`. As duas entram e saem em `UNORDERED_ACCESS`.
     ///
     /// # Safety
-    /// Lista aberta, texturas vivas até a placa terminar, com formatos da mesma família e pelo menos deste tamanho.
+    /// Lista aberta, texturas vivas até a placa terminar, com formatos da mesma família e pelo menos deste tamanho. Depois,
+    /// [`later::seal`].
     pub unsafe fn give(
-        &self,
+        &mut self,
         list: &ID3D12GraphicsCommandList,
         ours: &ID3D12Resource,
         output: &ID3D12Resource,
         [right, bottom]: [u32; 2],
     ) {
+        let now = Some(later::used(list));
+        if let Some((_, uses)) = self.made.iter_mut().find(|(t, _)| t == ours) {
+            uses.add(now);
+        } else {
+            // Foi trocada depois de feita, e antes desta última leitura.
+            let mut uses = Uses::default();
+            uses.add(now);
+            self.old.put(ours.clone(), uses);
+        }
         let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         let turns = [
             (ours, D3D12_RESOURCE_STATE_COPY_SOURCE),

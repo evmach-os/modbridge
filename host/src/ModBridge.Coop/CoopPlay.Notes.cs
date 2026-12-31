@@ -9,16 +9,22 @@ public sealed partial class CoopPlay
 {
     // Quanto o mesmo personagem pode ter andado de um jogo para o outro.
     private const double TwinM = 30;
+
+    /// <summary>O inimigo da fase mais longe que isto ainda pode não ter carregado aqui: não se faz cópia dele.</summary>
+    private const double CopyM = 60;
     private const int MaxChat = 300;
 
     /// <summary>Convidado: os inimigos que o host anunciou.</summary>
     private readonly Dictionary<uint, EnemyInfo> _enemyInfo = [];
     private readonly Dictionary<uint, int> _bindTries = [];
+
+    // Os inimigos do host cujo original está vivo aqui e este jogo não deixa ligar, como o alvo de uma missão deste save: a cópia deles fica.
+    private readonly HashSet<uint> _ownHere = [];
     private DateTimeOffset _weatherAt;
     private bool _rulesKnown;
 
     // Vai do convidado para todos, passando pelo host.
-    private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote;
+    private static bool Relayed(CoopNote note) => note is ProfileNote or EquipNote or ActionNote or DoorNote or ChatNote or WhereNote or ApartNote;
 
     /// <summary>Host: o que um convidado pode dizer, já limpo. Nulo = descartar.</summary>
     private CoopNote? Accept(CoopNote note)
@@ -29,11 +35,13 @@ public sealed partial class CoopPlay
             EquipNote n => mine(n.Key) && n.Worn is { Count: <= 32 } ? n : null,
             ActionNote n => mine(n.Key) ? n : null,
             HitNote n => mine(n.By) ? n : null,
+            AllyOrderNote n => CoopKeys.IsAlly(n.Key) && n.Order is Near or Away or Up ? n : null,
             ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "", Body = Fine(n.Body) },
             WhereNote n => double.IsFinite(n.X + n.Y + n.Z) && n.World is not null ? n : null,
             ChatNote n => Clean(n.Text) is { Length: > 0 } text ? n with { Text = text } : null,
-            ProgressNote or DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote
-                or DiedNote or RestedNote or ReturnedNote => note,
+            ApartNote n => Clean(n.Place) is { Length: > 0 } place ? n with { Place = place } : null,
+            ProgressNote or ValueNote or ReadyNote or DoorNote or HelloNote or FellNote or HelpNote or OpenNote or TakeNote or GotNote or DropNote or VisitNote
+                or DiedNote or RestedNote or ReturnedNote or StrayNote => note,
             _ => null, // só o host diz isto
         };
     }
@@ -95,6 +103,10 @@ public sealed partial class CoopPlay
 
                 break;
 
+            case ApartNote n when n.From != Self:
+                await SayAsync($"O jogo de {NameOf(n.From)} não conseguiu abrir o {n.Place}. {NameOf(n.From)} continua em outro capítulo e se junta à sala no próximo.", ct).ConfigureAwait(false);
+                break;
+
             // ---- do host, para cada um
             case LooksNote n when !IsHost:
                 TakeLooks(n);
@@ -112,6 +124,9 @@ public sealed partial class CoopPlay
                 }
 
                 break;
+            case DifficultyNote n when !IsHost:
+                await TakeDifficultyAsync(n, ct).ConfigureAwait(false);
+                break;
             case SkyNote n when !IsHost:
                 await SkyAsync(n, ct).ConfigureAwait(false);
                 break;
@@ -119,6 +134,11 @@ public sealed partial class CoopPlay
                 foreach (var enemy in n.Enemies.Take(128))
                 {
                     _enemyInfo[enemy.Key] = enemy;
+                }
+
+                await ConfirmAsync(ct).ConfigureAwait(false); // quem estava escondido volta antes de ser ligado
+                foreach (var enemy in n.Enemies.Take(128))
+                {
                     await LifeAsync(enemy, ct).ConfigureAwait(false);
                 }
 
@@ -135,13 +155,30 @@ public sealed partial class CoopPlay
                 }
 
                 break;
+            case AlliesNote { Allies: not null } n when !IsHost:
+                foreach (var ally in n.Allies.Take(16).Where(a => CoopKeys.IsAlly(a.Key)))
+                {
+                    _enemyInfo[ally.Key] = ally;
+                    await LifeAsync(ally, ct).ConfigureAwait(false);
+                }
+
+                await LinkEnemiesAsync(ct).ConfigureAwait(false);
+                break;
+            case AllyNote { State: not null } n when CoopKeys.IsAlly(n.Key):
+                await AllyAsync(n, ct).ConfigureAwait(false);
+                break;
             case GoneNote n when !IsHost:
                 foreach (var key in n.Keys)
                 {
+                    _allyStates.Remove(key);
+                    _called.Remove(key);
                     _enemyInfo.Remove(key);
                     await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
                 }
 
+                break;
+            case PlacesNote or RefusedNote when !IsHost:
+                await HostSaidAsync(note, ct).ConfigureAwait(false);
                 break;
             case HurtNote n:
                 await HurtAsync(n, ct).ConfigureAwait(false);
@@ -170,6 +207,19 @@ public sealed partial class CoopPlay
             case ProgressNote n when n.From != Self:
                 await ProgressAsync(n, ct).ConfigureAwait(false);
                 break;
+            case ReadyNote n when IsHost:
+                await ReadyAsync(n, ct).ConfigureAwait(false);
+                break;
+            case GatherNote n:
+                await GatherAsync(n, ct).ConfigureAwait(false);
+                break;
+            case BeginNote n:
+                await BeginAsync(n, ct).ConfigureAwait(false);
+                break;
+            case CampaignNote or StandNote or TotalNote when !IsHost:
+            case ValueNote when IsHost:
+                await CampaignAsync(note, ct).ConfigureAwait(false);
+                break;
             case OfferNote or OwnNote or GrantNote or LootGoneNote or DroppedNote or DropsGoneNote:
                 await LootNoteAsync(note, ct).ConfigureAwait(false);
                 break;
@@ -195,6 +245,15 @@ public sealed partial class CoopPlay
             case EventTypes.CoopLootRequested when e.SourceId == _playerId || e.SourceId.Length == 0:
                 await ActivatedAsync(e.TargetId, ct).ConfigureAwait(false);
                 break;
+            case EventTypes.CoopStray when !IsHost && _near && _hostPlaces is not null:
+                var fell = Flag(e.Data, "fell") == true;
+                if (fell)
+                {
+                    _fellHere[e.SourceId] = Now;
+                }
+
+                await ToHostAsync(new StrayNote(e.SourceId, e.Data.TryGetValue("birth", out var birth) ? BirthOf(birth) : null, fell), ct).ConfigureAwait(false);
+                break;
             case EventTypes.CoopItemDropped:
                 await ItemDroppedAsync(e, ct).ConfigureAwait(false);
                 break;
@@ -204,6 +263,9 @@ public sealed partial class CoopPlay
                 break;
             case EventTypes.CoopBody when e.SourceId == _playerId:
                 _body = Fine(Text(e.Data, "body")); // vai no próximo perfil
+                break;
+            case EventTypes.CoopAction when _keys.TryGetValue(e.SourceId, out var allyKey) && CoopKeys.IsAlly(allyKey):
+                await AllyHappenedAsync(allyKey, Text(e.Data, "action"), Text(e.Data, "hand"), ct).ConfigureAwait(false);
                 break;
             case EventTypes.CoopAction when _keys.TryGetValue(e.SourceId, out var key) && Mine(key):
                 await ToAllAsync(new ActionNote(key, Text(e.Data, "action"), Text(e.Data, "hand")), ct).ConfigureAwait(false);
@@ -218,8 +280,17 @@ public sealed partial class CoopPlay
                 }
 
                 break;
+            case EventTypes.CoopProgress when Flag(e.Data, "ready") is { } ready:
+                await HoldAsync(Text(e.Data, "key"), ready, ct).ConfigureAwait(false);
+                break;
             case EventTypes.CoopProgress:
                 await ProgressHappenedAsync(e, ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopDifficulty:
+                await OwnDifficultyAsync(Text(e.Data, "difficulty"), ct).ConfigureAwait(false);
+                break;
+            case EventTypes.CoopApart when Clean(Text(e.Data, "place")) is { Length: > 0 } apart:
+                await ToAllAsync(new ApartNote(apart), ct).ConfigureAwait(false);
                 break;
             case EventTypes.CoopDowned:
                 await ToHostAsync(new FellNote(), ct).ConfigureAwait(false);
@@ -369,7 +440,7 @@ public sealed partial class CoopPlay
             ? TryAsync("vida do inimigo", async () =>
             {
                 await DoAsync(new CoopRequest { Life = new CoopLife { Key = e.Key, Health = e.Health, MaxHealth = e.MaxHealth, Dead = e.Dead } }, ct).ConfigureAwait(false);
-                if (e.Dead && _entities.TryGetValue(e.Key, out var body))
+                if (e.Dead && !CoopKeys.IsAlly(e.Key) && _entities.TryGetValue(e.Key, out var body))
                 {
                     await LockAsync(body, true, ct).ConfigureAwait(false);
                 }
@@ -380,6 +451,7 @@ public sealed partial class CoopPlay
     // morreu), vira um boneco. Fora da região, os daqui voltam a ser do jogo.
     private async Task LinkEnemiesAsync(CancellationToken ct)
     {
+        await TraceLinksAsync(ct).ConfigureAwait(false);
         if (!_near)
         {
             foreach (var key in _enemyInfo.Keys.Where(_puppets.Contains).ToList())
@@ -391,10 +463,15 @@ public sealed partial class CoopPlay
         }
 
         await UnlinkRisenAsync(ct).ConfigureAwait(false);
-        var world = _where.GetValueOrDefault(Self)?.World;
+        await UnlinkCopiesAsync(ct).ConfigureAwait(false);
+        var me = _where.GetValueOrDefault(Self);
+        var world = me?.World;
+        double Far(EnemyInfo e) => me is null ? 0 : new Vec3(me.X, me.Y, me.Z).DistanceTo(new Vec3(e.X, e.Y, e.Z));
+
         // Quem falhou há mais tempo vai antes, e quem nunca falhou, antes de todos: o que este jogo não sabe criar não segura a fila.
-        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && e.World == world)
-            .OrderBy(e => _stillborn.GetValueOrDefault(e.Key)).ToList();
+        // Um corpo leva cerca de um segundo para nascer, e nasce um por vez: entre os que nunca falharam, primeiro o mais perto.
+        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && !JustFellHere(e) && (e.World == world || DiedWaiting(e)))
+            .OrderBy(e => _stillborn.GetValueOrDefault(e.Key)).ThenBy(Far).ToList();
         if (missing.Count == 0)
         {
             return;
@@ -403,6 +480,12 @@ public sealed partial class CoopPlay
         var here = (await _game.NpcsAsync(ct).ConfigureAwait(false)).ToDictionary(n => n.Id, StringComparer.Ordinal);
         foreach (var e in missing)
         {
+            if (CoopKeys.IsAlly(e.Key))
+            {
+                await LinkAllyAsync(e, here, ct).ConfigureAwait(false);
+                continue;
+            }
+
             var linked = here.TryGetValue(e.Id, out var local) && local.Alive && (!e.Dynamic || Same(local, e)) && await TryAsync($"ligar {e.Name}", async () =>
             {
                 await DoAsync(new CoopRequest { PuppetBind = new CoopPuppetBind { Key = e.Key, EntityId = e.Id } }, ct).ConfigureAwait(false);
@@ -410,9 +493,26 @@ public sealed partial class CoopPlay
                 Map(e.Key, e.Id);
             }).ConfigureAwait(false);
 
+            if (!linked && IsUnloaded(e, here))
+            {
+                // De longe ele não ganha cópia, mas o jogo que faz nascer pelo mapa é avisado: é ele quem sabe se a área já está pronta.
+                await CallAsync(e, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            if (!linked && !here.ContainsKey(e.Id))
+            {
+                await CallAsync(e, ct).ConfigureAwait(false);
+            }
+
             // O que devia existir aqui ganha alguns segundos para o jogo carregar. O morto no mundo do host não ganha corpo novo.
             if (!linked && !e.Dead && (e.Dynamic || (here.TryGetValue(e.Id, out var body) && !body.Alive) || (_bindTries[e.Key] = _bindTries.GetValueOrDefault(e.Key) + 1) > 8))
             {
+                if (local is { Alive: true })
+                {
+                    _ownHere.Add(e.Key);
+                }
+
                 Spawn(
                     $"criar {e.Name}", new CoopPuppetSpawn { Key = e.Key, Name = e.Name, Base = e.Base, Position = new Vec3(e.X, e.Y, e.Z) },
                     c => LinkedAsync(e.Key, c));
@@ -422,6 +522,28 @@ public sealed partial class CoopPlay
             {
                 await LinkedAsync(e.Key, ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    // Há jogo que só cria os inimigos quando a área carrega: longe, o que falta aqui ainda vai nascer.
+    private bool IsUnloaded(EnemyInfo e, Dictionary<string, EntityState> here) =>
+        _game.About.Support.WholeMap && !e.Dynamic && !here.ContainsKey(e.Id)
+        && _where.GetValueOrDefault(Self) is { } me && new Vec3(me.X, me.Y, me.Z).DistanceTo(new Vec3(e.X, e.Y, e.Z)) > CopyM;
+
+    // A cópia nasceu antes de o jogo daqui carregar o original. Com os dois, cada pessoa lutaria com os seus: fica o original, se puder ser ligado.
+    private async Task UnlinkCopiesAsync(CancellationToken ct)
+    {
+        var copies = _enemyInfo.Values.Where(e => !e.Dynamic && !CoopKeys.IsAlly(e.Key) && _puppets.Contains(e.Key) && !_ownHere.Contains(e.Key)
+            && _entities.TryGetValue(e.Key, out var id) && id != e.Id).ToList();
+        if (copies.Count == 0 || !Due("cópias", 0.5))
+        {
+            return;
+        }
+
+        var alive = (await _game.NpcsAsync(ct).ConfigureAwait(false)).Where(n => n.Alive).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var e in copies.Where(e => alive.Contains(e.Id)))
+        {
+            await UnlinkEnemyAsync(e.Key, ct).ConfigureAwait(false);
         }
     }
 
@@ -467,6 +589,11 @@ public sealed partial class CoopPlay
         {
             await LifeAsync(e, ct).ConfigureAwait(false);
         }
+
+        if (_allyStates.TryGetValue(key, out var state))
+        {
+            await TellAllyAsync(state, ct).ConfigureAwait(false);
+        }
     }
 
     // Há jogo que chama de criado na partida até quem vem do mapa, com o mesmo id em todo computador. Id igual, registro igual e
@@ -477,6 +604,7 @@ public sealed partial class CoopPlay
     private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
     {
         _bindTries.Remove(key);
+        _ownHere.Remove(key);
         Forgo(key);
         if (_entities.TryGetValue(key, out var entity) && _puppets.Contains(key))
         {

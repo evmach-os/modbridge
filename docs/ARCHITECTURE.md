@@ -115,7 +115,7 @@ recebe um adaptador genérico. O resto do bridge trata todos os jogos igual.
 | `ModBridge.Bench` | Benchmark de latência (`Ping`), com p50/p95/p99. |
 | `ModBridge.IntegrationTests` | Sobe o bridge com `--mock` e roda os cenários contra ele. |
 
-### Shim do Minecraft (`games/minecraft/`)
+### Shim do Minecraft (`modbridge-conectores/conectores/minecraftjavaedition/fabric/`)
 
 Mod Fabric (pacote `com.evmach.modbridge`, mod id `modbridge`) para Minecraft 26.4.1 com nomes
 oficiais da Mojang. Depende só do Fabric Loader e do Mixin que vem com ele; o Fabric API é
@@ -411,11 +411,9 @@ real em `System32` e, numa thread própria (nunca dentro do `DllMain`), inicia o
   resolução de assinaturas por padrão de bytes (pattern scan) em vez de offsets fixos, hooks,
   detecção de versão do executável (versão desconhecida → só leitura, sem hooks de escrita),
   log em arquivo e config `modbridge.toml` ao lado da DLL.
-- **Shim + adaptador**: o código específico do jogo fica no crate do adaptador
-  (`mb-adapter-bg3`, `mb-adapter-witcher3`, `mb-adapter-cyberpunk`): o lado bridge (capacidades,
-  roteamento) e o lado dentro do jogo, compilado na DLL. A DLL fala Game Link com o bridge
-  sidecar igual ao mod do Minecraft, então host, SDK, `mb-media` e scripts não mudam. (Rodar o
-  bridge inteiro dentro da DLL é uma alternativa a avaliar na fase 8.)
+- **DLL + `GenericAdapter`**: o código específico do jogo fica na DLL dele, no conector. Ela diz no `Hello` o que sabe
+  fazer e fala Game Link com o bridge sidecar, igual ao mod do Minecraft; o bridge não tem código de jogo nenhum, a não ser
+  o do VRChat, que não aceita mods e é falado por OSC (`mb-adapter-vrchat`).
 - **Ordem**: Skyrim (fase 8, [plano](propostas/PLANO-SKYRIM.md)) → BG3 (fase 9) → Witcher 3 (fase 10) → Cyberpunk (fase 11). Os dois primeiros têm
   ferramentas oficiais de conteúdo; o Cyberpunk, sem RED4ext, exige mais engenharia reversa.
 - **Começar por leitura**: em cada jogo, primeiro `Hello` + `player.query` (teste de fumaça), depois
@@ -428,7 +426,7 @@ real em `System32` e, numa thread própria (nunca dentro do `DllMain`), inicia o
 | Cyberpunk 2077 | DLL Rust própria com acesso ao RTTI da REDengine 4 | Proxy DLL própria (sem RED4ext) | Nenhum script nativo utilizável sem redscript; tudo pelo RTTI | Maior esforço de engenharia reversa; atualizações quebram assinaturas |
 
 Detalhes e TODOs de cada jogo: [games/bg3](../games/bg3/README.md),
-[games/witcher3](../games/witcher3/README.md), [games/cyberpunk](../games/cyberpunk/README.md).
+[games/witcher3](../games/witcher3/README.md), [modbridge-conectores/conectores/cyberpunk2077](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md).
 
 ## 16. Decisões e alternativas descartadas
 

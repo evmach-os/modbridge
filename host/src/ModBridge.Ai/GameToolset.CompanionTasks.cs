@@ -25,75 +25,17 @@ public sealed partial class GameToolset
     /// <summary>Artigos que o modelo põe na frente do nome ("uma picareta de pedra", "o ferro").</summary>
     private static readonly string[] LeadingArticles = ["um ", "uma ", "uns ", "umas ", "o ", "a ", "os ", "as "];
 
-    /// <summary>Itens e blocos de <c>fabricar</c>/<c>colocar</c> (chave sem acento, minúscula) → id do Minecraft.</summary>
-    private static readonly Dictionary<string, string> CraftItemAliases = new(StringComparer.Ordinal)
-    {
-        ["mesa de trabalho"] = "minecraft:crafting_table",
-        ["mesa"] = "minecraft:crafting_table",
-        ["mesa de craft"] = "minecraft:crafting_table",
-        ["bancada"] = "minecraft:crafting_table",
-        ["bancada de trabalho"] = "minecraft:crafting_table",
-        ["crafting table"] = "minecraft:crafting_table",
-        ["graveto"] = "minecraft:stick",
-        ["gravetos"] = "minecraft:stick",
-        ["vareta"] = "minecraft:stick",
-        ["varetas"] = "minecraft:stick",
-        ["stick"] = "minecraft:stick",
-        ["sticks"] = "minecraft:stick",
-        ["tocha"] = "minecraft:torch",
-        ["tochas"] = "minecraft:torch",
-        ["torch"] = "minecraft:torch",
-        ["torches"] = "minecraft:torch",
-        ["fornalha"] = "minecraft:furnace",
-        ["forno"] = "minecraft:furnace",
-        ["furnace"] = "minecraft:furnace",
-        ["bau"] = "minecraft:chest",
-        ["baus"] = "minecraft:chest",
-        ["chest"] = "minecraft:chest",
-        ["escudo"] = "minecraft:shield",
-        ["balde"] = "minecraft:bucket",
-        ["escada de mao"] = "minecraft:ladder",
-        ["fogueira"] = "minecraft:campfire",
-        ["arco"] = "minecraft:bow",
-        ["flecha"] = "minecraft:arrow",
-        ["flechas"] = "minecraft:arrow",
-        ["pedregulho"] = "minecraft:cobblestone",
-        ["pedregulhos"] = "minecraft:cobblestone",
-        ["pedra"] = "minecraft:cobblestone",
-        ["terra"] = "minecraft:dirt",
-        ["areia"] = "minecraft:sand",
-        ["cascalho"] = "minecraft:gravel",
-    };
-
     /// <summary>Nomes de tábuas: o tipo de madeira sai do tronco que ele carrega (<see cref="PlanksFor"/>).</summary>
     private static readonly HashSet<string> PlanksAliases = new(StringComparer.Ordinal)
     {
         "tabua", "tabuas", "tabua de madeira", "tabuas de madeira", "prancha", "pranchas", "planks", "plank",
     };
 
-    /// <summary>Tábuas quando não dá para saber o tronco que ele carrega.</summary>
-    private const string DefaultPlanks = "minecraft:oak_planks";
-
     /// <summary>Fins de id de tronco (o que vem antes é a madeira: <c>birch_log</c> → <c>birch</c>).</summary>
     private static readonly string[] LogSuffixes = ["_log", "_wood", "_stem", "_hyphae"];
 
     /// <summary>Começos de "tábuas de X" (sem acento).</summary>
     private static readonly string[] PlanksOfPrefixes = ["tabuas de ", "tabua de "];
-
-    /// <summary>"tábuas de X" (sem acento): a madeira.</summary>
-    private static readonly Dictionary<string, string> WoodTypes = new(StringComparer.Ordinal)
-    {
-        ["carvalho"] = "oak",
-        ["carvalho escuro"] = "dark_oak",
-        ["betula"] = "birch",
-        ["pinheiro"] = "spruce",
-        ["abeto"] = "spruce",
-        ["selva"] = "jungle",
-        ["acacia"] = "acacia",
-        ["mangue"] = "mangrove",
-        ["cerejeira"] = "cherry",
-        ["bambu"] = "bamboo",
-    };
 
     /// <summary>Ferramentas/armas "X de Y" (sem acento): o tipo.</summary>
     private static readonly Dictionary<string, string> ToolKinds = new(StringComparer.Ordinal)
@@ -133,7 +75,7 @@ public sealed partial class GameToolset
             CapabilityNames.CompanionCraft,
             "PASSO: fabrica um item com o que você carrega (se a receita pedir mesa de trabalho, você coloca uma que carregue, "
             + "usa e recolhe). item: mesa de trabalho, tábuas, gravetos, picareta de madeira, picareta de pedra, machado, "
-            + "espada ou pá de madeira/pedra/ferro, tocha, fornalha, baú ou um id (ex.: \"minecraft:stone_pickaxe\"). "
+            + "espada ou pá de madeira/pedra/ferro, tocha, fornalha, baú ou um id (ex.: \"" + Example(s, "stone_pickaxe") + "\"). "
             + "quantidade: quantos (opcional, padrão 1). Não busca material: se faltar, o fim diz o que falta (aí use obter). "
             + "ok = começou; o fim chega como evento.",
             async (a, ct) =>
@@ -149,7 +91,7 @@ public sealed partial class GameToolset
                     return $"erro: diga de que material (ex.: \"{tool} de madeira\", \"{tool} de pedra\")";
                 }
 
-                var item = NormalizeCraftItem(wanted)!;
+                var item = NormalizeCraftItem(wanted, GameKnowledge.For(s.Game))!;
                 if (IsPlanksAlias(wanted)
                     && await ReadCompanionInventoryAsync(s, id, ct).ConfigureAwait(false) is { } inventory)
                 {
@@ -164,7 +106,7 @@ public sealed partial class GameToolset
             "colocar",
             CapabilityNames.CompanionCraft,
             "PASSO: coloca um bloco que você carrega. bloco: mesa de trabalho, tocha, fornalha, baú, pedregulho, terra, "
-            + "tábuas ou um id (ex.: \"minecraft:torch\"). x, y, z: onde (opcional; sem = no chão à sua frente). face: em "
+            + "tábuas ou um id (ex.: \"" + Example(s, "torch") + "\"). x, y, z: onde (opcional; sem = no chão à sua frente). face: em "
             + "que lado do bloco vizinho apoiar (opcional: up = em cima do bloco de baixo, down, north, south, east, west).",
             async (a, ct) =>
             {
@@ -174,7 +116,7 @@ public sealed partial class GameToolset
                     return "erro: informe bloco (ex.: \"mesa de trabalho\", \"tocha\")";
                 }
 
-                var block = NormalizeCraftItem(wanted)!;
+                var block = NormalizeCraftItem(wanted, GameKnowledge.For(s.Game))!;
                 if (await ReadCompanionInventoryAsync(s, id, ct).ConfigureAwait(false) is { } inventory)
                 {
                     var carried = inventory.FindItem(block)
@@ -250,14 +192,17 @@ public sealed partial class GameToolset
     }
 
     /// <summary>
-    /// O item de <c>fabricar</c> (e o bloco de <c>colocar</c>) como id do Minecraft: apelidos em português
+    /// O item de <c>fabricar</c> (e o bloco de <c>colocar</c>) como id do jogo: apelidos em português
     /// (<c>"mesa de trabalho"</c>, <c>"gravetos"</c>, <c>"tocha"</c>...), ferramentas "X de Y" (<c>"picareta de
-    /// pedra"</c> → <c>minecraft:stone_pickaxe</c>), tábuas (<c>minecraft:oak_planks</c>; a ferramenta troca pela
-    /// madeira do tronco que ele carrega), nome em inglês com espaços (<c>"Stone Pickaxe"</c> →
-    /// <c>stone_pickaxe</c>); id e tag vão como vieram. Nulo = vazio.
+    /// pedra"</c> → <c>jogo:stone_pickaxe</c>), tábuas (a ferramenta troca pela madeira do tronco que ele carrega),
+    /// nome em inglês com espaços (<c>"Stone Pickaxe"</c> → <c>stone_pickaxe</c>); id e tag vão como vieram. Nulo = vazio.
     /// </summary>
-    internal static string? NormalizeCraftItem(string? item)
+    /// <param name="item">O que o modelo escreveu.</param>
+    /// <param name="game">O que se sabe do jogo; sem a parte dos blocos, valem os nomes comuns, sem prefixo.</param>
+    internal static string? NormalizeCraftItem(string? item, GameKnowledge? game)
     {
+        var blocks = game?.Blocks ?? GameKnowledge.Model.Blocks!;
+        string Id(string name) => game?.Blocks is null ? name : game.Id(name);
         var text = Blank(item);
         if (text is null)
         {
@@ -270,28 +215,28 @@ public sealed partial class GameToolset
         }
 
         var key = AliasKey(text);
-        if (CraftItemAliases.TryGetValue(key, out var alias))
+        if (blocks.Names.FirstOrDefault(n => n.Value.Contains(key)).Key is { } alias)
         {
-            return alias;
+            return Id(alias);
         }
 
         if (PlanksAliases.Contains(key))
         {
-            return DefaultPlanks;
+            return Id($"{blocks.Woods.Keys.FirstOrDefault()}_planks");
         }
 
-        // "tábuas de bétula" → minecraft:birch_planks.
+        // "tábuas de bétula" → jogo:birch_planks.
         foreach (var prefix in PlanksOfPrefixes)
         {
-            if (key.StartsWith(prefix, StringComparison.Ordinal) && WoodTypes.TryGetValue(key[prefix.Length..], out var wood))
+            if (key.StartsWith(prefix, StringComparison.Ordinal) && blocks.Woods.FirstOrDefault(w => w.Value.Contains(key[prefix.Length..])).Key is { } wood)
             {
-                return $"minecraft:{wood}_planks";
+                return Id($"{wood}_planks");
             }
         }
 
         if (ToolId(key) is { } tool)
         {
-            return tool;
+            return Id(tool);
         }
 
         // Nome em inglês ("Stone Pickaxe") ou id sem o prefixo do jogo: o formato de id.
@@ -308,8 +253,8 @@ public sealed partial class GameToolset
     }
 
     /// <summary>
-    /// As tábuas da madeira do primeiro tronco que ele carrega (<c>minecraft:birch_log</c> →
-    /// <c>minecraft:birch_planks</c>; também <c>_wood</c>, <c>_stem</c>, <c>_hyphae</c>, os descascados e o bloco de
+    /// As tábuas da madeira do primeiro tronco que ele carrega (<c>jogo:birch_log</c> →
+    /// <c>jogo:birch_planks</c>; também <c>_wood</c>, <c>_stem</c>, <c>_hyphae</c>, os descascados e o bloco de
     /// bambu); nulo = não carrega tronco.
     /// </summary>
     internal static string? PlanksFor(InventoryState inventory)
@@ -360,6 +305,9 @@ public sealed partial class GameToolset
         }
     }
 
+    /// <summary>Um id do jogo da sessão, para o exemplo de uma ferramenta.</summary>
+    private static string Example(GameSession s, string name) => $"{GameKnowledge.For(s.Game)?.Prefix ?? s.Game}:{name}";
+
     private static bool IsPlanks(InventoryItem item) => item.Id.EndsWith("_planks", StringComparison.Ordinal);
 
     private static bool IsPlanksAlias(string text) => PlanksAliases.Contains(AliasKey(text));
@@ -372,7 +320,7 @@ public sealed partial class GameToolset
         return ToolKinds.ContainsKey(singular) ? (singular == "pa" ? "pá" : singular) : null;
     }
 
-    /// <summary>"picareta de pedra" / "picaretas de pedra" / "picareta pedra" → <c>minecraft:stone_pickaxe</c>; nulo se não for.</summary>
+    /// <summary>"picareta de pedra" / "picaretas de pedra" / "picareta pedra" → <c>stone_pickaxe</c>; nulo se não for.</summary>
     private static string? ToolId(string key)
     {
         var parts = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -383,7 +331,7 @@ public sealed partial class GameToolset
 
         var tool = parts[0].EndsWith('s') ? parts[0][..^1] : parts[0];
         return ToolKinds.TryGetValue(tool, out var kind) && ToolMaterials.TryGetValue(parts[^1], out var material)
-            ? $"minecraft:{material}_{kind}"
+            ? $"{material}_{kind}"
             : null;
     }
 

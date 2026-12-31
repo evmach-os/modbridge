@@ -47,6 +47,8 @@ Você vê pelos olhos de Leon, e cada olho é desenhado na resolução que o hea
 - **Cura:** com a outra mão, aperte no braço da mão da arma, entre o ombro e o cotovelo, e, sem soltar, leve-a ao pescoço: usa o que cura menos primeiro.
 - **Com o corpo:** empurre um inimigo tonto para dar o golpe; abaixe-se de verdade para Leon se
   abaixar; feche a mão vazia para pegar um item ou abrir uma porta; com a Ashley, mostre a palma aberta para ela esperar; feche a mão e puxe para ela vir.
+- **Botão de menu do controle:** um toque pausa; segurar meio segundo e soltar faz o mesmo que o Back de um controle comum; segurar 1 segundo
+  abre ou fecha o menu do ModBridge.
 - **Menus:** maleta, mapa, pausa e opções aparecem numa tela à sua frente. Aponte a mão da arma: um laser sai do controle até a tela, e o gatilho escolhe.
   O analógico e os botões continuam valendo; quem você usar por último manda.
 - **Golpes, escadas e portas:** os braços são os da animação do jogo.

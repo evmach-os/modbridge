@@ -20,16 +20,19 @@ import * as ai from './ai.js';
 import * as projectAi from './project-ai.js';
 import * as aiPanel from './ai-panel.js';
 import * as openWithAi from './open-with-ai.js';
-import { BLENDER_ICON } from './blender-panel.js';
 import { initPages, initSidebar, registerPage, currentPage, go, showEditor } from './pages.js';
 import { sidebarStore } from './sidebar-store.js';
 import { openHomePage } from './home-page.js';
-import { openSettingsPage } from './settings-page.js';
+import { openSettingsPage, openEditorSettingsPage, openUpdatesPage } from './settings-page.js';
 import { openExamplesPage } from './examples-page.js';
 import * as games from './games.js';
+import { learnGames } from './game-filter.js';
 import * as coop from './coop.js';
 import * as natives from './natives.js';
+import { openPlayHomePage } from './play-home.js';
+import { more } from './ui.js';
 import * as diagnostics from './diagnostics.js';
+import { openPerformancePage } from './performance.js';
 import { openModsPage } from './mods-page.js';
 import { openMemoryPage } from './memory-page.js';
 import { openCharacterPage } from './character-page.js';
@@ -59,6 +62,7 @@ async function boot() {
     return;
   }
 
+  learnGames(init.connectors);
   state.version = init.version;
   state.debug = !!init.debug;
   state.settings = init.settings;
@@ -93,6 +97,7 @@ async function boot() {
   }
 
   statusbar.initStatusbar($('#statusbar'));
+  on('openWithAi', () => openWithAi.openWithAiDialog());
   projectAi.initProjectAi();
   on('openAiDialog', () => commands.openAi());
   wireNotifications();
@@ -176,10 +181,16 @@ function registerPages() {
   if (state.mode === 'studio') {
     registerPage('inicio', openHomePage);
     registerPage('exemplos', openExamplesPage);
+    registerPage('criar', panels.openWorkPage('criar'));
+    registerPage('programar', panels.openWorkPage('programar'));
+    registerPage('blender', panels.openWorkPage('blender', 'Blender', 'Modele com a IA e envie para o jogo.'));
+    registerPage('ajustes-editor', openEditorSettingsPage);
   } else {
-    registerPage('mods', openModsPage);
+    registerPage('inicio', openPlayHomePage);
   }
 
+  registerPage('mods', openModsPage);
+  registerPage('atualizacoes', openUpdatesPage);
   registerPage('memoria', openMemoryPage);
   registerPage('prontos', natives.openNativesPage);
   registerPage('opcoes', natives.openOptionsPage);
@@ -190,6 +201,7 @@ function registerPages() {
   registerPage('audio', audio.openAudioPage);
   registerPage('ajustes', openSettingsPage);
   registerPage('diagnostico', diagnostics.openDiagnosticsPage);
+  registerPage('desempenho', openPerformancePage);
 }
 
 /** O que o segundo plano (bridge, projeto ativo, instalações) registrou antes da página abrir. */
@@ -297,7 +309,7 @@ function wireNotifications() {
 // ---------------------------------------------------------------- barra de ferramentas
 
 function toolButton(icon, label, title, onClick, extraClass) {
-  return h('button', { type: 'button', class: `tool${extraClass ? ' ' + extraClass : ''}`, title, onclick: onClick },
+  return h('button', { type: 'button', class: `btn tool${extraClass ? ' ' + extraClass : ''}`, title, onclick: onClick },
     h('span', { class: 'tool-icon', html: icon }),
     label ? h('span', { class: 'tool-label', text: label }) : null);
 }
@@ -305,9 +317,10 @@ function toolButton(icon, label, title, onClick, extraClass) {
 function buildToolbar() {
   const bar = $('#toolbar');
   clear(bar);
-  bar.appendChild(h('div', { class: 'brand' }, h('span', { class: 'brand-mark', text: 'MB', attrs: { 'aria-hidden': 'true' } }), h('span', { class: 'brand-name', text: appName() })));
+  $('#brand').append(h('span', { class: 'brand-mark', text: 'MB', attrs: { 'aria-hidden': 'true' } }), h('span', { class: 'brand-name', text: appName() }), h('span', { class: 'brand-version', text: state.version }));
+  bar.hidden = state.mode === 'jogar';
   if (state.mode === 'jogar') return;
-  const runBtn = toolButton(icons.run, 'Executar', 'Executar o projeto (F5)', () => commands.run(), 'run');
+  const runBtn = toolButton(icons.run, 'Executar', 'Executar o projeto (F5)', () => commands.run(), 'primary');
   const stopBtn = toolButton(icons.stop, 'Parar', 'Parar (Shift+F5)', () => commands.stop(), 'stop');
   const reloadBtn = toolButton(icons.reload, 'Recarregar', 'Recompilar agora (Ctrl+Shift+F5)', () => commands.reload());
   const optionsBtn = toolButton(icons.options, 'Opções', 'Opções do projeto: a IA dele e os ajustes sem código', () => commands.openOptions());
@@ -320,7 +333,7 @@ function buildToolbar() {
     button.appendChild(h('span', { class: 'tool-icon tool-more', html: icons.chevronDown }));
     return button;
   };
-  const sideBtn = toolButton(SIDE_ICON, null, 'Painel Execução: jogo, projeto ativo e ações (Ctrl+Alt+B)', () => session.toggleSidePanel());
+  const sideBtn = toolButton(SIDE_ICON, 'Painel de execução', 'Painel de execução: jogo, projeto ativo e ações (Ctrl+Alt+B)', () => session.toggleSidePanel());
   const showSide = (open) => {
     sideBtn.classList.toggle('active', open);
     sideBtn.setAttribute('aria-pressed', String(open));
@@ -330,59 +343,34 @@ function buildToolbar() {
 
   const projectBtn = menuButton(icons.project, 'Abrir projeto', 'Projeto: novo, abrir, recentes e fechar', projectMenuItems);
   projectBtn.classList.add('tool-project');
-  const withProject = h('div', { class: 'tool-group' },
-    h('div', { class: 'tool-sep' }), runBtn, stopBtn, reloadBtn, optionsBtn, h('div', { class: 'tool-sep' }));
-  const fileGroup = h('div', { class: 'tool-group' },
-    h('div', { class: 'tool-sep' }),
-    toolButton(icons.newFile, null, 'Novo arquivo por tipo (Ctrl+N)', () => commands.newFile()),
-    toolButton(icons.save, null, 'Salvar (Ctrl+S)', () => commands.save()),
-    menuButton(icons.saveAll, null, 'Mais do arquivo: salvar tudo e formatar', () => [
-      { label: 'Salvar tudo', shortcut: 'Ctrl+Shift+S', icon: icons.saveAll, onClick: () => commands.saveAll() },
-      { label: 'Formatar documento', shortcut: 'Shift+Alt+F', icon: icons.format, onClick: () => commands.format() },
-    ]));
-
-  bar.append(
-    h('div', { class: 'tool-group' }, projectBtn),
-    withProject,
-    h('div', { class: 'tool-group' },
-      menuButton(icons.character, 'Criar com IA', 'Criar um mod, programar ou modelar com a IA', createMenuItems)),
-    fileGroup,
-    h('div', { class: 'tool-spacer' }),
-    h('div', { class: 'tool-group' }, sideBtn));
+  const files = [
+    toolButton(icons.newFile, 'Novo arquivo', 'Novo arquivo por tipo (Ctrl+N)', () => commands.newFile()),
+    toolButton(icons.save, 'Salvar', 'Salvar (Ctrl+S). Salvar tudo: Ctrl+Shift+S', () => commands.save()),
+    toolButton(icons.format, 'Formatar', 'Formatar o documento (Shift+Alt+F)', () => commands.format()),
+  ];
+  const createBtn = toolButton(icons.character, 'Criar com IA', 'Criar um mod, programar ou modelar com a IA', () => go('criar'), 'inverse');
+  bar.append(projectBtn, runBtn, stopBtn, reloadBtn, optionsBtn, ...files, h('div', { class: 'tool-spacer' }), createBtn, sideBtn);
 
   const update = () => {
     projectBtn.querySelector('.tool-label').textContent = state.project ? state.project.name : 'Abrir projeto';
-    withProject.hidden = !state.project;
-    fileGroup.hidden = !state.project || currentPage() !== 'editor';
-    sideBtn.hidden = currentPage() !== 'editor';
+    for (const button of [reloadBtn, optionsBtn, ...files]) button.hidden = !state.project;
     const r = state.run || {};
     const running = r.state === 'running';
     const busy = r.state === 'starting' || r.state === 'stopping';
-    runBtn.disabled = !state.project || running || busy;
+    runBtn.hidden = !state.project || running || r.state === 'stopping';
+    stopBtn.hidden = !state.project || !runBtn.hidden;
+    runBtn.disabled = busy;
     optionsBtn.disabled = !state.project;
     stopBtn.disabled = !running || busy;
     reloadBtn.disabled = !running || busy;
   };
   on('run', update);
   on('project', update);
-  on('page', update);
   update();
 }
 
 const SIDE_ICON = '<svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">'
   + '<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M10 3v10"/></svg>';
-
-/** O menu "Criar com IA". */
-function createMenuItems() {
-  return [
-    ...(state.settings.modCreationEnabled === false ? []
-      : [{ label: 'Criar mod…', shortcut: 'conversando, do pedido ao jogo', icon: icons.character, onClick: () => panels.showModCreation() }]),
-    { label: 'Programar…', shortcut: 'muda os scripts deste projeto', icon: icons.ai, onClick: () => panels.showCoding() },
-    { label: 'Blender…', shortcut: 'modela e envia ao Skyrim', icon: BLENDER_ICON, onClick: () => panels.showBlender() },
-    '-',
-    { label: 'Abrir com IA…', shortcut: 'Claude Code, Cursor e outros', icon: openWithAi.icon, disabled: !state.project, onClick: () => openWithAi.openWithAiDialog() },
-  ];
-}
 
 /** O menu Projeto: criar e abrir, os prontos, os recentes e fechar. */
 function projectMenuItems() {
@@ -420,7 +408,7 @@ function buildWelcome() {
       h('div', { class: 'acts' }, p
         ? [button('Novo arquivo', () => commands.newFile(), p.isEmpty), p.isEmpty ? button('Projetos prontos', () => go('prontos')) : button('Executar', () => commands.run(), true)]
         : [button('Abrir projeto', () => commands.openProject(), true), button('Novo projeto', () => commands.newProject()), button('Exemplos', () => go('exemplos'))]),
-      h('details', { class: 'more' }, h('summary', { text: 'Atalhos do teclado' }), h('table', { class: 'shortcuts' },
+      more('Atalhos do teclado', h('table', { class: 'shortcuts' },
         shortcutRow('Ctrl+S', 'Salvar'),
         shortcutRow('Ctrl+Shift+S', 'Salvar tudo'),
         shortcutRow('Shift+Alt+F', 'Formatar documento'),

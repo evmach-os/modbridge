@@ -1,34 +1,38 @@
+@font-face { font-family: "Inter"; src: url("../fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+
 /* Temas do ModBridge (variáveis). O editor usa os temas do Monaco mb-dark / mb-light (js/monaco-setup.js) e a barra
    de título da janela usa a mesma cor de --toolbar-bg (MainWindow.WindowColors). */
 
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #1c1f24;
-  --bg-elev: #181a1f;
-  --bg-elev2: #24282f;
-  --bg-input: #15171b;
-  --bg-hover: #2b3038;
-  --bg-active: #303640;
-  --bg-selected: #3a424f;
-  --toolbar-bg: #181a1f;
-  --statusbar-bg: #181a1f;
-  --statusbar-fg: #a6aeba;
+  --bg: #0e0e12;
+  --bg-elev: #111116;
+  --bg-elev2: #17171c;
+  --bg-input: #1f1f26;
+  --bg-hover: #26262e;
+  --bg-active: #33333b;
+  --bg-selected: #33333b;
+  --toolbar-bg: #111116;
+  --statusbar-bg: #111116;
+  --statusbar-fg: #a5a5b0;
   --statusbar-running: #1d4a31;
-  --border: #2e343d;
-  --border-strong: #434b57;
-  --fg: #dce0e6;
-  --fg-strong: #f3f5f7;
-  --fg-muted: #a6aeba;
-  --accent: #6aa5ff;
-  --accent-hover: #8bb9ff;
-  --accent-fg: #0b1420;
-  --focus: #6aa5ff;
-  --link: #8bb9ff;
+  --inverse: #f1f1f3;
+  --inverse-fg: #17171c;
+  --border: #2b2b33;
+  --border-strong: #3d3d48;
+  --fg: #e6e6ea;
+  --fg-strong: #f4f4f6;
+  --fg-muted: #a5a5b0;
+  --accent: #2f74d0;
+  --accent-hover: #3b82e2;
+  --accent-fg: #ffffff;
+  --focus: #7db0f5;
+  --link: #7db0f5;
   --error: #ff8f86;
-  --warning: #ffb469;
-  --info: #8bb9ff;
-  --success: #6fd195;
+  --warning: #e6c04a;
+  --info: #7db0f5;
+  --success: #6cc98a;
   --danger: #ff8f86;
   --note-bg: #33291a;
   --shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
@@ -45,30 +49,32 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #ffffff;
-  --bg-elev: #eceef1;
-  --bg-elev2: #f4f5f7;
-  --bg-input: #f4f5f7;
-  --bg-hover: #e3e6eb;
-  --bg-active: #dfe3e9;
-  --bg-selected: #d6e4fa;
-  --toolbar-bg: #eceef1;
-  --statusbar-bg: #eceef1;
-  --statusbar-fg: #535b67;
+  --bg: #f3f4f6;
+  --bg-elev: #ffffff;
+  --bg-elev2: #ffffff;
+  --bg-input: #eceef2;
+  --bg-hover: #e6e9ef;
+  --bg-active: #dde4ef;
+  --bg-selected: #dde4ef;
+  --toolbar-bg: #ffffff;
+  --statusbar-bg: #ffffff;
+  --statusbar-fg: #555c68;
   --statusbar-running: #cfeedb;
-  --border: #d5d9df;
+  --inverse: #1d2027;
+  --inverse-fg: #ffffff;
+  --border: #d7dae0;
   --border-strong: #b9c0ca;
   --fg: #262b33;
-  --fg-strong: #12151a;
-  --fg-muted: #535b67;
-  --accent: #1559c7;
-  --accent-hover: #0f479f;
+  --fg-strong: #15171c;
+  --fg-muted: #555c68;
+  --accent: #1f62bd;
+  --accent-hover: #184f9b;
   --accent-fg: #ffffff;
-  --focus: #1559c7;
-  --link: #1559c7;
+  --focus: #1a57a8;
+  --link: #1a57a8;
   --error: #b3261e;
-  --warning: #8f4a00;
-  --info: #1559c7;
+  --warning: #7d5700;
+  --info: #1a57a8;
   --success: #17713b;
   --danger: #b3261e;
   --note-bg: #fff3dc;

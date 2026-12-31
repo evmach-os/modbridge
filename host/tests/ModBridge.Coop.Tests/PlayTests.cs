@@ -288,6 +288,64 @@ public sealed partial class PlayTests
         await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Base == made), "a cópia do inimigo");
     }
 
+    [Fact]
+    public async Task EnemyLoadedLate_TakesThePlaceOfItsCopy()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party[2].Away = "lobo";
+        party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)), "a cópia, enquanto ele não carrega");
+        Assert.False(party[2].Did(r => r.PuppetBind is not null));
+
+        party[2].Away = "";
+        await party.Until(() => party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(0)), "a cópia sai");
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o de verdade é o da sala");
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)));
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetBind?.EntityId == "lobo"));
+    }
+
+    [Fact]
+    public async Task EnemyOfAQuestHere_KeepsItsCopy_BesideTheOriginal()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party[2].OfAQuest = "lobo";
+        party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)), "a cópia do que não se liga");
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(0)), "a cópia fica");
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)));
+    }
+
+    [Fact]
+    public async Task EnemySeenWhileTheHostLoads_IsLinkedWhenItsMapIsKnown()
+    {
+        await using var party = await Party.OpenAsync(new());
+        ConcurrentQueue<string> told = [];
+        party.Plays[1].Trace += told.Enqueue;
+        var enemy = party.Enemy("lobo", experience: 0, set: (e, isHost) => e.World = isHost ? "" : e.World);
+        await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "o inimigo na sala");
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetBind?.EntityId == "lobo"));
+        party.Time.Advance(TimeSpan.FromSeconds(6));
+        await party.Until(() => told.Any(t => t.Contains("lobo (no mapa '')", StringComparison.Ordinal)), "o motivo no registro");
+        enemy.World = "mapa";
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "ligado quando o mapa dele aparece");
+    }
+
+    [Fact]
+    public async Task EnemyOfAPlaceNotLoadedYet_GetsNoCopy()
+    {
+        await using var party = await Party.OpenAsync(new(), new(WholeMap: true));
+        party[2].Away = "lobo";
+        party.Enemy("lobo", experience: 0, set: (e, _) => e.Position = new Vec3(200, 0, 0));
+        await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "o inimigo na sala");
+        await Task.Delay(4000, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)));
+        party[2].Away = "";
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "ligado assim que carrega");
+    }
+
     [Theory]
     [InlineData("0x01", 0, true)]
     [InlineData("0x02", 0, false)]
@@ -396,6 +454,14 @@ public sealed partial class PlayTests
             Plays[at].Start();
         }
 
+        /// <summary>A ligação de um convidado com o host cai, ou volta.</summary>
+        public void HostReady(uint peer, bool ready)
+        {
+            var room = Room(peer);
+            room.Peers.Single(p => p.Id == 1).Ready = ready;
+            _inbox[(int)peer - 1].Writer.TryWrite(new CoopUpdate { Room = room });
+        }
+
         private CoopPlay Play(uint peer) => new(
             this[peer], new Link(this, peer), Room(peer), new CoopSelf { Name = $"J{peer}", Token = $"codigo-de-teste-{peer}" }, Options, clock: Time, saves: this[peer]);
 
@@ -420,9 +486,9 @@ public sealed partial class PlayTests
         }
 
         /// <summary>Um jogo que só divide o progresso, já lido nos três.</summary>
-        public static async Task<Party> OpenProgressAsync(Action<Party>? set = null)
+        public static async Task<Party> OpenProgressAsync(Action<Party>? set = null, bool hostBase = false)
         {
-            var party = await OpenAsync(new(), s_onlyProgress);
+            var party = await OpenAsync(new(), s_onlyProgress with { HostBase = hostBase });
             set?.Invoke(party);
             await party.Until(() => party.Plays.All(p => p.View.Progress!.Ready), "o progresso lido");
             return party;
@@ -523,7 +589,13 @@ public sealed partial class PlayTests
 
     private sealed partial class Game : ICoopGame
     {
-        public required CoopAbout About { get; init; }
+        private readonly CoopAbout _about = null!;
+
+        public required CoopAbout About
+        {
+            get => Old ? _about with { Support = _about.Support with { Confirmed = false } } : _about;
+            init => _about = value;
+        }
 
         public IReadOnlyList<CoopLook> Looks { get; init; } = [];
 
@@ -538,6 +610,9 @@ public sealed partial class PlayTests
 
         /// <summary>Já não está na lista.</summary>
         public string Away { get; set; } = "";
+
+        /// <summary>Um personagem de missão deste save: está vivo aqui e não aceita ser ligado.</summary>
+        public string OfAQuest { get; set; } = "";
 
         public ConcurrentBag<EntityState> Npcs { get; } = [];
 
@@ -582,6 +657,11 @@ public sealed partial class PlayTests
                 throw new ModBridgeNotFoundException("essa entidade não está por perto");
             }
 
+            if (request.PuppetBind is { EntityId.Length: > 0 } bind && bind.EntityId == OfAQuest)
+            {
+                throw new ModBridgeException("é de uma missão");
+            }
+
             var reply = new CommandReply();
             if (request.PuppetSpawn is { } spawn)
             {
@@ -611,6 +691,7 @@ public sealed partial class PlayTests
                 reply.Data["items"] = new Value { ListValue = list };
             }
 
+            Summon(request, reply);
             Progress(request, reply);
             return reply;
         }
@@ -627,7 +708,7 @@ public sealed partial class PlayTests
 
         public Task<IReadOnlyList<WorldObject>> LootablesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<WorldObject>>([.. Objects]);
 
-        public Task<WorldState> WorldAsync(CancellationToken ct) => Task.FromResult(new WorldState { World = "mapa", SaveId = SaveId, DayLengthMs = 86_400_000 });
+        public Task<WorldState> WorldAsync(CancellationToken ct) => Task.FromResult(WithPlaces(new WorldState { World = "mapa", SaveId = SaveId, DayLengthMs = 86_400_000 }));
 
         public Task SetTimeAsync(long timeOfDayMs, CancellationToken ct) => Task.CompletedTask;
 

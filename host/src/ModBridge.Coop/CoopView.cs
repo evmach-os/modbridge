@@ -1,5 +1,6 @@
 using ModBridge.Coop.Rules;
 using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
 
 namespace ModBridge.Coop;
 
@@ -74,7 +75,38 @@ public sealed record CoopProgressItem(string Key, string Name, string Kind, stri
 /// <param name="Copy">A cópia do seu save feita antes da primeira gravação; nulo = nada foi gravado ainda.</param>
 /// <param name="Problem">Por que está parado; nulo = não está.</param>
 /// <param name="Ready">O jogo já disse como está o seu mundo; antes disso, nada é dividido.</param>
-public sealed record CoopProgressView(bool World, bool Milestones, IReadOnlyList<CoopProgressItem> Items, string? Copy, string? Problem, bool Ready);
+public sealed record CoopProgressView(bool World, bool Milestones, IReadOnlyList<CoopProgressItem> Items, string? Copy, string? Problem, bool Ready)
+{
+    /// <summary>As cenas que esperam por todos. Só no host.</summary>
+    public IReadOnlyList<CoopTogetherView> Together { get; init; } = [];
+
+    /// <summary>Os capítulos a que a sala pode voltar agora, na ordem da história. Só no host.</summary>
+    public IReadOnlyList<CoopReturn> Returns { get; init; } = [];
+
+    /// <summary>Os assuntos que este jogo divide, para a tela só oferecer o que existe.</summary>
+    public IReadOnlyList<string> Topics { get; init; } = [];
+
+    /// <summary>Destes, os que você desligou.</summary>
+    public IReadOnlyList<string> TopicsOff { get; init; } = [];
+
+    /// <summary>A sua campanha ao lado da do host; nulo = ainda não se sabe, ou este computador é o host.</summary>
+    public CampaignComparison? Comparison { get; init; }
+
+    /// <summary>Quantas coisas da sala o save carregado não tem, por ser de antes. Ver <see cref="CoopPlay.RecoverProgress"/>.</summary>
+    public int Missing { get; init; }
+
+    /// <summary>Os números somados na sala.</summary>
+    public IReadOnlyList<CoopValueView> Values { get; init; } = [];
+
+    /// <summary>Quem está com o grupo.</summary>
+    public IReadOnlyList<CoopGroupView> Groups { get; init; } = [];
+}
+
+/// <summary>Um número que a sala soma. <paramref name="Here"/> = no seu save; <paramref name="Changed"/> = quanto a sala mudou desde o começo da campanha.</summary>
+public sealed record CoopValueView(string Key, string Name, string Topic, long Here, long Changed);
+
+/// <summary>Um grupo do jogo, como está no mundo do host.</summary>
+public sealed record CoopGroupView(string Key, string Name, IReadOnlyList<CoopMember> Members);
 
 /// <summary>A sala, para a tela.</summary>
 /// <param name="IsHost">Este computador é o host.</param>
@@ -102,3 +134,10 @@ public sealed record CoopView(
     /// <summary>O que falta para jogar junto; nulo = nada.</summary>
     public string? Missing { get; init; }
 }
+
+/// <summary>Uma cena que espera por todos.</summary>
+/// <param name="Key">A chave dela no progresso.</param>
+/// <param name="By">Quem chegou primeiro.</param>
+/// <param name="Missing">Quem falta.</param>
+/// <param name="Until">Quando ela começa mesmo assim.</param>
+public sealed record CoopTogetherView(string Key, string By, IReadOnlyList<string> Missing, DateTimeOffset Until);

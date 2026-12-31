@@ -33,7 +33,7 @@ internal static class GameTools
                 local = players.FirstOrDefault(p => p.Tags.Contains(EntityTags.Local)) ?? players.FirstOrDefault();
                 if (local is null)
                 {
-                    result["jogador"] = new JsonObject { ["erro"] = "A sessão não tem jogador agora (no Minecraft: entre num mundo)." };
+                    result["jogador"] = new JsonObject { ["erro"] = "A sessão não tem jogador agora (entre numa partida)." };
                 }
                 else
                 {

@@ -97,22 +97,8 @@ internal sealed record SessionSnapshot(
 /// </summary>
 public sealed class GameStatusMonitor : IAsyncDisposable
 {
-    private static readonly Dictionary<string, string> s_knownNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["minecraft"] = "Minecraft",
-        ["vrchat"] = "VRChat",
-        ["skyrim"] = "Skyrim Special Edition",
-        ["bg3"] = "Baldur's Gate 3",
-        ["witcher3"] = "The Witcher 3",
-        ["cyberpunk"] = "Cyberpunk 2077",
-        ["darksouls3"] = "Dark Souls III",
-        ["re4-2005"] = "Resident Evil 4 (2005)",
-        ["re4"] = "Resident Evil 4 (remake)",
-        ["mock"] = "Mock (simulado)",
-    };
-
     private readonly GameStatusMonitorOptions _options;
-    private readonly IReadOnlyList<IGameModInstaller> _installers;
+    private readonly Func<IReadOnlyList<IGameModInstaller>> _installers;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly object _gate = new();
@@ -126,14 +112,14 @@ public sealed class GameStatusMonitor : IAsyncDisposable
     private Task? _eventLoop;
     private int _disposed;
 
-    /// <summary>Monitor com os instaladores de <see cref="GameInstallers.All"/>.</summary>
+    /// <summary>Monitor com os instaladores de <see cref="GameInstallers.All"/>, lidos a cada volta: um conector pode chegar.</summary>
     public GameStatusMonitor(GameStatusMonitorOptions? options = null)
-        : this(options, GameInstallers.All)
+        : this(options, () => GameInstallers.All)
     {
     }
 
     /// <summary>Monitor com instaladores próprios (testes).</summary>
-    internal GameStatusMonitor(GameStatusMonitorOptions? options, IReadOnlyList<IGameModInstaller> installers)
+    internal GameStatusMonitor(GameStatusMonitorOptions? options, Func<IReadOnlyList<IGameModInstaller>> installers)
     {
         _options = options ?? new GameStatusMonitorOptions();
         _installers = installers ?? throw new ArgumentNullException(nameof(installers));
@@ -372,8 +358,8 @@ public sealed class GameStatusMonitor : IAsyncDisposable
 
     private IReadOnlyList<InstallSnapshot> DetectAll()
     {
-        var list = new List<InstallSnapshot>(_installers.Count);
-        foreach (var installer in _installers)
+        var list = new List<InstallSnapshot>();
+        foreach (var installer in _installers())
         {
             GameInstallStatus status;
             try
@@ -623,7 +609,7 @@ public sealed class GameStatusMonitor : IAsyncDisposable
             return "Jogo desconhecido";
         }
 
-        return s_knownNames.TryGetValue(gameId, out var name) ? name : gameId;
+        return GameInstallers.Find(gameId)?.DisplayName ?? (gameId == "mock" ? "Mock (simulado)" : gameId);
     }
 
     private static SessionSnapshot? PickSession(IReadOnlyList<SessionSnapshot> sessions, Func<string, bool>? isScriptsRunning)
@@ -734,10 +720,10 @@ public sealed class GameStatusMonitor : IAsyncDisposable
                     InstallState.NotSupportedYet => $"{displayName}: ainda não suportado (em breve)",
                     InstallState.NotDetected => $"{displayName}: jogo não encontrado",
                     InstallState.UnsupportedVersion => $"{displayName}: versão não suportada",
-                    InstallState.LoaderMissing => gameId.ToLowerInvariant() switch
+                    InstallState.LoaderMissing => ModBridge.Installers.Connectors.Find(gameId)?.Kind switch
                     {
-                        "minecraft" => $"{displayName}: mod não instalado (falta o Fabric Loader)",
-                        "skyrim" => $"{displayName}: mod não instalado (falta o SKSE64)",
+                        "fabric" => $"{displayName}: mod não instalado (falta o Fabric Loader)",
+                        "skse" => $"{displayName}: mod não instalado (falta o SKSE64)",
                         _ => $"{displayName}: mod não instalado (falta o loader de mods)",
                     },
                     _ => $"{displayName}: mod não instalado",
@@ -745,9 +731,9 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         }
     }
 
-    /// <summary>Por onde o ModBridge fala com jogos que não usam mod (VRChat: OSC); nulo = mod/Game Link normal.</summary>
+    /// <summary>Por onde o ModBridge fala com jogos que não usam mod (OSC, por exemplo); nulo = mod/Game Link normal.</summary>
     private static string? ConnectionChannel(string gameId) =>
-        string.Equals(gameId, "vrchat", StringComparison.OrdinalIgnoreCase) ? "OSC" : null;
+        ModBridge.Installers.Connectors.Find(gameId)?.Channel;
 
     private static string SidesText(IReadOnlyList<string> sides)
     {

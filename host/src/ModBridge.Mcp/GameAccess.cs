@@ -127,7 +127,7 @@ internal static class GameAccess
         reason = string.Empty;
         if (sessions.Count == 0)
         {
-            reason = "Nenhum jogo conectado ao bridge: abra o jogo com o mod do ModBridge (no Minecraft, entre num mundo). " +
+            reason = "Nenhum jogo conectado ao bridge: abra o jogo com o mod do ModBridge e entre numa partida. " +
                      "Para testar sem o jogo, use rodar_projeto com mock=true.";
             return null;
         }

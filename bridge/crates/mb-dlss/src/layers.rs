@@ -5,7 +5,6 @@
 //! direito. Por isso cada olho recebe uma cópia só com a metade dele.
 
 use std::mem::ManuallyDrop;
-use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
@@ -13,11 +12,11 @@ use windows::core::Interface;
 
 use crate::Guide;
 use crate::eyes::Own;
+use crate::later::{self, Later, Use, Uses};
+use crate::seats::Seats;
 use crate::service::Part;
 
 const READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-/// Depois disto a placa já não usa o que foi trocado.
-const LINGER: Duration = Duration::from_secs(2);
 
 /// Lida também sem o recorte.
 pub fn is_whole(guide: Guide) -> bool {
@@ -33,26 +32,58 @@ pub fn is_whole(guide: Guide) -> bool {
     )
 }
 
-struct Copy {
-    /// `None` = os vetores de movimento.
-    guide: Option<Guide>,
-    eye: usize,
-    /// Largura, altura e formato.
-    kind: (u32, u32, i32),
-    texture: ID3D12Resource,
+/// De quem é a cópia: a camada (`None` = os vetores de movimento) e o olho.
+type Whose = (Option<Guide>, usize);
+/// Largura, altura e formato.
+type Kind = (u32, u32, i32);
+type Copies = Seats<Kind, (ID3D12Resource, Uses)>;
+
+/// Camadas trocadas que ainda esperam a placa: 16 tamanhos, com todas, em dois olhos.
+const MOST: usize = 256;
+
+pub struct Layers {
+    made: Vec<(Whose, Copies)>,
+    old: Later<ID3D12Resource>,
 }
 
-#[derive(Default)]
-pub struct Layers {
-    made: Vec<Copy>,
-    old: Vec<(Instant, ID3D12Resource)>,
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            made: Vec::new(),
+            old: Later::new(MOST),
+        }
+    }
+}
+
+impl Drop for Layers {
+    fn drop(&mut self) {
+        for (_, mut copies) in self.made.drain(..) {
+            for (texture, uses) in copies.take() {
+                self.old.put(texture, uses);
+            }
+        }
+    }
 }
 
 impl Layers {
+    /// Ver [`Later::is_full`].
+    pub fn must_wait(&self) -> bool {
+        self.old.is_full()
+    }
+
+    pub fn tidy(&mut self) {
+        self.old.tidy();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.old.len()
+    }
+
     /// Grava as cópias e devolve as de cada olho. As texturas voltam ao estado em que estavam; as cópias ficam legíveis.
     ///
     /// # Safety
-    /// Lista aberta; as texturas estão no estado dito e vivem até a placa terminar.
+    /// Lista aberta; as texturas estão no estado dito e vivem até a placa terminar. Depois do último uso das cópias, [`later::seal`].
     pub unsafe fn split(
         &mut self,
         list: &ID3D12GraphicsCommandList,
@@ -60,7 +91,8 @@ impl Layers {
         guides: &[(Guide, Part<'_>)],
         eyes: usize,
     ) -> Result<Vec<Own<ID3D12Resource>>, String> {
-        self.old.retain(|(at, _)| at.elapsed() < LINGER);
+        let now = Some(later::used(list));
+        self.old.tidy();
         let mut out: Vec<Own<_>> = (0..eyes).map(|_| Own::default()).collect();
         let whole = guides.iter().filter(|(g, _)| is_whole(*g));
         let all = whole.map(|(g, part)| (Some(*g), part));
@@ -71,7 +103,7 @@ impl Layers {
             let format = unsafe { part.texture.GetDesc() }.Format;
             let mut to = Vec::with_capacity(eyes);
             for eye in 0..eyes {
-                to.push(self.copy(part.texture, guide, eye, (width, height, format.0))?);
+                to.push(self.copy(part.texture, (guide, eye), (width, height, format.0), now)?);
             }
             // SAFETY: contrato desta função; as cópias são nossas e estão legíveis entre um quadro e outro.
             unsafe {
@@ -124,16 +156,25 @@ impl Layers {
     fn copy(
         &mut self,
         like: &ID3D12Resource,
-        guide: Option<Guide>,
-        eye: usize,
-        kind: (u32, u32, i32),
+        whose: Whose,
+        kind: Kind,
+        now: Option<Use>,
     ) -> Result<ID3D12Resource, String> {
-        let at = (self.made.iter()).position(|c| (c.guide, c.eye) == (guide, eye));
-        if let Some(i) = at {
-            if self.made[i].kind == kind {
-                return Ok(self.made[i].texture.clone());
-            }
-            self.old.push((Instant::now(), self.made.remove(i).texture));
+        let at = (self.made.iter()).position(|(w, _)| *w == whose);
+        let at = at.unwrap_or_else(|| {
+            self.made.push((whose, Seats::new()));
+            self.made.len() - 1
+        });
+        let copies = &mut self.made[at].1;
+        for (texture, uses) in copies.forgotten() {
+            self.old.put(texture, uses);
+        }
+        if let Some(((texture, uses), _)) = copies.find(&kind) {
+            uses.add(now);
+            return Ok(texture.clone());
+        }
+        if let Some((texture, uses)) = copies.room() {
+            self.old.put(texture, uses);
         }
         // SAFETY: textura viva; as descrições vivem até o fim da chamada.
         let texture = unsafe {
@@ -165,12 +206,9 @@ impl Layers {
                 .map_err(|e| format!("sem memória de vídeo para as camadas: {e}"))?;
             made.ok_or("sem as camadas")?
         };
-        self.made.push(Copy {
-            guide,
-            eye,
-            kind,
-            texture: texture.clone(),
-        });
+        let mut uses = Uses::default();
+        uses.add(now);
+        copies.put(kind, (texture.clone(), uses));
         Ok(texture)
     }
 }

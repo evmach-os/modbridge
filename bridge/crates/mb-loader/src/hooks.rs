@@ -332,14 +332,15 @@ mod install {
             now == expected
         }
 
-        /// Instala o gancho. Em erro, a função continua como estava.
+        /// Instala o gancho. Em erro, a função continua como estava. Já instalado, só age se outro programa devolveu os bytes
+        /// originais por cima dele: aí o põe de novo.
         ///
         /// [`HookError::Busy`] é passageiro: tente de novo depois de alguns milissegundos.
         ///
         /// # Safety
         /// O contrato de [`InlineHook::new`] continua valendo, e o desvio já consegue ler o trampolim.
         pub unsafe fn install(&mut self) -> Result<(), HookError> {
-            if self.installed {
+            if self.installed && !self.current_is(&self.original) {
                 return Ok(());
             }
             let _one = patching();

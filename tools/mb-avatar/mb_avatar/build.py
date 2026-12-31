@@ -1,11 +1,11 @@
 """Pipeline: glTF/VRM → esqueleto vanilla → pesos do corpo vanilla → .nif.
 
-Saída (raiz = pasta ``Data`` do jogo, em ``games/skyrim/dist/avatar/``):
+Saída (raiz = pasta ``Data`` do jogo, em ``modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/``):
 
     meshes\\modbridge\\avatar\\<nome>\\<nome>.nif
     textures\\modbridge\\avatar\\<nome>\\*.dds
     mb-avatar\\<nome>.json        manifesto (arquivos, relatório do ajuste, licença)
-    mb-avatar\\<nome>.esp.toml    trecho para games/skyrim/esp/ModBridge.esp.toml
+    mb-avatar\\<nome>.esp.toml    trecho para modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml
 """
 
 from __future__ import annotations
@@ -524,7 +524,7 @@ SKIN_RACES = ["NordRace", "ImperialRace", "BretonRace", "RedguardRace", "DarkElf
 
 def esp_snippet(name: str, rel: dict[str, str], slots: list[int], sex: str, form_index: int = 0,
                 form_id: int | None = None) -> str:
-    """Trecho TOML para games/skyrim/esp/ModBridge.esp.toml (formato proposto no
+    """Trecho TOML para modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml (formato proposto no
     estilo do arquivo atual; os nomes finais dos campos são da frente do mb-esp)."""
     ed = "MB_Avatar" + "".join(p.capitalize() for p in name.split("_"))
     armo_id = form_id if form_id is not None else 0x820 + 3 * form_index

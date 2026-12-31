@@ -11,6 +11,7 @@ publish.workspace = true
 mb-dlss.workspace = true
 mb-latency.workspace = true
 mb-loader.workspace = true
+mb-menu.workspace = true
 mb-vr.workspace = true
 mb-vr-d3d12.workspace = true
 windows = { workspace = true, features = [

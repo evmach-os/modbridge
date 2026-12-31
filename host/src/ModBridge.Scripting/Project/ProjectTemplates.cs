@@ -337,7 +337,7 @@ public static partial class ProjectTemplates
         // características), as ações, os impactos (o que é bom ou ruim), o bom senso inicial e as travas. Ele aprende
         // pesos por característica × ação com as recompensas que chegam depois de cada decisão (crédito causal). O que
         // aprendeu fica em .state/aprendizado/{{reflexName}}/ e aparece no Studio, painel "Aprendizado".
-        // No Minecraft, prefira o pacote pronto (MinecraftCompanionReflex / MinecraftLearning).
+        // Para o parceiro, prefira o pacote pronto (CompanionReflex / CompanionLearning).
 
         [Reflex("{{reflexName}}", TickMs = 150)]
         public sealed class {{name}} : ReflexBrain<{{name}}.Sentido>
@@ -386,7 +386,7 @@ public static partial class ProjectTemplates
                         return Task.CompletedTask;
                     });
 
-                // Impactos (recompensa: + é bom, − é ruim). No Minecraft, 1 coração = 2 pontos de dano.
+                // Impactos (recompensa: + é bom, − é ruim). Onde a vida é em corações, 1 coração = 2 pontos de dano.
                 r.Impact("levei_dano", "eu levo dano").On(EventTypes.EntityDamaged).Victim(Who.Self).PerAmount(-0.5);
 
                 // Bom senso inicial e travas.

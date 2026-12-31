@@ -12,6 +12,9 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIFactory6,
+};
 use windows::core::Interface;
 
 const OUT: [u32; 2] = [1280, 720];
@@ -460,6 +463,333 @@ fn the_frame_between_shows_things_halfway_in_each_eye() {
     }
 }
 
+/// Tudo o que o DLSS troca ao mudar de tamanho, com a fila atrasada 8 quadros: nada sai com a fila parada, e nada sobra no fim.
+/// Com `MB_DLSS_DEPURAR` 1 ou 2, a camada de depuração do Direct3D 12 (2: com a validação na placa) não pode reclamar.
+#[test]
+#[ignore = "precisa de uma placa RTX e de nvngx_dlss.dll; rode sozinho"]
+fn many_sizes_with_a_late_queue() {
+    use mb_dlss::eyes::View;
+    use mb_dlss::service::{self, Given, Part};
+    use mb_dlss::{keep, later, seats::SEATS};
+    const LATE: u64 = 8;
+    const FRAMES: u64 = 240;
+
+    let level = std::env::var("MB_DLSS_DEPURAR").ok();
+    if let Some(level) = &level {
+        let mut debug: Option<ID3D12Debug1> = None;
+        // SAFETY: antes de criar o device.
+        unsafe {
+            D3D12GetDebugInterface(&mut debug).unwrap();
+            let debug = debug.unwrap();
+            debug.EnableDebugLayer();
+            debug.SetEnableGPUBasedValidation(level == "2");
+        }
+    }
+    service::configure(vec![folder()], |text| println!("{text}"));
+    service::sharpen(0.5);
+    let mut gpu = Twelve::new();
+    let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    let none = D3D12_RESOURCE_FLAG_NONE;
+    let color = gpu.texture(OUT, DXGI_FORMAT_R16G16B16A16_FLOAT, none, read);
+    let depth = gpu.texture(OUT, DXGI_FORMAT_R32_FLOAT, none, read);
+    let motion = gpu.texture(OUT, DXGI_FORMAT_R16G16_FLOAT, none, read);
+    let writable = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    let output = gpu.texture(OUT, DXGI_FORMAT_R16G16B16A16_FLOAT, writable, write);
+    let draw = |list: &ID3D12GraphicsCommandList, input: [u32; 2]| {
+        let part = |texture, state, [w, h]: [u32; 2]| Part {
+            texture,
+            state,
+            area: [0, 0, w, h],
+        };
+        let view = View::default();
+        let given = Given {
+            list,
+            color: part(&color, read, input),
+            depth: part(&depth, read, input),
+            motion: part(&motion, read, input),
+            output: part(&output, write, OUT),
+            views: &[view],
+            hdr: true,
+            depth_reversed: true,
+            reset: false,
+            noise: Default::default(),
+            guides: &[],
+        };
+        // SAFETY: texturas deste device, vivas até o fim do teste.
+        unsafe { service::draw(&given) }
+    };
+    let inputs = [[1280, 720], [960, 540], [853, 480], [640, 360], [742, 418]];
+    keep::watch(&gpu.list).unwrap();
+    // A biblioteca abre numa thread.
+    let start = std::time::Instant::now();
+    while !gpu.run(|list| draw(list, inputs[0])) {
+        assert!(start.elapsed().as_secs() < 30, "{}", service::summary());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // Esta lista não é mais do quadro: limpa, não segura nada.
+    gpu.run(|_| ());
+    let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    // SAFETY: device vivo.
+    let lists: Vec<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)> = (0..=LATE)
+        .map(|_| unsafe {
+            let allocator: ID3D12CommandAllocator =
+                gpu.device.CreateCommandAllocator(kind).unwrap();
+            let list: ID3D12GraphicsCommandList =
+                (gpu.device.CreateCommandList(0, kind, &allocator, None)).unwrap();
+            list.Close().unwrap();
+            (allocator, list)
+        })
+        .collect();
+    // SAFETY: device vivo.
+    let [gate, done]: [ID3D12Fence; 2] =
+        [(); 2].map(|()| unsafe { gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap());
+    let (mut most, mut ours, mut slowest) = (0, 0, std::time::Duration::ZERO);
+    let mut stuck = 0;
+    for frame in 1..=FRAMES {
+        let (allocator, list) = &lists[(frame % (LATE + 1)) as usize];
+        let input = if frame > FRAMES - 30 {
+            inputs[0]
+        } else {
+            inputs[(frame % 5) as usize]
+        };
+        // SAFETY: a placa terminou com esta lista, `LATE` quadros atrás.
+        unsafe {
+            allocator.Reset().unwrap();
+            list.Reset(allocator, None).unwrap();
+            let start = std::time::Instant::now();
+            ours += u64::from(draw(list, input));
+            slowest = slowest.max(start.elapsed());
+            list.Close().unwrap();
+            gpu.queue.Wait(&gate, frame).unwrap();
+            (gpu.queue).ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+            gpu.queue.Signal(&done, frame).unwrap();
+        }
+        if frame == LATE {
+            // A fila ainda não andou: cada troca de tamanho está esperando. Conferido no fim: falhar aqui deixaria a placa presa.
+            stuck = later::waiting();
+        }
+        most = most.max(later::waiting());
+        if frame > LATE {
+            // SAFETY: a fila vai chegar lá.
+            unsafe {
+                gate.Signal(frame - LATE).unwrap();
+                done.SetEventOnCompletion(frame - LATE, HANDLE::default())
+                    .unwrap();
+            }
+        }
+    }
+    println!(
+        "{ours} de {FRAMES} nossos; no máximo {most} esperando, {} no fim; gravar levou até {slowest:?}",
+        later::waiting()
+    );
+    // SAFETY: idem.
+    unsafe {
+        gate.Signal(FRAMES).unwrap();
+        done.SetEventOnCompletion(FRAMES, HANDLE::default())
+            .unwrap();
+        gpu.device.GetDeviceRemovedReason().unwrap();
+    }
+    assert!(stuck >= LATE as usize - SEATS, "{stuck}");
+    assert_eq!((ours, later::waiting()), (FRAMES, 0));
+    if level.is_some() {
+        let all: ID3D12InfoQueue = gpu.device.cast().unwrap();
+        // SAFETY: cada mensagem é lida para uma memória do tamanho que ela pede, alinhada em 8.
+        let bad: Vec<_> = (0..unsafe { all.GetNumStoredMessages() })
+            .filter_map(|i| unsafe {
+                let mut size = 0;
+                all.GetMessage(i, None, &mut size).ok()?;
+                let mut room = vec![0u64; size.div_ceil(8)];
+                let m = room.as_mut_ptr().cast::<D3D12_MESSAGE>();
+                all.GetMessage(i, Some(m), &mut size).ok()?;
+                let text = std::slice::from_raw_parts(
+                    (*m).pDescription.cast::<u8>(),
+                    (*m).DescriptionByteLength,
+                );
+                let bad = (*m).Severity.0 <= D3D12_MESSAGE_SEVERITY_WARNING.0;
+                bad.then(|| ((*m).ID.0, String::from_utf8_lossy(text).into_owned()))
+            })
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "{} reclamações: {:#?}",
+            bad.len(),
+            &bad[..bad.len().min(4)]
+        );
+    }
+}
+
+/// O jogo desenha duas vistas em cada quadro, de tamanhos diferentes: um DLSS para cada uma, feito uma vez só.
+#[test]
+#[ignore = "precisa de uma placa RTX e de nvngx_dlss.dll; rode sozinho"]
+fn two_views_in_turns_make_one_dlss_each() {
+    use mb_dlss::eyes::View;
+    use mb_dlss::service::{self, Given, Part};
+    use std::sync::atomic::{AtomicUsize, Ordering::*};
+    use std::time::{Duration, Instant};
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+
+    service::configure(vec![folder()], |text| {
+        MADE.fetch_add(text.contains("imagem(ns)").into(), Relaxed);
+    });
+    service::sharpen(0.5);
+    let mut gpu = Twelve::new();
+    let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    let none = D3D12_RESOURCE_FLAG_NONE;
+    let views = [([1706, 960], [2560, 1440]), ([682, 682], [1024, 1024])].map(|(small, big)| {
+        let color = gpu.texture(small, DXGI_FORMAT_R16G16B16A16_FLOAT, none, read);
+        let depth = gpu.texture(small, DXGI_FORMAT_R32_FLOAT, none, read);
+        let motion = gpu.texture(small, DXGI_FORMAT_R16G16_FLOAT, none, read);
+        let writable = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        let output = gpu.texture(big, DXGI_FORMAT_R16G16B16A16_FLOAT, writable, write);
+        (small, big, color, depth, motion, output)
+    });
+    let start = Instant::now();
+    let (mut pairs, mut slowest) = (0, Duration::ZERO);
+    while pairs < 300 {
+        gpu.run(|list| {
+            for (small, big, color, depth, motion, output) in &views {
+                let part = |texture, state, [w, h]: [u32; 2]| Part {
+                    texture,
+                    state,
+                    area: [0, 0, w, h],
+                };
+                let given = Given {
+                    list,
+                    color: part(color, read, *small),
+                    depth: part(depth, read, *small),
+                    motion: part(motion, read, *small),
+                    output: part(output, write, *big),
+                    views: &[View::default()],
+                    hdr: true,
+                    depth_reversed: true,
+                    reset: false,
+                    noise: Default::default(),
+                    guides: &[],
+                };
+                let before = Instant::now();
+                // SAFETY: texturas deste device, vivas até o fim do teste, e `run` espera a placa.
+                let done = unsafe { service::draw(&given) };
+                if pairs > 0 {
+                    assert!(done, "{}", service::summary());
+                    slowest = slowest.max(before.elapsed());
+                }
+                pairs += usize::from(done && *small == views[1].0);
+            }
+        });
+        assert!(
+            pairs > 0 || start.elapsed().as_secs() < 30,
+            "{}",
+            service::summary()
+        );
+    }
+    let made = MADE.load(Relaxed);
+    println!(
+        "{made} feitos em {pairs} pares; depois do primeiro par, gravar levou até {slowest:?}"
+    );
+    assert_eq!(made, 2);
+}
+
+/// Quanto a thread do jogo gasta por quadro, com e sem troca de tamanho, a 60 por segundo. Os números, com `--nocapture`.
+#[test]
+#[ignore = "mede: precisa de uma placa RTX e de nvngx_dlss.dll; rode sozinho"]
+fn what_a_new_size_costs() {
+    use mb_dlss::eyes::View;
+    use mb_dlss::service::{self, Given, Part};
+    use std::time::{Duration, Instant};
+    const BIG: [u32; 2] = [2560, 1440];
+    const LISTS: u64 = 3;
+
+    service::configure(vec![folder()], |_| ());
+    service::sharpen(0.5);
+    let gpu = Twelve::new();
+    let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    let none = D3D12_RESOURCE_FLAG_NONE;
+    let color = gpu.texture(BIG, DXGI_FORMAT_R16G16B16A16_FLOAT, none, read);
+    let depth = gpu.texture(BIG, DXGI_FORMAT_R32_FLOAT, none, read);
+    let motion = gpu.texture(BIG, DXGI_FORMAT_R16G16_FLOAT, none, read);
+    let writable = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    let output = gpu.texture(BIG, DXGI_FORMAT_R16G16B16A16_FLOAT, writable, write);
+    let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    // SAFETY: device vivo.
+    let lists: Vec<(ID3D12CommandAllocator, ID3D12GraphicsCommandList)> = (0..LISTS)
+        .map(|_| unsafe {
+            let allocator: ID3D12CommandAllocator =
+                gpu.device.CreateCommandAllocator(kind).unwrap();
+            let list: ID3D12GraphicsCommandList =
+                (gpu.device.CreateCommandList(0, kind, &allocator, None)).unwrap();
+            list.Close().unwrap();
+            (allocator, list)
+        })
+        .collect();
+    let inputs = [[1706, 960], [1484, 836], [1280, 720], [854, 480]];
+    // [sem troca, com troca]
+    let mut spent = [Vec::new(), Vec::new()];
+    let (mut frame, mut ours) = (0u64, 0u64);
+    while ours < 1200 {
+        frame += 1;
+        let start = Instant::now();
+        let (allocator, list) = &lists[(frame % LISTS) as usize];
+        // Troca a cada 20 quadros.
+        let input = inputs[(ours / 20 % 4) as usize];
+        let part = |texture, state, [w, h]: [u32; 2]| Part {
+            texture,
+            state,
+            area: [0, 0, w, h],
+        };
+        let given = Given {
+            list,
+            color: part(&color, read, input),
+            depth: part(&depth, read, input),
+            motion: part(&motion, read, input),
+            output: part(&output, write, BIG),
+            views: &[View::default()],
+            hdr: true,
+            depth_reversed: true,
+            reset: false,
+            noise: Default::default(),
+            guides: &[],
+        };
+        // SAFETY: a placa terminou com esta lista há `LISTS` quadros, e as texturas vivem até o fim.
+        unsafe {
+            if frame > LISTS {
+                (gpu.fence)
+                    .SetEventOnCompletion(frame - LISTS, HANDLE::default())
+                    .unwrap();
+            }
+            allocator.Reset().unwrap();
+            list.Reset(allocator, None).unwrap();
+            let start = Instant::now();
+            let done = service::draw(&given);
+            let time = start.elapsed();
+            list.Close().unwrap();
+            (gpu.queue).ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+            gpu.queue.Signal(&gpu.fence, frame).unwrap();
+            if done {
+                spent[usize::from(ours % 20 == 0)].push(time);
+                ours += 1;
+            }
+        }
+        assert!(ours > 0 || frame < 3000, "{}", service::summary());
+        std::thread::sleep(Duration::from_millis(16).saturating_sub(start.elapsed()));
+    }
+    for (name, mut all) in ["sem troca", "com troca"].into_iter().zip(spent) {
+        all.sort();
+        let at = |part: f64| all[(all.len() as f64 * part) as usize];
+        let last = all[all.len() - 1];
+        println!(
+            "{name}: {} quadros, mediana {:?}, 99% {:?}, pior {last:?}",
+            all.len(),
+            at(0.5),
+            at(0.99)
+        );
+    }
+    // SAFETY: a fila vai chegar lá.
+    unsafe { gpu.fence.SetEventOnCompletion(frame, HANDLE::default()) }.unwrap();
+}
+
 struct Twelve {
     device: ID3D12Device,
     queue: ID3D12CommandQueue,
@@ -473,8 +803,17 @@ impl Twelve {
     fn new() -> Self {
         // SAFETY: criação comum; cada objeto é conferido.
         unsafe {
+            // A mais rápida: a primeira da lista é a do monitor, e pode não ter o DLSS.
+            let factory: IDXGIFactory6 = CreateDXGIFactory1().unwrap();
+            let best = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
+            let adapter: IDXGIAdapter1 = factory.EnumAdapterByGpuPreference(0, best).unwrap();
+            let name = adapter.GetDesc1().unwrap().Description;
+            println!(
+                "placa: {}",
+                String::from_utf16_lossy(&name).trim_end_matches('\0')
+            );
             let mut device: Option<ID3D12Device> = None;
-            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
             let device = device.unwrap();
             let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
             let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(kind).unwrap();

@@ -14,14 +14,14 @@ public class VoxelGame
     /// <summary>Jogo sem conhecimento próprio: as palavras comuns pelo nome do bloco (qualquer prefixo), sem cadeia de ferramentas.</summary>
     public VoxelGame()
     {
-        DefineCommonWords(string.Empty);
+        DefineWords(GameKnowledge.Model.Blocks!, string.Empty);
     }
 
     /// <summary>O vocabulário (palavras → recursos).</summary>
     public VoxelVocabulary Vocabulary { get; } = new();
 
     /// <summary>Blocos que dá para gastar numa ponte, do mais barato ao menos (padrões de <see cref="BlockMatcher"/>).</summary>
-    public BlockMatcher CheapBlocks { get; protected set; } = new("dirt|cobblestone|cobbled_deepslate|netherrack|stone|andesite|diorite|granite|tuff");
+    public BlockMatcher CheapBlocks { get; protected set; } = new(GameKnowledge.Model.Blocks!.Cheap);
 
     /// <summary>
     /// O planejador de trás para frente (de que cada coisa é feita e de onde sai); nulo = jogo sem esse conhecimento.
@@ -32,7 +32,7 @@ public class VoxelGame
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameSession, VoxelGame> PerSession = new();
 
     /// <summary>
-    /// O conhecimento do jogo da sessão (<c>minecraft</c>, <c>mock</c>; outro = genérico) — o MESMO objeto para a sessão
+    /// O conhecimento do jogo da sessão (<see cref="GameKnowledge"/>; sem arquivo = genérico) — o MESMO objeto para a sessão
     /// inteira: o que um script muda (ex.: <c>VoxelGame.For(ctx.Session).Vocabulary.Define("pedra", ...)</c>) vale também
     /// para as ferramentas da IA e para os <see cref="VoxelJobs"/>.
     /// </summary>
@@ -51,12 +51,7 @@ public class VoxelGame
     }
 
     /// <summary>Um conhecimento NOVO de um jogo pelo nome (não é o da sessão: mudanças nele não valem para os outros).</summary>
-    public static VoxelGame For(string game) => (game ?? string.Empty).Trim().ToLowerInvariant() switch
-    {
-        "minecraft" => new MinecraftVoxelGame(),
-        "mock" => new MockVoxelGame(),
-        _ => new VoxelGame(),
-    };
+    public static VoxelGame For(string game) => GameKnowledge.For(game) is { Blocks: not null } known ? new BlockWorldGame(known) : new VoxelGame();
 
     /// <summary>
     /// O nível de um item como ferramenta do tipo <paramref name="tool"/> (0 = não é essa ferramenta). Padrão pelo nome:
@@ -97,7 +92,7 @@ public class VoxelGame
         Task.FromResult(WorkResult.Fail($"não sei fabricar {ToolLabel(tool, tier)} neste jogo", "missing_tool"));
 
     /// <summary>
-    /// Aproveita a oportunidade de melhorar as ferramentas com o que carrega (ex.: Minecraft — picareta de pedra assim que
+    /// Aproveita a oportunidade de melhorar as ferramentas com o que carrega (ex.: picareta de pedra assim que
     /// tiver 3 pedregulhos). Chamado entre os planos do "obter"; falhar aqui não atrapalha nada. Padrão: nada.
     /// </summary>
     public virtual Task UpgradeToolsAsync(VoxelWorker worker, CancellationToken ct) => Task.CompletedTask;
@@ -151,31 +146,19 @@ public class VoxelGame
     public static int Count(InventoryState inventory, BlockMatcher items) =>
         Carried(inventory).Where(i => items.MatchesId(i.Id)).Sum(i => i.Count);
 
-    /// <summary>Define as palavras comuns aos jogos "parecidos com Minecraft" num prefixo (<c>minecraft</c>, <c>mock</c>; vazio = qualquer).</summary>
-    protected void DefineCommonWords(string ns)
+    /// <summary>Define as palavras de um mundo de blocos, com o prefixo dos ids na frente (vazio = qualquer prefixo).</summary>
+    protected void DefineWords(BlockKnowledge blocks, string prefix)
     {
-        var p = string.IsNullOrEmpty(ns) ? string.Empty : ns + ":";
-        var v = Vocabulary;
-        v.Define("pedra", "pedra", $"{p}stone|{p}cobblestone", $"{p}cobblestone|{p}stone", aliases: ["pedregulho", "stone", "cobblestone", "rocha"]);
-        v.Define("madeira", "madeira", $"#{p}logs|{p}*_log|{p}*_stem", $"{p}*_log|{p}*_stem|{p}*_wood", aliases: ["tronco", "wood", "log", "logs", "arvore", "lenha"], surface: true);
-        v.Define("terra", "terra", $"{p}dirt|{p}grass_block|{p}coarse_dirt|{p}rooted_dirt", $"{p}dirt", aliases: ["dirt", "grama"]);
-        v.Define("areia", "areia", $"{p}sand", $"{p}sand", aliases: ["sand"]);
-        v.Define("cascalho", "cascalho", $"{p}gravel", $"{p}gravel|{p}flint", aliases: ["gravel"]);
-        v.Define("carvao", "carvão", $"#{p}coal_ores|{p}*coal_ore", $"{p}coal", bestY: 48, aliases: ["coal", "carvao mineral"]);
-        v.Define("ferro", "ferro", $"#{p}iron_ores|{p}*iron_ore", $"{p}raw_iron|{p}iron_ingot", underground: true, bestY: 16, aliases: ["iron", "minerio de ferro"]);
-        v.Define("cobre", "cobre", $"#{p}copper_ores|{p}*copper_ore", $"{p}raw_copper|{p}copper_ingot", underground: true, bestY: 48, aliases: ["copper"]);
-        v.Define("ouro", "ouro", $"#{p}gold_ores|{p}*gold_ore", $"{p}raw_gold|{p}gold_ingot", underground: true, bestY: -16, aliases: ["gold"]);
-        v.Define("diamante", "diamante", $"#{p}diamond_ores|{p}*diamond_ore", $"{p}diamond", underground: true, bestY: -58, aliases: ["diamond", "diamantes"]);
-        v.Define("redstone", "redstone", $"#{p}redstone_ores|{p}*redstone_ore", $"{p}redstone", underground: true, bestY: -58, aliases: ["pedra vermelha"]);
-        v.Define("lapis", "lápis-lazúli", $"#{p}lapis_ores|{p}*lapis_ore", $"{p}lapis_lazuli", underground: true, bestY: 0, aliases: ["lapis lazuli"]);
-        v.Define("esmeralda", "esmeralda", $"#{p}emerald_ores|{p}*emerald_ore", $"{p}emerald", underground: true, bestY: 100, aliases: ["emerald"]);
-        v.Define("minerio", "minério", $"{p}*_ore", $"{p}coal|{p}raw_*|{p}diamond|{p}redstone|{p}lapis_lazuli|{p}emerald", underground: true, bestY: 16, aliases: ["ore", "minerios"]);
-        v.Define("ardosia", "ardósia", $"{p}deepslate|{p}cobbled_deepslate", $"{p}cobbled_deepslate", underground: true, bestY: -8, aliases: ["deepslate"]);
-        v.Define("granito", "granito", $"{p}granite", $"{p}granite", aliases: ["granite"]);
-        v.Define("diorito", "diorito", $"{p}diorite", $"{p}diorite", aliases: ["diorite"]);
-        v.Define("andesito", "andesito", $"{p}andesite", $"{p}andesite", aliases: ["andesite"]);
-        v.Define("argila", "argila", $"{p}clay", $"{p}clay_ball", aliases: ["clay"]);
+        ArgumentNullException.ThrowIfNull(blocks);
+        foreach (var (key, w) in blocks.Words)
+        {
+            Vocabulary.Define(key, w.Label, WithPrefix(w.Blocks, prefix), WithPrefix(w.Items, prefix), w.Underground, w.BestY, w.Aliases, w.Surface);
+        }
     }
+
+    /// <summary><c>"#logs|*_log"</c> → <c>"#jogo:logs|jogo:*_log"</c>.</summary>
+    internal static string WithPrefix(string names, string prefix) => prefix.Length == 0 ? names
+        : string.Join('|', names.Split('|').Select(n => n.Length > 0 && n[0] is '#' or '!' ? $"{n[0]}{prefix}:{n[1..]}" : $"{prefix}:{n}"));
 }
 
 /// <summary>Resultado de um comportamento do <see cref="VoxelWorker"/>: sucesso, a frase (pt-BR) e quantos conseguiu.</summary>
@@ -202,25 +185,22 @@ public sealed record WorkResult(bool Success, string Message, int Count = 0, str
 }
 
 /// <summary>
-/// Minecraft: o vocabulário (<c>"pedra"</c> = pedra e pedregulho, nada de diorito/andesito; mude com
+/// Um jogo de blocos com arquivo de conhecimento: o vocabulário (<c>"pedra"</c> = pedra e pedregulho; mude com
 /// <see cref="VoxelVocabulary.Define"/>) e a cadeia de ferramentas: madeira → tábuas → mesa → gravetos → picareta de
 /// madeira → pedregulho → picareta de pedra → ferro e fornalha → picareta de ferro → diamante (<see cref="VoxelGame.Goals"/>).
 /// </summary>
-public class MinecraftVoxelGame : VoxelGame
+public class BlockWorldGame : VoxelGame
 {
-    /// <summary>Cria com o prefixo <c>minecraft</c>.</summary>
-    public MinecraftVoxelGame()
-        : this("minecraft")
+    /// <summary>Cria com o que se sabe do jogo.</summary>
+    /// <param name="known">O conhecimento, com a parte dos blocos.</param>
+    public BlockWorldGame(GameKnowledge known)
     {
-    }
-
-    /// <summary>Cria com outro prefixo (jogos/mods com os mesmos nomes).</summary>
-    protected MinecraftVoxelGame(string ns)
-    {
-        Ns = ns;
-        DefineCommonWords(ns);
-        Goals = new GoalPlanner(this, ns);
-        CheapBlocks = new BlockMatcher($"{ns}:dirt|{ns}:cobblestone|{ns}:cobbled_deepslate|{ns}:netherrack|{ns}:andesite|{ns}:diorite|{ns}:granite|{ns}:tuff|{ns}:stone");
+        ArgumentNullException.ThrowIfNull(known);
+        var blocks = known.Blocks ?? throw new ArgumentException($"O conhecimento de \"{known.Game}\" não tem a parte dos blocos.", nameof(known));
+        Ns = known.Prefix;
+        DefineWords(blocks, Ns);
+        Goals = new GoalPlanner(this, blocks, Ns);
+        CheapBlocks = new BlockMatcher(WithPrefix(blocks.Cheap, Ns));
     }
 
     /// <summary>O prefixo dos ids.</summary>
@@ -248,7 +228,7 @@ public class MinecraftVoxelGame : VoxelGame
     {
         ArgumentNullException.ThrowIfNull(worker);
         var inv = await worker.Body.InventoryAsync(ct).ConfigureAwait(false);
-        var stones = Count(inv, new BlockMatcher($"{Ns}:cobblestone|{Ns}:cobbled_deepslate|{Ns}:blackstone"));
+        var stones = Goals!.Count(inv, "cobblestone");
         if (BestTier(inv, "pickaxe") is 1 && stones >= 3)
         {
             worker.Think("já que tenho pedregulho, vou fazer uma picareta de pedra (cava mais rápido)");
@@ -265,17 +245,7 @@ public class MinecraftVoxelGame : VoxelGame
         }
     }
 
-    // "falta minecraft:stick x2" ou o motivo.
+    // "falta jogo:stick x2" ou o motivo.
     private static string MissingText(BodyResult r) =>
         r.Text("missing") is { Length: > 0 } m ? $"falta {m}" : r.Message ?? r.Reason ?? "o jogo não deixou";
-}
-
-/// <summary>O adaptador de teste (<c>mock</c>): os mesmos nomes do Minecraft com o prefixo <c>mock</c>.</summary>
-public sealed class MockVoxelGame : MinecraftVoxelGame
-{
-    /// <summary>Cria.</summary>
-    public MockVoxelGame()
-        : base("mock")
-    {
-    }
 }

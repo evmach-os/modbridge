@@ -7,6 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 use mb_dlss::Mode as Dlss;
 use mb_latency::Mode;
 use mb_latency::service::{self as latency, Place};
+use mb_menu::keys::Listener;
+use mb_menu::settings::{self, Setting};
 use mb_vr_d3d12::Log;
 use mb_vr_d3d12::config::{self, MonitorConfig, MonitorFrames, VrConfig};
 use mb_vr_d3d12::flat::Show;
@@ -121,10 +123,41 @@ fn waits(c: &MonitorConfig) -> Option<Mode> {
     ours.or((c.frames != MonitorFrames::Game).then_some(Mode::On))
 }
 
-/// Liga. `dir`: a pasta do `vr.toml`. Não chame da thread de desenho do jogo.
-pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
+/// O menu do F8, com as escolhas de imagem que todo jogo em DirectX 11 tem. `mods` e `room`: o que só este tem.
+fn menu(path: &Path, mods: Vec<Setting>, room: bool, log: &Log) {
+    let image = settings::Image {
+        dlss: true,
+        latency: true,
+        panel: true,
+        ..Default::default()
+    };
+    let catalog = mb_menu::Catalog {
+        room,
+        mods,
+        monitor: settings::monitor(image),
+        ..Default::default()
+    };
+    // O arquivo é relido aqui mesmo, e a imagem é olhada a cada quadro: não há a quem avisar.
+    mb_menu::pace::counts();
+    mb_menu::setup(path.to_path_buf(), catalog, |_| {});
+    match Listener::start(Vec::new()) {
+        Ok(listener) => listener.forever(),
+        Err(e) => log.line(format!("sem o menu do F8: {e}")),
+    }
+}
+
+/// Liga. `dir`: a pasta do `vr.toml`. `mods`: as escolhas que só este jogo tem ([`settings::of_manifest`]). `room`: ele tem co-op. Não
+/// chame da thread de desenho do jogo.
+pub fn start(
+    dir: &Path,
+    options: Options,
+    mods: Vec<Setting>,
+    room: bool,
+    log: Log,
+) -> Result<(), String> {
     let game = feed::start(options)?;
     full::start()?;
+    menu(&dir.join("vr.toml"), mods, room, &log);
     let mut wish = Wish {
         path: dir.join("vr.toml"),
         changed: None,
@@ -159,6 +192,9 @@ pub fn start(dir: &Path, options: Options, log: Log) -> Result<(), String> {
                 log.line(format!(
                     "os avisos do ModBridge não aparecem na tela: {why}"
                 ));
+            }
+            if let Some(why) = mb_menu::trouble() {
+                log.line(format!("menu do F8: {why}"));
             }
             let exclusive = full::is_exclusive();
             if let Some(news) = watch.news(crate::present::frames(), exclusive) {

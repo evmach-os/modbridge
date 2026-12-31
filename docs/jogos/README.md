@@ -27,4 +27,4 @@ gerais, e cada página de jogo aponta para eles:
 Para quem vai implementar um shim: o código e o plano técnico de cada jogo ficam em
 [`games/<jogo>/`](../../games/README.md) e o lado do bridge em `bridge/adapters/<jogo>/`. A ordem e
 os critérios das fases estão no [ROADMAP.md](../ROADMAP.md). O que é comum a todos os jogos, e o que
-cada um entrega para usar, está em [COMPARTILHADO.md](../COMPARTILHADO.md).
+cada um entrega para usar, está em [KIT.md](../KIT.md).

@@ -18,7 +18,6 @@
 // Opções: "reflexos" (liga/desliga) e "treinoReflexos" (experimenta mais, nunca em perigo crítico). O painel
 // "Aprendizado" do Studio mostra os pesos ao vivo e deixa mudar impactos, bom senso e travas sem mexer no código.
 
-using ModBridge.Scripting.Minecraft;
 
 [Reflex(Hero.ReflexName, TickMs = 250)]
 public sealed class HeroReflex : ReflexBrain<HeroSense>

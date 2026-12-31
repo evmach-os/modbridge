@@ -1,7 +1,7 @@
 //! O [`Core`]: sessões, links, roteamento de comandos, correlação de `request_id`,
 //! ping de link, estado e eventos.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -30,6 +30,7 @@ use crate::events::{
 use crate::link::{LinkId, LinkTransport};
 use crate::normalize;
 use crate::pending::PendingMap;
+use crate::sides;
 use crate::state::StateStore;
 
 mod vr;
@@ -114,6 +115,8 @@ struct SessionData {
     adapter: Arc<dyn GameAdapter>,
     links: Vec<LinkEntry>,
     capabilities: Vec<Capability>,
+    /// Tudo o que a sessão já soube fazer, mesmo que agora não possa.
+    seen: HashSet<String>,
     state: StateStore,
     vr: vr::VrFeed,
     vr_rules: vr_rules::VrRules,
@@ -137,10 +140,28 @@ impl SessionData {
 
     fn recompute_capabilities(&mut self) {
         self.capabilities = capability::merge(self.links.iter().map(|l| l.capabilities.as_slice()));
+        self.seen
+            .extend(self.capabilities.iter().map(|c| c.name.clone()));
         if !capability::has(&self.capabilities, capability::names::VR_RULES) {
             // Quem as guardava saiu: os projetos mandam de novo quando ele voltar.
             self.vr_rules = vr_rules::VrRules::default();
         }
+    }
+
+    /// Algum link é só de um lado: o jogo divide cliente e servidor.
+    fn is_split(&self) -> bool {
+        self.links
+            .iter()
+            .any(|l| matches!(l.side, Side::Client | Side::Server))
+    }
+
+    /// O jogo divide os lados, e o lado de `op` não está aqui.
+    fn lacks_side_of(&self, op: &Op) -> bool {
+        self.is_split()
+            && match sides::side_for(op) {
+                Side::Both => false,
+                side => self.link_of_side(side).is_none(),
+            }
     }
 
     /// Escolhe o link para a rota. `SIDE_BOTH` atende qualquer lado.
@@ -149,7 +170,9 @@ impl SessionData {
     /// capacidade exigida por `op` (CONTRACTS §13.1).
     fn select_link(&self, route: RouteTarget, op: &Op) -> Option<&LinkEntry> {
         match route {
-            RouteTarget::Any | RouteTarget::Side(Side::Unspecified) => self.links.first(),
+            RouteTarget::Any | RouteTarget::BySide | RouteTarget::Side(Side::Unspecified) => {
+                self.links.first()
+            }
             RouteTarget::Side(side) => self.link_of_side(side),
             RouteTarget::Prefer(side) => {
                 let preferred = if side == Side::Unspecified {
@@ -414,6 +437,7 @@ impl Core {
                             adapter,
                             links: Vec::new(),
                             capabilities: Vec::new(),
+                            seen: HashSet::new(),
                             state: StateStore::new(),
                             vr: vr::VrFeed::new(),
                             vr_rules: vr_rules::VrRules::default(),
@@ -882,11 +906,12 @@ impl Core {
                 CoreError::Unsupported(msg)
             }
             CoreError::Unsupported(msg) => {
-                // O adaptador declara a capacidade, mas nenhum link conectado a trouxe:
-                // o lado que a implementa ainda não conectou (ex.: lado cliente fora de um
-                // mundo). Isso é indisponibilidade temporária, não falta de suporte.
+                // O jogo sabe fazer, mas não agora: o adaptador declara a capacidade, ela já
+                // esteve nesta sessão, ou o lado que a implementa não conectou (ex.: lado cliente
+                // fora de um mundo). É indisponibilidade temporária, não falta de suporte.
                 let declared = s.adapter.capabilities();
-                if capability::requirement(op).is_satisfied_by(|name| declared.contains(&name)) {
+                let known = |name: &str| declared.contains(&name) || s.seen.contains(name);
+                if s.lacks_side_of(op) || capability::requirement(op).is_satisfied_by(known) {
                     CoreError::Unavailable(format!(
                         "{}: o lado do jogo que implementa `{}` não está conectado",
                         s.id,
@@ -898,7 +923,10 @@ impl Core {
             }
             other => other,
         })?;
-        let route = s.adapter.route(op);
+        let route = match s.adapter.route(op) {
+            RouteTarget::BySide if s.is_split() => sides::route_for(op),
+            route => route,
+        };
         if route == RouteTarget::Local {
             return Ok(Plan::Local {
                 session_id: s.id.clone(),

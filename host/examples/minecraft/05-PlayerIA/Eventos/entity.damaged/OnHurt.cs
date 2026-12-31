@@ -6,7 +6,6 @@
 // vira impacto no aprendizado (−1 por coração), contado pelo próprio reflexo. Dano de queda e de lava entram como lição
 // do que evitar (memória), porque costumam vir do piloto (escada, túnel), não da luta.
 
-using ModBridge.Scripting.Minecraft;
 
 [OnEvent(EventTypes.EntityDamaged)]
 public sealed class OnHurt : IEventHandler
@@ -21,12 +20,12 @@ public sealed class OnHurt : IEventHandler
 
         Hero.MarkHurt(string.IsNullOrEmpty(e.TargetId) ? null : e.TargetId);
         var amount = e.GetDouble("amount") ?? 0;
-        if (MinecraftLearning.IsCause(e, "lava"))
+        if (CompanionLearning.IsCause(e, "lava"))
         {
             PlayerMemory.Note(ctx, $"Levei {amount:0.#} de dano de LAVA perto de {Where()}: cavar devagar por ali.", "perigo", 0.7);
             PlayerVoice.Say(ctx, "Lava! Saindo daqui.", important: true);
         }
-        else if (MinecraftLearning.IsCause(e, "fall") && amount >= 4)
+        else if (CompanionLearning.IsCause(e, "fall") && amount >= 4)
         {
             PlayerMemory.Note(ctx, $"Caí e levei {amount:0.#} de dano perto de {Where()}.", "perigo", 0.5);
         }

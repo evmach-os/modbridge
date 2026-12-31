@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ModBridge.Scripting;
 
 namespace ModBridge.Studio.Rpc;
 
@@ -94,10 +95,12 @@ internal sealed record ProjectOptionDto(
 /// <param name="Options">As opções declaradas, na ordem.</param>
 /// <param name="Values">Os valores salvos no projeto (<c>"optionValues"</c>), chave → JSON.</param>
 /// <param name="Running">O projeto está rodando (F5 ou segundo plano): gravar recarrega.</param>
+/// <param name="Character">A tela Personagem, se o projeto declara uma.</param>
 internal sealed record ProjectOptionsDto(
     string Source,
     string? NativeId,
     string? NativeTitle,
     IReadOnlyList<ProjectOptionDto> Options,
     IReadOnlyDictionary<string, JsonElement> Values,
-    bool Running);
+    bool Running,
+    ProjectCharacter? Character = null);

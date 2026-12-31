@@ -19,19 +19,23 @@ RAIZ = Path(__file__).resolve().parent.parent
 PARTES = {
     "imagem": ["mb-vr-d3d12"],
     "headset": ["mb-vr-d3d12"],
-    "jogos": ["mb-darksouls3-*", "mb-adapter-darksouls3", "mb-re4-*", "mb-adapter-re4*", "mb-cyberpunk-dll", "mb-adapter-cyberpunk"],
-    "cyberpunk": ["mb-cyberpunk-*"],
+    "sobreposicao": ["mb-vr-d3d12"],
     "bridge": ["modbridge-bridge-app", "mb-script"],
+    "placa": ["mb-d3d*", "mb-dlss", "mb-framegen", "mb-fsr2", "mb-image-host", "mb-latency", "mb-vr", "mb-vr-*"],
 }
-ALVOS = {"imagem": " --lib", "headset": " --test *"}
+ALVOS = {"imagem": " --lib", "headset": " --test *", "sobreposicao": " --test *"}
+# Os testes do headset rodam um por vez; os da sobreposição da Steam levam metade do tempo.
+FILTROS = {"headset": "--skip steam::", "sobreposicao": "steam::"}
+# Compila o mesmo que outra parte: usa o cache dela, e não guarda um igual.
+CACHES = {"sobreposicao": "headset"}
 # O que os testes de integração do host executam.
 EXECUTAVEIS = {"modbridge-bridge-app", "mb-script"}
 
 # Nada testa estes arquivos.
 SEM_TESTE = [
-    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig", "blockbench/*",
+    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig",  ".claude/*",
     ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/*", ".github/workflows/versao.yml", "tools/LEIA-ME*", "tools/licencas/*",
-    "tools/gerar-licencas.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
+    "tools/gerar-licencas.py", "tools/abertura.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/conferir-pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
 ]
 
 
@@ -79,7 +83,7 @@ def dividir(todos):
 def escolher(arquivos, tudo=False):
     todos = crates()
     mudou, sim = set(), set()
-    outras = {"unidade", "integracao", "minecraft", "skyrim", "avatar"}
+    outras = {"unidade", "coop", "integracao", "avatar"}
     for a in arquivos:
         if a.startswith("bridge/"):
             dono = dono_de(a, todos)
@@ -88,19 +92,18 @@ def escolher(arquivos, tudo=False):
                 sim.add("unidade")  # os testes de áudio do host leem a fala gravada dele
         elif a.startswith("proto/"):
             mudou |= {"mb-proto", "mb-shim"}
-            sim |= {"unidade", "integracao", "minecraft", "skyrim"}
-        elif a.startswith("host/") or a in ("global.json", "tools/testes-host.ps1"):
+            sim |= {"unidade", "coop", "integracao"}
+        elif a.startswith("host/tests/conectores/"):
+            mudou.add("mb-menu")  # lê todos os manifestos de prova
             sim |= {"unidade", "integracao"}
+        elif a.startswith("host/") or a in ("global.json", "tools/testes-host.ps1"):
+            sim |= {"unidade", "coop", "integracao"}
         elif a.startswith("docs/"):
             sim.add("unidade")  # o host embute os guias
-        elif a.startswith("games/minecraft/"):
-            sim.add("minecraft")
-        elif a.startswith("games/skyrim/"):
-            sim |= {"skyrim", "unidade"}
         elif a.startswith("games/"):
             pass
         elif a.startswith("tools/mb-esp/"):
-            sim |= {"skyrim", "unidade", "integracao"}
+            sim |= {"unidade", "integracao"}
         elif a.startswith("tools/mb-avatar/"):
             sim |= {"avatar", "unidade"}
         elif a.startswith("tools/mb-blender/"):
@@ -116,17 +119,16 @@ def escolher(arquivos, tudo=False):
         sim.add("integracao")
 
     rust = [
-        {"parte": parte, "testes": " ".join(f"-p {c}" for c in sorted(lista)) + ALVOS.get(parte, "")}
+        {"parte": parte, "testes": " ".join(f"-p {c}" for c in sorted(lista)) + ALVOS.get(parte, ""),
+         "filtro": FILTROS.get(parte, ""), "cache": CACHES.get(parte, parte)}
         for parte, lista in dividir(todos).items()
         if lista & mudou
     ]
-    dotnet = ["unidade"] * ("unidade" in sim) + ["exemplos", "linguagens", "ia", "resto"] * ("integracao" in sim)
+    dotnet = ["unidade"] * ("unidade" in sim) + ["coop", "partida"] * ("coop" in sim) + ["exemplos", "jogos", "linguagens", "ia", "vr", "resto"] * ("integracao" in sim)
     return {
         "rust": rust,
         "dotnet": dotnet,
         "ponte": bool(dotnet),  # a unidade também usa o motor de scripts
-        "minecraft": "minecraft" in sim,
-        "skyrim": "skyrim" in sim,
         "avatar": "avatar" in sim,
     }
 
@@ -137,19 +139,18 @@ def conferir():
     assert set().union(*partes.values()) == set(todos), "um crate ficou de fora"
     nomes = lambda *a: [r["parte"] for r in escolher(a)["rust"]]
     completo = escolher([], tudo=True)
-    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 5
+    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 9
     assert escolher(["arquivo-novo.xyz"]) == completo
     assert escolher([".github/workflows/ci.yml"]) == completo
     assert nomes("bridge/Cargo.lock") == list(partes)
-    nada = escolher(["README.md", "games/re4/README.md"])
+    nada = escolher(["README.md", "games/README.md", ".claude/settings.json"])
     assert not any(nada.values()), nada
-    assert nomes("bridge/adapters/re4/dll/src/lib.rs") == ["jogos"]
-    assert not escolher(["bridge/adapters/re4/dll/src/lib.rs"])["dotnet"]
-    assert {"imagem", "headset", "jogos"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
+    assert nomes("bridge/adapters/vrchat/src/lib.rs") == ["bridge", "resto"]
+    assert {"imagem", "headset", "sobreposicao"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
+    assert escolher(["host/tests/conectores/darksouls3/faixa.svg"])["dotnet"]
     assert escolher(["bridge/crates/mb-proto/build.rs"])["ponte"]
     so_docs = escolher(["docs/TESTING.md"])
     assert so_docs["dotnet"] == ["unidade"] and not so_docs["rust"] and so_docs["ponte"]
-    assert escolher(["games/minecraft/build.gradle"]) == {**nada, "minecraft": True}
     print("ok")
 
 

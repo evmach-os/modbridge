@@ -31,6 +31,7 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::core::{Interface, Result};
 
 use crate::board::Board;
+use crate::cadence::{Cadence, Measured};
 use crate::color::Source as Color;
 use crate::gpu;
 use crate::stereo::{Depth, Hands, ImageDepth, ImageOverlay, ImageShot, Motion, Overlay, Shot};
@@ -567,6 +568,8 @@ pub struct Counters {
     pub presents: u64,
     pub copied: u64,
     pub skipped: u64,
+    /// Imagens inteiras do mundo entregues à thread de VR: um par, ou uma que serve aos dois olhos.
+    pub images: u64,
     /// Pares entregues à thread de VR, e metades que nunca tiveram a outra.
     pub pairs: u64,
     pub broken: u64,
@@ -594,11 +597,14 @@ pub struct Capture {
     presents: AtomicU64,
     copied: AtomicU64,
     skipped: AtomicU64,
+    images: AtomicU64,
     pairs: AtomicU64,
     broken: AtomicU64,
     refused: AtomicU64,
     /// A última imagem do jogo foi recusada.
     refusing: AtomicBool,
+    /// Fora de `inner`: um quadro conta mesmo com ela ocupada.
+    cadence: Mutex<Cadence>,
     inner: Mutex<Inner>,
     /// Imagens devolvidas com o jogo dentro do `Present`: voltam ao lugar assim que der.
     returned: Mutex<Vec<(Taken, bool)>>,
@@ -643,10 +649,12 @@ impl Capture {
             presents: AtomicU64::new(0),
             copied: AtomicU64::new(0),
             skipped: AtomicU64::new(0),
+            images: AtomicU64::new(0),
             pairs: AtomicU64::new(0),
             broken: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             refusing: AtomicBool::new(false),
+            cadence: Mutex::default(),
             inner: Mutex::default(),
             returned: Mutex::default(),
             queues: Mutex::default(),
@@ -667,6 +675,15 @@ impl Capture {
         };
         self.settle(&mut inner);
         Some(inner)
+    }
+
+    fn cadence(&self) -> MutexGuard<'_, Cadence> {
+        self.cadence.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// O tempo dos quadros novos do jogo desde a última pergunta.
+    pub(crate) fn measured(&self) -> Vec<Measured> {
+        self.cadence().take()
     }
 
     fn returned(&self) -> MutexGuard<'_, Vec<(Taken, bool)>> {
@@ -693,6 +710,7 @@ impl Capture {
 
     pub fn after_present(&self, swapchain: usize) {
         if self.known.load(Acquire) == swapchain {
+            crate::guest::after();
             mb_latency::service::after_present();
         }
     }
@@ -706,18 +724,26 @@ impl Capture {
         if self.known.load(Acquire) == address {
             self.ours.fetch_add(1, Relaxed);
             mb_latency::service::before_present();
+            if mb_menu::perf::on() {
+                mb_menu::perf::frame(Instant::now(), (self.image_read)());
+            }
             if !self.want.load(Acquire) && !crate::notice::any() {
+                self.cadence().pause();
                 return;
             }
         }
+        let now = Instant::now();
         let Ok(mut inner) = self.inner.try_lock() else {
             self.skipped.fetch_add(1, Relaxed);
+            if self.known.load(Acquire) == address {
+                self.cadence().unseen(now);
+            }
             return;
         };
         if inner.stopped {
             return;
         }
-        let done = self.present(&mut inner, swapchain, address);
+        let done = self.present(&mut inner, swapchain, address, now);
         self.finish(&mut inner, swapchain, address);
         match done {
             Ok(()) => inner.errors = 0,
@@ -763,6 +789,7 @@ impl Capture {
         };
         let hdr = declared_hdr(&inner.colors, address);
         if crate::notice::any()
+            && !crate::guest::is_watching()
             && let Ok(buffer) = buffer()
         {
             self.write(&mut inner.over, source, &buffer, hdr);
@@ -777,7 +804,13 @@ impl Capture {
         }
     }
 
-    fn present(&self, inner: &mut Inner, swapchain: &IDXGISwapChain, address: usize) -> Result<()> {
+    fn present(
+        &self,
+        inner: &mut Inner,
+        swapchain: &IDXGISwapChain,
+        address: usize,
+        now: Instant,
+    ) -> Result<()> {
         // Swapchain de Direct3D 11 (vídeo, outro programa): não é a do jogo.
         // SAFETY: (toda a função) objetos vivos durante o `Present`; quem chama é a thread que pode usá-los.
         let Ok(device) = (unsafe { swapchain.GetDevice::<ID3D12Device>() }) else {
@@ -830,6 +863,7 @@ impl Capture {
             hdr_output: source.hdr_output,
         };
         if !self.want.load(Acquire) {
+            self.cadence().pause();
             return Ok(());
         }
         // Quem cria os lugares é a thread de VR; até lá os quadros passam.
@@ -837,13 +871,16 @@ impl Capture {
             .as_mut()
             .filter(|s| s.shape.image == image && s.device.as_raw() == source.device.as_raw())
         else {
+            self.cadence().pause();
             return Ok(());
         };
         let shot = (self.image_shot)();
         let refuses = gate.refuses((self.image_whole)(), Instant::now());
         self.refusing.store(refuses, Release);
+        let size = (image.width, image.height);
         if refuses {
             self.refused.fetch_add(1, Relaxed);
+            self.cadence().image(now, shot, true, size);
             return Ok(());
         }
         // A mesma imagem para os dois olhos é uma tela, também a virtual: os avisos vão junto. Num olho só, seriam um borrão.
@@ -852,7 +889,9 @@ impl Capture {
             self.write(over, source, &buffer, hdr);
         }
         // Os vetores de movimento falam do intervalo entre as cenas, não entre os `Present`.
-        let at = (self.image_read)().unwrap_or_else(Instant::now);
+        let read = (self.image_read)();
+        mb_menu::pace::exact(read.is_some());
+        let at = read.unwrap_or_else(Instant::now);
         let (at, before) = last.next(self.ours.load(Relaxed), shot, at);
         // A partir daqui a thread de VR troca os lugares pelos que faltam.
         *pairs |= matches!(shot, Some(Shot::Half { .. }));
@@ -893,6 +932,7 @@ impl Capture {
             }
         }
         let head = (self.image_head)();
+        self.cadence().image(now, shot, head.is_some(), size);
         let made = Made {
             at,
             head,
@@ -901,6 +941,9 @@ impl Capture {
         };
         let extras = (depth, overlay);
         let (sent, broken) = slots.copy(&source.queue, &buffer, color, made, extras)?;
+        if crate::over::covers() {
+            crate::guest::before(&source.queue, &buffer, image);
+        }
         self.broken.fetch_add(broken as u64, Relaxed);
         if sent {
             self.copied.fetch_add(1, Relaxed);
@@ -949,6 +992,9 @@ impl Capture {
                 *a == address && gpu::queue_device(q).is_some_and(|d| gpu::same(&d, device))
             })
             .map(|(_, q)| q.clone());
+        // SAFETY: device vivo durante o `Present`.
+        let card = unsafe { device.GetAdapterLuid() };
+        mb_menu::perf::adapter(i64::from(card.HighPart) << 32 | i64::from(card.LowPart));
         let (queue, how) = match born {
             Some(q) => (q, "vista na criação"),
             None => match self.search_queue(inner, swapchain, device) {
@@ -1105,6 +1151,7 @@ impl Capture {
         if self.known.load(Acquire) != swapchain {
             return;
         }
+        crate::guest::before_resize();
         if let Some(slots) = &self.lock().slots
             && !gpu::wait(&slots.copied, slots.copies, RESIZE_WAIT_MS)
         {
@@ -1123,6 +1170,7 @@ impl Capture {
         self.log
             .line(format!("o jogo perdeu a placa de vídeo: {reason} {why}"));
         self.forget(&mut inner);
+        crate::guest::forget();
     }
 
     // ---- chamado pela thread de VR ----
@@ -1169,6 +1217,7 @@ impl Capture {
             presents: self.presents.load(Relaxed),
             copied: self.copied.load(Relaxed),
             skipped: self.skipped.load(Relaxed),
+            images: self.images.load(Relaxed),
             pairs: self.pairs.load(Relaxed),
             broken: self.broken.load(Relaxed),
             refused: self.refused.load(Relaxed),
@@ -1222,6 +1271,8 @@ impl Capture {
         let (show, broken) = slots.newest_ready();
         self.broken.fetch_add(broken as u64, Relaxed);
         let (left, right) = show?;
+        let world = slots.items[left].made.shot.is_some();
+        self.images.fetch_add(world as u64, Relaxed);
         self.pairs.fetch_add(right.is_some() as u64, Relaxed);
         Some(Picture {
             left: slots.lend(left),

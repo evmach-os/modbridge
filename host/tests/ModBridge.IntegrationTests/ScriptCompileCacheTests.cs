@@ -9,6 +9,27 @@ public sealed class ScriptCompileCacheTests
     private static ScriptSourceFile[] Files(string body) => [new("C:/x/A.cs", $"public sealed class A : ModScript {{ {body} }}")];
 
     [Fact]
+    public void Projeto_feito_ate_a_v0_9_com_os_nomes_antigos_do_aprendizado_continua_compilando()
+    {
+        ScriptSourceFile old = new("C:/x/R.cs", """
+            using ModBridge.Scripting.Minecraft;
+
+            [Reflex("luta")]
+            public sealed class R : MinecraftCompanionReflex
+            {
+                protected override void Adjust(ReflexBuilder<CompanionSense> r, ScriptContext ctx)
+                {
+                    r.Perception(MinecraftLearning.CombatPerception);
+                    r.Impacts(MinecraftLearning.CompanionImpacts);
+                    r.Prior(CombatFeatures.ThreatCategory + "=" + MobKinds.Hostil, CombatActions.Attack, MinecraftLearning.CriticalHealth);
+                }
+            }
+            """);
+        var compiled = new ScriptCompiler().CompileFiles([old]);
+        Assert.True(compiled.Success, string.Join('\n', compiled.Diagnostics));
+    }
+
+    [Fact]
     public void Mesmo_codigo_nao_compila_de_novo_e_codigo_diferente_compila()
     {
         var folder = TestUtil.NewTempDirectory("compilados");

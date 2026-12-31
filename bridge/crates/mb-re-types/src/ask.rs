@@ -16,6 +16,9 @@
 //! ?chainsaw.Gun.onFire                          onde está a função, a partir do começo do executável
 //! ?2e70363                                      que função está ali: o jogo só preenche os endereços depois de aberto
 //! ```
+//!
+//! Com várias funções de mesmo nome, só chama se exatamente uma aceitar os valores dados: um número no lugar de um objeto derruba o jogo.
+//! Número com casa decimal (`30.0`) onde a função quer `Single`; `true` ou `false` onde quer `Boolean`.
 
 use std::collections::HashMap;
 
@@ -35,11 +38,82 @@ pub struct Asker {
     pub types: Db,
 }
 
-#[derive(Clone, Copy)]
+/// Um valor como foi escrito na pergunta.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Arg {
+    Flag(bool),
     Whole(u64),
     Real(f32),
     Many([f32; 4]),
+    Null,
+    /// O lugar de um valor dentro de um guardado.
+    Place(u64),
+    /// Um guardado: um objeto, ou um número que uma função devolveu.
+    Kept(u64),
+}
+
+/// O que se sabe de um valor antes de escolher a função.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Given {
+    Flag,
+    Whole,
+    Real,
+    Many,
+    Null,
+    Place,
+    Thing(Type),
+    /// Um guardado que não é objeto: não se sabe de que tipo é o número.
+    Word,
+    /// Um guardado que vale zero: um número ou nada.
+    Zero,
+}
+
+/// O que um parâmetro recebe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wants {
+    Flag,
+    Whole,
+    Real,
+    /// Um valor que não cabe no registrador: vai o lugar dele.
+    Wide,
+    Thing,
+}
+
+impl Given {
+    /// `is_a(objeto, classe)`: um objeto desta classe serve ali?
+    fn fits(self, to: Type, wants: Wants, is_a: &impl Fn(Type, Type) -> bool) -> bool {
+        match (self, wants) {
+            (Self::Thing(of), Wants::Thing) => is_a(of, to),
+            (Self::Flag, Wants::Flag)
+            | (Self::Whole, Wants::Whole)
+            | (Self::Real, Wants::Real)
+            | (Self::Many | Self::Place, Wants::Wide)
+            | (Self::Null | Self::Zero, Wants::Thing) => true,
+            (Self::Word | Self::Zero, wants) => {
+                matches!(wants, Wants::Flag | Wants::Whole | Wants::Real)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// As versões de uma função que aceitam estes valores. Duas linhas do banco com o mesmo código são a mesma.
+fn fitting<'a>(
+    all: &'a [Method],
+    given: &[Given],
+    wants: impl Fn(Type) -> Wants,
+    is_a: impl Fn(Type, Type) -> bool,
+) -> Vec<&'a Method> {
+    let mut good: Vec<&Method> = Vec::new();
+    for m in all.iter().filter(|m| m.params.len() == given.len()) {
+        let fits = (m.params.iter().zip(given)).all(|(p, g)| g.fits(*p, wants(*p), &is_a));
+        let same =
+            |o: &&Method| m.address.is_some() && (o.address, &o.params) == (m.address, &m.params);
+        if fits && !good.iter().any(same) {
+            good.push(m);
+        }
+    }
+    good
 }
 
 #[repr(C, align(16))]
@@ -61,17 +135,18 @@ fn call<'a>(text: &'a str, known: &HashMap<String, Object>) -> Result<(&'a str, 
     };
     let args = args.split(',').map(str::trim).filter(|a| !a.is_empty());
     let args = args.map(|a| match a {
-        "true" => Ok(Arg::Whole(1)),
-        "false" | "null" => Ok(Arg::Whole(0)),
+        "true" => Ok(Arg::Flag(true)),
+        "false" => Ok(Arg::Flag(false)),
+        "null" => Ok(Arg::Null),
         a if a.starts_with("&$") => {
             let (name, more) = a[2..].split_once("+0x").ok_or("diga &$nome+0x18")?;
             let more = u64::from_str_radix(more, 16).map_err(|e| format!("{more}: {e}"))?;
             let known = known.get(name).ok_or_else(|| format!("{a}: não há"))?;
-            Ok(Arg::Whole(known.expose_provenance() as u64 + more))
+            Ok(Arg::Place(known.expose_provenance() as u64 + more))
         }
         a if a.starts_with('$') => {
             let known = known.get(&a[1..]).ok_or_else(|| format!("{a}: não há"))?;
-            Ok(Arg::Whole(known.expose_provenance() as u64))
+            Ok(Arg::Kept(known.expose_provenance() as u64))
         }
         a if a.starts_with('[') => {
             let mut all = [0.0; 4];
@@ -273,19 +348,70 @@ impl Asker {
             .ok_or_else(|| format!("{} nulo", self.name(value.of)))
     }
 
-    fn method(&self, of: Type, name: &str, count: usize) -> Result<Method, String> {
-        let mut at = Some(of);
+    fn given(&self, arg: Arg) -> Given {
+        match arg {
+            Arg::Flag(_) => Given::Flag,
+            Arg::Whole(_) => Given::Whole,
+            Arg::Real(_) => Given::Real,
+            Arg::Many(_) => Given::Many,
+            Arg::Null => Given::Null,
+            Arg::Place(_) => Given::Place,
+            Arg::Kept(0) => Given::Zero,
+            Arg::Kept(at) => self.object(at).map_or(Given::Word, |v| Given::Thing(v.of)),
+        }
+    }
+
+    fn wants(&self, of: Type) -> Wants {
+        match self.name(of).as_str() {
+            "System.Boolean" => Wants::Flag,
+            "System.Single" | "System.Double" => Wants::Real,
+            name if self.is_enum(of) || small(name) => Wants::Whole,
+            _ if self.is_value(of) => Wants::Wide,
+            _ => Wants::Thing,
+        }
+    }
+
+    /// Um objeto da classe `of` serve onde se pede `to`? O banco não diz que interfaces uma classe tem: uma interface aceita qualquer objeto.
+    fn is_a(&self, of: Type, to: Type) -> bool {
+        let mut up = std::iter::successors(Some(of), |t| self.types.parent(*t));
+        let interface = self.types.parent(to).is_none() && self.name(to) != "System.Object";
+        interface || up.any(|t| t == to)
+    }
+
+    /// A única versão de `name` que aceita `args`, na classe ou nas de cima. Nenhuma, ou mais de uma na mesma classe, é um erro.
+    fn method(&self, of: Type, name: &str, args: &[Arg]) -> Result<Method, String> {
+        let given: Vec<_> = args.iter().map(|a| self.given(*a)).collect();
+        let shown = |m: &Method| {
+            let params: Vec<_> = m.params.iter().map(|p| self.name(*p)).collect();
+            format!("{name}({})", params.join(", "))
+        };
+        let (mut at, mut others) = (Some(of), Vec::new());
         while let Some(t) = at {
-            let mut all = self.types.methods(t).into_iter();
-            if let Some(m) = all.find(|m| m.name == name && m.params.len() == count) {
-                return Ok(m);
+            let mut all = self.types.methods(t);
+            all.retain(|m| m.name == name);
+            let good = fitting(&all, &given, |p| self.wants(p), |o, p| self.is_a(o, p));
+            match good[..] {
+                [] => others.extend(all.iter().map(shown)),
+                [one] => return Ok(one.clone()),
+                _ => {
+                    let all: Vec<_> = good.into_iter().map(shown).collect();
+                    let (of, all) = (self.name(of), all.join("; "));
+                    return Err(format!(
+                        "{of}: mais de uma aceita estes valores, não chamei: {all}"
+                    ));
+                }
             }
             at = self.types.parent(t);
         }
-        Err(format!(
-            "{}.{name} com {count} parâmetros: não achei",
-            self.name(of)
-        ))
+        let of = self.name(of);
+        Err(if others.is_empty() {
+            format!("{of}.{name}: não achei")
+        } else {
+            format!(
+                "{of}: nenhuma aceita estes valores, não chamei: {}",
+                others.join("; ")
+            )
+        })
     }
 
     unsafe fn call(
@@ -298,7 +424,7 @@ impl Asker {
     ) -> Result<Value, String> {
         let (name, args) = call(text, known)?;
         let name = if name == "new" { ".ctor" } else { name };
-        let method = self.method(of, name, args.len())?;
+        let method = self.method(of, name, &args)?;
         let at = method
             .address
             .ok_or_else(|| format!("{name}: sem código"))? as usize;
@@ -315,7 +441,10 @@ impl Asker {
         if !method.is_static {
             all.push(Arg::Whole(this.ok_or("falta o objeto")?.word()));
         }
-        all.extend(args);
+        all.extend(args.iter().zip(&method.params).map(|(a, p)| match a {
+            Arg::Real(v) if self.name(*p) == "System.Double" => Arg::Whole(f64::from(*v).to_bits()),
+            a => *a,
+        }));
         if all.len() > 10 {
             return Err("parâmetros demais".into());
         }
@@ -326,7 +455,9 @@ impl Asker {
             _ => Room([0.0; 4]),
         });
         let whole = |i: usize| match all[i] {
-            Arg::Whole(v) => v,
+            Arg::Whole(v) | Arg::Place(v) | Arg::Kept(v) => v,
+            Arg::Flag(v) => v.into(),
+            Arg::Null => 0,
             Arg::Real(v) => v.to_bits().into(),
             Arg::Many(_) => (&raw const many[i]).expose_provenance() as u64,
         };
@@ -480,4 +611,117 @@ unsafe fn invoke(at: usize, whole: [u64; 4], real: [f64; 4], more: [u64; 6]) -> 
         );
     }
     (out, real_out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FLAG: Type = Type(1);
+    const WHOLE: Type = Type(2);
+    const REAL: Type = Type(3);
+    const VECTOR: Type = Type(4);
+    const THING: Type = Type(10);
+    /// Uma classe de `THING`.
+    const CHILD: Type = Type(11);
+    const OTHER: Type = Type(12);
+
+    fn wants(of: Type) -> Wants {
+        match of {
+            FLAG => Wants::Flag,
+            WHOLE => Wants::Whole,
+            REAL => Wants::Real,
+            VECTOR => Wants::Wide,
+            _ => Wants::Thing,
+        }
+    }
+
+    fn is_a(of: Type, to: Type) -> bool {
+        of == to || (of, to) == (CHILD, THING)
+    }
+
+    fn version(address: u64, params: &[Type]) -> Method {
+        Method {
+            name: "find".into(),
+            address: Some(address),
+            is_static: false,
+            slot: -1,
+            params: params.to_vec(),
+            returns: Type(0),
+        }
+    }
+
+    /// Os endereços das que servem.
+    fn good(all: &[Method], given: &[Given]) -> Vec<u64> {
+        let all = fitting(all, given, wants, is_a);
+        all.into_iter().filter_map(|m| m.address).collect()
+    }
+
+    #[test]
+    fn a_number_never_goes_where_an_object_is_wanted() {
+        // A do objeto vem antes no banco: era ela que recebia o número, e o jogo caía.
+        let both = [version(1, &[THING]), version(2, &[WHOLE])];
+        assert_eq!(good(&both, &[Given::Whole]), [2]);
+        assert_eq!(good(&both, &[Given::Word]), [2]);
+        assert_eq!(good(&both, &[Given::Thing(CHILD)]), [1]);
+        assert!(good(&both[..1], &[Given::Whole]).is_empty());
+        assert!(good(&both[..1], &[Given::Flag]).is_empty());
+        assert!(
+            good(&both, &[Given::Thing(OTHER)]).is_empty(),
+            "outra classe"
+        );
+    }
+
+    #[test]
+    fn two_that_fit_are_not_a_choice() {
+        let both = [version(1, &[THING]), version(2, &[OTHER])];
+        assert_eq!(good(&both, &[Given::Null]), [1, 2]);
+        // Um zero guardado pode ser um número ou nada.
+        let both = [version(1, &[THING]), version(2, &[WHOLE])];
+        assert_eq!(good(&both, &[Given::Zero]), [1, 2]);
+        // A mesma função escrita duas vezes no banco continua sendo uma.
+        let twice = [version(1, &[WHOLE]), version(1, &[WHOLE])];
+        assert_eq!(good(&twice, &[Given::Whole]), [1]);
+    }
+
+    #[test]
+    fn every_value_goes_only_where_it_makes_sense() {
+        let all = [FLAG, WHOLE, REAL, VECTOR, THING];
+        let where_it_goes = |given| {
+            let fits = |t: &Type| !good(&[version(1, &[*t])], &[given]).is_empty();
+            all.into_iter().filter(fits).collect::<Vec<_>>()
+        };
+        assert_eq!(where_it_goes(Given::Flag), [FLAG]);
+        assert_eq!(where_it_goes(Given::Whole), [WHOLE]);
+        assert_eq!(where_it_goes(Given::Real), [REAL]);
+        assert_eq!(where_it_goes(Given::Many), [VECTOR]);
+        assert_eq!(where_it_goes(Given::Place), [VECTOR]);
+        assert_eq!(where_it_goes(Given::Null), [THING]);
+        assert_eq!(where_it_goes(Given::Word), [FLAG, WHOLE, REAL]);
+        // Todos os valores contam, e a quantidade também.
+        let two = [version(1, &[THING, FLAG])];
+        assert_eq!(good(&two, &[Given::Null, Given::Flag]), [1]);
+        assert!(good(&two, &[Given::Null, Given::Whole]).is_empty());
+        assert!(good(&two, &[Given::Null]).is_empty());
+    }
+
+    #[test]
+    fn what_was_written_keeps_its_kind() {
+        let at = std::ptr::with_exposed_provenance_mut(0x1000);
+        let known = HashMap::from([("a".to_string(), at)]);
+        let (name, args) =
+            call("f(true, null, 0, -1, 1.5, $a, &$a+0x18, [1 2 3])", &known).unwrap();
+        assert_eq!(name, "f");
+        let wanted = [
+            Arg::Flag(true),
+            Arg::Null,
+            Arg::Whole(0),
+            Arg::Whole(u64::MAX),
+            Arg::Real(1.5),
+            Arg::Kept(0x1000),
+            Arg::Place(0x1018),
+            Arg::Many([1.0, 2.0, 3.0, 0.0]),
+        ];
+        assert_eq!(args, wanted);
+    }
 }

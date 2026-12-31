@@ -880,6 +880,7 @@ Comando de capacidade não declarada → `UNIMPLEMENTED`.
 | `vr.gesture` | shim | evento `vr.gesture` (1.13) |
 | `vr.rules` | shim | `Vr.SetRules`, `Vr.ClearRules`, `Vr.GetRules`; evento `vr.rule` (1.14) |
 | `coop.progress` | shim | `Coop.Control` com `progress_watch` e `progress_apply`; evento `coop.progress` (1.15) |
+| `coop.menu` | shim | `Coop.Control` com `menu`: a sala no menu do ModBridge dentro do jogo; evento `coop.menu` ([§26.14](CONTRACTS.md#2614-a-sala-no-menu-do-jogo)) |
 | `input.keyboard` | bridge | `Input.SendKeys` |
 | `input.mouse` | bridge | `Input.SendMouse` |
 | `input.gamepad` | bridge (só com o driver ViGEmBus ok) | `Input.SendGamepad` |
@@ -928,6 +929,9 @@ capacidade. `GetPerception` exige `perception.vision` **ou** `perception.hearing
 | `vr.gesture` | shim | source = jogador; target = para quem, se o jogo souber | `gesture` (`point`, `wave`, `beckon`, `stop`, `offer`, `grab`), `hand` (`left`, `right`), `position` e `direction` (vec3, se o jogo souber) (1.13) | — |
 | `vr.rule` | shim | source = jogador | `rule`, `hand` (`left`, `right`), `owner` (int, o dono da regra), `position` e `direction` (vec3, se o jogo souber) (1.14) | — |
 | `coop.progress` | shim | source = jogador | `key`, `kind` (`world` ou `milestone`), `name`, `state` (int, só cresce); só com a sala aberta (1.15) | — |
+| `coop.menu` | shim | — | `action` (`open`, `invite`, `copy`, `accept`, `refuse`, `leave`) e, nas respostas, `peer`; vale sem sala ([§26.14](CONTRACTS.md#2614-a-sala-no-menu-do-jogo)) | — |
+| `coop.apart` | shim | — | `place`, o nome do capítulo da sala a que o jogo daqui não pôde ir; só com a sala aberta ([§26.8](CONTRACTS.md)) (1.15) | — |
+| `coop.difficulty` | shim | — | `difficulty`; só com a sala aberta e `difficulty` em `coop.combat` ([§26.13](CONTRACTS.md#2613-a-luta-com-mais-gente)) (1.15) | — |
 | `coop.fell`, `coop.rested`, `coop.returned` | shim | source = jogador | `place` nos dois primeiros; só com a sala aberta e `respawn` em `coop.combat` ([§26.9](CONTRACTS.md#269-quem-morre-espera)) (1.15) | — |
 
 - `timestamp_ms` é Unix epoch em ms.

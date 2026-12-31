@@ -46,6 +46,57 @@ message CoopPose {
   // Quem recebe repete o golpe quando a conta muda. `blows` 0 = nenhum.
   uint32 blow = 13;
   uint32 blows = 14;
+  // Só na pose de um inimigo mandada por quem hospeda: o participante cujo jogo o move agora (1 = o de quem hospeda). 0 = um conector
+  // antigo, que não empresta a luta.
+  uint32 led_by = 15;
+  // Só na pose que um convidado manda de um inimigo de quem hospeda, com o próprio participante na chave e o mesmo número.
+  CoopFight fight = 16;
+  // O ponto em que o movimento de `blow` está nesta pose, e quanto ele anda por segundo, na unidade do jogo. `pace` 0 = não se sabe.
+  float phase = 17;
+  float pace = 18;
+  // Os valores que vão com o movimento, na ordem que é do jogo: de um inimigo ou aliado, os que escolhem a mistura (para onde anda, quanto
+  // vira); de um jogador, o que o jogo dele põe por cima da animação. Nem toda pose os traz: valem os últimos.
+  CoopBlend blend = 19;
+}
+
+// Os valores que escolhem a mistura de um movimento, em milésimos, na ordem que é do jogo. O que falta não se sabe.
+message CoopBlend {
+  optional sint32 v0 = 1;
+  optional sint32 v1 = 2;
+  optional sint32 v2 = 3;
+  optional sint32 v3 = 4;
+  optional sint32 v4 = 5;
+  optional sint32 v5 = 6;
+  optional sint32 v6 = 7;
+  optional sint32 v7 = 8;
+  optional sint32 v8 = 9;
+  optional sint32 v9 = 10;
+  optional sint32 v10 = 11;
+  optional sint32 v11 = 12;
+  optional sint32 v12 = 13;
+  optional sint32 v13 = 14;
+  optional sint32 v14 = 15;
+  optional sint32 v15 = 16;
+  optional sint32 v16 = 17;
+  optional sint32 v17 = 18;
+  optional sint32 v18 = 19;
+  optional sint32 v19 = 20;
+  optional sint32 v20 = 21;
+  optional sint32 v21 = 22;
+  optional sint32 v22 = 23;
+  optional sint32 v23 = 24;
+}
+
+// A luta emprestada: quem hospeda manda em todo inimigo, e deixa o jogo de um convidado movê-lo enquanto ele luta com esse convidado.
+// O empréstimo vale enquanto as poses chegam (500 ms sem elas = volta), e só um participante o tem de cada vez.
+enum CoopFight {
+  COOP_FIGHT_NONE = 0;
+  // Peço a luta: ainda sigo o de quem hospeda.
+  COOP_FIGHT_ASKS = 1;
+  // A luta é minha: esta pose diz onde ele está.
+  COOP_FIGHT_LEADS = 2;
+  // Devolvo.
+  COOP_FIGHT_GIVES_BACK = 3;
 }
 
 // Relativo ao corpo: a partir de (x, y, z) da pose, girado só pelo yaw dela. X para a direita, Y para cima e -Z para a
@@ -102,6 +153,18 @@ message CoopPoseFrame {
 // Capacidades: "coop.pose" (stream, share, unshare), "coop.puppet" (puppet_*), "coop.combat" (life, guard, loot_*) e
 // "coop.progress" (progress_*, protocolo 1.15) e "coop.invite" (invite). O reset vale com qualquer uma delas.
 
+// As condições da luta com mais gente (§26.13). Só vai a jogos que declaram `foe_health` ou `difficulty` em "coop.combat"; o reset desfaz.
+message CoopTerms {
+  // Quanto da própria vida cada inimigo tem: 1,15 = 15% a mais. Só com alguém mais na sala, e nunca junto com o equilíbrio do próprio jogo.
+  // Zero ou 1 = a do jogo.
+  double foe_health = 1;
+  // Quantos jogam juntos agora, com quem hospeda. Um jogo com equilíbrio próprio para mais de um jogador usa isto.
+  uint32 players = 2;
+  // A dificuldade de quem hospeda, no nome que o mesmo jogo deu no evento coop.difficulty. Vazia = a da própria pessoa. Vale só com a sala
+  // aberta e nunca vai para o save dela.
+  string difficulty = 3;
+}
+
 // Quem morre espera pela sala. Eventos: coop.fell (place), coop.rested (place) e coop.returned.
 message CoopRespawn {
   // Ligado, quem morre daqui em diante não volta sozinho e assiste um amigo. Desligar solta quem estiver esperando.
@@ -119,6 +182,37 @@ message CoopInvite {
   // O convite da sala: abre no jogo a janela em que a pessoa escolhe quem chamar. Vazio = busca o convite que a pessoa daqui aceitou, em
   // data.invite (ausente = nenhum). Cada um é entregue uma vez.
   string send = 1;
+}
+
+// A sala, para o menu do ModBridge dentro do jogo (§26.14; capacidade "coop.menu"). Vale também no menu do jogo e sem sala. O que a pessoa
+// pede por ele volta no evento coop.menu. O convite nunca vem aqui: quem o copia ou manda é o ModBridge.
+message CoopMenu {
+  // Há uma sala. Sem ela, `people` e `asks` vêm vazios.
+  bool open = 1;
+  repeated CoopMenuPerson people = 2;
+  // Quem quer entrar e espera a resposta. Só no host.
+  repeated CoopMenuAsk asks = 3;
+  bool can_open = 4;
+  // Dá para convidar pela loja do jogo.
+  bool can_invite = 5;
+  bool can_copy = 6;
+  // Uma frase para mostrar agora, por cima do jogo. Vai uma vez só.
+  string notice = 7;
+}
+
+message CoopMenuPerson {
+  string name = 1;
+  // Ausente = ainda sem medida, ou é quem está neste computador.
+  optional uint32 ping_ms = 2;
+  bool me = 3;
+  // De 0 a 1, como em CoopPeer. Ausente = ainda sem medida, ou é quem está neste computador.
+  optional double loss = 4;
+}
+
+message CoopMenuAsk {
+  // Volta igual no evento, em `peer`.
+  string peer = 1;
+  string name = 2;
 }
 
 message CoopRequest {
@@ -145,7 +239,49 @@ message CoopRequest {
     CoopProgressApply progress_apply = 20;
     CoopRespawn respawn = 21;
     CoopInvite invite = 22;
+    CoopTerms terms = 23;
+    CoopMenu menu = 24;
+    CoopConfirmed confirmed = 25;
+    CoopSummon summon = 26;
   }
+}
+
+// Só num convidado, e só no jogo que declara `confirmed` em `coop.combat`: que inimigos existem no jogo de quem hospeda. O que sobra aqui fica
+// escondido até ele o confirmar (§26.3.3). Vem a cada segundo e quando muda; sem notícia por 3 s, ou com enabled = false, todos voltam.
+message CoopConfirmed {
+  bool enabled = 1;
+  // Os lugares que o jogo de quem hospeda tem carregados e já leu por inteiro, nos nomes de WorldState.extra["places"].
+  repeated string places = 2;
+  // Os que ele ainda carrega.
+  repeated string coming = 3;
+  // Os inimigos dele, vivos e mortos.
+  repeated string entity_ids = 4;
+  // Os que um convidado pediu ("coop.stray") e quem hospeda não faz nascer: já os derrotou.
+  repeated string refused = 5;
+  // Quem hospeda está morto, à espera da sala: a fase é de quem joga aqui. Ninguém se esconde, e o que nasce é pedido a ele.
+  bool leads = 6;
+}
+
+// Este inimigo do mapa existe no jogo de um amigo: que nasça aqui também, pela ficha dele, com o mesmo número. Vai a quem hospeda quando foi um
+// gatilho de um convidado ("coop.stray"), e a um convidado quando só o jogo de quem hospeda o tem. Responde em data: refused = true se ele já foi
+// derrotado aqui, pelos dados guardados do jogo; waiting = true se ainda não dá (o lugar não está carregado, sem chão, ou com a cena desligada),
+// e o pedido vem de novo.
+message CoopSummon {
+  string entity_id = 1;
+  // Como a ficha estava no jogo do amigo. Sem isto, vale a daqui.
+  optional CoopBirth birth = 2;
+  // Ele já caiu no jogo do convidado, antes de ser ligado ao daqui: que caia aqui também. Um que estava à espera e saiu lá, sem isto, sai aqui.
+  bool fell = 3;
+}
+
+// A ficha de um inimigo no instante em que o jogo o autorizou a nascer.
+message CoopBirth {
+  Vec3 position = 1;
+  float yaw = 2;
+  // O lugar dele, no nome de CoopConfirmed.places. Vazio = não se sabe.
+  string place = 3;
+  // O que mais o jogo pôs na ficha, num texto que só o mesmo jogo entende.
+  string sheet = 4;
 }
 
 // Liga (ou desliga, enabled = false) o envio de poses.
@@ -210,6 +346,8 @@ message CoopPuppetEquip {
 }
 
 // Um gesto que não cabe na pose ("attack", "power_attack", "bash", "bow", "cast", "stagger", "jump", "activate").
+// Com a chave de um aliado do jogo: "ally" = como ele está no de quem hospeda, com `hand` no formato "ESTADO ORDEM [VEÍCULO]" (following, waiting,
+// hidden, carried, down ou dead; near, away ou -; o veículo em que ele está sentado); "order" = uma ordem para ele, com `hand` near ou away.
 message CoopPuppetAction {
   uint32 key = 1;
   string action = 2;
@@ -288,6 +426,8 @@ message CoopExperience {
 // coop.progress; o que já estava no save, não. Repetir é seguro e devolve o estado de agora. Responde em data:
 //  - marks: lista de mapas { key, kind ("world" ou "milestone"), name, state, max }: TUDO que este jogo aceita dividir;
 //  - open (opcional): aceita também marcas fora da lista, as de uma área que ainda não carregou (sempre com max 1);
+//  - campos opcionais de cada mapa, para as seis formas do progresso (shape, topic, apply, needs, closes, seen, ...): ver CONTRACTS §26.8.
+//    Quem não os manda continua valendo como sempre;
 //  - saves e save_files (opcionais): a pasta dos saves e o padrão dos arquivos ("*.sl2"), para a cópia de segurança.
 message CoopProgressWatch {
   bool enabled = 1;
@@ -300,6 +440,26 @@ message CoopProgressMark {
   uint32 state = 2;
   // Já era assim no mundo do host quando a pessoa entrou na sala: o jogo não paga de novo por isso.
   bool old = 3;
+  // Daqui para baixo, só para as linhas que o jogo publicou com `shape`.
+  // A passagem da história a que o estado pertence. Numa passagem maior, qualquer estado está adiante de todos os da anterior.
+  uint32 round = 4;
+  // Forma "choice": o caminho escolhido (state = 1). O jogo nunca troca um caminho já escolhido.
+  string choice = 5;
+  // Forma "value": quanto somar ao valor daqui (state = 1). O pedido repetido com o mesmo `once` não soma de novo.
+  sint64 delta = 6;
+  string once = 7;
+  // Forma "group": quem o jogo de quem hospeda tem no grupo, inteiro.
+  repeated CoopProgressMember members = 8;
+}
+
+// Alguém de um grupo: um aliado, um companheiro.
+message CoopProgressMember {
+  string id = 1;
+  string name = 2;
+  // "in" ou "out"; ou como ele está, nas palavras do aliado: following, waiting, hidden, carried, down ou dead.
+  string state = 3;
+  // De quem ele é agora (o nome na sala); vazio = de ninguém em especial.
+  string owner = 4;
 }
 
 // Leva estas marcas ao estado pedido, no save daqui, sem gerar coop.progress de volta. Nunca baixa um estado. Responde em

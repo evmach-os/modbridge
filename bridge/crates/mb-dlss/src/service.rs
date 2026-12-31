@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Direct3D12::{
 use crate::crisp::{Crisp12, Whole};
 use crate::eyes::{Eyes, View};
 use crate::keep;
+use crate::later;
 use crate::layers::{self, Layers};
 use crate::{Camera, D3d12, Frame, Guide, Mode, Noise, Runtime, Setup};
 
@@ -140,7 +141,7 @@ pub fn folders() -> Vec<PathBuf> {
     lock(&FOLDERS).clone()
 }
 
-fn say(text: &str) {
+pub(crate) fn say(text: &str) {
     if let Some(say) = &*lock(&SAY) {
         say(text);
     }
@@ -154,13 +155,17 @@ pub fn summary() -> String {
         Ready::Never(why) => format!("parado: {why}"),
     };
     let (ours, left) = (FRAMES.load(Relaxed), LEFT.load(Relaxed));
-    format!("DLSS do mod: {ready}, {ours} quadros nossos, {left} deixados para o do jogo")
+    let made = crate::MADE.load(Relaxed);
+    format!(
+        "DLSS do mod: {ready}, criado {made} vezes, {ours} quadros nossos, {left} deixados para o do jogo"
+    )
 }
 
 fn open(device: ID3D12Device) -> Result<(), String> {
     let folders = lock(&FOLDERS).clone();
     let work = move || {
         let start = Instant::now();
+        crate::later::prepare(&device);
         let folders: Vec<_> = folders.iter().map(PathBuf::as_path).collect();
         let opened = Runtime::<D3d12>::open(&device, &folders, &std::env::temp_dir());
         let (ready, text) = match opened {
@@ -239,6 +244,12 @@ unsafe fn attempt(history: usize, g: &Given<'_>) -> bool {
         noise: g.noise,
     };
     let (eyes, split, finish) = &mut **eyes;
+    let count = g.views.len();
+    if eyes[history].must_wait(setup, count) || split.must_wait() {
+        eyes[history].tidy();
+        split.tidy();
+        return false;
+    }
     let guides: Vec<_> = (g.guides.iter())
         .filter(|(guide, _)| !layers::is_whole(*guide))
         .map(|(guide, p)| (*guide, p.texture, p.from()))
@@ -280,6 +291,8 @@ unsafe fn attempt(history: usize, g: &Given<'_>) -> bool {
             done
         })
     };
+    // SAFETY: a lista continua aberta; a ampliação fica fora de passos de desenho, que não aceitam cálculo.
+    unsafe { later::seal(g.list) };
     let Some(done) = done else {
         return false;
     };

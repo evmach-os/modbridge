@@ -7,15 +7,16 @@
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::mem::offset_of;
-use std::sync::atomic::{AtomicUsize, Ordering::*};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
+use std::sync::{Mutex, MutexGuard, Once, PoisonError};
 
 use mb_loader::hooks::VtableHook;
 use windows::Win32::Graphics::Direct3D12::{
-    ID3D12GraphicsCommandList, ID3D12GraphicsCommandList_Vtbl as List, ID3D12GraphicsCommandList4,
+    ID3D12CommandAllocator_Vtbl as Allocator, ID3D12GraphicsCommandList,
+    ID3D12GraphicsCommandList_Vtbl as List, ID3D12GraphicsCommandList4,
     ID3D12GraphicsCommandList4_Vtbl as List4,
 };
-use windows::core::Interface;
+use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface};
 
 const HEAPS: usize = 2;
 /// Uma assinatura tem no máximo 64 palavras.
@@ -34,6 +35,8 @@ enum Argument {
 
 #[derive(Clone, Default, PartialEq, Debug)]
 struct State {
+    /// Onde os comandos ficam, se vemos quando o jogo a limpa. Zero = não sabemos.
+    allocator: usize,
     heaps: [usize; HEAPS],
     heap_count: u32,
     signature: usize,
@@ -41,6 +44,8 @@ struct State {
     pipeline: usize,
     /// O programa de traçado de raios, que ocupa o lugar do outro.
     rays: usize,
+    /// Sabemos quando esta lista acaba: ver [`Farewell`].
+    ends: bool,
 }
 
 impl State {
@@ -106,9 +111,87 @@ fn note(list: *mut c_void, change: impl FnOnce(&mut State)) {
     if let Some((_, state)) = all.iter_mut().find(|(l, _)| *l == list as usize) {
         return change(state);
     }
-    let mut state = State::default();
+    drop(all);
+    // Só na primeira vez de cada lista.
+    let mut state = State {
+        // SAFETY: a lista desta chamada do jogo.
+        ends: unsafe { Farewell::tie(list) },
+        ..State::default()
+    };
     change(&mut state);
-    all.push((list as usize, state));
+    shard(list as usize).push((list as usize, state));
+}
+
+/// Um objeto nosso que a lista segura. Quando ela acaba, ele também, e a anotação dela sai: outra pode nascer no mesmo endereço.
+#[repr(C)]
+struct Farewell {
+    table: *const IUnknown_Vtbl,
+    count: AtomicU32,
+    list: usize,
+}
+
+static FAREWELL: IUnknown_Vtbl = IUnknown_Vtbl {
+    QueryInterface: Farewell::query,
+    AddRef: Farewell::add,
+    Release: Farewell::release,
+};
+
+impl Farewell {
+    /// # Safety
+    /// `list` é uma lista de comandos viva.
+    unsafe fn tie(list: *mut c_void) -> bool {
+        const ID: GUID = GUID::from_u128(0x6d6f_6462_7269_6467_6661_7265_7765_6c6c);
+        let new = Box::into_raw(Box::new(Self {
+            table: &FAREWELL,
+            count: AtomicU32::new(1),
+            list: list as usize,
+        }));
+        // SAFETY: contrato desta função; o objeto começa pela tabela, nasce com uma referência, e a lista soma a dela. Se ela recusar, ele
+        // acaba aqui.
+        unsafe {
+            let ours = IUnknown::from_raw(new.cast());
+            ID3D12GraphicsCommandList::from_raw_borrowed(&list)
+                .is_some_and(|l| l.SetPrivateDataInterface(&ID, &ours).is_ok())
+        }
+    }
+
+    unsafe extern "system" fn query(
+        this: *mut c_void,
+        id: *const GUID,
+        out: *mut *mut c_void,
+    ) -> HRESULT {
+        const NO: HRESULT = HRESULT(0x8000_4002_u32 as i32);
+        // SAFETY: argumentos do COM, válidos por contrato.
+        unsafe {
+            let known = *id == IUnknown::IID;
+            *out = if known { this } else { std::ptr::null_mut() };
+            if known {
+                Self::add(this);
+                HRESULT(0)
+            } else {
+                NO
+            }
+        }
+    }
+
+    unsafe extern "system" fn add(this: *mut c_void) -> u32 {
+        // SAFETY: `this` é um `Farewell` vivo.
+        unsafe { &*this.cast::<Self>() }.count.fetch_add(1, Relaxed) + 1
+    }
+
+    unsafe extern "system" fn release(this: *mut c_void) -> u32 {
+        let this = this.cast::<Self>();
+        // SAFETY: como acima; a última referência desfaz o `Box` de [`Self::tie`].
+        unsafe {
+            let left = (*this).count.fetch_sub(1, AcqRel) - 1;
+            if left == 0 {
+                let list = Box::from_raw(this).list;
+                shard(list).retain(|(l, _)| *l != list);
+                crate::later::begin(list);
+            }
+            left
+        }
+    }
 }
 
 /// # Safety
@@ -143,9 +226,14 @@ type Reset = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) ->
 // SAFETY dos desvios: os argumentos são os da chamada do jogo, repassados sem mudar.
 
 unsafe extern "system" fn on_reset(l: *mut c_void, allocator: *mut c_void, p: *mut c_void) -> i32 {
+    crate::later::begin(l as usize);
+    // SAFETY: a memória de comandos que o jogo entregou agora.
+    let followed = unsafe { follow(allocator) };
     note(l, |s| {
         *s = State {
             pipeline: p as usize,
+            allocator: followed,
+            ends: s.ends,
             ..State::default()
         };
     });
@@ -156,6 +244,8 @@ unsafe extern "system" fn on_clear(l: *mut c_void, p: *mut c_void) {
     note(l, |s| {
         *s = State {
             pipeline: p as usize,
+            allocator: s.allocator,
+            ends: s.ends,
             ..State::default()
         };
     });
@@ -215,6 +305,71 @@ unsafe extern "system" fn on_many(
         s.write(index, offset, &copy[..count]);
     });
     unsafe { original::<Many>(MANY)(l, index, count, values, offset) }
+}
+
+type Recycle = unsafe extern "system" fn(*mut c_void) -> i32;
+/// A tabela das memórias de comandos, já enganchada, e a função original.
+static ALLOCATORS_OF: AtomicUsize = AtomicUsize::new(0);
+static RECYCLE: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "system" fn on_recycle(allocator: *mut c_void) -> i32 {
+    // SAFETY: a original foi guardada antes de o gancho entrar, e o argumento é o do jogo.
+    let done = unsafe {
+        let original: Recycle = std::mem::transmute(RECYCLE.load(Acquire));
+        original(allocator)
+    };
+    if done >= 0 {
+        crate::later::recycled(allocator as usize);
+    }
+    done
+}
+
+/// Passa a ver quando o jogo limpa as memórias de comandos. Devolve a mesma, ou zero se esta não é vista.
+///
+/// # Safety
+/// `allocator` é nula ou uma `ID3D12CommandAllocator` viva.
+unsafe fn follow(allocator: *mut c_void) -> usize {
+    static HOOK: Mutex<Option<VtableHook>> = Mutex::new(None);
+    static ONCE: Once = Once::new();
+    if allocator.is_null() {
+        return 0;
+    }
+    // SAFETY: um objeto COM começa pelo ponteiro da tabela dele.
+    let table = unsafe { *allocator.cast::<usize>() };
+    ONCE.call_once(|| {
+        let index = offset_of!(Allocator, Reset) / size_of::<usize>();
+        // SAFETY: a tabela é de `ID3D12CommandAllocator`, da biblioteca do Direct3D, que fica até o processo fechar.
+        let hook = unsafe { VtableHook::new(allocator, index, on_recycle as *const () as usize) };
+        // Sem ele, vale a marca da placa: ver [`crate::later`].
+        let Ok(mut hook) = hook else { return };
+        RECYCLE.store(hook.original(), Release);
+        // SAFETY: como acima; a original já está guardada.
+        if unsafe { hook.install() }.is_ok() {
+            ALLOCATORS_OF.store(table, Release);
+            *HOOK.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+        }
+    });
+    if ALLOCATORS_OF.load(Acquire) == table {
+        allocator as usize
+    } else {
+        0
+    }
+}
+
+/// A memória em que esta lista grava agora, se vemos quando o jogo a limpa. Zero = não.
+pub(crate) fn allocator(list: &ID3D12GraphicsCommandList) -> usize {
+    // No Direct3D 12 que os jogos trazem junto, uma lista aberta pode ter uma tabela só dela, copiada da comum: basta o `Reset` ser o nosso.
+    let index = offset_of!(List, Reset) / size_of::<usize>();
+    // SAFETY: a tabela é a de uma lista viva, e `Reset` está nela.
+    if unsafe { *(table(list) as *const usize).add(index) } != on_reset as *const () as usize {
+        return 0;
+    }
+    let raw = list.as_raw() as usize;
+    let all = shard(raw);
+    all.iter()
+        .find(|(l, _)| *l == raw)
+        .filter(|(_, s)| s.ends)
+        .map_or(0, |(_, s)| s.allocator)
 }
 
 /// A posição de cada função na tabela da lista, e o desvio.

@@ -452,42 +452,11 @@ public sealed class UpdatesTests : IDisposable
     }
 
     /// <summary>As mesmas rotas e o mesmo formato do GitHub, com releases montadas na hora.</summary>
-    private sealed class FakeGitHub : IDisposable
+    private sealed class FakeGitHub : LocalServer
     {
-        private readonly HttpListener _listener;
-        private readonly Dictionary<string, byte[]> _files = [];
         private readonly List<object> _releases = [];
 
-        public FakeGitHub()
-        {
-            for (var tries = 0; ; tries++)
-            {
-                Address = new Uri($"http://127.0.0.1:{Random.Shared.Next(20000, 60000)}/");
-                _listener = new();
-                try
-                {
-                    _listener.Prefixes.Add(Address.AbsoluteUri);
-                    _listener.Start();
-                    break;
-                }
-                catch (HttpListenerException) when (tries < 20)
-                {
-                    // porta ocupada: outra
-                }
-            }
-
-            _ = Task.Run(ServeAsync);
-        }
-
-        public Uri Address { get; }
-
-        public string? UserAgent { get; private set; }
-
-        public DateTimeOffset? LimitUntil { get; set; }
-
-        public void Dispose() => _listener.Close();
-
-        public long SizeOf(string version) => _files[$"/evmach-os/modbridge/releases/download/v{version}/ModBridge-{version}-windows-x64.zip"].Length;
+        public long SizeOf(string version) => Files[$"/evmach-os/modbridge/releases/download/v{version}/ModBridge-{version}-windows-x64.zip"].Length;
 
         public void Publish(string version, string notes = "", bool zip = true, string flaw = "", ECDsa? signer = null)
         {
@@ -547,77 +516,25 @@ public sealed class UpdatesTests : IDisposable
 
             var root = $"/evmach-os/modbridge/releases/download/v{version}/";
             var assets = new List<object> { new { name = "SHA256SUMS.txt", size = sums.Length } };
-            _files[root + "SHA256SUMS.txt"] = sums;
+            Files[root + "SHA256SUMS.txt"] = sums;
             if (signer is not null)
             {
                 assets.Add(new { name = PackageSignature.FileName, size = 96 });
-                _files[root + PackageSignature.FileName] = Encoding.ASCII.GetBytes(Convert.ToBase64String(signer.SignData(sums, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)));
+                Files[root + PackageSignature.FileName] = Encoding.ASCII.GetBytes(Convert.ToBase64String(signer.SignData(sums, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)));
             }
 
             if (zip)
             {
                 assets.Add(new { name = name + ".zip", size });
-                _files[$"/baixar/{name}.zip"] = served;
-                _files[root + name + ".zip"] = served;
-                _files[root + name + ".zip>"] = Encoding.ASCII.GetBytes(flaw == "para fora do GitHub" ? "https://exemplo.com/" + name : $"/baixar/{name}.zip");
+                Files[$"/baixar/{name}.zip"] = served;
+                Files[root + name + ".zip"] = served;
+                Files[root + name + ".zip>"] = Encoding.ASCII.GetBytes(flaw == "para fora do GitHub" ? "https://exemplo.com/" + name : $"/baixar/{name}.zip");
             }
 
             var release = new { tag_name = "v" + version, draft = false, prerelease = version.Contains('-'), published_at = "2026-12-29T02:40:45Z", body = notes, assets };
             _releases.Add(release);
-            _files[$"/repos/evmach-os/modbridge/releases/tags/v{version}"] = JsonSerializer.SerializeToUtf8Bytes(release);
-        }
-
-        private static string Sha(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
-
-        private async Task ServeAsync()
-        {
-            while (_listener.IsListening)
-            {
-                HttpListenerContext context;
-                try
-                {
-                    context = await _listener.GetContextAsync();
-                }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-                {
-                    return;
-                }
-
-                var (request, response) = (context.Request, context.Response);
-                UserAgent = request.UserAgent;
-                var path = request.Url!.AbsolutePath;
-                try
-                {
-                    if (LimitUntil is { } until)
-                    {
-                        response.StatusCode = 403;
-                        response.Headers["x-ratelimit-reset"] = until.ToUnixTimeSeconds().ToString();
-                    }
-                    else if (_files.TryGetValue(path + ">", out var to))
-                    {
-                        response.StatusCode = 302;
-                        response.Headers["Location"] = Encoding.ASCII.GetString(to);
-                    }
-                    else if (path == "/repos/evmach-os/modbridge/releases")
-                    {
-                        await response.OutputStream.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(_releases));
-                    }
-                    else if (_files.TryGetValue(path, out var bytes))
-                    {
-                        await response.OutputStream.WriteAsync(bytes);
-                    }
-                    else
-                    {
-                        response.StatusCode = 404;
-                    }
-
-                    response.Close();
-                }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
-                {
-                    // o teste desistiu do download
-                }
-            }
+            Files["/repos/evmach-os/modbridge/releases"] = JsonSerializer.SerializeToUtf8Bytes(_releases);
+            Files[$"/repos/evmach-os/modbridge/releases/tags/v{version}"] = JsonSerializer.SerializeToUtf8Bytes(release);
         }
     }
 }

@@ -24,20 +24,20 @@ Na pasta `tools/mb-avatar`:
 
 ```powershell
 python authoring/build_examples.py             # os 5 avatares de exemplo (seed_san, twist, lucy, lucy_traje, kael) + prévias
-python authoring/build_examples.py --out ..\..\games\skyrim\dist-avatar-r6 --sem-blender lucy kael   # só a conversão, outra pasta
+python authoring/build_examples.py --out ..\..\..\modbridge-conectores\conectores\theelderscrolls5skyrimspecialedition\dist-avatar-r6 --sem-blender lucy kael   # só a conversão, outra pasta
 python models/download.py                      # baixa os 2 modelos VRM (hash conferido) para models/cache/
 python -m mb_avatar build models/cache/VRM1_Constraint_Twist_Sample.vrm --name twist --form-id 0x823
 python -m mb_avatar build models/cache/Seed-san.vrm --name seed_san --form-id 0x820 --exclude robo_arm --exclude-bone robo_wire
-python -m mb_avatar preview ..\..\games\skyrim\dist\avatar\meshes\modbridge\avatar\twist\twist.nif
-python -m mb_avatar validate <arquivo.nif> --data-root ..\..\games\skyrim\dist\avatar
+python -m mb_avatar preview ..\..\..\modbridge-conectores\conectores\theelderscrolls5skyrimspecialedition\dist\avatar\meshes\modbridge\avatar\twist\twist.nif
+python -m mb_avatar validate <arquivo.nif> --data-root ..\..\..\modbridge-conectores\conectores\theelderscrolls5skyrimspecialedition\dist\avatar
 python -m mb_avatar objeto caneca.glb --name caneca --out saida --peso 0.5 --material metal   # objeto solto → item com colisão
-python -m mb_avatar compress ..\..\games\skyrim\dist\avatar\textures     # comprime os .dds já gerados (no lugar)
+python -m mb_avatar compress ..\..\..\modbridge-conectores\conectores\theelderscrolls5skyrimspecialedition\dist\avatar\textures     # comprime os .dds já gerados (no lugar)
 python -m mb_avatar bsa-list "C:\...\Skyrim Special Edition\Data\Skyrim - Meshes0.bsa" "meshes\actors\character"
 python -m unittest discover -s tests -t .      # testes (os que usam o jogo pulam sem ele)
 ```
 
 Opções do `build`: `--sex female|male` (esqueleto e corpo vanilla usados; padrão `female`), `--out` (padrão
-`games/skyrim/dist/avatar`, ignorado pelo git), `--exclude <malha>` (repetível), `--exclude-bone <nó>` (tira os
+`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar`, ignorado pelo git), `--exclude <malha>` (repetível), `--exclude-bone <nó>` (tira os
 triângulos presos a esse nó e aos filhos: cabos, hastes, acessórios), `--recolor MATERIAL=RRGGBB` (troca a cor da
 textura mantendo o detalhe; ex. cabelo), `--own-weights` (materiais que usam só os pesos do próprio modelo, sem os do corpo vanilla: saias/abas soltas e cabelo), `--target-tris` (total depois da subdivisão; padrão 50 000, 0 = não
 subdividir), `--form-id 0x826` (FormID do ARMO no trecho do ESP; os ARMA usam os 2 seguintes), `--max-texture`
@@ -62,7 +62,7 @@ cada peça por dentro da pele, por pose), `--medir [--so MATERIAL]` (medidas do 
 ### Saída (raiz no formato da pasta `Data`)
 
 ```
-games/skyrim/dist/avatar/
+modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/
 ├── meshes/modbridge/avatar/<nome>/<nome>.nif           principal: tudo num ARMA (slots 30,31,32,33,37)
 ├── meshes/modbridge/avatar/<nome>/<nome>_cabeca.nif    alternativa: só cabeça+cabelo (30,31)
 ├── meshes/modbridge/avatar/<nome>/<nome>_corpo.nif     alternativa: só corpo/mãos/pés (32,33,37)
@@ -71,7 +71,7 @@ games/skyrim/dist/avatar/
 ├── meshes/modbridge/avatar/<nome>/*.preview.png        (se rodar o preview)
 ├── textures/modbridge/avatar/<nome>/*.dds              difusa + normal (_n) por material
 └── mb-avatar/<nome>.json                               manifesto: arquivos, formas, ossos, ajuste, pesos, licença do modelo
-    mb-avatar/<nome>.esp.toml                           trecho para games/skyrim/esp/ModBridge.esp.toml
+    mb-avatar/<nome>.esp.toml                           trecho para modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml
 ```
 
 Para testar em jogo, copie `meshes\` e `textures\` para o `Data\` de uma instalação de teste e acrescente o trecho
@@ -123,7 +123,7 @@ do ESP (ver [SPIKE.md §7](SPIKE.md)).
 | `kael` (0x829) | masculino | 41 830 → 54 222 | 36 593 | 13 | 66 | 55,2 unid./m | 14 292 / 7 276 / 15 025 |
 
 Os três `.nif` de cada um (principal, `_cabeca`, `_corpo`) passam no `validate`. Prévias:
-`games/skyrim/dist/avatar/meshes/modbridge/avatar/<nome>/<nome>.preview.png`.
+`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/meshes/modbridge/avatar/<nome>/<nome>.preview.png`.
 
 O ajuste desfaz as dobras que ele mesmo cria: quando o ombro anda até a junta do jogo, uma roupa rígida (o casaco do Kael)
 podia virar do avesso; `fit._unfold` alarga a transição e `fit._follow` leva junto as camadas vizinhas.

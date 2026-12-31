@@ -33,6 +33,8 @@ pub const CORES: Cena = [
 /// O que o jogo desenha no quadro `n`, e o que ele diz da imagem. Um teste por vez.
 pub type Roteiro = Box<dyn FnMut(u64) -> (Option<Shot>, Cena) + Send>;
 pub static ROTEIRO: Mutex<Option<Roteiro>> = Mutex::new(None);
+/// A fila da imagem, para quem desenha por cima dela.
+pub static FILA: Mutex<Option<ID3D12CommandQueue>> = Mutex::new(None);
 /// Como foi feita a imagem que está sendo apresentada.
 pub static FEITA: Mutex<Option<Shot>> = Mutex::new(None);
 
@@ -291,6 +293,7 @@ impl Desenho {
                 None::<&IDXGIOutput>,
             )?;
             self.swapchain = Some(s.cast()?);
+            *FILA.lock().unwrap() = Some(self.fila.clone());
         }
         self.trocar_video(video)
     }
@@ -417,6 +420,7 @@ impl Drop for Desenho {
         for fila in [&self.fila, &self.isca] {
             let _ = esvaziar(fila, &self.fence, &mut self.valor);
         }
+        *FILA.lock().unwrap() = None;
         self.swapchain = None;
         // SAFETY: janela criada por esta mesma thread.
         let _ = unsafe { DestroyWindow(self.janela) };

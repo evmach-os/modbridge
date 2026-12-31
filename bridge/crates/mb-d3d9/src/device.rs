@@ -100,6 +100,8 @@ static FILLS: AtomicU32 = AtomicU32::new(0);
 const MOST_FILLS: u32 = 10;
 /// De quantos em quantos quadros ela é conferida.
 const CHECK: u64 = 15;
+/// De quanto em quanto tempo um quadro coberto vai mesmo assim para a janela, se a Steam estiver nela.
+const STORE: Duration = Duration::from_millis(100);
 
 /// Enquanto valer, os quadros do jogo não vão para a janela dele.
 pub fn cover(yes: bool) {
@@ -390,6 +392,7 @@ unsafe extern "system" fn reset(this: Raw, wanted: *mut D3DPRESENT_PARAMETERS) -
             pace(wanted);
             scene::plain(wanted);
         }
+        crate::menu::forget();
         let result = original!(RESET as fn(Raw, *mut D3DPRESENT_PARAMETERS) -> Hr)(this, wanted);
         if result < 0 {
             log(&format!("o vídeo do jogo não se refez: {result:08X}"));
@@ -398,6 +401,17 @@ unsafe extern "system" fn reset(this: Raw, wanted: *mut D3DPRESENT_PARAMETERS) -
         }
         result
     }
+}
+
+/// A sobreposição da Steam só responde ao atalho se vir algum quadro do jogo, mesmo coberto.
+fn shows_the_store() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.is_some_and(|t| t.elapsed() < STORE) || !mb_menu::store::here() {
+        return false;
+    }
+    *last = Some(Instant::now());
+    true
 }
 
 unsafe extern "system" fn present(
@@ -417,7 +431,7 @@ unsafe extern "system" fn present(
             scene::finish(device);
             (options.frame)(device);
         }
-        if COVERED.load(Relaxed) {
+        if COVERED.load(Relaxed) && !shows_the_store() {
             return 0;
         }
         let call =

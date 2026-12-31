@@ -1,0 +1,44 @@
+/* Desempenho: números do momento, gráficos do último minuto, resultado e histórico. */
+:root { --series-1: #338ced; --series-2: #e76624; }
+:root[data-theme="light"] { --series-1: #257de0; --series-2: #f47230; }
+
+.perf > p:first-child { margin-top: 0; }
+.perf-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; min-height: 96px; }
+@media (max-width: 1200px) { .perf-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .perf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.perf-tile { display: grid; gap: 2px; align-content: start; min-width: 0; padding: 12px 14px; border: 1px solid transparent; border-radius: 10px; background: var(--bg-elev2); overflow-wrap: anywhere; }
+.perf-tile strong { color: var(--fg-strong); font-size: 21px; font-weight: 650; }
+.perf-name, .perf-hint { color: var(--fg-muted); font-size: 13px; }
+.perf-tile.over { border-color: var(--warning); }
+.perf-tile.over .perf-hint, .perf-warning { color: var(--warning); }
+.perf-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px 24px; margin: 18px 0 8px; }
+.perf-said { margin: 8px 0 12px; padding-left: 20px; color: var(--fg-strong); }
+.perf-said li + li { margin-top: 4px; }
+.perf-pick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.perf-table { max-height: 340px; margin: 8px 0 14px; overflow: auto; }
+.perf-table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.perf-table th, .perf-table td { padding: 7px 12px 7px 0; border-top: 1px solid var(--border); text-align: left; font-weight: 400; }
+.perf-table thead th { border-top: 0; color: var(--fg-muted); }
+.perf-table tbody th { color: var(--fg-strong); }
+
+.chart { min-width: 0; max-width: 640px; margin: 0; }
+.chart[hidden] { display: none; }
+.chart figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; color: var(--fg-strong); font-weight: 600; }
+.chart-legend { display: inline-flex; align-items: center; gap: 14px; color: var(--fg-muted); font-size: 13px; font-weight: 400; }
+.chart-key { display: inline-block; width: 12px; height: 3px; margin-right: 6px; border-radius: 2px; vertical-align: middle; }
+.chart-key.s1 { background: var(--series-1); }
+.chart-key.s2 { background: var(--series-2); }
+.chart-plot { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart-grid { stroke: var(--border); }
+.chart-mark { stroke: var(--fg-muted); stroke-dasharray: 4 4; opacity: 0.7; }
+.chart-cross { stroke: var(--fg-muted); }
+.chart-text { fill: var(--fg-muted); font-size: 12px; }
+.chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line.s1 { stroke: var(--series-1); }
+.chart-line.s2 { stroke: var(--series-2); }
+.chart-dot { stroke: var(--bg); stroke-width: 2; }
+.chart-dot.s1 { fill: var(--series-1); }
+.chart-dot.s2 { fill: var(--series-2); }
+.chart-tip { position: absolute; top: 8px; display: grid; gap: 2px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-elev); font-size: 13px; pointer-events: none; white-space: nowrap; }
+.chart-tip[hidden] { display: none; }

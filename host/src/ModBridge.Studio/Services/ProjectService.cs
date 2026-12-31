@@ -544,7 +544,8 @@ internal sealed class ProjectService : IDisposable
             !project.IsLinked && !files.Any(f => !f.Native && PathUtil.IsCode(f.Path)),
             StateDirectoryOf(project),
             project.Language,
-            NativeUpdate.NewerVersion(project));
+            NativeUpdate.NewerVersion(project),
+            project.Character is not null);
     }
 
     /// <summary>

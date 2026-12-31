@@ -10,6 +10,8 @@
   min-height: 34px; padding: 5px 10px; border-bottom: 1px solid var(--border); font-size: 12px;
 }
 
+.ag-bar:empty { display: none; }
+
 /* Registro dos passos */
 .ag-log { flex: 1; min-height: 0; overflow: auto; padding: 6px 10px; font-size: 12px; }
 .ag-empty { margin: 4px 0; max-width: 60ch; line-height: 1.5; }

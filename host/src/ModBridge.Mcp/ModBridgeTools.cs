@@ -96,7 +96,7 @@ public static class ModBridgeTools
                 "source/target e chaves de data. Com um jogo conectado, marca os que chegam de verdade (disponivel). " +
                 "filtro restringe por texto (ex.: \"companion\").",
             InputSchema = Schema(
-                ("jogo", Str("Jogo (ex.: minecraft, vrchat); vazio = o conectado, se houver."), false),
+                ("jogo", Str("Jogo, pelo nome curto; vazio = o conectado, se houver."), false),
                 ("filtro", Str("Texto para filtrar pelo tipo ou pela descrição."), false)),
             Timeout = TimeSpan.FromSeconds(20),
             Handler = async (args, ct) => await GameTools.ListEventsAsync(context, runner, args.GetString("jogo"), args.GetString("filtro"), ct)
@@ -109,7 +109,7 @@ public static class ModBridgeTools
             Description =
                 "Capacidades do jogo: com um jogo conectado, as que a sessão declara (o que ele sabe fazer) e as que faltam; sem " +
                 "jogo, todas as conhecidas. Confira antes de usar algo que nem todo jogo tem (ctx.Session.Capabilities.Has(...)).",
-            InputSchema = Schema(("jogo", Str("Jogo (ex.: minecraft); vazio = o conectado, se houver."), false)),
+            InputSchema = Schema(("jogo", Str("Jogo, pelo nome curto; vazio = o conectado, se houver."), false)),
             Timeout = TimeSpan.FromSeconds(20),
             Handler = async (args, ct) => await GameTools.ListCapabilitiesAsync(context, runner, args.GetString("jogo"), ct)
                 .ConfigureAwait(false),

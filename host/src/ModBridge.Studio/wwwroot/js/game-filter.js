@@ -8,9 +8,22 @@ export const ALL = 'todos';
 export const GENERIC = 'generico';
 const STORAGE_KEY = 'mb.galleryGame';
 
-const GAMES = { minecraft: 'Minecraft', skyrim: 'Skyrim', cyberpunk: 'Cyberpunk 2077', darksouls3: 'Dark Souls III', re4: 'Resident Evil 4 (remake)', 're4-2005': 'Resident Evil 4 (2005)', vrchat: 'VRChat', bg3: "Baldur's Gate 3", witcher3: 'The Witcher 3' };
+const GAMES = { bg3: "Baldur's Gate 3", witcher3: 'The Witcher 3' };
 /** Jogos sempre oferecidos; os outros aparecem quando algum item os cita. */
-const ALWAYS = ['minecraft', 'skyrim', 'cyberpunk', 'darksouls3', 'vrchat'];
+const ALWAYS = [];
+
+/** Os jogos que chegam por conector ([{id, name, gallery}], do app/init). */
+export function learnGames(connectors) {
+  for (const { id, name, gallery } of connectors || []) {
+    GAMES[id] = name;
+    if (gallery && !ALWAYS.includes(id)) ALWAYS.push(id);
+  }
+}
+
+/** Os jogos sempre oferecidos, em ordem de id. */
+export function galleryGames() {
+  return [...ALWAYS].sort();
+}
 
 const norm = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 

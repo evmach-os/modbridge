@@ -2,7 +2,7 @@
 //! mistura e devolve. Tudo com um estado só nosso no contexto; o do jogo volta inteiro, como estava.
 
 pub(crate) use mb_vr_d3d12::notice::cannot;
-pub use mb_vr_d3d12::notice::{Mate, Place, bodies, hold, mates, place, say, trouble};
+pub use mb_vr_d3d12::notice::{Mate, Place, bodies, hold, mates, place, say, trouble, unsay};
 use mb_vr_d3d12::notice::{Mix, Now, Order, PROGRAM_11, Sheet, Shown, blend, sheets, showing};
 pub(crate) use mb_vr_d3d12::notice::{seen_at, wanted_heads};
 use windows::Win32::Foundation::E_FAIL;
@@ -65,7 +65,10 @@ impl Board {
         onto: &ID3D11Texture2D,
         heads: &[Head],
     ) -> Result<()> {
-        let Some((shown, now)) = showing() else {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: textura viva; escreve em `desc`.
+        unsafe { onto.GetDesc(&mut desc) };
+        let Some((shown, now)) = showing([desc.Width, desc.Height]) else {
             self.order = Order::default();
             self.loaded.clear();
             return Ok(());

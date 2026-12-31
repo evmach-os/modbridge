@@ -16,6 +16,15 @@ export const sizeHint = (size) => (size > 4 ? 'Com mais de 4, quem abre a sala p
 /** O jogo divide combate e itens? Os que só dividem o progresso, não. */
 export const dividesCombat = (support) => !support || support.combat !== false;
 
+/** O padrão da vida dos inimigos com mais gente na sala. */
+const TOUGHER = 1.15;
+
+/** Quanto a mais, em porcentagem, para a tela: 1,15 é 15. */
+export const extraLife = (health) => Math.round(((Number.isFinite(health) ? health : TOUGHER) - 1) * 100);
+
+/** O contrário: o que a pessoa escreveu, dentro do que a sala aceita. */
+export const lifeOf = (percent) => (100 + Math.min(400, Math.max(-50, Math.round(Number(percent) || 0)))) / 100;
+
 // `needs`: o que o jogo precisa declarar para a escolha ter efeito.
 const CHOICES = [
   {
@@ -70,6 +79,11 @@ export function describeRules(options, support) {
   lines.push(options.friendlyFire ? 'Fogo amigo: ligado' : 'Fogo amigo: desligado');
   if (options.playerDamage !== 1) lines.push(`Dano dos convidados: ${times(options.playerDamage)}`);
   if (options.enemyDamage !== 1) lines.push(`Dano dos inimigos nos convidados: ${times(options.enemyDamage)}`);
+  if (support && support.foeHealth) {
+    const extra = extraLife(options.enemyHealth);
+    if (extra !== 0) lines.push(`Vida dos inimigos com mais gente: ${Math.abs(extra)}% a ${extra > 0 ? 'mais' : 'menos'}`);
+  }
+  if (support && support.difficulty) lines.push('Dificuldade: a de quem abriu a sala, para todos');
   return lines;
 }
 

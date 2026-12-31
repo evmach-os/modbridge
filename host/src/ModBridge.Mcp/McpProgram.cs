@@ -90,6 +90,7 @@ public static class McpProgram
     /// </summary>
     public static async Task<int> RunAsync(string[] args, CancellationToken ct = default)
     {
+        ModBridge.Runtime.ConnectorKnowledge.Use();
         // 1. O stdout é só do protocolo: pega os streams crus agora; qualquer Console.Write perdido (de qualquer
         //    biblioteca) passa a ir para o stderr. Num WinExe isso funciona porque o cliente MCP abre o processo com
         //    stdin/stdout/stderr redirecionados (sem console nenhum).

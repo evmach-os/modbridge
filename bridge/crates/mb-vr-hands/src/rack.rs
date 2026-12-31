@@ -3,7 +3,6 @@
 //! Sem escolha nenhuma vale a arrumação do jogo ([`crate::holster`]). A escolha fica num arquivo nosso, por save.
 
 use std::fs;
-use std::io;
 use std::path::PathBuf;
 
 use crate::body::Place;
@@ -211,8 +210,8 @@ impl Racks {
         &mut self.all[at].1
     }
 
-    /// Depois de cada toque. Quem lê no meio vê o arquivo de antes, inteiro.
-    pub fn save(&self) -> io::Result<()> {
+    /// O arquivo e o texto dele, para gravar depois de cada toque. Quem chama grava fora do quadro.
+    pub fn kept(&self) -> (PathBuf, String) {
         let mut text = String::new();
         for (who, rack) in &self.all {
             for (key, place) in &rack.0 {
@@ -221,9 +220,7 @@ impl Racks {
                 text += &format!("{who}\t{key:x}\t{name}\n");
             }
         }
-        let new = self.file.with_extension("novo");
-        fs::write(&new, text)?;
-        fs::rename(&new, &self.file)
+        (self.file.clone(), text)
     }
 }
 
@@ -383,7 +380,8 @@ mod tests {
         p.tap(1);
         let mut racks = Racks::open(file.clone());
         *racks.of("save 1") = p.rack.clone();
-        racks.save().unwrap();
+        let (path, text) = racks.kept();
+        fs::write(path, text).unwrap();
         let mut again = Racks::open(file.clone());
         assert_eq!(*again.of("save 1"), p.rack);
         assert_eq!(*again.of("save 2"), Rack::default());

@@ -3,6 +3,7 @@
 
 import { emit, on, state } from './state.js';
 import { h, clear, errorMessage } from './util.js';
+import { shape } from './ui.js';
 
 const pages = new Map();
 let current = null; // {id, leave(), done, scroll}
@@ -27,6 +28,7 @@ export function registerPage(id, open) {
 
 /** Abre uma tela. Já nela, só aplica as opções novas (se houver). */
 export async function go(id, options = null) {
+  if (id === 'criar' && state.settings.modCreationEnabled === false) id = 'programar';
   if (current && current.id === id && !options) return;
   const previous = current;
   if (previous) {
@@ -76,42 +78,45 @@ export function showEditor() {
   return go('editor');
 }
 
+/**
+ * Telas que são partes de uma só: um título e as abas dela. `when` esconde uma aba que não serve agora.
+ */
+const GROUPS = [
+  { title: 'Ajustes', intro: 'Do programa. As opções de cada jogo ficam em Jogar.',
+    tabs: [['ajustes', 'Geral'], ['atualizacoes', 'Atualizações'], ['desempenho', 'Desempenho'], ['diagnostico', 'Diagnóstico'], ['ajustes-editor', 'Editor', () => state.mode === 'studio']] },
+  { title: 'Mods', tabs: [['mods', 'Meus mods'], ['prontos', 'Mods prontos']], when: () => state.mode === 'jogar' },
+  { title: 'Criar com IA', intro: 'Descreva o que quer. Nada roda antes de você ver.',
+    tabs: [['criar', 'Conversa', () => state.settings.modCreationEnabled !== false], ['programar', 'Programar neste projeto'], ['abrir-ia', 'Abrir com outra ferramenta', () => !!state.project, () => emit('openWithAi')]] },
+  { title: () => (state.project ? state.project.name : 'Mod'),
+    tabs: [['opcoes', 'Opções'], ['personagem', 'Personagem', () => !!(state.project && state.project.hasCharacter)], ['memoria', 'Memória e aprendizado']] },
+];
+const groupOf = (id) => GROUPS.find((g) => g.tabs.some(([tab]) => tab === id) && (!g.when || g.when()));
+
 function mount({ title, intro, actions, body, className }) {
   clear(host);
-  const content = h('div', { class: `page${className ? ` ${className}` : ''}` },
-    title ? h('div', { class: 'page-head' }, h('h1', { text: title }), actions ? h('div', { class: 'page-actions' }, actions) : null) : null,
-    intro ? h('p', { class: 'page-intro', text: intro }) : null,
-    body);
-  host.appendChild(content);
+  const group = current && groupOf(current.id);
+  const name = group ? (typeof group.title === 'function' ? group.title() : group.title) : title;
+  const about = intro || (group && group.intro);
+  const strip = group ? h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Partes desta tela' } }, group.tabs.filter(([, , when]) => !when || when())
+    .map(([id, label, , act]) => h('button', { type: 'button', text: label, attrs: { 'aria-current': id === current.id ? 'page' : null }, onclick: () => (act ? act() : go(id)) }))) : null;
+  host.appendChild(h('div', { class: `page${className ? ` ${className}` : ''}` },
+    name ? h('header', { class: `page-top${strip ? ' tabbed' : ''}` },
+      h('div', { class: 'page-head' }, h('div', { class: 'page-name' }, h('h1', { text: name }), about ? h('p', { class: 'page-intro', text: about }) : null), actions ? h('div', { class: 'page-actions' }, actions) : null),
+      strip) : null,
+    h('div', { class: 'page-body' }, body)));
   host.scrollTop = 0;
 }
 
 // ---------------------------------------------------------------- barra lateral
 
-const FOLD_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></svg>';
-const SHAPES = {
-  inicio: 'M3 9l7-6 7 6v8h-5v-5H8v5H3z',
-  editor: 'M7 5l-4 5 4 5M13 5l4 5-4 5',
-  exemplos: 'M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z',
-  prontos: 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8',
-  mods: 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8',
-  memoria: 'M4 5c0-3 12-3 12 0v10c0 3-12 3-12 0zM4 5c0 3 12 3 12 0M4 10c0 3 12 3 12 0',
-  jogar: 'M5 3l11 7-11 7z',
-  amigos: 'M7 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM1 17c0-7 12-7 12 0M13 3a3 3 0 0 1 0 6M15 11c3 1 4 3 4 6',
-  ia: 'M6 6h8v8H6zM8 6V2M12 6V2M8 18v-4M12 18v-4M6 8H2M6 12H2M18 8h-4M18 12h-4',
-  audio: 'M8 4a2 2 0 0 1 4 0v6a2 2 0 0 1-4 0zM4 9c0 8 12 8 12 0M10 15v3',
-  ajustes: 'M3 6h14M3 14h14M7 3v6M13 11v6',
-};
-const icon = (id) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${SHAPES[id]}"/></svg>`;
-
-/** Telas da barra lateral por modo (null = divisória). A última fica no pé. */
+/** Barra lateral por modo: [tela, nome, desenho]. A última fica no pé. */
 const NAV = {
-  studio: [['inicio', 'Início'], ['editor', 'Projeto'], ['exemplos', 'Exemplos'], ['prontos', 'Projetos prontos'], ['memoria', 'Memória'], null,
-    ['jogar', 'Jogar'], ['amigos', 'Amigos'], ['ia', 'IA'], ['audio', 'Áudio'], ['ajustes', 'Ajustes']],
-  jogar: [['jogar', 'Jogar'], ['mods', 'Mods'], ['amigos', 'Amigos'], ['ia', 'IA'], ['audio', 'Áudio'], ['ajustes', 'Ajustes']],
+  studio: [['inicio', 'Início', 'home'], ['editor', 'Projeto', 'code'], ['criar', 'Criar com IA', 'star'], ['exemplos', 'Exemplos', 'book'], ['prontos', 'Prontos', 'box'], ['blender', 'Blender', 'cube'],
+    ['jogar', 'Jogar', 'pad'], ['mods', 'Mods', 'box'], ['amigos', 'Amigos', 'friends'], ['ia', 'IA', 'ai'], ['audio', 'Áudio', 'mic'], ['ajustes', 'Ajustes', 'gear']],
+  jogar: [['inicio', 'Início', 'home'], ['jogar', 'Jogar', 'pad'], ['mods', 'Mods', 'box'], ['amigos', 'Amigos', 'friends'], ['ia', 'IA', 'ai'], ['audio', 'Áudio', 'mic'], ['ajustes', 'Ajustes', 'gear']],
 };
 /** Tela aberta por dentro de outra: qual botão da barra fica marcado. */
-const PARENT = { opcoes: { studio: 'editor', jogar: 'mods' }, personagem: { studio: 'editor', jogar: 'mods' }, prontos: { jogar: 'mods' }, memoria: { jogar: 'mods' }, diagnostico: { studio: 'ajustes', jogar: 'ajustes' } };
+const PARENT = { programar: 'criar', opcoes: 'mods', personagem: 'mods', memoria: 'mods', prontos: 'mods', atualizacoes: 'ajustes', diagnostico: 'ajustes', desempenho: 'ajustes', 'ajustes-editor': 'ajustes' };
 
 /**
  * A barra lateral está só com os ícones? Escolha em Ajustes: "auto" encolhe com um projeto aberto, "open" e "narrow" fixam.
@@ -136,7 +141,7 @@ export function initSidebar(nav, mode, store) {
   const buttons = new Map();
   const update = () => {
     const page = currentPage();
-    const marked = buttons.has(page) ? page : (PARENT[page] || {})[mode];
+    const marked = buttons.has(page) ? page : PARENT[page];
     for (const [id, button] of buttons) {
       if (id === marked) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
@@ -151,14 +156,9 @@ export function initSidebar(nav, mode, store) {
   clear(nav);
   const items = NAV[mode];
   items.forEach((item, index) => {
-    if (!item) {
-      nav.appendChild(h('hr'));
-      return;
-    }
-
-    const [id, label] = item;
+    const [id, label, icon] = item;
     const button = h('button', { type: 'button', class: index === items.length - 1 ? 'end' : '', onclick: () => go(id) },
-      h('span', { class: 'nav-icon', html: icon(id) }), h('span', { class: 'nav-label', text: label }));
+      h('span', { class: 'nav-icon', html: shape(icon) }), h('span', { class: 'nav-label', text: label }));
     buttons.set(id, button);
     nav.appendChild(button);
   });
@@ -166,7 +166,7 @@ export function initSidebar(nav, mode, store) {
     const next = toggleSidebar(store.choice(), store.override(), mode === 'studio' && !!state.project);
     store.save(next.choice, next.override);
     update();
-  } }, h('span', { class: 'nav-icon', html: FOLD_ICON }), h('span', { class: 'nav-label', text: 'Recolher' }));
+  } }, h('span', { class: 'nav-icon', html: shape('side') }), h('span', { class: 'nav-label', text: 'Recolher' }));
   nav.appendChild(fold);
   on('page', update);
   on('project', update);

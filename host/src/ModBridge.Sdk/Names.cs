@@ -147,6 +147,9 @@ public static class CapabilityNames
     /// <summary>Convites da sala pela loja do jogo (§26.10): <see cref="CoopGameApi.InviteAsync"/> e <see cref="CoopGameApi.TakeInviteAsync"/>.</summary>
     public const string CoopInvite = "coop.invite";
 
+    /// <summary>A sala no menu do ModBridge dentro do jogo (§26.14): <see cref="CoopGameApi.ShowMenuAsync"/> e o evento <c>coop.menu</c>.</summary>
+    public const string CoopMenu = "coop.menu";
+
     /// <summary>Protocolo 1.13 (§27): estado do VR (<see cref="VrApi.GetStatusAsync"/>).</summary>
     public const string VrStatus = "vr.status";
 
@@ -216,7 +219,7 @@ public static class CapabilityNames
         NpcQuery, NpcGoals, NpcMoveTo, NpcFollow, NpcAttack, NpcLookAt, NpcAnimation, NpcSay,
         CompanionSpawn, CompanionControl, CompanionInventory, CompanionDig, CompanionCraft,
         CompanionInteract, CompanionAbilities, CompanionAppearance, CompanionVoice,
-        CoopPose, CoopPuppet, CoopCombat, CoopProgress, CoopInvite,
+        CoopPose, CoopPuppet, CoopCombat, CoopProgress, CoopInvite, CoopMenu,
         VrStatus, VrPose, VrInput, VrHaptics, VrGesture, VrRules,
         PerceptionVision, PerceptionHearing,
         EventsEntity, EventsPerception, EventsCompanion, EventsDialogue, EventsQuest, EventsLocation,
@@ -473,6 +476,9 @@ public static class EventTypes
     /// <summary>Ativaram algo com <c>loot_lock</c> (corpo, baú, item no chão, amigo caído). source = quem, target = o quê.</summary>
     public const string CoopLootRequested = "coop.loot_requested";
 
+    /// <summary>Num convidado, um gatilho fez nascer um inimigo que o jogo do host não tem (§26.3.3). source = o inimigo, target = o jogador.</summary>
+    public const string CoopStray = "coop.stray";
+
     /// <summary>O jogador largou um item. source = o jogador, target = o item no chão; data: <c>id</c>, <c>name</c>, <c>count</c>.</summary>
     public const string CoopItemDropped = "coop.item_dropped";
 
@@ -493,6 +499,18 @@ public static class EventTypes
     /// <c>kind</c> (<c>world</c> ou <c>milestone</c>), <c>name</c> e <c>state</c>. O que veio de um amigo não gera este evento.
     /// </summary>
     public const string CoopProgress = "coop.progress";
+
+    /// <summary>
+    /// §26.14: a pessoa pediu algo da sala pelo menu do ModBridge dentro do jogo. data: <c>action</c> (<c>open</c>, <c>invite</c>,
+    /// <c>copy</c>, <c>accept</c>, <c>refuse</c> ou <c>leave</c>) e, para responder a um pedido, <c>peer</c>.
+    /// </summary>
+    public const string CoopMenu = "coop.menu";
+
+    /// <summary>§26.13, só com a sala aberta: a dificuldade que o jogador escolheu, ao abrir e quando muda. data: <c>difficulty</c>.</summary>
+    public const string CoopDifficulty = "coop.difficulty";
+
+    /// <summary>§26.8, só com a sala aberta: o jogo daqui não pôde ir ao capítulo em que a sala está. data: <c>place</c>, o nome dele.</summary>
+    public const string CoopApart = "coop.apart";
 
     /// <summary>O jogador local ia morrer e ficou caído. source = o jogador.</summary>
     public const string CoopDowned = "coop.downed";
@@ -581,6 +599,9 @@ public static class EntityTags
     public const string Companion = "companion";
     public const string Hostile = "hostile";
     public const string Passive = "passive";
+
+    /// <summary>O personagem que o próprio jogo põe ao lado de quem joga, para proteger ou para ajudar.</summary>
+    public const string Ally = "ally";
 }
 
 /// <summary>

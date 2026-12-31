@@ -2,7 +2,7 @@
 
 **Situação: em desenvolvimento, só na versão 2.51 do jogo.** Os scripts leem o jogador e os NPCs, criam e comandam
 personagens (andar, seguir, olhar, falar, lutar), teleportam, leem o inventário e trocam de arma. A lista completa está na
-[tabela de capacidades](../../../games/cyberpunk/README.md#capacidades). Input virtual e captura funcionam em qualquer versão.
+[tabela de capacidades](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md#capacidades). Input virtual e captura funcionam em qualquer versão.
 
 **Para jogar em VR: [VR.md](VR.md).**
 
@@ -13,7 +13,7 @@ Guias gerais (valem aqui):
   com as três formas de mandar input e capturar.
 - [SCRIPTS.md](../../SCRIPTS.md) e [STUDIO.md](../../STUDIO.md): escrever e rodar scripts.
 - Instalar, abrir e remover pelo Studio: [guia do Studio](../../STUDIO.md#cyberpunk-2077-tela-jogar).
-- Plano técnico do shim, notas de RTTI e TODOs: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md).
+- Plano técnico do shim, notas de RTTI e TODOs: [modbridge-conectores/conectores/cyberpunk2077/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md).
 
 ## Valores deste jogo
 
@@ -67,8 +67,8 @@ Guias gerais (valem aqui):
 - Companheiro: NPC de um registro de personagem existente (TweakDB), com aparência existente.
 - Mesma API dos outros jogos, conforme as capacidades declaradas. Eixo vertical **Z** (`up_axis = "z"`).
 
-Detalhes e tabela de capacidades: [games/cyberpunk/README.md](../../../games/cyberpunk/README.md)
-e [games/cyberpunk/docs/rtti-notes.md](../../../games/cyberpunk/docs/rtti-notes.md). Fase e
+Detalhes e tabela de capacidades: [modbridge-conectores/conectores/cyberpunk2077/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md)
+e [modbridge-conectores/conectores/cyberpunk2077/docs/rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md). Fase e
 critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
 
 ## O que testar primeiro
@@ -79,7 +79,7 @@ critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
    - [ ] teclado com `focus_window` (andar com `W` segurado; abrir o inventário);
    - [ ] mouse: mirar com movimento relativo;
    - [ ] controle virtual: andar com o analógico, mirar com o direito.
-2. **Teste de fumaça da DLL** (`bridge/bridge-app/tests/cyberpunk_ao_vivo.rs`): conecta, faz `Hello`, a sessão
+2. **Teste de fumaça da DLL** (`modbridge-conectores/provas/tests/cyberpunk_ao_vivo.rs`): conecta, faz `Hello`, a sessão
    `cyberpunk-1` aparece em `ListSessions` (até 60 s), `GetCapabilities` contém `player.query` e
    `GetPlayers` devolve o jogador com posição diferente de (0, 0, 0) e vida > 0.
 3. Personagens: o mesmo teste com `MODBRIDGE_AO_VIVO=cyberpunk-npc`. Não salve o jogo depois dele.

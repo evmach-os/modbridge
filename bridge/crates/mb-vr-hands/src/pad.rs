@@ -7,7 +7,8 @@
 //! | lateral esquerdo, direito | num menu, LB e RB; jogando, nada: fechar a mão no ar é natural |
 //! | apertar os dois analógicos juntos | [`Keys::both_sticks`] |
 //! | menu, toque | Start |
-//! | menu segurado | Back |
+//! | menu segurado por meio segundo | Back, ao soltar |
+//! | menu segurado por 1 s | nada: abre o menu do ModBridge (`mb-vr-d3d12`), que o marca com `menu_taken` |
 //! | menu segurado + analógico esquerdo | direcional |
 //! | menu segurado + apertar o analógico direito | [`Keys::menu_and_stick`] |
 //! | menu segurado + apertar o analógico esquerdo | nada: é do painel do `mb-vr-d3d12` |
@@ -16,46 +17,9 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_gesture::wheel::{Kind, Wheel};
+pub use mb_loader::pad::{Gamepad, State, button, merge};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
-
-/// `XINPUT_GAMEPAD`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Gamepad {
-    pub buttons: u16,
-    pub left_trigger: u8,
-    pub right_trigger: u8,
-    pub left: [i16; 2],
-    pub right: [i16; 2],
-}
-
-/// `XINPUT_STATE`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct State {
-    pub packet: u32,
-    pub pad: Gamepad,
-}
-
-const _: () = assert!(size_of::<State>() == 16);
-
-pub mod button {
-    pub const UP: u16 = 0x0001;
-    pub const DOWN: u16 = 0x0002;
-    pub const LEFT: u16 = 0x0004;
-    pub const RIGHT: u16 = 0x0008;
-    pub const START: u16 = 0x0010;
-    pub const BACK: u16 = 0x0020;
-    pub const L3: u16 = 0x0040;
-    pub const R3: u16 = 0x0080;
-    pub const LB: u16 = 0x0100;
-    pub const RB: u16 = 0x0200;
-    pub const A: u16 = 0x1000;
-    pub const B: u16 = 0x2000;
-    pub const X: u16 = 0x4000;
-    pub const Y: u16 = 0x8000;
-}
 
 /// Os botões com um papel em cada jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -70,7 +34,7 @@ pub struct Keys {
     pub stick_picks: u16,
 }
 
-/// Menu solto antes disto é um toque.
+/// Menu solto antes disto é um toque. Mais tarde é o Back, a não ser que o ModBridge já o tenha usado.
 const HOLD: Duration = Duration::from_millis(500);
 /// Quanto dura um aperto que nós damos: dá para o jogo ver em qualquer taxa de quadros.
 const PRESS: Duration = Duration::from_millis(100);
@@ -651,6 +615,7 @@ impl Mapper {
             set(now - t < CHOICE, bit);
         }
         let menu_down = left.menu || right.menu;
+        let taken = left.menu_taken || right.menu_taken;
         let clicks = self.sticks_pressed(now, [left.stick_click && !menu_down, right.stick_click]);
         set(clicks & 1 != 0, button::L3);
         set(clicks & 2 != 0, button::R3);
@@ -659,7 +624,7 @@ impl Mapper {
             true,
             self.menu(
                 now,
-                menu_down,
+                (menu_down, taken),
                 [left.stick_click, right.stick_click],
                 &mut sticks[0],
             ),
@@ -780,7 +745,7 @@ impl Mapper {
     fn menu(
         &mut self,
         now: Instant,
-        down: bool,
+        (down, taken): (bool, bool),
         [panel, click]: [bool; 2],
         stick: &mut [f32; 2],
     ) -> u16 {
@@ -804,30 +769,19 @@ impl Mapper {
                     (false, _, true) => button::UP,
                     (false, _, false) => button::DOWN,
                 };
-            } else if !menu.used && now - menu.since >= HOLD {
-                menu.used = true;
-                self.press = Some((button::BACK, now + PRESS));
             }
+            menu.used |= taken;
         } else if let Some(menu) = self.menu.take()
             && !menu.used
+            && !taken
         {
-            self.press = Some((button::START, now + PRESS));
+            // Só ao soltar se sabe: mais um pouco, e o aperto seria do ModBridge.
+            let long = now - menu.since >= HOLD;
+            let bit = if long { button::BACK } else { button::START };
+            self.press = Some((bit, now + PRESS));
         }
         self.press = self.press.filter(|&(_, until)| now < until);
         out | self.press.map_or(0, |(bit, _)| bit)
-    }
-}
-
-/// Junta o controle de verdade com o do headset: botões dos dois, e o eixo que estiver mais longe do centro.
-pub fn merge(real: Gamepad, vr: Gamepad) -> Gamepad {
-    let far = |s: [i16; 2]| s.map(|v| i64::from(v).pow(2)).iter().sum::<i64>();
-    let stick = |a, b| if far(b) > far(a) { b } else { a };
-    Gamepad {
-        buttons: real.buttons | vr.buttons,
-        left_trigger: real.left_trigger.max(vr.left_trigger),
-        right_trigger: real.right_trigger.max(vr.right_trigger),
-        left: stick(real.left, vr.left),
-        right: stick(real.right, vr.right),
     }
 }
 
@@ -1309,8 +1263,13 @@ mod tests {
         assert_eq!(h.run(50).0, 0);
 
         h.input.hands[0].menu = true;
-        assert_eq!(h.run(800).0, button::BACK);
+        assert_eq!(
+            h.run(800).0,
+            0,
+            "segurado, ainda pode virar o menu do ModBridge"
+        );
         h.input.hands[0].menu = false;
+        assert_eq!(h.run(300).0, button::BACK);
         assert_eq!(h.run(300).0, 0);
 
         h.input.hands[0].menu = true;
@@ -1343,6 +1302,32 @@ mod tests {
         assert_eq!(h.run(300).0, 0);
         (h.input.hands[0].menu, h.input.hands[0].stick_click) = (false, false);
         assert_eq!(h.run(800).0, 0);
+    }
+
+    /// O aperto que abriu o menu do ModBridge não é Start nem Back, dure quanto durar para quem lê aqui.
+    #[test]
+    fn a_press_taken_by_the_mod_menu_is_nothing_for_the_game() {
+        for left_handed in [false, true] {
+            for ms in [100, 700, 990, 1500] {
+                let mut h = Hands::new();
+                h.mapper.left_handed = left_handed;
+                h.input.hands[0].menu = true;
+                assert_eq!(h.run(ms).0, 0);
+                // O jogo lê de vez em quando: pode só ver isto com o botão já solto.
+                for hand in &mut h.input.hands {
+                    (hand.menu, hand.menu_taken) = (false, true);
+                }
+                assert_eq!(h.run(500).0, 0, "{ms} ms");
+                // O aperto seguinte vale de novo.
+                for hand in &mut h.input.hands {
+                    hand.menu_taken = false;
+                }
+                h.input.hands[0].menu = true;
+                h.run(700);
+                h.input.hands[0].menu = false;
+                assert_eq!(h.run(500).0, button::BACK);
+            }
+        }
     }
 
     /// O aperto espera o outro analógico por 80 ms. Sem isto, um clique de 90 ms chegava ao jogo com 10 e se perdia.
@@ -1383,28 +1368,6 @@ mod tests {
         // Com um já valendo, o segundo não vira o implante.
         h.input.hands[1].stick_click = true;
         assert_eq!(h.run(300).0, button::L3 | button::R3);
-    }
-
-    #[test]
-    fn a_real_pad_keeps_working() {
-        let real = Gamepad {
-            buttons: button::A,
-            left_trigger: 200,
-            left: [i16::MIN, 0],
-            ..Default::default()
-        };
-        assert_eq!(merge(real, Gamepad::default()), real);
-        let vr = Gamepad {
-            buttons: button::B,
-            left_trigger: 10,
-            right_trigger: 90,
-            left: [100, 100],
-            right: [5, 5],
-        };
-        let both = merge(real, vr);
-        assert_eq!(both.buttons, button::A | button::B);
-        assert_eq!((both.left_trigger, both.right_trigger), (200, 90));
-        assert_eq!((both.left, both.right), (real.left, vr.right));
     }
 
     #[test]

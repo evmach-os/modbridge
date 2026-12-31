@@ -11,7 +11,7 @@ os números de latência, em [benchmarks/](benchmarks/README.md).
 | Unitários Rust | `bridge/` (todos os crates) | `cargo test --workspace` em `bridge/` | não | sim |
 | Integração C# contra o mock | `host/tests/ModBridge.IntegrationTests` | `dotnet test --solution host/ModBridge.sln` | não (usa `--mock`) | sim |
 | IA local (motor-llm) | `host/tests/ModBridge.Ai.Tests` e `ModBridge.IntegrationTests/Ai/` | `dotnet test --solution host/ModBridge.sln` | não (usa o `FakeMotor`; `RealMotor/` se pula sem o motor) | sim |
-| Build do mod | `games/minecraft` | `./gradlew build` | não | sim |
+| Mods dos jogos | [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores) | `python ferramentas/pacote.py <id>`, `cargo test` | não | na CI de lá |
 | Lint de TODO | repositório inteiro | job `todo-lint` do CI | não | sim |
 | Benchmark de latência | `host/tools/ModBridge.Bench` | ver [benchmarks/README.md](benchmarks/README.md) | com e sem | não |
 | Manual por fase | mundo de teste fixo | checklists da seção 5 | sim | não |
@@ -30,7 +30,7 @@ cargo test --workspace
 ```
 
 Um crate só: `cargo test -p mb-core` (ou `mb-gamelink`, `mb-server`, `mb-media`,
-`mb-adapter-mock`, `mb-adapter-minecraft`).
+`mb-adapter-mock`, `mb-adapter-vrchat`).
 
 O que precisa estar coberto:
 
@@ -117,7 +117,7 @@ sejam sempre os mesmos.
 
 ### 4.1 Criar o mundo
 
-No cliente de desenvolvimento (`cd games/minecraft; .\gradlew.bat runClient`):
+No cliente de desenvolvimento (`cd modbridge-conectores/conectores/minecraftjavaedition/fabric; .\gradlew.bat runClient`):
 
 | Opção | Valor |
 | --- | --- |
@@ -130,7 +130,7 @@ No cliente de desenvolvimento (`cd games/minecraft; .\gradlew.bat runClient`):
 | Gerar estruturas | Não |
 | Regras do jogo | Desligar: spawn natural de mobs, ciclo do dia, ciclo do clima |
 
-O mundo fica em `games/minecraft/run/saves/ModBridge Teste` (ignorado pelo Git).
+O mundo fica em `modbridge-conectores/conectores/minecraftjavaedition/fabric/run/saves/ModBridge Teste` (ignorado pelo Git).
 
 > A verificação da v0.1 (docs/VERIFICACAO-v0.1.md) usou uma variante mais simples: o mundo padrão
 > da semente `modbridge` gerado pelo `runServer`, copiado para `run/saves/modbridge-test`, com

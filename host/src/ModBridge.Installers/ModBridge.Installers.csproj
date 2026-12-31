@@ -9,6 +9,7 @@
   <ItemGroup>
     <!-- Testes da varredura de perfis e da escolha do jar do pacote (membros internos). -->
     <InternalsVisibleTo Include="ModBridge.Runtime.Tests" />
+    <InternalsVisibleTo Include="ModBridge.Conector" />
   </ItemGroup>
 
 </Project>

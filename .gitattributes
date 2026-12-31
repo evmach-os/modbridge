@@ -51,6 +51,6 @@ gradlew         text eol=lf
 *.pdb           binary
 *.pak           binary
 *.lsf           binary
-# Skyrim: plugin gerado (mb-esp) e Papyrus compilado; os hashes ficam em games/skyrim/papyrus/hashes.txt.
+# Skyrim: plugin gerado (mb-esp) e Papyrus compilado; os hashes do Papyrus ficam no conector.
 *.esp           binary
 *.pex           binary

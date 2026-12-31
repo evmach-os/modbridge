@@ -1,8 +1,7 @@
 //! A trait [`GameAdapter`] e o registro de adaptadores.
 //!
-//! Cada jogo tem um adaptador (crate próprio em `bridge/adapters/`). O adaptador
-//! declara as capacidades numa constante e decide para qual link (lado) cada
-//! operação vai. O core nunca cita um jogo pelo nome: quem registra as fábricas no
+//! O [`GenericAdapter`] serve a todo jogo que fala o Game Link: valem as capacidades que o jogo anuncia, e cada
+//! operação vai ao lado dela. Só tem adaptador próprio quem o bridge acessa de outro jeito. O core nunca cita um jogo pelo nome: quem registra as fábricas no
 //! [`AdapterRegistry`] é o `bridge-app`.
 
 use std::collections::BTreeMap;
@@ -26,15 +25,18 @@ pub enum RouteTarget {
     /// Protocolo 1.1 (CONTRACTS §13.1): prefere o link desse lado (ou um `SIDE_BOTH`); sem
     /// ele, usa qualquer link conectado que tenha declarado a capacidade exigida pela operação
     /// ([`requirement`](crate::capability::requirement)); senão `UNAVAILABLE`. Ex.: o lado
-    /// cliente do Minecraft num servidor remoto repassa (relé) as operações de servidor que o
+    /// cliente num servidor remoto repassa (relé) as operações de servidor que o
     /// servidor lhe concedeu.
     Prefer(Side),
     /// Protocolo 1.7 (CONTRACTS §20): todos os links conectados que declararam a capacidade exigida
     /// pela operação ([`requirement`](crate::capability::requirement)) — ex.: o `stop` do piloto
-    /// automático do Minecraft vai ao lado cliente (teclas) e ao servidor (tarefas). Cada link recebe
+    /// automático vai ao lado cliente (teclas) e ao servidor (tarefas). Cada link recebe
     /// o comando; a resposta é a primeira OK (na ordem dos links, com o `data` das outras respostas OK
     /// somado sem sobrescrever) ou, se todos falharem, o primeiro erro. Sem link capaz, `UNAVAILABLE`.
     All,
+    /// Do lado que a operação é ([`route_for`](crate::sides::route_for)), se algum link da sessão é só cliente ou só
+    /// servidor; numa sessão de um link só, o mesmo que [`Any`](Self::Any).
+    BySide,
     /// O próprio adaptador responde, em processo, sem passar por link
     /// (ver [`GameAdapter::execute_local`]).
     Local,
@@ -148,8 +150,8 @@ impl fmt::Debug for AdapterRegistry {
     }
 }
 
-/// Adaptador usado para jogos sem adaptador registrado: roteia tudo para o primeiro
-/// link e não declara capacidades próprias (valem as do `Hello`).
+/// O adaptador de todo jogo que não registra um: manda cada operação ao lado dela ([`RouteTarget::BySide`]) e não
+/// declara capacidades próprias (valem as que o jogo anuncia).
 #[derive(Debug, Clone)]
 pub struct GenericAdapter {
     game: String,
@@ -170,6 +172,10 @@ impl GameAdapter for GenericAdapter {
 
     fn capabilities(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    fn route(&self, _op: &Op) -> RouteTarget {
+        RouteTarget::BySide
     }
 }
 
@@ -206,7 +212,7 @@ mod tests {
         assert!(g.capabilities().is_empty());
         assert_eq!(
             g.route(&Op::GetPlayers(Default::default())),
-            RouteTarget::Any
+            RouteTarget::BySide
         );
     }
 }

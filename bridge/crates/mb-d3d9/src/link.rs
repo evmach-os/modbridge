@@ -24,7 +24,7 @@ use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForSingleObj
 use windows::core::{HSTRING, Result};
 
 /// Os dois lados têm de ser da mesma versão.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// Uma sendo lida, uma pronta e uma para o jogo.
 pub const SLOTS: usize = 3;
 /// O bastante para a maior ampliação do DLSS.
@@ -172,6 +172,8 @@ pub struct Shared {
     pub lost: AtomicU32,
     /// Do programa ao lado: 1 = a saída dele está na tela.
     pub shown: AtomicU32,
+    /// Do jogo: 1 = a sobreposição da Steam está aberta na imagem dele, e a saída do outro não pode cobri-la.
+    pub store: AtomicU32,
     /// O que ele usa: ver [`want`].
     pub wants: AtomicU32,
     /// 1 = ele prepara a placa, o que pode levar segundos: não travou.
@@ -308,7 +310,7 @@ mod tests {
         assert_eq!(size_of::<Slot>(), 24 + 8 + 80 + 4 + MOST_BONES * 76 + 4);
         assert_eq!(
             size_of::<Shared>(),
-            56 + 8 * STEPS + SLOTS * size_of::<Slot>()
+            64 + 8 * STEPS + SLOTS * size_of::<Slot>()
         );
         let id = std::process::id();
         let (game, host) = (Link::open(id).unwrap(), Link::open(id).unwrap());

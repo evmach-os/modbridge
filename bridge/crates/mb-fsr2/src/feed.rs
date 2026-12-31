@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering::*};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use mb_dlss::keep;
+use mb_dlss::{keep, later};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
 
@@ -196,6 +196,8 @@ impl State {
             Pass::Rebuild => {
                 // SAFETY: contrato desta função.
                 let done = unsafe { self.upscale(list, &slots()?) };
+                // SAFETY: idem; o jogo ia rodar um cálculo aqui, então a lista está fora de um passo de desenho.
+                unsafe { later::seal(list) };
                 self.sure = done.is_some();
                 self.going.get_mut(&key)?.done = done;
                 Some(self.sure)
@@ -218,6 +220,7 @@ impl State {
                 unsafe {
                     let output = ID3D12Resource::from_raw_borrowed(&at)?;
                     self.own.give(list, &ours, output, going.constants.display);
+                    later::seal(list);
                 }
                 OURS.fetch_add(1, Relaxed);
                 Some(true)
@@ -261,7 +264,7 @@ impl State {
         );
         let work = UPSCALE.read().unwrap_or_else(PoisonError::into_inner);
         let work = work.as_ref()?;
-        let output = self.own.texture(color, constants.display, self.format)?;
+        let output = (self.own).texture(list, color, constants.display, self.format)?;
         let frame = Frame {
             list,
             color,

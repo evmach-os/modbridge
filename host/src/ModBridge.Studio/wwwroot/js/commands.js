@@ -176,7 +176,7 @@ export function toggleTheme() {
 
 /** Tela Ajustes (`options.focus`: campo a destacar, ex.: 'autoOpenAi'). */
 export function openSettings(options = {}) {
-  return go('ajustes', options);
+  return go(options.focus === 'autoOpenAi' ? 'ajustes-editor' : 'ajustes', options);
 }
 
 /** Os atalhos do ModBridge e do ModBridge Studio na área de trabalho. */

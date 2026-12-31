@@ -1,7 +1,10 @@
 // As regras da sala em palavras (wwwroot/js/coop-rules.js). Rodar: node --test host/tests/ModBridge.Studio.Ui/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SIZES, choicesFor, chosen, describePlayer, describeProgress, describeRoom, describeRules, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
+import { SIZES, choicesFor, chosen, describePlayer, describeProgress, describeRoom, describeRules, extraLife, lifeOf, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
+import { learnGames } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
+
+learnGames([{ id: 're4', name: 'Resident Evil 4 (remake)' }]);
 
 const none = { singleLoot: false, experience: false, guestQuestItems: true };
 const all = { singleLoot: true, experience: true, guestQuestItems: false };
@@ -34,6 +37,21 @@ test('jogo que só divide o progresso não fala de combate nem de itens', () => 
   assert.deepEqual(keys(only), []);
   assert.equal(describeRules(rules, only).length, 1);
   assert.match(describeRules(rules, { ...none, combat: true, progress: true })[1], /Portas, atalhos e chefes/);
+});
+
+test('a vida extra e a dificuldade só aparecem onde o jogo as cumpre', () => {
+  const tough = { ...rules, enemyHealth: 1.15 };
+  assert.equal(describeRules(tough, none).length, 2);
+  const lines = describeRules(tough, { ...none, foeHealth: true, difficulty: true }).slice(2);
+  assert.deepEqual(lines, ['Vida dos inimigos com mais gente: 15% a mais', 'Dificuldade: a de quem abriu a sala, para todos']);
+  assert.equal(describeRules({ ...tough, enemyHealth: 1 }, { ...none, foeHealth: true }).length, 2);
+  assert.match(describeRules({ ...tough, enemyHealth: 0.8 }, { ...none, foeHealth: true })[2], /20% a menos/);
+});
+
+test('a porcentagem da tela vai e volta sem perder nada', () => {
+  assert.equal(extraLife(undefined), 15);
+  for (const p of [-50, 0, 15, 30, 400]) assert.equal(extraLife(lifeOf(p)), p);
+  assert.deepEqual([lifeOf('x'), lifeOf(9999), lifeOf(-90)], [1, 5, 0.5]);
 });
 
 test('cada linha do progresso diz quem fez e o que houve no save', () => {

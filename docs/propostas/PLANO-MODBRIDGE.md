@@ -3,8 +3,10 @@
 > 29/12/2026. **Este é o único plano geral.** Junta e substitui os planos antigos, com o que ainda valia deles. Os dois Resident Evil 4 têm plano próprio:
 > [2005](PLANO-RE4-2005.md) e [remake](PLANO-RE4-REMAKE.md). A [assinatura](PLANO-ASSINATURA.md) também, porque ficou para depois.
 >
-> **Proposta, ainda não implementada.** Começa depois que o Resident Evil 4 em VR subir. Já em uso: o [padrão de conhecer o jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
+> **Em implementação desde 29/12**, junto com o Resident Evil 4. Já em uso: o [padrão de conhecer o jogo](#padrão-conhecer-o-jogo-inteiro-antes-do-código).
 > **(hipótese)** = ainda precisa ser medido ou provado. **(proposta)** = número ou escolha a confirmar.
+
+> **O que fazer agora, e em que ordem:** [plano unificado de execução](PLANO-UNIFICADO.md).
 
 ## Resumo
 
@@ -17,8 +19,9 @@
 | **5. Mod pronto para mandar** | Um arquivo que o amigo abre com dois cliques |
 | **6. Ideias guardadas** | O que foi pedido e ainda não tem data |
 
-- **Primeiro separar aqui dentro; o segundo repositório vem por último.** Hoje, de 41 commits que mexeram num jogo em 60 dias, 34 mexeram também no
-  compartilhado. Com dois repositórios, quase toda mudança viraria dois PRs.
+- **Primeiro o programa deixa de citar os jogos (J1 e J2); depois, J3 a J6 saem juntas** (decidido em 29/12). O catálogo, os pacotes e a CI já nascem no segundo
+  repositório, para não haver referência ao antigo a desfazer. O custo: de 41 commits que mexeram num jogo em 60 dias, 34 mexeram também no Kit, e cada um
+  desses vira uma mudança nos dois repositórios.
 - **O ganho de separar é atualizar um jogo sozinho, e não o tamanho.** As DLLs de Cyberpunk, Dark Souls III e dos dois RE4 somam uns 22 MB sem compactar, e o
   download da 0.9.0 tem 134 MB.
 - **O maior risco do progresso é travar a história no save.** Na dúvida, um item fica só no mundo do host.
@@ -33,12 +36,13 @@
 | **J3. Baixar por jogo** | Catálogo, download, atualização e volta. Não depende da [assinatura](PLANO-ASSINATURA.md) | Num Windows limpo: baixar, jogar, ficar sem internet, atualizar, voltar |
 | **J4. Leve** | Correções do que a J0 mostrar, até caber nos limites da Parte 2 | Limites cumpridos num computador de 8 núcleos lógicos, com sala de 8, e a [meta em VR](#meta-do-jogo-em-vr) em cada jogo com VR |
 | **J5. Os outros no padrão** | RE4 de 2005, VRChat, Cyberpunk, Minecraft e Skyrim, um por vez, nesta ordem ([como](#padronizar-cyberpunk-minecraft-skyrim-e-vrchat)) | Cada um passa na lista de "pronto" dele. No fim, nenhum nome de jogo no programa nem no bridge, conferido por teste |
-| **J6. Segundo repositório** | `modbridge-conectores`, com CI própria | Em 30 dias, no máximo 1 em cada 4 mudanças de jogo mexe no compartilhado **(proposta)** |
+| **J6. Segundo repositório** | `modbridge-conectores`, com CI própria | Um conector é baixado, instalado e atualizado a partir dele, e nada no ModBridge aponta para o lugar antigo. Depois, acompanhar: em 30 dias, no máximo 1 em cada 4 mudanças de jogo mexe no Kit **(proposta)** |
 
+- **J3 a J6 são uma entrega só** (decidido em 29/12): nada é publicado pelo repositório atual no caminho. Os números continuam só para dizer o que cada parte confere.
 - **A J0 vem primeiro** porque é pequena, ajuda desde já e mostra se a separação piorou algo. A J4 pode andar junto com a J2 e a J3.
 - As etapas P1 a P7 do progresso começam depois da J1 e andam em paralelo.
 - As Partes 4 e 5 começam depois da J3: usam o mesmo manifesto, a mesma instalação e a mesma tela.
-- Até a J5, o pacote completo de hoje continua saindo, para ninguém ficar sem jogo no meio do caminho.
+- Até essa entrega, o pacote completo de hoje continua saindo, para ninguém ficar sem jogo no meio do caminho.
 - Um jogo novo que comece depois da J2 já nasce como pacote.
 
 ## Padrão: conhecer o jogo inteiro antes do código
@@ -67,8 +71,8 @@ mapas, portas, personagens principais, animações e comandos. A pessoa não des
 
 | Jogo | Levantamento |
 | --- | --- |
-| Dark Souls III | [MARCAS.md](../../games/darksouls3/docs/MARCAS.md), o mais completo. Falta conferir os roteiros próprios dos mapas além da Muralha Alta |
-| Cyberpunk 2077 | [rtti-notes.md](../../games/cyberpunk/docs/rtti-notes.md): os tipos do jogo. Falta a lista de missões e escolhas (P4) |
+| Dark Souls III | [MARCAS.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/darksouls3/docs/MARCAS.md), o mais completo. Falta conferir os roteiros próprios dos mapas além da Muralha Alta |
+| Cyberpunk 2077 | [rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md): os tipos do jogo. Falta a lista de missões e escolhas (P4) |
 | Os outros | Falta organizar no formato do guia, na etapa de cada um (J5 ou P6 e P7) |
 
 ## Parte 1. Jogos separados
@@ -77,7 +81,7 @@ mapas, portas, personagens principais, animações e comandos. A pessoa não des
 
 | | Oficial | Criado com IA (Parte 4) |
 | --- | --- | --- |
-| Feito em | Rust, com os crates do compartilhado | Rust, pela interface em C, mais limitada |
+| Feito em | Rust, com os crates do Kit | Rust, pela interface em C, mais limitada |
 | Pode ter | Tudo: VR, DLSS, co-op, progresso | Estado, eventos e ações |
 | De onde vem | Catálogo oficial do ModBridge | Do computador da própria pessoa |
 
@@ -92,7 +96,7 @@ mapas, portas, personagens principais, animações e comandos. A pessoa não des
 | `GameAbilities`, `GameGuide`, `game-art.js`, filtros do Studio | Textos, imagens e listas | Manifesto e arquivos do pacote |
 | `Learning/Minecraft`, `VoxelGame`, `SkyrimLiveService` | Regras de um jogo dentro do host | Pacote do jogo ou peça comum, na etapa do jogo (J5) |
 
-**Já ajuda:** cada DLL leva dentro dela o compartilhado que usa. Um conector não depende dos arquivos de outro.
+**Já ajuda:** cada DLL leva dentro dela o Kit que usa. Um conector não depende dos arquivos de outro.
 
 ### Como fica
 
@@ -206,7 +210,7 @@ O manifesto ganha `install.kind`. O jeito é comum e não sabe de que jogo se tr
 | Jogo | Hoje foge do padrão em | Passa a |
 | --- | --- | --- |
 | **VRChat** | Instalador próprio, só para achar o jogo e explicar o OSC. O leitor das bibliotecas da Steam, que os outros usam, mora dentro dele | `kind: none`. O leitor da Steam vira peça comum. Sem DLL, DLSS nem co-op: o jogo tem anti-cheat, e o caminho continua sendo só o OSC |
-| **Cyberpunk** | Já entra por DLL e usa o `DllPackage`, mas com instalador, opções de VR e cartão próprios. O co-op usa só as poses do compartilhado (`mb-coop-pose`), e não o `mb-coop` | `kind: dll`. Opções de VR e de imagem no `choices`. Corpo do amigo, inimigos e vida pelo `mb-coop`, onde o jogo permitir **(hipótese)** |
+| **Cyberpunk** | Já entra por DLL e usa o `DllPackage`, mas com instalador, opções de VR e cartão próprios. O co-op usa só as poses do Kit (`mb-coop-pose`), e não o `mb-coop` | `kind: dll`. Opções de VR e de imagem no `choices`. Corpo do amigo, inimigos e vida pelo `mb-coop`, onde o jogo permitir **(hipótese)** |
 | **Minecraft** | Instalador próprio, `VoxelGame` e aprendizado dentro do host | `kind: fabric`. As regras de blocos vão para o pacote ou viram peça comum |
 | **Skyrim** | O maior de todos: SKSE, avatares, arquivos de configuração, área de trabalho remota e serviço próprio no Studio. O plugin é em C++ | `kind: skse`. Avatares e ajustes viram passos e escolhas do manifesto. O plugin continua em C++ |
 
@@ -425,8 +429,8 @@ desligado o jogo fica igual ao original.
 
 ## Parte 3. Progresso compartilhado
 
-- **O conteúdo é de cada jogo; o formato é um só.** Cada jogo passa as suas coisas (chefes, missões, karma), sempre no formato padrão do compartilhado.
-- **Quem entende, compara, guarda e envia é o compartilhado.** Uma forma nova de avanço entra nele, e não no jogo.
+- **O conteúdo é de cada jogo; o formato é um só.** Cada jogo passa as suas coisas (chefes, missões, karma), sempre no formato padrão do Kit.
+- **Quem entende, compara, guarda e envia é o Kit.** Uma forma nova de avanço entra nele, e não no jogo.
 - **Três das seis formas já existem** e servem ao Dark Souls III: marca, etapa e entrega única. Faltam escolha, valor e grupo.
 - **Compatível com "todos" quer dizer:** todo jogo pode publicar a lista, do tamanho que conseguir. Um jogo que só sabe ler portas publica só portas.
 
@@ -489,11 +493,11 @@ Uma **lista do progresso**, com uma linha por coisa que ele sabe ler:
 - Mods podem acrescentar linhas próprias em C#, com o nome do projeto na chave. Sem o mesmo mod nos dois lados, a linha não é dividida.
 
 **O adaptador do jogo faz só quatro coisas, todas no formato padrão:** publicar a lista, avisar quando algo mudou, gravar o que a sala pedir e responder o que ficou gravado. Regras,
-conflitos, avisos, cópia do save e tela ficam no compartilhado.
+conflitos, avisos, cópia do save e tela ficam no Kit.
 
 #### Onde fica guardado
 
-O compartilhado mantém um **registro da campanha**, igual para todos os jogos, na pasta de dados escolhida pela pessoa: `coop/campanhas/<jogo>/<save>`.
+O Kit mantém um **registro da campanha**, igual para todos os jogos, na pasta de dados escolhida pela pessoa: `coop/campanhas/<jogo>/<save>`.
 
 - Guarda o estado de cada chave, quem fez, quando, e se já foi gravado no save do jogo.
 - **Continua valendo depois de fechar a sala.** Hoje o registro acaba com ela. Com ele guardado, o grupo volta no outro dia de onde parou, e quem caiu
@@ -504,7 +508,7 @@ O compartilhado mantém um **registro da campanha**, igual para todos os jogos, 
 
 ### Como a pessoa joga
 
-Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de aceitar. As opções são do compartilhado, iguais em todo jogo:
+Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de aceitar. As opções são do Kit, iguais em todo jogo:
 
 | Modo | O que acontece |
 | --- | --- |
@@ -570,7 +574,7 @@ Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de a
 - **Cada jogo começa pelo levantamento** de missões, escolhas, chefes, itens-chave e personagens, antes da primeira linha publicada.
 - **P4 antes de P5 é de propósito.** Ler não estraga save, e mostra o que existe antes de qualquer gravação.
 - Toda prova de gravação usa uma cópia de save, com conquistas travadas e sem a nuvem da loja, e só vale depois de **salvar, fechar e reabrir**.
-- `COMPARTILHADO.md` e `CRIAR-CONECTOR.md` são atualizados na etapa em que cada parte ficar pronta.
+- `KIT.md` e `CRIAR-CONECTOR.md` são atualizados na etapa em que cada parte ficar pronta.
 
 ### O que pode não dar
 
@@ -684,7 +688,7 @@ Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. 
 | --- | --- |
 | ModBridge novo com conector antigo, ou o contrário | `needs` no manifesto, e teste com a versão anterior do conector |
 | Dois amigos com conectores diferentes | A sala compara as versões antes de entrar e diz quem precisa atualizar |
-| Correção no compartilhado não chega aos jogos | A CI refaz e publica todos os conectores que usam a peça mudada |
+| Correção no Kit não chega aos jogos | A CI refaz e publica todos os conectores que usam a peça mudada |
 | Padronizar quebra um jogo que já funciona | Um por vez, comparado com o antigo; o instalador antigo só sai no fim |
 | Quem usa a versão atual perde os jogos ao atualizar | O ModBridge novo reconhece o que está instalado e baixa o conector na primeira abertura |
 | O WebView2 sozinho passa de 256 MB | A J0 mede. Se passar: tela mais simples no modo ModBridge, ou uma janela sem WebView2 para a sala |

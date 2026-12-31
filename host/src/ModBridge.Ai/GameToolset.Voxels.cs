@@ -39,7 +39,7 @@ public sealed partial class GameToolset
             CapabilityNames.CompanionDig,
             "Junta blocos como um jogador: primeiro o que está à vista (o mais perto, seguindo o veio); se não houver, cava "
             + "procurando — túnel para a frente (3x3 para pedra/terra, 1x2 para minério) ou escada para baixo se na frente "
-            + $"só tem terra. alvo: {words}, ou um id/tag (ex.: \"minecraft:iron_ore\", \"#minecraft:logs\"). "
+            + $"só tem terra. alvo: {words}, ou um id/tag (ex.: \"{Example(s, "iron_ore")}\", \"#{Example(s, "logs")}\"). "
             + "\"pedra\" = pedra e pedregulho (não diorito/andesito/granito). quantidade: 1 a 64 (padrão 1). "
             + "formato (opcional): auto, visivel (só o que está à vista), tunel, escada. largura/altura (opcional): do "
             + "túnel/escada (ex.: 3 e 3). direcao (opcional): norte, sul, leste, oeste. Faz a ferramenta se faltar. "

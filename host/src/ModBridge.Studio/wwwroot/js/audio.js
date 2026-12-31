@@ -400,7 +400,7 @@ function voiceSection(change) {
       minimum.el,
       setRow('Ela se cala quando eu começo a falar', 'Precisa do microfone ligado', stops),
       setRow('"Aham", tosse e risada não a interrompem', 'Ela só baixa a voz', soft),
-      setRow('Quem joga comigo também ouve', 'No Minecraft, quem está perto dela e tem o mod do ModBridge. Só a voz dela é enviada, nunca o seu microfone', others),
+      setRow('Quem joga comigo também ouve', 'Quem está perto dela e tem o mod do ModBridge. Só a voz dela é enviada, nunca o seu microfone', others),
       setRow('Saída de som', deviceHint, device)),
     outputs(list) {
       clear(device);

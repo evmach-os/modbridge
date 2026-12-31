@@ -1,0 +1,11 @@
+<Project>
+  <!-- Os testes leem só estes conectores: o que houver em modbridge-conectores, ao lado, não muda o resultado (Connectors.FolderSwitch). -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="ModBridge.Conectores" Value="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', 'conectores'))" />
+  </ItemGroup>
+
+  <!-- O que se sabe de cada jogo (GameKnowledge) também vem deles. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'ModBridge.Ai.Tests' Or '$(MSBuildProjectName)' == 'ModBridge.IntegrationTests' Or '$(MSBuildProjectName)' == 'ModBridge.Studio.Tests' Or '$(MSBuildProjectName)' == 'ModBridge.Mcp.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)Conhecimento.cs" LinkBase="." />
+  </ItemGroup>
+</Project>

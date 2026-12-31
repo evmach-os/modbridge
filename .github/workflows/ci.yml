@@ -1,4 +1,4 @@
-# CI do ModBridge: bridge (Rust), host (.NET 10), mod do Minecraft (Gradle/Java 25), Skyrim (ESP e Papyrus) e mb-avatar (Python).
+# CI do ModBridge: bridge (Rust), host (.NET 10) e mb-avatar (Python). Os mods dos jogos têm a deles, no modbridge-conectores.
 # Os testes rodam em windows-latest porque o mb-media e o named pipe do Control API são do Windows.
 #
 # - Pull request: só as partes que os arquivos alterados podem afetar (tools/partes-ci.py), em até 5 minutos.
@@ -41,8 +41,6 @@ jobs:
       rust: ${{ steps.partes.outputs.rust }}
       dotnet: ${{ steps.partes.outputs.dotnet }}
       ponte: ${{ steps.partes.outputs.ponte }}
-      minecraft: ${{ steps.partes.outputs.minecraft }}
-      skyrim: ${{ steps.partes.outputs.skyrim }}
       avatar: ${{ steps.partes.outputs.avatar }}
     steps:
       - uses: actions/checkout@v5
@@ -131,11 +129,11 @@ jobs:
         id: cache
         with:
           workspaces: bridge
-          shared-key: ${{ matrix.parte }}
-          save-if: ${{ needs.mudou.outputs.cache == 'true' }}
+          shared-key: ${{ matrix.cache }}
+          save-if: ${{ needs.mudou.outputs.cache == 'true' && matrix.cache == matrix.parte }}
 
       - name: Compilar para o cache
-        if: needs.mudou.outputs.cache == 'true' && steps.cache.outputs.cache-hit != 'true'
+        if: needs.mudou.outputs.cache == 'true' && matrix.cache == matrix.parte && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -f # o * é do cargo, e não do bash
@@ -146,7 +144,7 @@ jobs:
         shell: bash
         run: |
           set -f
-          cargo test ${{ matrix.testes }} --locked --no-fail-fast
+          cargo test ${{ matrix.testes }} --locked --no-fail-fast -- ${{ matrix.filtro }}
 
   # O nome que a main exige: verde só com todas as partes verdes, ou sem nenhuma parte para rodar.
   rust:
@@ -175,7 +173,7 @@ jobs:
           path: |
             bridge/target/debug/modbridge-bridge.exe
             bridge/target/debug/mb_script.dll
-          key: ponte-${{ hashFiles('bridge/**', 'proto/**') }}
+          key: ponte-${{ hashFiles('bridge/**', '!bridge/**/tests/**', 'proto/**') }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.pronto.outputs.cache-hit != 'true'
@@ -227,10 +225,11 @@ jobs:
 
       # Só a parte "unidade" compila a solução inteira; as de integração, só o que usam.
       - name: dotnet build
-        run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
+        run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || contains(fromJSON('["coop", "partida"]'), matrix.parte) && 'host/tests/ModBridge.Coop.Tests' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
 
       # A unidade também: os testes de Lua e TypeScript usam o mb_script.dll.
       - name: Esperar o bridge
+        if: ${{ !contains(fromJSON('["coop", "partida"]'), matrix.parte) }} # não usam o bridge
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -262,59 +261,8 @@ jobs:
           case "${{ needs.dotnet-partes.result }}" in success|skipped) ;; *) false ;; esac
 
   # -------------------------------------------------------------------------
-  # Mod do Minecraft (Fabric, Java 25)
-  # -------------------------------------------------------------------------
-  minecraft:
-    name: Minecraft (mod Fabric)
-    needs: mudou
-    if: needs.mudou.outputs.minecraft == 'true'
-    runs-on: windows-latest
-    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: games/minecraft
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: microsoft
-          java-version: "25"
-
-      - uses: gradle/actions/setup-gradle@v5
-
-      - name: gradle build
-        run: ./gradlew build --stacktrace
-
-  # -------------------------------------------------------------------------
-  # Skyrim: conteúdo gerado e versionado, conferido sem o jogo e sem o Creation Kit.
-  # - ModBridge.esp bate com games/skyrim/esp/ModBridge.esp.toml (mb-esp verify, usa só a trava vanilla.lock.toml)
-  # - games/skyrim/papyrus/hashes.txt bate com as fontes .psc e os .pex versionados
-  # -------------------------------------------------------------------------
-  skyrim:
-    name: Skyrim (ESP e Papyrus)
-    needs: mudou
-    if: needs.mudou.outputs.skyrim == 'true' && needs.mudou.outputs.cache != 'true'
-    runs-on: windows-latest
-    timeout-minutes: ${{ fromJSON(needs.mudou.outputs.limite) }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-
-      - name: ModBridge.esp confere com a descrição (mb-esp verify)
-        run: dotnet run --project tools/mb-esp/src/MbEsp/MbEsp.csproj -c Release -- verify games/skyrim/esp/ModBridge.esp.toml
-
-      - name: Papyrus confere com hashes.txt
-        shell: pwsh
-        run: ./games/skyrim/scripts/build-papyrus.ps1 -Check
-
-  # -------------------------------------------------------------------------
   # tools/mb-avatar (Python, só biblioteca padrão + Pillow). Sem o Skyrim no runner, os testes que leem os
-  # BSA/esqueletos vanilla e os que usam models/cache pulam sozinhos; os .nif de games/skyrim/dist/avatar não
+  # BSA/esqueletos vanilla e os que usam models/cache pulam sozinhos; os .nif de dist/avatar do conector do Skyrim não
   # são versionados, então o `validate` deles fica para a máquina com o jogo (docs/verificacao-v0.4/SUITES.md).
   # -------------------------------------------------------------------------
   mb-avatar:

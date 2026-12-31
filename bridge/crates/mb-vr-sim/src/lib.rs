@@ -44,7 +44,11 @@ const PERIOD: Duration = Duration::from_nanos(8_333_333);
 const AHEAD: Duration = Duration::from_millis(25);
 /// Fotos cuja memória é criada antes, e quadros que o headset tem para voltar ao ritmo depois disso.
 const RESERVED: u32 = 24;
+/// Num filme: uns 6 GB com os dois olhos do Quest 3.
+const FILM: u32 = 160;
 const SETTLE: u32 = 40;
+/// O que o Quest 3 pede por olho.
+const EYE: (u32, u32) = (2064, 2208);
 /// Lado da imagem composta de cada olho.
 const SEEN: usize = 900;
 
@@ -265,6 +269,7 @@ struct Photo {
     over: Option<Layer>,
     at: Duration,
     taps: Vec<Tap>,
+    light: bool,
 }
 
 struct Sim {
@@ -276,10 +281,14 @@ struct Sim {
     next: Instant,
     base: Pose,
     pitch: f32,
+    /// A cabeça a caminho de `base` e `pitch`: de onde saiu, quando e em quantos segundos chega.
+    glide: Option<(Pose, f32, Instant, f32)>,
     swing: Option<(f32, f32, Instant)>,
     head: Pose,
     record: u32,
     every: u32,
+    /// Os quadros pedidos são de um filme (`film`), e não fotos.
+    light: bool,
     frame: u32,
     saved: u32,
     reported: Instant,
@@ -312,10 +321,12 @@ fn sim() -> MutexGuard<'static, Sim> {
             next: now,
             base,
             pitch: 0.0,
+            glide: None,
             swing: None,
             head: base,
             record: 0,
             every: 1,
+            light: false,
             frame: 0,
             saved: 0,
             reported: now,
@@ -353,7 +364,9 @@ impl Sim {
             }
             let n: Vec<f32> = words.filter_map(|w| w.parse().ok()).collect();
             match (name, n.as_slice()) {
-                ("cabeca", &[x, y, z, yaw, pitch]) => {
+                ("cabeca", &[x, y, z, yaw, pitch, ref ms @ ..]) => {
+                    let (from, tilt) = self.neck(Instant::now());
+                    self.glide = (ms.first()).map(|ms| (from, tilt, Instant::now(), ms / 1e3));
                     self.base = Pose::new(Vec3::new(x, y, z), Quat::from_yaw(yaw.to_radians()));
                     self.pitch = pitch.to_radians();
                 }
@@ -384,6 +397,7 @@ impl Sim {
                 ("gravar", &[n, ref rest @ ..]) => {
                     self.record = n as u32;
                     self.every = rest.first().map_or(1, |p| p.max(1.0) as u32);
+                    self.light = rest.get(1).is_some_and(|l| *l > 0.0);
                     self.settle = SETTLE + 1;
                 }
                 ("travar", &[ms]) => {
@@ -439,16 +453,35 @@ impl Sim {
         }
     }
 
+    /// Onde a cabeça está e a inclinação dela, sem o balanço: começa e acaba o caminho devagar, como uma pessoa.
+    fn neck(&self, at: Instant) -> (Pose, f32) {
+        let Some((from, pitch, since, lasts)) = self.glide else {
+            return (self.base, self.pitch);
+        };
+        let t = at.saturating_duration_since(since).as_secs_f32();
+        let t = (t / lasts.max(1e-3)).min(1.0);
+        let t = t * t * (3.0 - 2.0 * t);
+        let way = Move {
+            from,
+            to: self.base,
+            since,
+            lasts: 1.0,
+        };
+        let pose = way.at(since + Duration::from_secs_f32(t));
+        (pose, pitch + (self.pitch - pitch) * t)
+    }
+
     fn head_at(&self, at: Instant) -> Pose {
+        let (base, tilt) = self.neck(at);
         let yaw = self.swing.map_or(0.0, |(size, hz, since)| {
             let t = at.saturating_duration_since(since).as_secs_f32();
             size * (std::f32::consts::TAU * hz * t).sin()
         });
-        let pitch = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), self.pitch);
-        let turned = Pose::new(self.base.position, Quat::from_yaw(yaw)).rotation;
+        let pitch = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), tilt);
+        let turned = Pose::new(base.position, Quat::from_yaw(yaw)).rotation;
         Pose::new(
-            self.base.position,
-            (Pose::new(Vec3::ZERO, self.base.rotation)
+            base.position,
+            (Pose::new(Vec3::ZERO, base.rotation)
                 * Pose::new(Vec3::ZERO, turned)
                 * Pose::new(Vec3::ZERO, pitch))
             .rotation,
@@ -523,7 +556,9 @@ impl Sim {
         };
         if self.settle > 0 {
             if self.settle > SETTLE {
-                let count = (self.record.min(RESERVED) as usize) * images.len();
+                // Um filme cria tudo antes de começar: memória criada no meio dele o faria engasgar.
+                let most = if self.light { FILM } else { RESERVED };
+                let count = (self.record.min(most) as usize) * images.len();
                 Tap::reserve(queue, &images[0], count).ok()?;
             }
             self.settle -= 1;
@@ -558,6 +593,7 @@ impl Sim {
             over,
             at: self.start.elapsed(),
             taps,
+            light: self.light,
         });
         self.record -= 1;
         self.saved += 1;
@@ -573,6 +609,9 @@ impl Sim {
             let dir = self.dir.clone();
             write_later(move || {
                 let images: Vec<Rgba> = p.taps.into_iter().filter_map(Tap::image).collect();
+                if p.light {
+                    return film(&dir, p.n, &images, p.at);
+                }
                 compose(
                     &dir,
                     p.n,
@@ -693,6 +732,46 @@ enum Layer {
     Quad(Pose, f32, f32),
 }
 
+/// Um quadro de filme: cada olho pela metade do tamanho e sem comprimir, para muitos seguidos chegarem ao disco a tempo.
+fn film(dir: &Path, n: u32, images: &[Rgba], at: Duration) {
+    for (image, name) in images.iter().zip(["e", "d"]) {
+        let (pixels, w, h) = halved(image);
+        let path = dir.join(format!("{n:04}-filme-{name}-{w}x{h}.rgb"));
+        let _ = std::fs::write(path, pixels);
+    }
+    if let Ok(mut f) =
+        (std::fs::OpenOptions::new().create(true).append(true)).open(dir.join("filme.csv"))
+    {
+        use std::io::Write as _;
+        let _ = f.write_all(format!("{n};{:.4}\n", at.as_secs_f64()).as_bytes());
+    }
+}
+
+/// A média de cada quatro pontos, só com as três cores.
+fn halved(image: &Rgba) -> (Vec<u8>, usize, usize) {
+    let (w, h) = (image.width / 2, image.height / 2);
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y * 2 * image.width + x * 2) * 4;
+            for c in 0..3 {
+                let four = [at, at + 4, at + image.width * 4, at + image.width * 4 + 4];
+                let sum: u32 = four.iter().map(|i| u32::from(image.pixels[i + c])).sum();
+                out.push((sum / 4) as u8);
+            }
+        }
+    }
+    (out, w, h)
+}
+
+/// O tamanho da foto inteira de um olho. O da tela parada é o da tela, e não o do olho: a foto sairia achatada.
+fn whole_eye(layer: &Layer, image: (usize, usize)) -> (usize, usize) {
+    match layer {
+        Layer::Eyes(_) => image,
+        Layer::Quad(..) => (EYE.0 as usize, EYE.1 as usize),
+    }
+}
+
 /// `over`: o que está por cima do jogo; a imagem dele é a última.
 fn compose(
     dir: &Path,
@@ -704,7 +783,10 @@ fn compose(
 ) {
     let (images, top) = images.split_at(images.len() - usize::from(over.is_some()));
     let over = over.zip(top.first());
-    let mut out = vec![0u8; SEEN * 2 * SEEN * 4];
+    // Para ler um texto na imagem, cada olho inteiro.
+    let whole = std::env::var_os("MODBRIDGE_SIM_INTEIRO").and(images.first());
+    let (wide, tall) = whole.map_or((SEEN, SEEN), |i| whole_eye(layer, (i.width, i.height)));
+    let mut out = vec![0u8; wide * 2 * tall * 4];
     for eye in 0..2 {
         let left = eye == 0;
         let fov = quest3_fov(left);
@@ -718,10 +800,10 @@ fn compose(
             fov.up.tan(),
             fov.down.tan(),
         );
-        for y in 0..SEEN {
-            let v = u + (d - u) * (y as f32 + 0.5) / SEEN as f32;
-            for x in 0..SEEN {
-                let h = l + (r - l) * (x as f32 + 0.5) / SEEN as f32;
+        for y in 0..tall {
+            let v = u + (d - u) * (y as f32 + 0.5) / tall as f32;
+            for x in 0..wide {
+                let h = l + (r - l) * (x as f32 + 0.5) / wide as f32;
                 let ray = me.rotation.rotate(Vec3::new(h, v, -1.0));
                 let inside = |layer| {
                     hit(layer, eye, me.position, ray)
@@ -734,7 +816,7 @@ fn compose(
                 let from = ((t * image.height as f32) as usize * image.width
                     + (s * image.width as f32) as usize)
                     * 4;
-                let to = (y * SEEN * 2 + eye * SEEN + x) * 4;
+                let to = (y * wide * 2 + eye * wide + x) * 4;
                 out[to..to + 4].copy_from_slice(&image.pixels[from..from + 4]);
             }
         }
@@ -742,7 +824,7 @@ fn compose(
     let png = |name: String, w: usize, h: usize, pixels: &[u8]| {
         let _ = mb_vr::png::write_rgb(&dir.join(name), w as u32, h as u32, pixels);
     };
-    png(format!("{n:04}-olhos.png"), SEEN * 2, SEEN, &out);
+    png(format!("{n:04}-olhos.png"), wide * 2, tall, &out);
     for (image, name) in images.iter().zip(["e", "d"]) {
         png(
             format!("{n:04}-imagem-{name}.png"),
@@ -1032,7 +1114,7 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
     };
     runtime::zerar((luid.LowPart, luid.HighPart));
     offer_body(&std::env::var("MODBRIDGE_SIM_CORPO").unwrap_or_default());
-    *TAMANHO.lock().unwrap_or_else(|e| e.into_inner()) = (2064, 2208);
+    *TAMANHO.lock().unwrap_or_else(|e| e.into_inner()) = EYE;
     request.interface_version = 1;
     request.api_version = sys::Version::new(1, 0, 0).into_raw();
     request.get_proc = Some(get_proc);
@@ -1042,6 +1124,41 @@ pub unsafe extern "system" fn xrNegotiateLoaderRuntimeInterface(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meio_quadro_e_a_media_de_quatro_pontos() {
+        let pixels = [
+            [0, 10, 200, 255],
+            [4, 10, 100, 255],
+            [8, 10, 100, 255],
+            [4, 14, 0, 255],
+        ];
+        let image = Rgba {
+            width: 2,
+            height: 2,
+            pixels: pixels.concat(),
+        };
+        assert_eq!(halved(&image), (vec![4, 11, 100], 1, 1));
+    }
+
+    /// Uma tela de 16 por 9 na frente tem de sair com 16 por 9 pontos na foto inteira.
+    #[test]
+    fn a_tela_parada_sai_na_proporcao_dela() {
+        let quad = Layer::Quad(
+            Pose::new(Vec3::new(0.0, 0.0, -2.4), Quat::IDENTITY),
+            3.2,
+            1.8,
+        );
+        let (w, h) = whole_eye(&quad, (1904, 1041));
+        let f = quest3_fov(true);
+        let dot = [
+            (f.right.tan() - f.left.tan()) / w as f32,
+            (f.up.tan() - f.down.tan()) / h as f32,
+        ];
+        let seen = (3.2 / dot[0]) / (1.8 / dot[1]);
+        assert!((seen / (16.0 / 9.0) - 1.0).abs() < 0.03, "{seen}");
+        assert_eq!(whole_eye(&quad, (1904, 1041)), (2064, 2208));
+    }
 
     fn close(a: Vec3, b: Vec3) {
         assert!(a.distance(b) < 0.02, "{a:?}, esperado {b:?}");

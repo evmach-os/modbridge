@@ -15,7 +15,7 @@ namespace ModBridge.Studio.Services;
 
 /// <summary>
 /// Painel "Blender" (<c>blender/*</c>, formatos no README): acha e abre o Blender, instala o add-on, conversa com a IA que modela
-/// nele, mostra os passos e o viewport, e envia o personagem para o Skyrim. O Blender é do usuário: fechar o Studio só desconecta.
+/// nele, mostra os passos e o viewport, e envia o personagem para o jogo. O Blender é do usuário: fechar o Studio só desconecta.
 /// </summary>
 internal sealed partial class BlenderService : IAsyncDisposable
 {
@@ -36,7 +36,6 @@ internal sealed partial class BlenderService : IAsyncDisposable
     private readonly SettingsStore _settings;
     private readonly AiStudioService _ai;
     private readonly ConsoleSink _console;
-    private readonly SkyrimInstaller _skyrim;
     private readonly AvatarStore _avatars;
     private readonly AvatarSender _sender;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<bool>> _asking = new();
@@ -54,10 +53,9 @@ internal sealed partial class BlenderService : IAsyncDisposable
         _settings = settings;
         _ai = ai;
         _console = console;
-        _skyrim = GameInstallers.Find(SkyrimInstaller.Id) as SkyrimInstaller ?? new SkyrimInstaller();
-        _avatars = new AvatarStore(ModBridgeHome.Directory);
+        _avatars = new AvatarStore(ModBridgeHome.Directory, () => AvatarGame?.AvatarPlugin);
         _meshes = new MeshGenerator(Path.Combine(ModBridgeHome.Directory, "blender", "gerados"), () => _ai.MotorAddress);
-        _sender = new AvatarSender(_avatars, _skyrim, _meshes);
+        _sender = new AvatarSender(_avatars, () => AvatarGame, _meshes);
         HandleMeshes();
         _motions = new MotionExtractor(Path.Combine(ModBridgeHome.Directory, "blender", "movimentos"), () => _ai.MotorAddress);
         HandleMotions();
@@ -120,11 +118,14 @@ internal sealed partial class BlenderService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Depois de instalar ou atualizar o ModBridge no Skyrim: o pacote traz o <c>ModBridge.esp</c> sem os avatares e objetos do usuário, então
+    /// Depois de instalar ou atualizar o ModBridge no jogo: o pacote traz o <c>ModBridge.esp</c> sem os avatares e objetos do usuário, então
     /// eles entram de novo. Devolve o que registrar no Console (nulo = o usuário não tem nenhum).
     /// </summary>
     public async Task<InstallResult?> ReapplyAvatarsAsync(CancellationToken ct) =>
         await Task.Run(() => _avatars.List().Count + _avatars.Items().Count, ct) == 0 ? null : await _sender.InstallAsync(ct);
+
+    /// <summary>O jogo que recebe os avatares; nulo = nenhum conector daqui os aceita.</summary>
+    private static SkseInstaller? AvatarGame => GameInstallers.All.OfType<SkseInstaller>().FirstOrDefault(g => g.Skse.Avatars is not null);
 
     // ------------------------------------------------------------------ conexão
 
@@ -143,13 +144,14 @@ internal sealed partial class BlenderService : IAsyncDisposable
                 addon = null;
             }
 
-            var avatars = AvatarStore.BundledNames().Select(n => new AvatarDto(n, true, null, s_recipes.ContainsKey(n)))
+            var game = AvatarGame;
+            var avatars = _avatars.BundledNames().Select(n => new AvatarDto(n, true, null, s_recipes.ContainsKey(n)))
                 .Concat(_avatars.List().Select(a => new AvatarDto(a.Name, false, a, File.Exists(_avatars.BlendFile(false, a.Name)))))
                 .ToList();
             return new BlenderStateDto(
                 BlenderLocator.Find(chosen), addon, _link is { IsConnected: true }, _waiting is not null, _link?.Version,
-                _running is not null, _paused, _skyrim.IsGameRunning(), avatars,
-                _avatars.Items().Select(i => new ItemDto(i.Name, i.Title, i.SizeM, File.Exists(_avatars.BlendFile(true, i.Name)))).ToList(), _meshProgress, _motionProgress);
+                _running is not null, _paused, game?.IsGameRunning() == true, avatars,
+                _avatars.Items().Select(i => new ItemDto(i.Name, i.Title, i.SizeM, File.Exists(_avatars.BlendFile(true, i.Name)))).ToList(), _meshProgress, _motionProgress, game?.DisplayName);
         });
     }
 
@@ -433,7 +435,7 @@ internal sealed partial class BlenderService : IAsyncDisposable
         return new BlenderCaptureDto("data:image/jpeg;base64," + Convert.ToBase64String(capture.Jpeg), capture.Width, capture.Height);
     }
 
-    // ------------------------------------------------------------------ Skyrim
+    // ------------------------------------------------------------------ enviar ao jogo
 
     private async Task<BlenderSendResultDto> SendAsync(BlenderSendParams p)
     {

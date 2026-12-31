@@ -1,9 +1,9 @@
 # mb-esp — gerador do `ModBridge.esp`
 
-Gera o plugin do Skyrim SE (`games/skyrim/esp/ModBridge.esp`, flag ESL) a partir de uma descrição em texto
-(`games/skyrim/esp/ModBridge.esp.toml`). O `.esp` é binário (sem diff nem revisão); a descrição é o que se edita e
+Gera o plugin do Skyrim SE (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp`, flag ESL) a partir de uma descrição em texto
+(`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml`). O `.esp` é binário (sem diff nem revisão); a descrição é o que se edita e
 revisa. Decisão: [PLANO-SKYRIM §0 item 6](../../docs/propostas/PLANO-SKYRIM.md). Desenho dos registros e form ids:
-[games/skyrim/README.md](../../games/skyrim/README.md).
+[modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/theelderscrolls5skyrimspecialedition/README.md).
 
 Console .NET 10 (`src/MbEsp`, executável `mb-esp`) + testes xUnit (`tests/MbEsp.Tests`), na solução do host
 (`host/ModBridge.sln`). Sem dependências de pacote: o leitor de TOML (subconjunto), o gravador e o leitor de plugins são
@@ -30,8 +30,8 @@ mb-esp dump    <plugin.esp|esm> [--type NPC_,QUST] [--edid <trecho>] [--hex]
 Fluxo ao mudar a descrição:
 
 ```powershell
-dotnet run --project tools/mb-esp/src/MbEsp -- resolve games/skyrim/esp/ModBridge.esp.toml   # só se usou forma vanilla nova
-dotnet run --project tools/mb-esp/src/MbEsp -- build   games/skyrim/esp/ModBridge.esp.toml
+dotnet run --project tools/mb-esp/src/MbEsp -- resolve modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml   # só se usou forma vanilla nova
+dotnet run --project tools/mb-esp/src/MbEsp -- build   modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml
 dotnet test --project tools/mb-esp/tests/MbEsp.Tests
 ```
 
@@ -65,7 +65,7 @@ Propriedades de script (`properties = { Nome = {...} }`, gravadas em ordem alfab
 Condições (`conditions = [{ function, form, op, value, or }]`): `GetFactionRank`, `GetInFaction`, `GetIsID`, `GetDead`;
 operadores `==`, `!=`, `>`, `>=`, `<`, `<=`; sempre no sujeito.
 
-Os trechos de avatar do `tools/mb-avatar` (`games/skyrim/dist/avatar/mb-avatar/<nome>.esp.toml`) já vêm neste formato
+Os trechos de avatar do `tools/mb-avatar` (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/mb-avatar/<nome>.esp.toml`) já vêm neste formato
 e são colados na descrição.
 
 ## Formato gravado

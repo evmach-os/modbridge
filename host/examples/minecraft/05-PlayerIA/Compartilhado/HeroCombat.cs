@@ -19,7 +19,6 @@
 // vida baixa → fugir/comer; atirador puxando o arco → bloquear; longe com arco → arco; fome → comer. Travas: nunca atacar
 // jogador nem companheiro; vida < 15% com ameaça a menos de 10 m → fugir (emergência).
 
-using ModBridge.Scripting.Minecraft;
 
 public static class HeroCombat
 {
@@ -98,11 +97,11 @@ public static class HeroCombat
         .Add("morri", "eu morro (−15)", i => i
             .On(EventTypes.EntityDied).Victim(Who.Self).Value(-15))
         .Add("vida_baixa", "minha vida abaixo de 30% (−0,1/s)", i => i
-            .While<HeroSense>(s => s.HealthPct < MinecraftLearning.CriticalHealth).PerSecond(-0.1))
+            .While<HeroSense>(s => s.HealthPct < CompanionLearning.CriticalHealth).PerSecond(-0.1))
         .Add(CombatImpacts.Fell, "caí mais de 3 blocos (−2)", i => i
-            .On(EventTypes.EntityDamaged).Victim(Who.Self).Where(e => MinecraftLearning.IsCause(e, "fall")).Value(-2).Causal(false))
+            .On(EventTypes.EntityDamaged).Victim(Who.Self).Where(e => CompanionLearning.IsCause(e, "fall")).Value(-2).Causal(false))
         .Add(CombatImpacts.Lava, "entrei em lava (−5 a cada dano de lava)", i => i
-            .On(EventTypes.EntityDamaged).Victim(Who.Self).Where(e => MinecraftLearning.IsCause(e, "lava")).Value(-5).Causal(false))
+            .On(EventTypes.EntityDamaged).Victim(Who.Self).Where(e => CompanionLearning.IsCause(e, "lava")).Value(-5).Causal(false))
         .Add(IdleImpact, "fico parado sem fazer nada: sem plano andando, sem me mexer, sem perigo (−0,01/s; 5 min = −3)", i => i
             .While<HeroSense>(s => s.Idle).PerSecond(PlayerIdle.IdlePerSecond))
         .Add(ShelterNightImpact, "passo o escuro fechado no abrigo (−0,002/s; a noite inteira ≈ −1,1, menos que 2 corações)", i => i

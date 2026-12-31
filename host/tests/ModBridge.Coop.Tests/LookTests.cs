@@ -20,6 +20,8 @@ public sealed class LookTests
         Assert.Equal("heroi policial-2 policial-1", Given("", "policial-2", "policial-2"));
         Assert.Equal("heroi policial-1", Given("", "heroi"));
         Assert.Equal("policial-1 heroi policial-2", Given("policial-1", "heroi", ""));
+        // O host cedeu a do herói e ninguém a pediu: alguém fica com ela.
+        Assert.Equal("policial-1 heroi policial-2", Given("policial-1", "", ""));
         // Uma que este jogo não tem.
         Assert.Equal("heroi policial-1", Given("mod:nada", "mod:nada"));
         // Mais gente que aparências: repete, mas nunca a do host.

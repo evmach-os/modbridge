@@ -40,6 +40,12 @@ impl Told {
         self.known.insert(id);
     }
 
+    /// Estas deixaram de valer: devolve as que eram conhecidas, para a sala saber que não estão mais ligadas.
+    pub fn lose(&mut self, gone: impl Fn(u32) -> bool) -> Vec<u32> {
+        self.fresh.retain(|id| !gone(*id));
+        self.known.extract_if(|id| gone(*id)).collect()
+    }
+
     /// Fim da sala.
     pub fn forget(&mut self) {
         *self = Self::default();
@@ -60,6 +66,8 @@ mod tests {
         assert_eq!(t.read([3]), [(3, true)], "veio de um amigo");
         // Um save anterior e de novo: já foi contada.
         assert_eq!(t.read([2]), [(2, true)]);
+        assert_eq!(t.lose(|id| id == 2), [2]);
+        assert_eq!(t.read([2]), [(2, false)], "de novo, é novidade");
         t.forget();
         assert_eq!(t.read([9]), [(9, true)]);
     }

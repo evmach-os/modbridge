@@ -53,28 +53,12 @@ internal sealed partial class RuntimeService
 
     // ------------------------------------------------------------------ abrir o jogo
 
-    /// <summary>Abre o jogo do jeito que o mod precisa (Skyrim pelo SKSE, os da Steam por ela).</summary>
+    /// <summary>Abre o jogo do jeito que o mod precisa (pelo SKSE, pela Steam ou pelo programa dele).</summary>
     public async Task<InstallResultDto> LaunchGameAsync(string gameId, CancellationToken ct)
     {
-        var found = FindInstaller(gameId);
-        if (found is DllGameInstaller dll)
-        {
-            return await LoggedAsync(await Task.Run(dll.Launch, ct));
-        }
-
-        switch (found.GameId)
-        {
-            case CyberpunkInstaller.Id:
-                return await LaunchCyberpunkAsync(ct);
-            case SkyrimInstaller.Id:
-                return await LaunchSkyrimAsync(ct);
-            case MinecraftInstaller.Id:
-                return await LoggedAsync(await Task.Run(MinecraftLauncher.Open, ct));
-            case VRChatInstaller.Id:
-                return await LoggedAsync(await Task.Run(() => MinecraftLauncher.Start("steam://rungameid/438100", "Abrindo o VRChat pela Steam…"), ct));
-            default:
-                throw new StudioException("Abra este jogo do jeito que você já abre: o ModBridge conecta sozinho.");
-        }
+        var found = FindInstaller(gameId) as IConnectorGame
+                    ?? throw new StudioException("Abra este jogo do jeito que você já abre: o ModBridge conecta sozinho.");
+        return await LoggedAsync(await Task.Run(found.Launch, ct));
     }
 
     /// <summary>
@@ -85,7 +69,7 @@ internal sealed partial class RuntimeService
     {
         var installer = FindInstaller(gameId);
         var status = await Task.Run(() => SafeDetect(installer), ct);
-        var card = installer is CyberpunkInstaller cyberpunk ? await Task.Run(() => SafeCyberpunkCard(cyberpunk), ct) : null;
+        var card = installer is DllGameInstaller dll ? await Task.Run(() => SafeDllGameCard(dll), ct) : null;
         var stale = card is null ? status.State is InstallState.Outdated or InstallState.GameFound : card.Files != "complete";
         if (installer is DllGameInstaller { AsksBeforeInstall: true } && status.State == InstallState.GameFound)
         {
@@ -136,45 +120,10 @@ internal sealed partial class RuntimeService
     public async Task<InstallResultDto> CreateShortcutAsync(string gameId)
     {
         var installer = FindInstaller(gameId);
-        var vr = installer is CyberpunkInstaller cyberpunk && SafeCyberpunkCard(cyberpunk)?.VrEnabled == true;
+        var vr = installer is DllGameInstaller { VrEnabled: true };
         var name = installer.DisplayName + (vr ? " em VR" : string.Empty) + " (ModBridge)";
         var file = WriteOnDesktop(name, "--play " + installer.GameId);
         return await LoggedAsync(new InstallResult(true, $"Atalho criado na área de trabalho: {name}.", file));
-    }
-}
-
-/// <summary>O programa que abre o Minecraft (o mod entra pelo perfil do Fabric escolhido nele).</summary>
-internal static class MinecraftLauncher
-{
-    private const string StoreApp = "Microsoft.4297127D64EC6_8wekyb3d8bbwe";
-
-    public static InstallResult Open()
-    {
-        var packages = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", StoreApp);
-        if (Directory.Exists(packages))
-        {
-            return Start($@"shell:AppsFolder\{StoreApp}!Minecraft", Opened);
-        }
-
-        var classic = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Minecraft Launcher", "MinecraftLauncher.exe");
-        return File.Exists(classic)
-            ? Start(classic, Opened)
-            : new InstallResult(false, "Não achei o programa do Minecraft. Abra o jogo como você já abre: o ModBridge conecta sozinho.", null);
-    }
-
-    private const string Opened = "Abrindo o Minecraft. Escolha o perfil do Fabric e clique em Jogar.";
-
-    public static InstallResult Start(string target, string message)
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
-            return new InstallResult(true, message, null);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            return new InstallResult(false, "Não foi possível abrir o jogo: " + ex.Message, null);
-        }
     }
 }
 

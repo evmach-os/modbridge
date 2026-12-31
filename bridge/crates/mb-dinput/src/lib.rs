@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering:
 use std::sync::{Mutex, PoisonError};
 
 use mb_loader::hooks::InlineHook;
+use mb_loader::quiet;
 use windows::Win32::Devices::HumanInterfaceDevice::{
     DIDEVICEOBJECTDATA, DIGDD_PEEK, DIMOUSESTATE, DIMOUSESTATE2, GUID_SysMouse,
 };
@@ -222,6 +223,28 @@ unsafe extern "system" fn device<const KIND: usize>(
     }
 }
 
+/// O Shift dos dois lados e o Tab, nos números do DirectInput: ver [`quiet::passes`].
+const SHIFT: [usize; 2] = [0x2A, 0x36];
+const TAB: usize = 0x0F;
+
+/// O menu do ModBridge está aberto: o teclado (256 teclas) e o mouse (o resto) dizem que nada está apertado nem andou.
+fn hush(state: &mut [u8]) {
+    let shift = state.len() == 256 && SHIFT.iter().any(|k| state[*k] & 0x80 != 0);
+    let keeps = |i: usize| state.len() == 256 && (SHIFT.contains(&i) || i == TAB && shift);
+    let kept: Vec<_> = (0..state.len())
+        .filter(|i| keeps(*i))
+        .map(|i| (i, state[i]))
+        .collect();
+    state.fill(0);
+    kept.into_iter().for_each(|(i, v)| state[i] = v);
+}
+
+/// O mesmo para uma novidade: o que desceu diz que subiu, e o que andou não andou.
+fn quiet_event(at: u32, data: u32, mouse: bool) -> u32 {
+    let passes = !mouse && (SHIFT.contains(&(at as usize)) || at as usize == TAB);
+    if passes { data } else { 0 }
+}
+
 unsafe extern "system" fn read<const KIND: usize>(this: Raw, size: u32, out: Raw) -> Hr {
     // SAFETY: como em `create`; o tamanho diz que o jogo pediu um estado de mouse, que começa por `lX`, `lY` e `lZ`.
     unsafe {
@@ -251,6 +274,9 @@ unsafe extern "system" fn read<const KIND: usize>(this: Raw, size: u32, out: Raw
         } else {
             result
         };
+        if result >= 0 && quiet::on() {
+            hush(std::slice::from_raw_parts_mut(out.cast(), size as usize));
+        }
         if result >= 0
             && MOUSE[KIND].load(Acquire) == this as usize
             && whole.contains(&(size as usize))
@@ -277,6 +303,15 @@ unsafe extern "system" fn list<const KIND: usize>(
     unsafe {
         let original: List = std::mem::transmute(LIST[KIND].load(Acquire));
         let result = original(this, size, out, count, flags);
+        let whole = size as usize == size_of::<DIDEVICEOBJECTDATA>();
+        if result >= 0 && whole && !out.is_null() && !count.is_null() && quiet::on() {
+            let mouse = MOUSE[KIND].load(Acquire) == this as usize;
+            for i in 0..*count as usize {
+                let mut event = out.add(i).read_unaligned();
+                event.dwData = quiet_event(event.dwOfs, event.dwData, mouse);
+                out.add(i).write_unaligned(event);
+            }
+        }
         if result >= 0
             && MOUSE[KIND].load(Acquire) == this as usize
             && size as usize == size_of::<DIDEVICEOBJECTDATA>()
@@ -299,5 +334,27 @@ unsafe extern "system" fn list<const KIND: usize>(
             }
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_keeps_the_keyboard_and_the_store_keeps_its_keys() {
+        let mut keys = [0u8; 256];
+        (keys[0x11], keys[TAB]) = (0x80, 0x80);
+        hush(&mut keys);
+        assert!(keys.iter().all(|k| *k == 0));
+        (keys[0x11], keys[TAB], keys[SHIFT[0]]) = (0x80, 0x80, 0x80);
+        hush(&mut keys);
+        assert_eq!((keys[0x11], keys[TAB], keys[SHIFT[0]]), (0, 0x80, 0x80));
+        let mut mouse = [9u8; 16];
+        hush(&mut mouse);
+        assert_eq!(mouse, [0; 16]);
+        assert_eq!(quiet_event(0x11, 0x80, false), 0);
+        assert_eq!(quiet_event(SHIFT[1] as u32, 0x80, false), 0x80);
+        assert_eq!(quiet_event(0, 7, true), 0);
     }
 }

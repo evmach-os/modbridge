@@ -25,20 +25,7 @@
 *.nupkg
 *.snupkg
 
-# --- Java / Gradle (games/minecraft/) ---------------------------------------
-/games/**/.gradle/
-/games/**/build/
-/games/*/run/
-/games/*/out/
-/games/*/bin/
-/games/*/.kotlin/
-hs_err_pid*.log
-replay_pid*.log
-# O wrapper do Gradle é versionado (o CI e o README usam ./gradlew).
-!**/gradle/wrapper/gradle-wrapper.jar
-!**/gradle/wrapper/gradle-wrapper.properties
-
-# --- Python (ferramentas do Blockbench em blockbench/tools/) -----------------
+# --- Python -----------------------------------------------------------------
 __pycache__/
 *.py[cod]
 
@@ -75,16 +62,6 @@ $RECYCLE.BIN/
 tools/.cache/
 # Saída do publish (a montagem intermediária fica em host/obj/publish/, já ignorada).
 /dist/
-
-# --- Skyrim (games/skyrim/) -------------------------------------------------
-/games/skyrim/plugin/.deps/
-/games/skyrim/plugin/build/
-/games/skyrim/dist/
-/games/cyberpunk/dist/
-/games/darksouls3/dist/
-/games/re4-2005/dist/
-/games/re4/dist/
-/games/skyrim/dist-avatar-*/
 
 # --- Propostas: áudios de teste de voz (só nesta máquina) --------------------
 /docs/propostas/voz/

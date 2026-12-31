@@ -22,16 +22,18 @@ public sealed record SendResult(UserAvatar Avatar, bool Installed, string Messag
 public sealed record ItemSendResult(UserItem Item, bool Installed, string Message);
 
 /// <summary>
-/// "Enviar para o Skyrim": exporta o personagem do Blender (.glb), roda o mb-avatar (.nif e .dds comprimidos), guarda o avatar com
+/// Enviar ao jogo: exporta o personagem do Blender (.glb), roda o mb-avatar (.nif e .dds comprimidos), guarda o avatar com
 /// os créditos, refaz o <c>ModBridge.esp</c> (mb-esp) e copia tudo para o jogo. Com o jogo aberto, para antes de copiar: o
 /// avatar fica guardado e <see cref="InstallAsync"/> termina depois.
 /// </summary>
 /// <param name="store">Onde os avatares e objetos ficam guardados.</param>
-/// <param name="installer">Quem copia para o jogo.</param>
+/// <param name="game">O jogo que recebe os avatares; nulo = nenhum conector daqui os aceita.</param>
 /// <param name="meshes">O motor-llm, que faz a versão leve dos objetos pesados (nulo = só a redução simples).</param>
-public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, MeshGenerator? meshes = null)
+public sealed class AvatarSender(AvatarStore store, Func<SkseInstaller?> game, MeshGenerator? meshes = null)
 {
     private const int Steps = 5;
+
+    private SkseInstaller Game => game() ?? throw new AuthoringException("Nenhum jogo preparado neste computador aceita avatares. Em Jogar, escolha um que aceite e clique em Preparar.");
 
     /// <summary>Exporta <paramref name="character"/> do Blender conectado e envia.</summary>
     /// <param name="link">A conexão com o Blender.</param>
@@ -44,8 +46,8 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
     public async Task<SendResult> SendAsync(
         BlenderLink link, string? character, string name, bool draft, string? python, Action<SendProgress> progress, CancellationToken ct)
     {
-        var checkedName = AvatarStore.CheckName(name);
-        progress(new SendProgress(1, Steps, "Conferindo o Python e o Skyrim"));
+        var checkedName = store.CheckName(name);
+        progress(new SendProgress(1, Steps, $"Conferindo o Python e o {Game.DisplayName}"));
         var exe = await PythonLocator.FindAsync(python, ct).ConfigureAwait(false);
         RequireGame();
 
@@ -70,7 +72,7 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
 
             var avatar = await ConvertAsync(exe, glb, checkedName, sex, work.FullName, progress, ct).ConfigureAwait(false);
             store.KeepBlend(item: false, checkedName, scene);
-            progress(new SendProgress(5, Steps, "Copiando para o Skyrim"));
+            progress(new SendProgress(5, Steps, "Copiando para o jogo"));
             var result = await InstallAsync(ct).ConfigureAwait(false);
             return new SendResult(avatar, result.Success, result.Success
                 ? $"O avatar \"{avatar.Name}\" está na lista de aparência da companheira. Abra o jogo pelo SKSE e peça a troca, ou use {avatar.Name} em SetAppearanceAsync."
@@ -89,7 +91,7 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
         }
     }
 
-    /// <summary>"Enviar objeto para o Skyrim": objetos soltos da cena viram um item do jogo.</summary>
+    /// <summary>Enviar um objeto ao jogo: objetos soltos da cena viram um item do jogo.</summary>
     /// <param name="link">A conexão com o Blender.</param>
     /// <param name="objects">Os objetos da cena, com os filhos (vazio = os selecionados no Blender).</param>
     /// <param name="title">Nome que aparece no jogo; dele sai o nome para os scripts.</param>
@@ -131,10 +133,10 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
             var (light, note) = await LightenAsync(whole, title, progress, ct).ConfigureAwait(false);
             var item = await ConvertItemAsync(exe, light ?? glb, title, weight, material, work.FullName, progress, ct).ConfigureAwait(false);
             store.KeepBlend(item: true, name, scene);
-            progress(new SendProgress(5, Steps, "Copiando para o Skyrim"));
+            progress(new SendProgress(5, Steps, "Copiando para o jogo"));
             var result = await InstallAsync(ct).ConfigureAwait(false);
             return new ItemSendResult(item, result.Success, result.Success
-                ? $"\"{item.Title}\" está no jogo{note}. Abra o Skyrim pelo SKSE e clique em \"Dropar na minha frente\", ou use \"objeto:{item.Name}\" em SpawnEntityAsync."
+                ? $"\"{item.Title}\" está no jogo{note}. Abra o jogo pelo SKSE e clique em \"Dropar na minha frente\", ou use \"objeto:{item.Name}\" em SpawnEntityAsync."
                 : $"\"{item.Title}\" foi gerado e guardado{note}, mas ainda não está no jogo. {result.Message}");
         }
         finally
@@ -183,7 +185,7 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
     public async Task<UserItem> ConvertItemAsync(
         string python, string model, string title, double weight, string material, string work, Action<SendProgress> progress, CancellationToken ct)
     {
-        progress(new SendProgress(3, Steps, "Convertendo para o Skyrim: malha, colisão e texturas"));
+        progress(new SendProgress(3, Steps, "Convertendo para o jogo: malha, colisão e texturas"));
         var built = Path.Combine(work, "saida");
         var (code, tail) = await ProcessRunner.RunAsync(
             python,
@@ -208,7 +210,7 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
     public async Task<UserAvatar> ConvertAsync(
         string python, string model, string name, string sex, string work, Action<SendProgress> progress, CancellationToken ct)
     {
-        progress(new SendProgress(3, Steps, "Convertendo para o Skyrim: malha, ossos e texturas (leva alguns minutos)"));
+        progress(new SendProgress(3, Steps, "Convertendo para o jogo: malha, ossos e texturas (leva alguns minutos)"));
         var built = Path.Combine(work, "saida");
         Task<(int Code, IReadOnlyList<string> Tail)> BuildAsync(bool mouth) => RunBuildAsync(
             python,
@@ -238,7 +240,7 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
 
         if (code != 0)
         {
-            throw new AuthoringException("A conversão para o Skyrim falhou. Nada foi alterado.\n" + string.Join('\n', tail.TakeLast(8)));
+            throw new AuthoringException("A conversão para o jogo falhou. Nada foi alterado.\n" + string.Join('\n', tail.TakeLast(8)));
         }
 
         ct.ThrowIfCancellationRequested();
@@ -273,14 +275,14 @@ public sealed class AvatarSender(AvatarStore store, SkyrimInstaller installer, M
     public async Task<InstallResult> InstallAsync(CancellationToken ct)
     {
         store.RebuildEsp();
-        return await installer.InstallAvatarsAsync(store.DataRoot, store.EspFile, null, ct).ConfigureAwait(false);
+        return await Game.InstallAvatarsAsync(store.DataRoot, store.EspFile, null, ct).ConfigureAwait(false);
     }
 
     private void RequireGame()
     {
-        if (!installer.Inspect().GameFound)
+        if (!Game.Inspect().GameFound)
         {
-            throw new AuthoringException("O Skyrim Special Edition não foi encontrado: a conversão lê o esqueleto e o corpo da sua instalação do jogo.");
+            throw new AuthoringException($"O {Game.DisplayName} não foi encontrado: a conversão lê o esqueleto e o corpo da sua instalação do jogo.");
         }
     }
 }

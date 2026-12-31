@@ -1,6 +1,7 @@
 """Gera LICENCAS-DEPENDENCIAS.txt: as bibliotecas que vão no programa, com o texto da licença de cada uma.
 
 Uso, na raiz do repositório, depois de rodar tools/publish.ps1 (que baixa tudo):  python tools/gerar-licencas.py
+Dos mods dos jogos, no repositório ao lado:  python tools/gerar-licencas.py --conectores
 Lê o que o cargo, o NuGet e o Monaco já baixaram. Rode de novo quando mudar uma dependência. O que não traz o texto no pacote
 está em tools/licencas, copiado do repositório de cada autor. Se faltar o texto de algum, para com erro.
 """
@@ -16,6 +17,7 @@ import tarfile
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 CARGO = RAIZ / 'bridge'
+CONECTORES = RAIZ.parent / "modbridge-conectores"
 FIXAS = RAIZ / "tools" / "licencas"
 COM_NODE = False
 NOMES = ("licen", "third", "copying", "notice", "unlicense", "copyright")
@@ -53,8 +55,8 @@ CARGO_FIXAS = {
 }
 
 
-def do_cargo():
-    d = rodar(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"], CARGO)
+def do_cargo(pasta=CARGO):
+    d = rodar(["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"], pasta)
     pacotes = {p["id"]: p for p in d["packages"]}
     nos = {n["id"]: n for n in d["resolve"]["nodes"]}
     # só o que entra no executável: sem as dependências de teste e de compilação
@@ -67,6 +69,8 @@ def do_cargo():
         fila += [x["pkg"] for x in nos[atual]["deps"] if any(k["kind"] is None for k in x["dep_kinds"])]
     for i in vistos - set(d["workspace_members"]):
         p = pacotes[i]
+        if p["name"].startswith(("mb-", "modbridge-")):
+            continue  # o ModBridge, usado pelos conectores
         yield p["name"], p["version"], p["license"] or "ver o texto", p["repository"] or "", textos(pathlib.Path(p["manifest_path"]).parent) or (
             fixa(p["name"]) if (FIXAS / f"{p['name']}.txt").exists() else
             next((fixa(*t) for c, t in CARGO_FIXAS.items() if p["name"].startswith(c)), []))
@@ -116,9 +120,6 @@ def outros():
     with tarfile.open(tgz) as t:
         yield ("Monaco Editor", tgz.stem.rsplit("-", 1)[1], "MIT", "https://github.com/microsoft/monaco-editor",
                [limpar(t.extractfile(f"package/{f}").read()) for f in ("LICENSE", "ThirdPartyNotices.txt")])
-    gradle = (RAIZ / "games/minecraft/gradle.properties").read_text(encoding="utf-8")
-    yield ("protobuf-java (mod do Minecraft)", re.search(r"(?m)^protobuf_version=(\S+)", gradle)[1], "BSD-3-Clause",
-           "https://github.com/protocolbuffers/protobuf", fixa("protobuf"))
     driver = (CARGO / "crates/mb-media/src/gamepad_setup.rs").read_text(encoding="utf-8")
     yield ("ViGEmBus (driver do controle virtual)", re.search(r"ViGEmBus_([\d.]+)_", driver)[1], "BSD-3-Clause",
            "https://github.com/nefarius/ViGEmBus", fixa("vigembus"))
@@ -126,7 +127,11 @@ def outros():
     # os dois motores de script vão compilados dentro do mb_script.dll
     yield "Lua", "5.4", "MIT", "https://www.lua.org", fixa("lua")
     yield "QuickJS-ng", "", "MIT", "https://github.com/quickjs-ng/quickjs", fixa("quickjs")
-    # o VR: o loader da Khronos vai compilado, e dos outros usamos formatos e achados
+    yield from do_vr()
+
+
+def do_vr():
+    """O que também vai nos mods. O loader da Khronos vai compilado; dos outros usamos formatos e achados."""
     loader = CARGO / "crates/mb-vr/vendor/openxr-loader"
     versao = re.search(r"release-([\d.]+)", (loader / "README.md").read_text(encoding="utf-8"))[1]
     yield "OpenXR loader", versao, "Apache-2.0 OR MIT", "https://github.com/KhronosGroup/OpenXR-SDK", [limpar((loader / "LICENSES" / f"{n}.txt").read_bytes()) for n in ("Apache-2.0", "MIT")]
@@ -145,17 +150,26 @@ def do_node():
                     yield p["name"], versao, licenca, p.get("homepage") or "", textos(pasta)
 
 
-itens = sorted(set((n, v, l, u, tuple(t)) for n, v, l, u, t in [*do_cargo(), *do_dotnet(), *outros(), *(do_node() if COM_NODE else [])]))
+def dos_conectores():
+    yield from do_cargo(CONECTORES)
+    yield from do_vr()
+    gradle = next(CONECTORES.glob("conectores/*/fabric/gradle.properties")).read_text(encoding="utf-8")
+    yield "protobuf-java", re.search(r"(?m)^protobuf_version=(\S+)", gradle)[1], "BSD-3-Clause", "https://github.com/protocolbuffers/protobuf", fixa("protobuf")
+
+
+FORA = CONECTORES if "--conectores" in sys.argv else RAIZ
+achados = dos_conectores() if FORA == CONECTORES else [*do_cargo(), *do_dotnet(), *outros(), *(do_node() if COM_NODE else [])]
+itens = sorted(set((n, v, l, u, tuple(t)) for n, v, l, u, t in achados))
 quem = collections.OrderedDict()
 for nome, versao, _, _, ts in itens:
     for t in ts:
         quem.setdefault(hashlib.sha256(t.encode()).hexdigest(), (t, []))[1].append(f"{nome} {versao}".strip())
 linha = "=" * 100
-saida = ["LICENÇAS DAS DEPENDÊNCIAS", "", "Gerado por tools/gerar-licencas.py. Onde há mais de uma licença com OR, vale qualquer uma delas.", ""]
+saida = ["LICENÇAS DAS DEPENDÊNCIAS", "", "Gerado por tools/gerar-licencas.py, do ModBridge. Onde há mais de uma licença com OR, vale qualquer uma delas.", ""]
 saida += [f"- {f'{n} {v}'.strip()} — {l}{' — ' + u if u else ''}" for n, v, l, u, _ in itens]
 for t, nomes in quem.values():
     saida += ["", linha, "Vale para: " + ", ".join(nomes), linha, "", t]
-(RAIZ / "LICENCAS-DEPENDENCIAS.txt").write_text("\n".join(saida) + "\n", encoding="utf-8", newline="\n")
+(FORA / "LICENCAS-DEPENDENCIAS.txt").write_text("\n".join(saida) + "\n", encoding="utf-8", newline="\n")
 sem = [f"{n} {v} ({l})" for n, v, l, _, t in itens if not t]
 if sem:
     sys.exit("Sem o texto da licença (ponha em tools/licencas): " + ", ".join(sem))

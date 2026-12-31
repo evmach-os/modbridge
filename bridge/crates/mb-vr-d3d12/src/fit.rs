@@ -27,6 +27,13 @@ pub(crate) fn note(window: Option<Window>) {
     *GAME.lock().unwrap_or_else(PoisonError::into_inner) = window;
 }
 
+/// O tamanho da imagem do jogo agora, em VR ou no monitor. `None` = ele ainda não mostrou nenhuma.
+pub fn size() -> Option<(u32, u32)> {
+    let window = GAME.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let window = window.filter(Window::exists)?;
+    inner(window.handle()).ok().filter(|(w, h)| w * h > 0)
+}
+
 /// Põe a imagem do jogo em `size` pixels. Pode ser chamada de novo com outro tamanho. Não chame da thread da janela.
 pub fn fit(size: (u32, u32)) -> Result<(), String> {
     let window = GAME.lock().unwrap_or_else(PoisonError::into_inner).clone();

@@ -6,6 +6,7 @@
 //! | segura a lâmina erguida e atravessada no caminho | [`Meets::Guard`], enquanto estiver ali; depois de um movimento, só passada a folga |
 //! | balança a faca sem parar | nada: um movimento logo depois do outro não vale, como em [`mb_third_person::parry`] |
 //! | vai ao encontro do braço de quem começou a atacar, e não do corpo dele | [`Deflect::defends`]: não é um golpe da faca |
+//! | moveu a lâmina antes da hora | [`Deflect::waits`]: num jogo em que a defesa também é um botão, ele espera pelo perfeito |
 //! | golpe com a ponta, para a frente, ou para baixo com a pegada invertida | [`Stab`], uma vez por golpe |
 //!
 //! Tudo em metros, com Y para cima, a partir da **cabeça da pessoa** (sem girar com ela): no espaço do mundo, andar pareceria mexer a
@@ -32,10 +33,14 @@ const EDGE_ON: f32 = 0.85;
 const STEADY: f32 = 0.1;
 /// Golpes que já foram aparados.
 const KEPT: usize = 8;
-/// Até onde se prevê o movimento da lâmina, em segundos, e a que distância do eixo do corpo ela o acerta (o tronco, e o passo que quem
-/// ataca dá).
-const SOON: f32 = 0.2;
-const BODY: f32 = 0.5;
+/// Até onde se prevê o movimento da lâmina, em segundos, e a que distância do eixo do corpo ela o acerta. Quem apara deixa a lâmina
+/// perto do próprio peito, e quem ataca chega a menos de um metro: com mais folga, a defesa viraria golpe.
+const SOON: f32 = 0.12;
+const BODY: f32 = 0.3;
+/// O botão de defesa espera a hora certa até aqui depois de o golpe ser anunciado, em segundos. Se quem golpeia já está a esta distância
+/// de onde vai acertar, não espera mais.
+const PATIENCE: f32 = 0.22;
+const ARRIVES: f32 = 0.45;
 /// A cravada: velocidade da ponta (m/s), caminho (m), e o quanto ela vai na direção da lâmina e do alvo (cosseno).
 const STAB: f32 = 2.0;
 const STAB_PATH: f32 = 0.15;
@@ -180,6 +185,8 @@ pub struct Deflect {
     met: Vec<(u64, f64)>,
     /// Até quando vai a hora certa de cada golpe em que ela já abriu.
     open: Vec<(u64, f64)>,
+    /// Quando cada golpe foi visto pela primeira vez.
+    seen: Vec<(u64, f64)>,
     done: Vec<u64>,
 }
 
@@ -217,8 +224,13 @@ impl Deflect {
         self.met.retain(|(id, _)| blows.iter().any(|b| b.id == *id));
         self.open
             .retain(|(id, _)| blows.iter().any(|b| b.id == *id));
+        self.seen
+            .retain(|(id, _)| blows.iter().any(|b| b.id == *id));
         let mut guard = None;
         for blow in blows {
+            if !self.seen.iter().any(|(id, _)| *id == blow.id) {
+                self.seen.push((blow.id, self.clock));
+            }
             if self.done.contains(&blow.id) {
                 continue;
             }
@@ -247,6 +259,21 @@ impl Deflect {
     /// Há quantos segundos começou o movimento que vale agora: serve para medir a folga num jogo.
     pub fn moving(&self) -> Option<f32> {
         self.began.map(|t| (self.clock - t) as f32)
+    }
+
+    /// Num jogo em que a defesa é também um botão, apertá-lo cedo pode gastar a hora certa: ele deve esperar por ela agora? `true` só com
+    /// um movimento recente contra o golpe, e por pouco tempo. Na dúvida a resposta é não: a defesa comum nunca se perde. `blows` = os
+    /// mesmos de [`Self::step`], que vem antes; vazio = alguém começou a atacar, e o golpe ainda não foi anunciado.
+    pub fn waits(&self, blows: &[Blow]) -> bool {
+        let find = |all: &[(u64, f64)], id| all.iter().find(|(i, _)| *i == id).map(|(_, t)| *t);
+        let may = |b: &Blow| {
+            let fresh = find(&self.seen, b.id)
+                .is_some_and(|since| self.clock - since < f64::from(PATIENCE));
+            fresh && self.early(b.id) && b.from.distance(b.to) > ARRIVES
+        };
+        let left = |b: &&Blow| !self.done.contains(&b.id);
+        let mut left = blows.iter().filter(left).peekable();
+        self.began.is_some() && (blows.is_empty() || left.peek().is_some() && left.all(may))
     }
 
     /// O movimento de agora defende, em vez de golpear? Quem se antecipa ao braço move a faca antes de o jogo dizer que vem um golpe: o
@@ -523,6 +550,8 @@ mod tests {
             // Ergue a lâmina à frente do peito, com quem ataca a um braço de distância.
             p.goes(HAND.lerp(RAISED, 0.6), ACROSS, 0.09, None);
             assert!(p.deflect.defends(blade(&p), body(1.3)));
+            // Quem ataca já está a menos de um metro: a lâmina fica perto do próprio peito, e não chega nele.
+            assert!(p.deflect.defends(blade(&p), body(0.9)));
         });
         everyone(|mut p| {
             p.goes(HAND, AHEAD, 0.5, None);
@@ -530,6 +559,100 @@ mod tests {
             p.goes(Vec3::new(0.1, -0.25, -0.55), AHEAD, 0.1, None);
             assert!(!p.deflect.defends(blade(&p), body(1.0)));
         });
+    }
+
+    /// Um jogo como os que têm um botão de defesa: com ele apertado quando a hora certa abre, só há a defesa comum; sem ele e sem o
+    /// perfeito, o golpe entra. O botão vem do gesto: a lâmina parada à frente por 0,12 s.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum End {
+        Hurt,
+        Guarded,
+        Perfect,
+    }
+
+    /// O golpe é anunciado em 1,0 s, a hora certa vai de `opens` a `opens` + 0,06, e ele acerta logo depois. A faca se move em `at`
+    /// (`None` = parada, já erguida). `far` = a que distância está a mão de quem golpeia. `waits` = com a espera nova.
+    fn fight(rate: f32, at: Option<f32>, opens: f32, far: f32, waits: bool) -> End {
+        const SIGN: f32 = 1.0;
+        let lands = opens + 0.06;
+        let (mut d, begin) = (Deflect::default(), Instant::now());
+        // Como no jogo: depois da hora certa ele não aceita mais o perfeito.
+        d.slack.late = 0.0;
+        let (mut still, mut before, mut spent, mut button) = (0.0, None, false, false);
+        for i in 0..(2.5 * rate) as u32 {
+            let t = i as f32 / rate;
+            if t >= lands {
+                break;
+            }
+            let up = at.map_or(1.0, |at| ((t - at) / 0.15).clamp(0.0, 1.0));
+            let hilt = HAND.lerp(RAISED, up);
+            let way = AHEAD.lerp(ACROSS, up).normalized().unwrap();
+            let blade = Blade {
+                hilt,
+                tip: hilt + way * 0.3,
+            };
+            let moved = before.replace(hilt).is_none_or(|b| hilt.distance(b) > 1e-6);
+            still = if moved || up < 1.0 {
+                0.0
+            } else {
+                still + 1.0 / rate
+            };
+            let window = (opens..lands).contains(&t).then_some((0.0, 0.0));
+            // A defesa apertada antes gasta a hora certa.
+            spent |= button && window.is_some();
+            let to = Vec3::new(0.0, -0.25, 0.0);
+            let blow = Blow {
+                id: 1,
+                from: Vec3::new(0.0, -0.1, -far),
+                to,
+                width: 0.25,
+                window: window.filter(|_| !spent),
+            };
+            let all: &[Blow] = if t >= SIGN { &[blow] } else { &[] };
+            let met = d.step(begin + Duration::from_secs_f32(t), Some(blade), all);
+            match met {
+                Some((_, Meets::Perfect)) => return End::Perfect,
+                Some((_, Meets::Guard)) => return End::Guarded,
+                None => {}
+            }
+            button = still >= 0.12 && !(waits && d.waits(all));
+        }
+        if button { End::Guarded } else { End::Hurt }
+    }
+
+    /// As situações medidas no jogo, com o comportamento de antes e o novo: ninguém que defendia passa a perder vida.
+    #[test]
+    fn moving_early_earns_the_perfect_and_no_defense_is_lost() {
+        let mut won = 0;
+        for rate in RATES {
+            // Do aviso à hora certa: o que se mediu, de 0,14 a 0,20 s.
+            for sign in [0.14f32, 0.17, 0.2] {
+                let opens = 1.0 + sign;
+                for early in 0..=60 {
+                    let early = early as f32 * 0.01;
+                    for far in [0.4, 0.8, 1.5] {
+                        let run = |waits| fight(rate, Some(opens - early), opens, far, waits);
+                        let (old, new) = (run(false), run(true));
+                        assert!(new >= old, "{rate} {sign} {early} {far}: {old:?} {new:?}");
+                        won += u32::from(new > old);
+                        // A meta: de 0,05 a 0,33 s antes; com quem golpeia já em cima, a defesa comum.
+                        if far > ARRIVES && (0.05..0.33).contains(&early) {
+                            assert_eq!(new, End::Perfect, "{rate} {sign} {early} {far}");
+                        }
+                    }
+                }
+                for far in [0.4, 0.8, 1.5] {
+                    let still = [false, true].map(|w| fight(rate, None, opens, far, w));
+                    assert_eq!(still, [End::Guarded; 2], "parada");
+                }
+            }
+            // A hora certa que nunca abre a tempo: a espera acaba antes, e a defesa comum está lá.
+            for early in 0..=60 {
+                let run = |w| fight(rate, Some(1.3 - early as f32 * 0.01), 1.3, 0.8, w);
+                assert!(run(true) >= run(false), "{early}");
+            }
+        }
+        assert!(won > 0, "a espera muda alguma coisa");
     }
 
     #[test]

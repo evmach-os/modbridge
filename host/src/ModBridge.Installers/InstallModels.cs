@@ -9,7 +9,7 @@ public enum InstallState
     /// <summary>Jogo (e loader, quando houver) encontrado; o mod não está instalado.</summary>
     GameFound,
 
-    /// <summary>Jogo encontrado, mas falta o loader de mods compatível (ex.: Fabric no Minecraft).</summary>
+    /// <summary>Jogo encontrado, mas falta o loader de mods compatível (ex.: Fabric).</summary>
     LoaderMissing,
 
     /// <summary>Mod instalado e atualizado.</summary>
@@ -28,13 +28,13 @@ public enum InstallState
     NotRequired,
 
     /// <summary>
-    /// Jogo encontrado, mas numa versão (ou loja) que o ModBridge não suporta (ex.: Skyrim fora da 1.7.104, ou da GOG).
+    /// Jogo encontrado, mas numa versão (ou loja) que o ModBridge não suporta (ex.: outra atualização, ou a da GOG).
     /// Nada é instalado; "remover" continua disponível se o mod já estiver no disco.
     /// </summary>
     UnsupportedVersion,
 }
 
-/// <summary>Um lugar onde o mod pode ser instalado (ex.: um perfil Fabric do Minecraft).</summary>
+/// <summary>Um lugar onde o mod pode ser instalado (ex.: um perfil do Fabric).</summary>
 /// <param name="Id">Identificador estável do alvo (ex.: <c>profile:&lt;id&gt;</c>).</param>
 /// <param name="DisplayName">Nome para mostrar ao usuário.</param>
 /// <param name="ModsDirectory">Pasta onde o arquivo do mod vai.</param>
@@ -112,7 +112,7 @@ public interface IGameSaves
 /// <summary>Instalação assistida do mod/shim do ModBridge num jogo.</summary>
 public interface IGameModInstaller
 {
-    /// <summary>Id do jogo: <c>minecraft</c>, <c>vrchat</c>, <c>skyrim</c>, <c>bg3</c>, <c>witcher3</c>, <c>cyberpunk</c>, <c>darksouls3</c>.</summary>
+    /// <summary>Id do jogo: o <c>game</c> do manifesto do conector.</summary>
     string GameId { get; }
 
     /// <summary>Nome do jogo para mostrar.</summary>
@@ -125,8 +125,8 @@ public interface IGameModInstaller
     GameInstallStatus Detect(string? gameDirectory = null);
 
     /// <summary>
-    /// Instala (ou atualiza) o mod no alvo, removendo versões antigas. <paramref name="modFile"/> é o arquivo do mod (no
-    /// Minecraft, o jar) ou a pasta com os arquivos (no Skyrim).
+    /// Instala (ou atualiza) o mod no alvo, removendo versões antigas. <paramref name="modFile"/> é o arquivo do mod
+    /// (Fabric: o jar) ou a pasta com os arquivos.
     /// </summary>
     Task<InstallResult> InstallAsync(GameInstallTarget target, string modFile, CancellationToken ct = default);
 

@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-DEFAULT_OUT = REPO / "games" / "skyrim" / "dist" / "avatar"
+DEFAULT_OUT = REPO.parent / "modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar"
 
 
 def _skeleton(sex: str):
@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("model")
     b.add_argument("--name", required=True)
     b.add_argument("--sex", choices=("female", "male"), default="female")
-    b.add_argument("--out", default=str(DEFAULT_OUT), help="raiz no formato da pasta Data (padrão: games/skyrim/dist/avatar)")
+    b.add_argument("--out", default=str(DEFAULT_OUT), help="raiz no formato da pasta Data (padrão: modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar)")
     b.add_argument("--exclude", action="append", help="nome de malha do glTF a ignorar (repetível)")
     b.add_argument("--exclude-bone", action="append",
                    help="nó do glTF: tira os triângulos presos à subárvore dele (repetível)")

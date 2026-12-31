@@ -156,6 +156,11 @@ impl Hand {
         (turn * self.frame.conjugate()).normalized()
     }
 
+    /// O contrário de [`Self::wrist`]: como está a mão cujo osso do pulso está em `wrist`.
+    pub fn turn(&self, wrist: Quat) -> Quat {
+        (wrist * self.frame).normalized()
+    }
+
     /// Lado da palma: -1 = à esquerda da mão.
     pub fn palm(&self) -> f32 {
         self.palm

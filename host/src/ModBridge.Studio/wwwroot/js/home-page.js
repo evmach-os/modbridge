@@ -31,7 +31,7 @@ export async function openHomePage(page) {
             h('button', { type: 'button', class: 'icon-btn', title: `Tirar ${basename(dir)} da lista`, html: icons.close, onclick: () => project.removeRecent(dir) }),
           ]))
           : h('p', { class: 'muted', text: 'Os projetos que você abrir aparecem aqui.' }),
-        h('div', { class: 'acts home-open' }, h('button', { type: 'button', class: 'btn', text: 'Abrir outra pasta', onclick: () => commands.openProject() }))),
+      ),
       section('Preparação', ...preparation()));
   };
   const open = async (dir) => {
@@ -39,7 +39,10 @@ export async function openHomePage(page) {
   };
   render();
   const off = ['settings', 'games', 'ai', 'runtime'].map((event) => on(event, render));
-  await page.show({ title: 'O que vamos criar?', body: root });
+  await page.show({
+    title: 'O que vamos criar?', intro: 'Comece conversando, de um exemplo ou do zero.', body: root,
+    actions: [h('button', { type: 'button', class: 'btn', text: 'Abrir projeto', onclick: () => commands.openProject() }), h('button', { type: 'button', class: 'btn inverse', text: 'Novo projeto', onclick: () => commands.newProject() })],
+  });
   off.forEach((stop) => stop());
 }
 

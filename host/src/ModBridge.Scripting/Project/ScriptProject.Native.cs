@@ -120,6 +120,12 @@ public sealed partial class ScriptProject
         }
     }
 
+    /// <summary>A pessoa que se escolhe na tela Personagem (<c>"character"</c>), de quem declara as opções; nulo = não há.</summary>
+    public ProjectCharacter? Character =>
+        ProjectCharacter.Parse(_native is { Project.Options.Count: > 0 } native
+            ? native.Extra.FirstOrDefault(e => string.Equals(e.Key, "character", StringComparison.OrdinalIgnoreCase)) is { Key: not null } found ? found.Value : null
+            : GetManifestProperty("character")) is { } character && OptionDefinitions.Any(o => o.Key == character.Look) ? character : null;
+
     /// <summary>Valores salvos no projeto (<c>"optionValues"</c>), chave → JSON.</summary>
     public IReadOnlyDictionary<string, JsonElement> OptionValues =>
         ProjectOptionValues.ParseValues(GetManifestProperty(OptionValuesProperty));

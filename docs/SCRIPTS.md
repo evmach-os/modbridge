@@ -351,8 +351,8 @@ await using (var w = new VoxelWorker(VoxelBodies.Companion(s, parceiroId)))
 }
 ```
 
-**Personalizar.** O conhecimento do jogo é um `VoxelGame` (`VoxelGame.For(sessão)`: `MinecraftVoxelGame` no
-Minecraft, `MockVoxelGame` no mock), o MESMO objeto para a sessão inteira: o que o script muda vale também para as
+**Personalizar.** O conhecimento do jogo é um `VoxelGame` (`VoxelGame.For(sessão)`, com as palavras,
+receitas e blocos do `conhecimento.json` do conector), o MESMO objeto para a sessão inteira: o que o script muda vale também para as
 ferramentas da IA (`minerar`, `obter`...) e para os `VoxelJobs`. Para trocar o jogo inteiro, `VoxelGame.Use(sessão,
 new MeuJogo())`; `VoxelGame.For("minecraft")` (pelo nome) cria um avulso, que não afeta os outros.
 
@@ -727,7 +727,7 @@ public sealed class Guarda : ReflexBrain<Guarda.Sentido>
 - Prioridade: com o reflexo agindo, `ctx.Reflexes.IsActive("guarda")` é verdadeiro e os cérebros esperam.
 - `ctx.Reflexes`: `Reward`, `IsActive`, `Start`/`Stop`, `Training`, `Reset`, `SnapshotAsync`.
 - O aprendizado sobrevive ao hot reload e fica em `.state/aprendizado/<nome>/`; o Studio mostra e edita no painel
-  **Aprendizado**. No Minecraft há o pacote pronto (`MinecraftCompanionReflex`).
+  **Aprendizado**. Para um companheiro há o pacote pronto (`CompanionReflex`).
 - Detalhes (modelo, crédito, árbitro, memória): [IA.md §8.1](IA.md#81-três-níveis-reflexo-escolher-e-deliberação).
 
 ### 6.9 Planos

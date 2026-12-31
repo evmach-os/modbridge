@@ -16,6 +16,7 @@ internal sealed class CoopSeat(CoopStudioService studio, ModBridgeClient client,
     private CoopStage _stage;
     private DateTimeOffset _seen;
     private string _save = "";
+    private string? _mod;
 
     /// <summary>A sessão de agora; vazia = o jogo está fechado.</summary>
     public string SessionId => _session?.Id ?? "";
@@ -28,6 +29,7 @@ internal sealed class CoopSeat(CoopStudioService studio, ModBridgeClient client,
         {
             _session = info is null ? null : await client.GetSessionAsync(info.Id, ct);
             _open = _session is null ? null : new SessionGame(_session, CoopStudioService.Version);
+            _mod = _session is null ? null : await Task.Run(ModVersion, ct); // com o jogo aberto, ela não muda
             (_stage, _save) = (CoopStage.Closed, "");
         }
 
@@ -49,7 +51,14 @@ internal sealed class CoopSeat(CoopStudioService studio, ModBridgeClient client,
         _stage = StageRules.Next(_session is not null, player, _stage, DateTimeOffset.UtcNow - _seen);
         return _session is null
             ? new CoopHere(_stage, "", "", CoopRequirements.Closed(game, CoopStudioService.Version), new CoopAbout(game, "", CoopStudioService.Version, studio.KnownSupport(game)))
-            : new CoopHere(_stage, _session.Id, _stage == CoopStage.Menu ? "" : _save, CoopRequirements.Of(_session.Info, CoopStudioService.Version), _open!.About);
+            : new CoopHere(_stage, _session.Id, _stage == CoopStage.Menu ? "" : _save, CoopRequirements.Of(_session.Info, CoopStudioService.Version, _mod), _open!.About);
+    }
+
+    // Em mais de um lugar com versões diferentes (perfis do mesmo jogo), não se sabe qual está aberta.
+    private string? ModVersion()
+    {
+        var found = GameInstallers.Find(game)?.Detect().Targets.Select(t => t.InstalledModVersion).OfType<string>().Distinct().ToList();
+        return found is [var only] ? only : null;
     }
 
     /// <inheritdoc/>

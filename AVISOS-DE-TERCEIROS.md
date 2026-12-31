@@ -10,7 +10,6 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | Silero VAD (`bridge/crates/mb-media/assets/silero-vad`) | <https://github.com/snakers4/silero-vad> | MIT ([texto](bridge/crates/mb-media/assets/silero-vad/LICENSE)) |
 | Fala de teste (`bridge/crates/mb-media/assets/teste-fala`) | FLEURS pt_br, Google: <https://huggingface.co/datasets/google/fleurs>. Convertida para PCM de 16 bits. Só nos testes | CC BY 4.0 |
 | Loader OpenXR 1.1.65 (`bridge/crates/mb-vr/vendor/openxr-loader`), com o JsonCpp | <https://github.com/KhronosGroup/OpenXR-SDK> | Apache-2.0 ou MIT ([textos](bridge/crates/mb-vr/vendor/openxr-loader/LICENSES)); JsonCpp: domínio público ou MIT |
-| Gradle Wrapper (`games/minecraft/gradle/wrapper`) | <https://gradle.org> | Apache-2.0 |
 
 ## No programa distribuído
 
@@ -23,6 +22,7 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | Microsoft WebView2 SDK | a janela do Studio | BSD de 3 cláusulas |
 | Lua (PUC-Rio), QuickJS-ng e oxc | projetos em Lua e TypeScript | MIT |
 | Monaco Editor (Microsoft) | o editor do Studio | MIT |
+| Inter (The Inter Project Authors) | a letra das telas | SIL OFL 1.1 |
 | gRPC para .NET e Protocol Buffers (Google e autores do gRPC) | comunicação | Apache-2.0 e BSD de 3 cláusulas |
 | protobuf-java (Google) | mod do Minecraft | BSD de 3 cláusulas |
 | ViGEmBus (Nefarius Software Solutions) | driver do controle virtual, instalado só com o seu aceite | BSD de 3 cláusulas |
@@ -37,16 +37,7 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 
 O pacote completo inclui também o [motor-llm](https://github.com/evmach-os/motor-llm), com os avisos dele.
 
-## Plugin do Skyrim (compilado por você)
-
-O plugin **não vai nos pacotes prontos**. Os scripts de `games/skyrim/scripts` baixam estes códigos para o seu computador:
-
-| Item | Para quê | Licença |
-| --- | --- | --- |
-| [SKSE64](https://github.com/ianpatt/skse64) (Ian Patterson, Stephen Abel, Brendan Borthwick e outros) | carregador do Skyrim e classes do jogo | a dos autores. O `skse64_license.txt` só proíbe o uso pela equipe do Skyrim Together e **não traz permissão expressa para redistribuir**: peça aos autores antes de distribuir o SKSE ou um plugin compilado com ele |
-| [ianpatt/common](https://github.com/ianpatt/common), (c) 2006-2020 Ian Patterson | apoio ao SKSE | zlib |
-| [Xbyak](https://github.com/herumi/xbyak), (c) 2007 MITSUNARI Shigeo | geração de código, vem com o SKSE | BSD de 3 cláusulas |
-| [JSON for Modern C++](https://github.com/nlohmann/json), (c) Niels Lohmann | leitura de JSON | MIT |
+Os mods dos jogos, baixados à parte, têm os avisos deles no [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores/blob/main/AVISOS-DE-TERCEIROS.md).
 
 ## Avatares de exemplo
 

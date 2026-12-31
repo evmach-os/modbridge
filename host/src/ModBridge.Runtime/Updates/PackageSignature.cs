@@ -10,7 +10,10 @@ namespace ModBridge.Runtime.Updates;
 public static class PackageSignature
 {
     /// <summary>O arquivo da assinatura, na release.</summary>
-    public const string FileName = "SHA256SUMS.txt.sig";
+    public const string FileName = GitHubFiles.Sums + Extension;
+
+    /// <summary>A assinatura de um arquivo fica ao lado dele, com este final.</summary>
+    public const string Extension = ".sig";
 
     /// <summary>A chave PÚBLICA, em PEM. A privada nunca entra no repositório.</summary>
     public const string PublicKey = "";

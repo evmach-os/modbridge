@@ -100,6 +100,6 @@ Objeto 3D gerado e aberto no Blender
 
 ## Onde está o detalhe
 
-- Skyrim: [relatório da rodada](../games/skyrim/plugin/comprovacao/v05/RELATORIO.md) e
-  [verificação completa](../games/skyrim/plugin/comprovacao/VERIFICACAO.md)
+- Skyrim: [relatório da rodada](verificacao-v0.4/skyrim/v05/RELATORIO.md) e
+  [verificação completa](verificacao-v0.4/skyrim/VERIFICACAO.md)
 - Studio e Blender: verificacao-v0.5/ (capturas)

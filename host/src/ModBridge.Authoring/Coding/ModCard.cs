@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using ModBridge.Installers;
 
 namespace ModBridge.Authoring.Coding;
 
@@ -46,7 +47,7 @@ public static class ModExamplePicker
     private static readonly HashSet<string> s_common = new(StringComparer.Ordinal)
     {
         "para", "quando", "quero", "como", "mais", "seja", "cada", "pelo", "pela", "este", "esta", "isso", "jogo", "jogador", "projeto",
-        "exemplo", "minecraft", "skyrim", "vrchat", "acao", "acoes", "principal",
+        "exemplo", "acao", "acoes", "principal",
     };
 
     /// <summary>O exemplo serve para este jogo? (o dele, ou um que vale para qualquer jogo)</summary>
@@ -80,7 +81,7 @@ public static class ModExamplePicker
         }
 
         return plain.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => w.Length >= 4 && !s_common.Contains(w))
+            .Where(w => w.Length >= 4 && !s_common.Contains(w) && !Connectors.All.Any(c => c.Game == w || c.Words.Contains(w, StringComparer.OrdinalIgnoreCase)))
             .Select(w => w[..Math.Min(5, w.Length)])
             .ToHashSet(StringComparer.Ordinal);
     }

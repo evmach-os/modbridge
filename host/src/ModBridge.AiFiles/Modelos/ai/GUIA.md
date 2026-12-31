@@ -62,7 +62,7 @@ há `.csproj` nem NuGet: só o .NET e as bibliotecas do ModBridge. C# na versão
 
 Usings globais (não escreva de novo): `System`, `System.Collections.Generic`, `System.Linq`, `System.Threading`,
 `System.Threading.Tasks`, `ModBridge.Protocol.V1`, `ModBridge.Sdk`, `ModBridge.Scripting`, `ModBridge.Llm`,
-`ModBridge.Ai`, `ModBridge.Memory`. O pacote do Minecraft para reflexos pede `using ModBridge.Scripting.Minecraft;`.
+`ModBridge.Ai`, `ModBridge.Memory`. O pacote pronto dos reflexos do parceiro já vem junto.
 
 **Recarga a quente:** com o projeto rodando, salvar recompila e troca o código na hora. Erro de compilação em qualquer
 arquivo **não derruba nada**: a versão anterior continua rodando e os erros aparecem nos diagnósticos.
@@ -665,21 +665,20 @@ public sealed class ReflexoDoGuarda : ReflexBrain<SentidoDoGuarda>
 }
 ```
 
-### 8.3 Pacote pronto do Minecraft
+### 8.3 Pacote pronto do parceiro
 
-Para o parceiro (o companheiro do ModBridge) no Minecraft, o namespace `ModBridge.Scripting.Minecraft` traz:
-`MinecraftCompanionReflex` (base com percepção, ações, impactos e bom senso; sobrescreva `Adjust`, e
-`CompanionSelector`/`OwnerSelector` para escolher parceiro e dono), `MinecraftLearning` (`CombatPerception`,
+Para o parceiro (o companheiro do ModBridge), em qualquer jogo que tenha um, o ModBridge traz:
+`CompanionReflex` (base com percepção, ações, impactos e bom senso; sobrescreva `Adjust`, e
+`CompanionSelector`/`OwnerSelector` para escolher parceiro e dono), `CompanionLearning` (`CombatPerception`,
 `CreateCombatPerception`, `CompanionCombatActions`, `CompanionImpacts`, `UseDefaults`), o `TSense` `CompanionSense`
 (`Self`, `Owner`, `Threat`, `World`, `Allies`...) e as constantes `CombatFeatures`, `CombatActions`, `CombatImpacts`.
 Categorias de mob: `MobKinds` (`Hostil`, `Provocavel`, `Passivo`, `Jogador`, `Parceiro`).
 
 ```csharp
 // Reflexos/ReflexoDeCombate.cs
-using ModBridge.Scripting.Minecraft;
 
 [Reflex("parceiro-combate")]
-public sealed class ReflexoDeCombate : MinecraftCompanionReflex
+public sealed class ReflexoDeCombate : CompanionReflex
 {
     protected override void Adjust(ReflexBuilder<CompanionSense> r, ScriptContext ctx)
     {
@@ -916,7 +915,7 @@ sequência, transforme em `IAsyncAction` e mova para `Acoes/Assincronas/`.
 - `"'X' deriva de Brain<T> mas não tem [Brain("nome")]: ..."` → acrescente o `[Brain]`.
 - `"'X' tem [Brain] mas não deriva de Brain<T> (ou Brain): ..."` → derive de `Brain<T>` ou tire o atributo.
 - Reflexos: `"'X' tem [Reflex] mas não é um reflexo (não deriva da classe base dos reflexos): ..."` → derive de
-  `ReflexBrain<TSense>` (ou de `MinecraftCompanionReflex`); `"'X' é um reflexo mas não tem [Reflex("nome")]: ..."` →
+  `ReflexBrain<TSense>` (ou de `CompanionReflex`); `"'X' é um reflexo mas não tem [Reflex("nome")]: ..."` →
   acrescente o `[Reflex]`.
 
 **MB0007 (aviso) — cérebro ou reflexo fora da pasta.** `"Cérebro 'X' (Brain<T>) fora de Cerebros/."` ou
@@ -942,7 +941,7 @@ Não tente resolver criando `.cs`.
 
 | Erro C# comum | Causa provável | Correção |
 | --- | --- | --- |
-| `CS0246` (tipo não encontrado) | Nome errado ou falta `using ModBridge.Scripting.Minecraft;` | Confira o nome na referência |
+| `CS0246` (tipo não encontrado) | Nome errado | Confira o nome na referência |
 | `CS0115`/`CS0534` (override) | Assinatura de `Perceive`/`ActAsync`/`Configure`/`Fallback` diferente da base | Copie a assinatura da referência |
 | `CS1061` (membro não existe) | Método inventado ou de outra versão | `buscar_documentacao` e a referência |
 | `CS8600`–`CS8625` (nullable) | Nulo possível (nullable ligado) | Trate o nulo (`?`, `is { } x`, `??`) |

@@ -20,15 +20,22 @@ public sealed class HitRules
     /// <summary>Um golpe só nunca vale mais que isto, ou que a vida inteira de quem o leva, quando ela é maior.</summary>
     public const double MaxAmount = 10_000;
 
-    /// <summary>Golpes por segundo de um atacante (magia contínua inclusive).</summary>
-    public const int MaxPerSecond = 20;
+    /// <summary>
+    /// Golpes por segundo de um atacante num alvo: uma arma automática ou o fogo ferem quase a cada quadro, e um golpe recusado aqui faria
+    /// a vida voltar no jogo de quem bateu.
+    /// </summary>
+    public const int MaxPerSecond = 120;
 
-    private readonly Dictionary<uint, Queue<DateTimeOffset>> _recent = [];
+    /// <summary>E em todos: uma granada ou uma escopeta acerta muitos de uma vez.</summary>
+    public const int MaxPerSecondInAll = 600;
+
+    private readonly Dictionary<uint, Queue<(DateTimeOffset At, uint Target)>> _recent = [];
 
     /// <summary>
     /// O dano que vale; 0 = recusado. <paramref name="whole"/> = a vida inteira do alvo: um golpe que o matou no jogo de quem bateu o mata aqui também.
+    /// <paramref name="key"/> = a chave do alvo.
     /// </summary>
-    public double Judge(uint attacker, double amount, string cause, Vec3? from, Vec3? target, double scale, DateTimeOffset now, double whole = 0)
+    public double Judge(uint attacker, double amount, string cause, Vec3? from, Vec3? target, double scale, DateTimeOffset now, double whole = 0, uint key = 0)
     {
         if (!double.IsFinite(amount) || amount <= 0)
         {
@@ -42,17 +49,17 @@ public sealed class HitRules
         }
 
         var recent = _recent.TryGetValue(attacker, out var q) ? q : _recent[attacker] = new();
-        while (recent.Count > 0 && now - recent.Peek() > TimeSpan.FromSeconds(1))
+        while (recent.Count > 0 && now - recent.Peek().At > TimeSpan.FromSeconds(1))
         {
             recent.Dequeue();
         }
 
-        if (recent.Count >= MaxPerSecond)
+        if (recent.Count >= MaxPerSecondInAll || recent.Count(r => r.Target == key) >= MaxPerSecond)
         {
             return 0;
         }
 
-        recent.Enqueue(now);
+        recent.Enqueue((now, key));
         return Math.Min(amount, Math.Max(MaxAmount, whole)) * scale;
     }
 

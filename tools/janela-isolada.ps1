@@ -33,7 +33,25 @@ public static class AreaIsolada {
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
+  [StructLayout(LayoutKind.Sequential)] struct Rotulo { public IntPtr sid; public int atributos; }
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr t, uint a, IntPtr s, int nivel, int tipo, out IntPtr n);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
+  [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int classe, ref Rotulo r, int n);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(IntPtr t, string app, StringBuilder cmd, IntPtr a, IntPtr b, bool i, uint f, IntPtr env, string dir, ref SI si, out PI pi);
+  // O programa abre no nível normal do Windows, como a Steam abre um jogo, mesmo que o terminal seja de administrador:
+  // nesse nível o OpenXR ignora XR_RUNTIME_JSON, e o headset simulado não aparece.
+  static IntPtr NivelNormal() {
+    IntPtr meu, novo, sid;
+    if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out meu)) throw new System.ComponentModel.Win32Exception();
+    try { if (!DuplicateTokenEx(meu, 0, IntPtr.Zero, 2, 1, out novo)) throw new System.ComponentModel.Win32Exception(); } finally { CloseHandle(meu); }
+    if (!ConvertStringSidToSid("S-1-16-8192", out sid)) throw new System.ComponentModel.Win32Exception();
+    try { var r = new Rotulo(); r.sid = sid; r.atributos = 0x20; if (!SetTokenInformation(novo, 25, ref r, Marshal.SizeOf(r) + 12)) throw new System.ComponentModel.Win32Exception(); } finally { LocalFree(sid); }
+    return novo;
+  }
   static T Dentro<T>(Func<IntPtr, T> f) {
     T r = default(T); Exception erro = null;
     var t = new Thread(() => { try { var d = CreateDesktop(Nome, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero); if (d == IntPtr.Zero || !SetThreadDesktop(d)) throw new System.ComponentModel.Win32Exception(); r = f(d); } catch (Exception e) { erro = e; } });
@@ -42,7 +60,8 @@ public static class AreaIsolada {
   public static int Abrir(string linha, string pasta) { return Dentro(d => {
     var si = new SI(); si.cb = Marshal.SizeOf(si); si.desktop = Nome; PI pi;
     // BELOW_NORMAL: quem está jogando tem a vez
-    if (!CreateProcess(null, new StringBuilder(linha), IntPtr.Zero, IntPtr.Zero, false, 0x4000, IntPtr.Zero, pasta, ref si, out pi)) throw new System.ComponentModel.Win32Exception();
+    var nivel = NivelNormal();
+    try { if (!CreateProcessAsUser(nivel, null, new StringBuilder(linha), IntPtr.Zero, IntPtr.Zero, false, 0x4000, IntPtr.Zero, pasta, ref si, out pi)) throw new System.ComponentModel.Win32Exception(); } finally { CloseHandle(nivel); }
     return pi.pid; }); }
   public static string[] Janelas(int pid) { try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { } return Dentro(d => {
     var l = new List<string>();

@@ -348,7 +348,7 @@ internal sealed class ModCreationService : IAsyncDisposable
 
         if (_work is "codigo" or "versao")
         {
-            throw new StudioException("A IA está mexendo neste mod: espere terminar ou clique em Parar no painel Criar mod.");
+            throw new StudioException("A IA está mexendo neste mod: espere terminar ou clique em Parar na tela Criar com IA.");
         }
 
         RequireConsent(CodeSafety.ScanProject(project.SourceDirectory, project.GetSourceFiles()));
@@ -582,7 +582,7 @@ internal sealed class ModCreationService : IAsyncDisposable
     {
         if (_run.RunningProjectDirectory is { } running && PathUtil.SamePath(running, directory))
         {
-            await _run.StopAsync("painel Criar mod");
+            await _run.StopAsync("tela Criar com IA");
         }
 
         _playing = false;

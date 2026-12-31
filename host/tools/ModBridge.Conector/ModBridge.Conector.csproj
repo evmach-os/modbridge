@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Confere um conector com o mesmo código que o ModBridge usa para baixá-lo. É da CI do modbridge-conectores; não vai no pacote. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>ModBridge.Conector</RootNamespace>
+    <AssemblyName>ModBridge.Conector</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ModBridge.Runtime\ModBridge.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

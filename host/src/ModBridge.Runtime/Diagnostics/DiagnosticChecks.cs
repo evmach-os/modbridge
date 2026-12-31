@@ -59,6 +59,9 @@ public sealed record DiagnosticFacts
     /// <summary>Instalação por jogo.</summary>
     public IReadOnlyList<(string Id, string Name, GameInstallStatus Status)> Games { get; init; } = [];
 
+    /// <summary>Conectores que vieram com um manifesto que não vale.</summary>
+    public IReadOnlyList<RefusedConnector> RefusedConnectors { get; init; } = [];
+
     /// <summary>Jogos conectados.</summary>
     public IReadOnlyList<DiagnosticSession> Sessions { get; init; } = [];
 
@@ -88,7 +91,7 @@ public sealed record DiagnosticFacts
 public static class DiagnosticChecks
 {
     /// <summary>Protocolo deste ModBridge.</summary>
-    public const uint ProtocolMinor = 15;
+    public const uint ProtocolMinor = ConnectorReader.Protocol;
 
     private const long GiB = 1024L * 1024 * 1024;
 
@@ -141,14 +144,15 @@ public static class DiagnosticChecks
                 InstallState.NotDetected => new($"game:{id}", group, DiagnosticLevel.Info, name, status.Message),
                 InstallState.Outdated => new($"game:{id}", group, DiagnosticLevel.Warning, name,
                     status.Message + (connected ? " Feche o jogo antes de atualizar." : ""),
-                    one && !connected ? $"updateMod:{id}" : "open:games", one && !connected ? "Atualizar o mod" : "Abrir Jogos e mods"),
-                InstallState.GameFound => new($"game:{id}", group, DiagnosticLevel.Warning, name, status.Message, "open:games", "Abrir Jogos e mods"),
-                _ => new($"game:{id}", group, DiagnosticLevel.Error, name, status.Message, "open:games", "Abrir Jogos e mods"),
+                    one && !connected ? $"updateMod:{id}" : "open:games", one && !connected ? "Atualizar o mod" : "Abrir a tela Jogar"),
+                InstallState.GameFound => new($"game:{id}", group, DiagnosticLevel.Warning, name, status.Message, "open:games", "Abrir a tela Jogar"),
+                _ => new($"game:{id}", group, DiagnosticLevel.Error, name, status.Message, "open:games", "Abrir a tela Jogar"),
             });
             items.AddRange(status.Notes.Select(n => new DiagnosticItem(
                 $"game:{id}:{n.Id}", group, n.Warning ? DiagnosticLevel.Warning : DiagnosticLevel.Info, n.Title, n.Text)));
         }
 
+        items.AddRange(f.RefusedConnectors.Select(c => new DiagnosticItem($"connector:{c.Folder}", group, DiagnosticLevel.Error, $"Conector {c.Folder}", c.Reason)));
         if (f.Sessions.Count == 0)
         {
             items.Add(new("session", group, DiagnosticLevel.Info, "Conexão", "Nenhum jogo conectado agora. Abra o jogo e entre num mundo para conferir."));
@@ -159,13 +163,13 @@ public static class DiagnosticChecks
             var name = GameStatusMonitor.DisplayNameFor(s.Game);
             var missing = s_essential.Where(c => !s.Capabilities.Contains(c)).ToList();
             var old = s.Major != 1 || s.Minor < ProtocolMinor;
-            var ours = s.Game is "skyrim" or "minecraft";
+            var ours = ModBridge.Installers.Connectors.Find(s.Game)?.Kind is "fabric" or "skse";
             items.Add(ours && s.Minor > ProtocolMinor
                 ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
                     $"O mod é mais novo que este ModBridge (protocolo {s.Major}.{s.Minor}). Atualize o ModBridge.")
                 : ours && old
                     ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
-                        $"O mod aberto é antigo (protocolo {s.Major}.{s.Minor}; o atual é 1.{ProtocolMinor}). Feche o jogo e atualize o mod.", "open:games", "Abrir Jogos e mods")
+                        $"O mod aberto é antigo (protocolo {s.Major}.{s.Minor}; o atual é 1.{ProtocolMinor}). Feche o jogo e atualize o mod.", "open:games", "Abrir a tela Jogar")
                     : ours && missing.Count > 0
                         ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
                             $"Falta no jogo agora: {string.Join(", ", missing)}. Se você está no menu, entre num mundo.")
@@ -288,6 +292,7 @@ public static class DiagnosticProbe
             BridgeAnswers = sessions is not null,
             BusyPorts = running || bridge == BridgeState.Starting ? [] : s_ports.Where(Busy).ToList(),
             Games = GameInstallers.All.Select(i => (i.GameId, i.DisplayName, Detect(i))).ToList(),
+            RefusedConnectors = Connectors.Refused,
             Sessions = sessions ?? [],
             Ai = ai,
             Microphone = microphone,

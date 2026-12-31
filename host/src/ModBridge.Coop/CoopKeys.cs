@@ -6,6 +6,7 @@ public static class CoopKeys
     /// <summary>O participante que é o host da sala.</summary>
     public const uint Host = 1;
 
+    private const uint FirstAlly = 0x000010;
     private const uint FirstEnemy = 0x000100;
     private const uint FirstDrop = 0x800000;
 
@@ -14,6 +15,12 @@ public static class CoopKeys
 
     /// <summary>A companheira dele.</summary>
     public static uint Companion(uint peer) => (peer << 24) | 2;
+
+    /// <summary>O n-ésimo aliado que o jogo dá a quem joga (só o host cria).</summary>
+    public static uint Ally(uint n) => (Host << 24) | (FirstAlly + (n % (FirstEnemy - FirstAlly)));
+
+    /// <summary>É um aliado do jogo?</summary>
+    public static bool IsAlly(uint key) => PeerOf(key) == Host && (key & 0xFFFFFF) is >= FirstAlly and < FirstEnemy;
 
     /// <summary>O n-ésimo inimigo (só o host cria).</summary>
     public static uint Enemy(uint n) => (Host << 24) | (FirstEnemy + (n % (FirstDrop - FirstEnemy)));

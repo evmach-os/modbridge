@@ -190,7 +190,7 @@ Só offline, na versão 1.15.2. O guia: [docs/jogos/darksouls3](jogos/darksouls3
 
 - [x] Fechar a internet para o jogo antes de qualquer outra coisa
 - [x] Ler jogador, inimigos, inventário e área; comandos, teleporte e eventos
-- [x] DLSS, quadros gerados e baixa latência em DirectX 11, no compartilhado
+- [x] DLSS, quadros gerados e baixa latência em DirectX 11, no Kit
 - [x] Instalar, remover e escolher a imagem pelo Studio; exemplos em C#
 - [x] Co-op com progresso compartilhado: amigo, inimigos, chefes, fogueiras e portas
 - [ ] Co-op provado com dois computadores

@@ -1,4 +1,5 @@
 using ModBridge.Protocol.V1;
+using ModBridge.Sdk;
 
 namespace ModBridge.Voxels;
 
@@ -58,21 +59,26 @@ public class GoalPlanner
 {
     private const int MaxDepth = 24;
 
-    private static readonly string[] Woods =
-        ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "crimson", "warped", "bamboo"];
+    private readonly BlockKnowledge _blocks;
+
+    private readonly IReadOnlyList<string> _woods;
 
     private readonly VoxelGame _game;
 
     /// <summary>Cria para um jogo.</summary>
     /// <param name="game">O conhecimento do jogo (nível das ferramentas).</param>
-    /// <param name="ns">O prefixo dos ids (<c>minecraft</c>).</param>
-    public GoalPlanner(VoxelGame game, string ns)
+    /// <param name="blocks">De que cada coisa é feita e de onde sai.</param>
+    /// <param name="ns">O prefixo dos ids.</param>
+    public GoalPlanner(VoxelGame game, BlockKnowledge blocks, string ns)
     {
         ArgumentNullException.ThrowIfNull(game);
+        ArgumentNullException.ThrowIfNull(blocks);
         ArgumentException.ThrowIfNullOrEmpty(ns);
         _game = game;
+        _blocks = blocks;
         Ns = ns;
-        DefineDefaults();
+        _woods = [.. blocks.Woods.Keys.OrderByDescending(w => w.Length)]; // "dark_oak" antes de "oak"
+        Fill();
     }
 
     /// <summary>O prefixo dos ids.</summary>
@@ -88,8 +94,8 @@ public class GoalPlanner
     public Dictionary<string, GoalRecipe> Recipes { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// A chave de um id ou de uma palavra: <c>"minecraft:birch_log"</c> → <c>log</c>, <c>"madeira"</c> → <c>log</c>,
-    /// <c>"ferro"</c> → <c>raw_iron</c>, <c>"minecraft:stone_pickaxe"</c> → <c>stone_pickaxe</c>.
+    /// A chave de um id ou de uma palavra: <c>"jogo:birch_log"</c> → <c>log</c>, <c>"madeira"</c> → <c>log</c>,
+    /// <c>"ferro"</c> → <c>raw_iron</c>, <c>"jogo:stone_pickaxe"</c> → <c>stone_pickaxe</c>.
     /// </summary>
     public string KeyOf(string item)
     {
@@ -136,25 +142,7 @@ public class GoalPlanner
             }
         }
 
-        return key switch
-        {
-            "planks" => "tábuas",
-            "stick" => "gravetos",
-            "crafting_table" => "mesa de trabalho",
-            "furnace" => "fornalha",
-            "chest" => "baú",
-            "torch" => "tochas",
-            "iron_ingot" => "barras de ferro",
-            "copper_ingot" => "barras de cobre",
-            "gold_ingot" => "barras de ouro",
-            "bucket" => "balde",
-            "shield" => "escudo",
-            "shears" => "tesoura",
-            "glass" => "vidro",
-            "ladder" => "escada de mão",
-            "barrel" => "barril",
-            _ => key.Replace('_', ' '),
-        };
+        return _blocks.Labels.GetValueOrDefault(key) ?? key.Replace('_', ' ');
     }
 
     /// <summary>Quantos tem de uma chave.</summary>
@@ -217,7 +205,7 @@ public class GoalPlanner
         var wood = woods.FirstOrDefault()?.Key.Wood;
         if (key == "planks")
         {
-            return $"{Ns}:{wood ?? "oak"}_planks";
+            return $"{Ns}:{wood ?? _blocks.Woods.Keys.FirstOrDefault()}_planks";
         }
 
         return WoodOf(key) is { } named && wood is not null && RecipeOf(key)?.Needs.Any(n => n.Item == "planks") == true
@@ -255,24 +243,12 @@ public class GoalPlanner
             return null;
         }
 
-        return key[(wood.Length + 1)..] switch
-        {
-            "door" => new(3, [("planks", 6)], Table: true),
-            "trapdoor" => new(2, [("planks", 6)], Table: true),
-            "fence" => new(3, [("planks", 4), ("stick", 2)], Table: true),
-            "fence_gate" => new(1, [("planks", 2), ("stick", 4)], Table: true),
-            "stairs" => new(4, [("planks", 6)], Table: true),
-            "slab" => new(6, [("planks", 3)], Table: true),
-            "sign" => new(3, [("planks", 6), ("stick", 1)], Table: true),
-            "boat" => new(1, [("planks", 5)], Table: true),
-            "pressure_plate" => new(1, [("planks", 2)]),
-            "button" => new(1, [("planks", 1)]),
-            _ => null,
-        };
+        return _blocks.WoodRecipes.TryGetValue(key[(wood.Length + 1)..], out var piece) ? Recipe(piece) : null;
     }
 
-    private static string? WoodOf(string path) =>
-        Woods.Where(w => path.StartsWith(w + "_", StringComparison.Ordinal)).OrderByDescending(w => w.Length).FirstOrDefault();
+    private string? WoodOf(string path) => _woods.FirstOrDefault(w => path.StartsWith(w + "_", StringComparison.Ordinal));
+
+    private static GoalRecipe Recipe(BlockRecipe r) => new(r.Output, [.. r.Needs.Select(n => (n.Key, n.Value))], r.Table, r.Furnace);
 
     // Garante `count` de `key` no inventário imaginado; devolve o problema, ou nulo se deu.
     private string? Need(State s, string key, int count, int depth, HashSet<string> open)
@@ -383,69 +359,21 @@ public class GoalPlanner
         return merged;
     }
 
-    private void DefineDefaults()
+    private void Fill()
     {
-        BlockMatcher Ids(params string[] names) => new(string.Join('|', names.Select(n => $"{Ns}:{n}")));
-        Groups["log"] = Ids("*_log", "*_stem");
-        Groups["planks"] = Ids("*_planks");
-        Groups["stick"] = Ids("stick", "item/stick");
-        Groups["cobblestone"] = Ids("cobblestone", "cobbled_deepslate", "blackstone");
-        Groups["coal"] = Ids("coal", "charcoal");
-
-        Sources["log"] = new("madeira");
-        Sources["cobblestone"] = new("pedra", "pickaxe", 1);
-        Sources["coal"] = new("carvao", "pickaxe", 1);
-        Sources["raw_iron"] = new("ferro", "pickaxe", 2);
-        Sources["raw_copper"] = new("cobre", "pickaxe", 2);
-        Sources["lapis_lazuli"] = new("lapis", "pickaxe", 2);
-        Sources["raw_gold"] = new("ouro", "pickaxe", 3);
-        Sources["redstone"] = new("redstone", "pickaxe", 3);
-        Sources["diamond"] = new("diamante", "pickaxe", 3);
-        Sources["emerald"] = new("esmeralda", "pickaxe", 3);
-        Sources["dirt"] = new("terra");
-        Sources["sand"] = new("areia");
-        Sources["gravel"] = new("cascalho");
-        Sources["clay_ball"] = new("argila");
-
-        Recipes["planks"] = new(4, [("log", 1)]);
-        Recipes["stick"] = new(4, [("planks", 2)]);
-        Recipes["crafting_table"] = new(1, [("planks", 4)]);
-        Recipes["furnace"] = new(1, [("cobblestone", 8)], Table: true);
-        Recipes["chest"] = new(1, [("planks", 8)], Table: true);
-        Recipes["barrel"] = new(1, [("planks", 6), ("oak_slab", 2)], Table: true);
-        Recipes["torch"] = new(4, [("coal", 1), ("stick", 1)]);
-        Recipes["ladder"] = new(3, [("stick", 7)], Table: true);
-        Recipes["bowl"] = new(4, [("planks", 3)], Table: true);
-        Recipes["shield"] = new(1, [("planks", 6), ("iron_ingot", 1)], Table: true);
-        Recipes["bucket"] = new(1, [("iron_ingot", 3)], Table: true);
-        Recipes["shears"] = new(1, [("iron_ingot", 2)]);
-        Recipes["iron_ingot"] = new(1, [("raw_iron", 1)], Furnace: true);
-        Recipes["copper_ingot"] = new(1, [("raw_copper", 1)], Furnace: true);
-        Recipes["gold_ingot"] = new(1, [("raw_gold", 1)], Furnace: true);
-        Recipes["glass"] = new(1, [("sand", 1)], Furnace: true);
-        Recipes["stone"] = new(1, [("cobblestone", 1)], Furnace: true);
-
-        foreach (var (name, material) in new[]
-                 {
-                     ("wooden", "planks"), ("stone", "cobblestone"), ("copper", "copper_ingot"), ("golden", "gold_ingot"),
-                     ("iron", "iron_ingot"), ("diamond", "diamond"),
-                 })
+        foreach (var (key, names) in _blocks.Groups)
         {
-            // O material antes dos gravetos: juntar madeira/pedra primeiro deixa o plano na ordem natural.
-            Recipes[$"{name}_pickaxe"] = new(1, [(material, 3), ("stick", 2)], Table: true);
-            Recipes[$"{name}_axe"] = new(1, [(material, 3), ("stick", 2)], Table: true);
-            Recipes[$"{name}_shovel"] = new(1, [(material, 1), ("stick", 2)], Table: true);
-            Recipes[$"{name}_hoe"] = new(1, [(material, 2), ("stick", 2)], Table: true);
-            Recipes[$"{name}_sword"] = new(1, [(material, 2), ("stick", 1)], Table: true);
-            if (name is "wooden" or "stone")
-            {
-                continue;
-            }
+            Groups[key] = new BlockMatcher(VoxelGame.WithPrefix(names, Ns));
+        }
 
-            Recipes[$"{name}_helmet"] = new(1, [(material, 5)], Table: true);
-            Recipes[$"{name}_chestplate"] = new(1, [(material, 8)], Table: true);
-            Recipes[$"{name}_leggings"] = new(1, [(material, 7)], Table: true);
-            Recipes[$"{name}_boots"] = new(1, [(material, 4)], Table: true);
+        foreach (var (key, s) in _blocks.Sources)
+        {
+            Sources[key] = new GoalSource(s.Word, s.Tool, s.Tier);
+        }
+
+        foreach (var (key, recipe) in _blocks.Recipes)
+        {
+            Recipes[key] = Recipe(recipe);
         }
     }
 

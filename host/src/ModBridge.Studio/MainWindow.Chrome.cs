@@ -136,10 +136,10 @@ public partial class MainWindow
         _theme = theme;
         var light = theme == "light" || (theme == "system" && WindowsUsesLight());
         // As mesmas cores de css/themes.css: --toolbar-bg (a faixa do topo) e --bg (enquanto a página carrega).
-        var bar = light ? Color.FromRgb(0xEC, 0xEE, 0xF1) : Color.FromRgb(0x18, 0x1A, 0x1F);
+        var bar = light ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x11, 0x11, 0x16);
         Background = new SolidColorBrush(bar);
         ErrorPanel.Background = Background;
-        var text = new SolidColorBrush(light ? Color.FromRgb(0x1C, 0x1F, 0x24) : Color.FromRgb(0xE6, 0xE8, 0xEB));
+        var text = new SolidColorBrush(light ? Color.FromRgb(0x15, 0x17, 0x1C) : Color.FromRgb(0xF4, 0xF4, 0xF6));
         ErrorTitle.Foreground = text;
         ErrorText.Foreground = text;
         if (_web is { } web)
@@ -151,14 +151,14 @@ public partial class MainWindow
         {
             const int ImmersiveDarkMode = 20, BorderColor = 34, CaptionColor = 35;
             Set(ImmersiveDarkMode, light ? 0 : 1);
-            Set(BorderColor, light ? 0x00C9C4C0 : 0x003E3833);
+            Set(BorderColor, light ? 0x00E0DAD7 : 0x00332B2B);
             Set(CaptionColor, bar.R | (bar.G << 8) | (bar.B << 16));
             void Set(int attribute, int value) => _ = DwmSetWindowAttribute(source.Handle, attribute, ref value, sizeof(int));
         }
     }
 
     private static System.Drawing.Color PageBackground(bool light) =>
-        light ? System.Drawing.Color.FromArgb(0xFF, 0xFF, 0xFF) : System.Drawing.Color.FromArgb(0x1C, 0x1F, 0x24);
+        light ? System.Drawing.Color.FromArgb(0xF3, 0xF4, 0xF6) : System.Drawing.Color.FromArgb(0x0E, 0x0E, 0x12);
 
     public void ApplyTextScale(int percent)
     {

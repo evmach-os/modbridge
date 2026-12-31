@@ -26,6 +26,37 @@ public sealed class StudioModeTests
         Assert.Equal(parsed, StartupOptions.Parse(parsed.ToArgs()));
     }
 
+    [Fact]
+    public void Pasta_escolhida_num_ajuste_antigo_continua_valendo()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"modbridge-ajustes-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(file, """{ "darkSouls3Directory": " D:\\Jogos\\DS3 ", "gameDirectories": { "re4": "E:\\RE4" }, "deOutraVersao": 1 }""");
+            var store = new SettingsStore(file);
+            Assert.Equal(@"D:\Jogos\DS3", store.Current.GetGameDirectory("darksouls3"));
+            Assert.Equal(@"E:\RE4", store.Current.GetGameDirectory("re4"));
+            store.Update(s => s.SetGameDirectory("darksouls3", null));
+            Assert.Null(new SettingsStore(file).Current.GetGameDirectory("darksouls3"));
+
+            // Quem volta para a versão antiga acha a escolha no campo dela; e o que ela gravar vale na próxima atualização.
+            store.Update(s => s.SetGameDirectory("darksouls3", @"F:\DS3"));
+            Assert.Contains("""
+                "darkSouls3Directory": "F:\\DS3"
+                """.Trim(), File.ReadAllText(file));
+            File.WriteAllText(file, File.ReadAllText(file).Replace("""
+                "darkSouls3Directory": "F:\\DS3"
+                """.Trim(), """
+                "darkSouls3Directory": "G:\\DS3"
+                """.Trim()));
+            Assert.Equal(@"G:\DS3", new SettingsStore(file).Current.GetGameDirectory("darksouls3"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     private static string Folder(string name) => Path.Combine(Path.GetTempPath(), "mods-teste", name);
 
     private static StudioSettings Settings() => new()

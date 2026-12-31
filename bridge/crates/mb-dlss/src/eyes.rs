@@ -1,11 +1,8 @@
-//! Um DLSS para cada imagem lado a lado, com o seu histórico. Refaz os dois quando o tamanho muda.
+//! Um DLSS para cada imagem lado a lado, com o seu histórico, e um conjunto deles para cada vista do jogo: ver [`Seats`].
 
-use std::time::{Duration, Instant};
-
+use crate::later::{Later, Uses};
+use crate::seats::Seats;
 use crate::{Api, Camera, Frame, Guide, Mode, Runtime, Setup, Upscaler};
-
-/// Depois disto a placa já não usa o que foi trocado.
-const LINGER: Duration = Duration::from_secs(2);
 
 /// O que muda de uma imagem para a outra.
 #[derive(Debug, Clone, Copy, Default)]
@@ -34,14 +31,39 @@ impl<R> Default for Own<R> {
     }
 }
 
+/// Tamanhos trocados que ainda esperam a placa.
+const MOST: usize = 16;
+
+struct Set<A: Api + 'static> {
+    ready: Vec<Upscaler<'static, A>>,
+    uses: Uses,
+}
+
 pub struct Eyes<A: Api + 'static> {
     runtime: &'static Runtime<A>,
-    ready: Vec<Upscaler<'static, A>>,
-    whole: Option<(Setup, usize)>,
-    old: Vec<(Instant, Vec<Upscaler<'static, A>>)>,
+    /// Pelo tamanho, e por quantas imagens há lado a lado.
+    sets: Seats<(Setup, usize), Set<A>>,
+    old: Later<Vec<Upscaler<'static, A>>>,
+}
+
+impl<A: Api + 'static> Drop for Eyes<A> {
+    fn drop(&mut self) {
+        for set in self.sets.take() {
+            self.old.put(set.ready, set.uses);
+        }
+    }
 }
 
 impl<A: Api + 'static> Eyes<A> {
+    /// Este tamanho é novo, e a placa ainda não largou os de antes. Ver [`Later::is_full`].
+    pub(crate) fn must_wait(&self, setup: Setup, count: usize) -> bool {
+        !self.sets.has(&(setup, count.max(1))) && self.old.is_full()
+    }
+
+    pub(crate) fn tidy(&mut self) {
+        self.old.tidy();
+    }
+
     /// O `runtime` fica até o processo fechar, como a biblioteca.
     pub fn new(runtime: Runtime<A>) -> Self {
         let [one] = Self::several(runtime);
@@ -53,15 +75,14 @@ impl<A: Api + 'static> Eyes<A> {
         let runtime = &*Box::leak(Box::new(runtime));
         std::array::from_fn(|_| Self {
             runtime,
-            ready: Vec::new(),
-            whole: None,
-            old: Vec::new(),
+            sets: Seats::new(),
+            old: Later::new(MOST),
         })
     }
 
     /// Amplia as imagens lado a lado, uma para cada vista. `setup` e `frame` falam da imagem inteira.
     /// `own`: por vista, o que não deve ser lido da inteira.
-    /// Devolve se os históricos começaram agora.
+    /// Devolve se os históricos nasceram agora. No Direct3D 12, depois de gravar tudo na lista, chame [`crate::later::seal`].
     ///
     /// # Safety
     /// Ver [`Upscaler::draw`].
@@ -73,22 +94,35 @@ impl<A: Api + 'static> Eyes<A> {
         own: &[Own<A::Resource>],
         frame: &Frame<'_, A::Resource>,
     ) -> Result<bool, String> {
-        self.old.retain(|(at, _)| at.elapsed() < LINGER);
+        let now = A::used(commands);
+        self.old.tidy();
         let count = views.len().max(1);
-        let fresh = self.whole != Some((setup, count));
+        let key = (setup, count);
+        for set in self.sets.forgotten() {
+            self.old.put(set.ready, set.uses);
+        }
+        let fresh = !self.sets.has(&key);
         if fresh {
-            self.whole = None;
-            let old = std::mem::take(&mut self.ready);
-            if !old.is_empty() {
-                self.old.push((Instant::now(), old));
+            if let Some(set) = self.sets.room() {
+                self.old.put(set.ready, set.uses);
             }
+            let (mut ready, mut uses) = (Vec::new(), Uses::default());
+            uses.add(now);
             let one = part(setup, count);
             for _ in 0..count {
-                self.ready.push(self.runtime.upscaler(commands, one)?);
+                match self.runtime.upscaler(commands, one) {
+                    Ok(dlss) => ready.push(dlss),
+                    Err(e) => {
+                        self.old.put(ready, uses);
+                        return Err(e);
+                    }
+                }
             }
-            self.whole = Some((setup, count));
+            self.sets.put(key, Set { ready, uses });
         }
-        for (i, (dlss, view)) in self.ready.iter_mut().zip(views).enumerate() {
+        let (set, away) = self.sets.find(&key).ok_or("sem a vaga")?;
+        set.uses.add(now);
+        for (i, (dlss, view)) in set.ready.iter_mut().zip(views).enumerate() {
             let one = dlss.setup();
             let aside = |from: [u32; 2], width: u32| [from[0] + i as u32 * width, from[1]];
             let guides: Vec<_> = (frame.guides.iter())
@@ -114,7 +148,7 @@ impl<A: Api + 'static> Eyes<A> {
                     None => aside(frame.motion_from, one.input[0]),
                 },
                 output_from: aside(frame.output_from, one.output[0]),
-                reset: frame.reset || fresh,
+                reset: frame.reset || fresh || away,
                 ..*frame
             };
             // SAFETY: contrato desta função.

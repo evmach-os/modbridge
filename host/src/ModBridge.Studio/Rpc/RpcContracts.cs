@@ -129,7 +129,12 @@ internal sealed record InitResult(
     bool OpenAiDialog,
     string Mode,
     bool AskMode,
-    string? StartPage);
+    string? StartPage,
+    IReadOnlyList<ConnectorGameDto> Connectors);
+
+/// <summary>Um jogo que chega por conector, para os nomes e filtros da tela.</summary>
+/// <param name="Gallery">Aparece sempre nos filtros das galerias.</param>
+internal sealed record ConnectorGameDto(string Id, string Name, bool Gallery);
 
 internal sealed record FolderDto(string RelativePath, string Kind, string DisplayName, string Description, bool Exists);
 
@@ -180,7 +185,8 @@ internal sealed record ProjectInfoDto(
     bool IsEmpty = false,
     string? StateDirectory = null,
     string Language = "csharp",
-    string? NewerOrigin = null);
+    string? NewerOrigin = null,
+    bool HasCharacter = false);
 
 /// <summary>A API descrita para o editor: <c>modbridge.d.ts</c> e <c>modbridge.lua</c>.</summary>
 internal sealed record EditorTypesDto(string TypeScript, string Lua);
@@ -386,55 +392,23 @@ internal sealed record GameInstallDto(
     string? BundledModFile,
     IReadOnlyList<GameTargetDto> Targets);
 
-/// <summary>Um cartão do painel "Jogos e mods": status ao vivo + detecção do instalador (nulo para jogos sem
+/// <summary>Um cartão do tela Jogar: status ao vivo + detecção do instalador (nulo para jogos sem
 /// instalador, ex.: <c>mock</c>).</summary>
 /// <param name="Skyrim">Detalhes do Skyrim (SKSE, Plugins.txt, bAlwaysActive, "Abrir com SKSE"); nulo nos outros jogos.</param>
-/// <param name="Cyberpunk">Detalhes do Cyberpunk (VR ou monitor, outros mods, última abertura); nulo nos outros jogos.</param>
 /// <param name="DllGame">Detalhes de um jogo que entra por DLL (imagem, arquivos da NVIDIA, última abertura); nulo nos outros jogos.</param>
-internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkyrimCardDto? Skyrim = null, CyberpunkCardDto? Cyberpunk = null, DllGameCardDto? DllGame = null);
+/// <param name="Art">O desenho do jogo, em <c>data:</c>.</param>
+/// <param name="Removing">O que muda ao remover o mod.</param>
+/// <param name="Coop">Dá para jogar com amigos.</param>
+internal sealed record GameCardDto(string GameId, string DisplayName, GameStatusDto? Status, GameInstallDto? Install, SkseCardDto? Skse = null, DllGameCardDto? DllGame = null, string? Art = null, string? Removing = null, bool Coop = false);
 
-/// <summary>Parte do cartão do Cyberpunk no painel "Jogos e mods" (<c>CyberpunkInstaller.Inspect</c>).</summary>
+/// <summary>Parte do cartão de um jogo que entra por DLL (<c>DllGameInstaller.Inspect</c>).</summary>
 /// <param name="Chosen">A pasta foi escolhida à mão.</param>
 /// <param name="Files"><c>none</c> | <c>complete</c> | <c>outdated</c> | <c>incomplete</c>.</param>
 /// <param name="Foreign">Arquivos com o nome dos nossos que são de outro mod.</param>
-/// <param name="VrEnabled">VR, monitor ou nulo (nunca escolhido = monitor).</param>
-/// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
-/// <param name="NotLoaded">O jogo está aberto, mas o ModBridge não entrou nele.</param>
 /// <param name="LastStart">Última abertura desde a instalação, ou nulo.</param>
-/// <param name="People">Personagens do ModBridge que estão no jogo (<c>iris</c>, <c>kael</c>).</param>
-internal sealed record CyberpunkCardDto(
-    string? GameDirectory,
-    bool Chosen,
-    string? GameVersion,
-    bool GameSupported,
-    string Files,
-    IReadOnlyList<string> Foreign,
-    bool? VrEnabled,
-    string? OpenXr,
-    bool OpenXrExists,
-    IReadOnlyList<CyberpunkConflictDto> Conflicts,
-    bool Running,
-    bool NotLoaded,
-    CyberpunkStartDto? LastStart,
-    bool ContinueLast = true,
-    bool MenuOnMonitor = false,
-    IReadOnlyList<string>? People = null,
-    bool Performance = false,
-    bool WalkByHand = false,
-    string Hud = "wrist",
-    string Frames = "off",
-    string Dlss = "game",
-    bool OwnDlss = true,
-    double Sharpness = 0,
-    string Latency = "on",
-    ModBridge.Installers.MonitorPlay? Monitor = null,
-    bool FollowBody = true,
-    bool ManualReload = true,
-    bool BodyItems = false,
-    bool PalmByLook = false,
-    bool KeepWeapon = false);
-
-/// <summary>Parte do cartão de um jogo que entra por DLL (<c>DllGameInstaller.Inspect</c>).</summary>
+/// <param name="NotLoaded">O jogo está aberto, mas o ModBridge não entrou nele.</param>
+/// <param name="GameDlss">O jogo traz DLSS e Reflex próprios, que continuam como opção.</param>
+/// <param name="Built">O que foi montado na instalação e está no jogo, pelo nome (personagens, por exemplo).</param>
 internal sealed record DllGameCardDto(
     string? GameDirectory,
     bool Chosen,
@@ -444,22 +418,32 @@ internal sealed record DllGameCardDto(
     string Files,
     IReadOnlyList<string> Foreign,
     bool Running,
-    CyberpunkStartDto? LastStart,
+    ModStartDto? LastStart,
     IReadOnlyList<string> MissingNvidia,
-    IReadOnlyList<string> Conflicts,
+    IReadOnlyList<ModConflictDto> Conflicts,
     string Notice,
     bool AsksBeforeInstall,
     ModBridge.Installers.MonitorPlay Monitor,
     string? SavesDirectory,
     IReadOnlyList<ModBridge.Installers.GameChoice> Choices,
     IReadOnlyDictionary<string, string> ChoiceValues,
-    DllGameVrDto? Vr = null);
+    ModBridge.Installers.GameScreen Screen,
+    DllGameVrDto? Vr = null,
+    bool NotLoaded = false,
+    bool GameDlss = false,
+    IReadOnlyList<string>? Built = null);
 
 /// <summary>O VR de um jogo que entra por DLL; nulo no cartão = o jogo não tem.</summary>
 /// <param name="Enabled">VR; senão, monitor.</param>
 /// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
 /// <param name="Play">Como se joga em VR.</param>
-internal sealed record DllGameVrDto(bool Enabled, string? OpenXr, bool OpenXrExists, ModBridge.Installers.CyberpunkVrPlay Play);
+/// <param name="InProgress">O VR deste jogo ainda está em desenvolvimento.</param>
+/// <param name="OneEye">Aceita desenhar um olho e refazer o outro.</param>
+/// <param name="Start">Como o VR começa; nulo = o jogo não tem essas escolhas.</param>
+internal sealed record DllGameVrDto(bool Enabled, string? OpenXr, bool OpenXrExists, ModBridge.Installers.VrPlay Play, bool InProgress, bool OneEye = false, ModBridge.Installers.VrStart? Start = null);
+
+/// <summary><c>dllGame/setVrStart</c>: nulo = não muda.</summary>
+internal sealed record DllGameVrStartParams(string GameId, bool? ContinueLast = null, bool? MenuOnMonitor = null);
 
 /// <summary><c>dllGame/setVr</c>: verdadeiro = VR; falso = monitor.</summary>
 internal sealed record DllGameVrParams(string GameId, bool Enabled);
@@ -479,37 +463,22 @@ internal sealed record DllGameChoiceParams(string GameId, string Key, string Val
 /// <summary><c>dllGame/setMonitorPlay</c>: nulo = não muda.</summary>
 internal sealed record DllGameMonitorParams(string GameId, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null, double? Sharpness = null);
 
-/// <summary><c>cyberpunk/setMonitorPlay</c>: nulo = não muda. <c>Fill</c> não vale nele.</summary>
-internal sealed record MonitorPlayParams(string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? Fill = null, double? Sharpness = null);
-
-/// <summary><c>cyberpunk/setVrStart</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrStartParams(bool? ContinueLast = null, bool? MenuOnMonitor = null);
-
-/// <summary><c>cyberpunk/setVrPlay</c>: nulo = não muda.</summary>
-internal sealed record CyberpunkVrPlayParams(bool? Performance = null, bool? WalkByHand = null, string? Hud = null, string? Frames = null, string? Dlss = null, bool? OwnDlss = null, string? Latency = null, bool? FollowBody = null, double? Sharpness = null, bool? ManualReload = null, bool? BodyItems = null, bool? PalmByLook = null, bool? KeepWeapon = null);
-
-/// <summary><c>cyberpunk/headset</c>.</summary>
+/// <summary><c>vr/headset</c>.</summary>
 /// <param name="State"><c>connected</c> | <c>missing</c> | <c>unknown</c> (este programa de VR não diz sem abrir).</param>
 /// <param name="Name">Nome do headset, se conectado.</param>
 internal sealed record VrHeadsetDto(string State, string? Name);
 
-internal sealed record CyberpunkConflictDto(string Name, string Text, IReadOnlyList<string> Files);
+internal sealed record ModConflictDto(string Name, string Text, IReadOnlyList<string> Files);
 
-internal sealed record CyberpunkStartDto(long AtMs, bool On, string? Reason, bool? VrOn, string? VrReason, string LogFile);
+internal sealed record ModStartDto(long AtMs, bool On, string? Reason, bool? VrOn, string? VrReason, string LogFile);
 
-/// <summary><c>cyberpunk/setVr</c>: verdadeiro = VR; falso = monitor.</summary>
-internal sealed record CyberpunkVrParams(bool Enabled);
-
-/// <summary><c>cyberpunk/setDirectory</c>: nulo = voltar a procurar na Steam.</summary>
-internal sealed record CyberpunkDirectoryParams(string? Directory);
-
-/// <summary>Parte do cartão do Skyrim no painel "Jogos e mods" (<c>SkyrimInstaller.Inspect</c>).</summary>
+/// <summary>Parte do cartão de um jogo do SKSE no tela Jogar (<c>SkseInstaller.Inspect</c>).</summary>
 /// <param name="GameSupported">Steam na versão suportada.</param>
 /// <param name="Store"><c>steam</c> | <c>gog</c> | <c>epic</c> | <c>microsoftStore</c> | <c>unknown</c>.</param>
 /// <param name="Skse"><c>missing</c> | <c>otherRuntime</c> | <c>installed</c>.</param>
 /// <param name="SkseArchives">Arquivos oficiais do SKSE achados em Downloads (o mais novo primeiro).</param>
 /// <param name="BundledSkse">Há o build do SKSE do código-fonte oficial no pacote.</param>
-internal sealed record SkyrimCardDto(
+internal sealed record SkseCardDto(
     string? GameDirectory,
     string? GameVersion,
     string SupportedGameVersion,
@@ -532,15 +501,12 @@ internal sealed record SkyrimCardDto(
     bool AllowRemoteDesktop = false,
     bool RemoteSession = false);
 
-/// <summary><c>skyrim/installSkse</c>: <c>archive</c> (arquivo oficial; caminho nulo = o achado em Downloads) ou
+/// <summary><c>skse/install</c>: <c>archive</c> (arquivo oficial; caminho nulo = o achado em Downloads) ou
 /// <c>bundled</c> (build do código-fonte oficial que vem no pacote).</summary>
-internal sealed record SkyrimInstallSkseParams(string Source, string? ArchivePath);
+internal sealed record SkseInstallParams(string GameId, string Source, string? ArchivePath);
 
-/// <summary><c>skyrim/setAlwaysActive</c>.</summary>
-internal sealed record SkyrimAlwaysActiveParams(bool Enabled);
-
-/// <summary><c>skyrim/setAllowRemoteDesktop</c>.</summary>
-internal sealed record SkyrimAllowRemoteDesktopParams(bool Enabled);
+/// <summary><c>skse/setAlwaysActive</c> e <c>skse/setAllowRemoteDesktop</c>.</summary>
+internal sealed record SkseSwitchParams(string GameId, bool Enabled);
 
 internal sealed record GamesStatusDto(IReadOnlyList<GameCardDto> Games, string BridgeState);
 

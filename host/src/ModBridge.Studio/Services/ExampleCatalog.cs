@@ -245,18 +245,9 @@ internal static class ExampleCatalog
     public static (string Name, int Order) GroupInfo(string group) => group.ToLowerInvariant() switch
     {
         "geral" => ("Geral", 0),
-        "minecraft" => ("Minecraft", 10),
-        "skyrim" => ("Skyrim", 15),
-        "vrchat" => ("VRChat", 20),
-        "bg3" => ("Baldur's Gate 3", 30),
-        "witcher3" => ("The Witcher 3", 40),
-        "cyberpunk" => ("Cyberpunk 2077", 50),
-        "darksouls3" => ("Dark Souls III", 60),
-        "re4-2005" => ("Resident Evil 4 (2005)", 65),
-        "re4" => ("Resident Evil 4 (remake)", 66),
         "midia" => ("Mídia (prints e clipes)", 90),
         AiGroup => ("IA local", 95),
-        _ => (group, 80),
+        _ => ModBridge.Installers.GameInstallers.Find(group) is { } game ? (game.DisplayName, 60) : (group, 80),
     };
 
     /// <summary>

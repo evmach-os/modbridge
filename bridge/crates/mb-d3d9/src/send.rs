@@ -372,8 +372,10 @@ pub fn frame(device: &IDirect3DDevice9) -> std::result::Result<(), String> {
         scene::aside(|| s.give(device)).map_err(|e| format!("a imagem não saiu: {e}"))
     };
     let shared = s.link.shared();
+    let store = mb_menu::store::open();
+    shared.store.store(store.into(), Relaxed);
     // Enquanto ele prepara a placa, a imagem do jogo segue.
-    let shown = shared.shown.load(Relaxed) == 1 && shared.busy.load(Relaxed) == 0;
+    let shown = !store && shared.shown.load(Relaxed) == 1 && shared.busy.load(Relaxed) == 0;
     let shown = shown && result.is_ok();
     device::cover(shown);
     s.move_on();

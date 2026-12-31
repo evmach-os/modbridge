@@ -1,6 +1,6 @@
 //! Gera a tabela de exports da proxy.
 //!
-//! Padrão: imita `hid.dll` e carrega `modbridge_cyberpunk.dll`. Para outro jogo:
+//! Padrão: imita `hid.dll` e carrega `modbridge_jogo.dll`. Para outro jogo:
 //! - `MODBRIDGE_PROXY_DLL`: DLL imitada; precisa de uma lista em `exports/<nome>.txt`;
 //! - `MODBRIDGE_PROXY_PAYLOAD`: DLL carregada ao lado dela.
 
@@ -13,7 +13,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MODBRIDGE_PROXY_PAYLOAD");
     let dll = std::env::var("MODBRIDGE_PROXY_DLL").unwrap_or_else(|_| "hid.dll".to_string());
     let payload = std::env::var("MODBRIDGE_PROXY_PAYLOAD")
-        .unwrap_or_else(|_| "modbridge_cyberpunk.dll".to_string());
+        .unwrap_or_else(|_| "modbridge_jogo.dll".to_string());
     println!("cargo:rustc-env=MODBRIDGE_PROXY_DLL={dll}");
     println!("cargo:rustc-env=MODBRIDGE_PROXY_PAYLOAD={payload}");
 

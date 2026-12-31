@@ -376,6 +376,9 @@ impl Coop for CoopService {
 
 /// Marcas de progresso por pedido, e o tamanho da chave.
 const MAX_MARKS: usize = 256;
+/// Quantos cabem num grupo.
+const MAX_MEMBERS: usize = 64;
+const MAX_NOTICE: usize = 1024;
 const MAX_KEY: usize = 128;
 const MAX_INVITE: usize = 255;
 
@@ -427,7 +430,32 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
         Some(Action::Respawn(a)) if a.place.len() > MAX_KEY || a.fallen.len() > MAX_MARKS => {
             Some("`place` tem até 128 bytes, e `fallen`, até 256 chaves")
         }
+        Some(Action::Terms(a))
+            if !(a.foe_health == 0.0 || (0.1..=10.0).contains(&a.foe_health)) =>
+        {
+            Some("`foe_health` vai de 0.1 a 10, ou zero")
+        }
+        Some(Action::Terms(a)) if a.difficulty.len() > MAX_KEY => {
+            Some("`difficulty` tem até 128 bytes")
+        }
+        Some(Action::Confirmed(a))
+            if [&a.places, &a.coming, &a.entity_ids, &a.refused]
+                .iter()
+                .any(|l| l.len() > MAX_MARKS || l.iter().any(|t| t.len() > MAX_KEY)) =>
+        {
+            Some("cada lista de `confirmed` tem até 256 textos de até 128 bytes")
+        }
+        Some(Action::Summon(a)) => entity(&a.entity_id),
         Some(Action::Invite(a)) if a.send.len() > MAX_INVITE => Some("`send` tem até 255 bytes"),
+        Some(Action::Menu(a)) if a.notice.len() > MAX_NOTICE => Some("`notice` tem até 1024 bytes"),
+        Some(Action::Menu(a))
+            if a.people.len() > MAX_MEMBERS
+                || a.asks.len() > MAX_MEMBERS
+                || a.people.iter().any(|p| p.name.len() > MAX_KEY)
+                || (a.asks.iter()).any(|q| q.name.len() > MAX_KEY || q.peer.len() > MAX_KEY) =>
+        {
+            Some("`people` e `asks` têm até 64 pessoas, com até 128 bytes em cada texto")
+        }
         Some(Action::ProgressApply(a)) if a.marks.is_empty() || a.marks.len() > MAX_MARKS => {
             Some("`marks` leva de 1 a 256 marcas")
         }
@@ -437,6 +465,16 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
                 .any(|m| m.key.trim().is_empty() || m.key.len() > MAX_KEY || m.state == 0) =>
         {
             Some("cada marca exige `key` (até 128 bytes) e `state` > 0")
+        }
+        Some(Action::ProgressApply(a))
+            if a.marks.iter().any(|m| {
+                m.choice.len() > MAX_KEY
+                    || m.once.len() > MAX_KEY
+                    || m.members.len() > MAX_MEMBERS
+                    || (m.members.iter()).any(|m| m.id.trim().is_empty() || m.id.len() > MAX_KEY)
+            }) =>
+        {
+            Some("`choice` e `once` têm até 128 bytes, e `members`, até 64 pessoas com `id`")
         }
         _ => None,
     };
@@ -475,7 +513,7 @@ mod tests {
                 .map(|(key, state)| mb_proto::v1::CoopProgressMark {
                     key: key.into(),
                     state,
-                    old: false,
+                    ..Default::default()
                 })
                 .collect();
             validate(&CoopRequest {

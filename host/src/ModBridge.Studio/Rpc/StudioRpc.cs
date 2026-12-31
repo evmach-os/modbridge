@@ -242,25 +242,18 @@ internal sealed partial class StudioRpc
         _rpc.Handle<GamesStatusDto>("games/refresh", ct => _runtime.GetGamesAsync(refresh: true, ct));
         _rpc.Handle<GameTargetParams, InstallResultDto>("games/install", (p, ct) => _runtime.InstallModAsync(p.GameId, p.TargetId, ct));
         _rpc.Handle<GameTargetParams, InstallResultDto>("games/uninstall", (p, ct) => _runtime.UninstallModAsync(p.GameId, p.TargetId, ct));
-        _rpc.Handle<SkyrimInstallSkseParams, InstallResultDto>("skyrim/installSkse", (p, ct) => _runtime.InstallSkseAsync(p.Source, p.ArchivePath, ct));
-        _rpc.Handle<SkyrimAlwaysActiveParams, InstallResultDto>("skyrim/setAlwaysActive", (p, ct) => _runtime.SetSkyrimAlwaysActiveAsync(p.Enabled, ct));
-        _rpc.Handle<SkyrimAllowRemoteDesktopParams, InstallResultDto>("skyrim/setAllowRemoteDesktop", (p, ct) => _runtime.SetSkyrimAllowRemoteDesktopAsync(p.Enabled, ct));
-        _rpc.Handle<InstallResultDto>("skyrim/launch", ct => _runtime.LaunchSkyrimAsync(ct));
-        _rpc.Handle<CyberpunkVrParams, InstallResultDto>("cyberpunk/setVr", (p, ct) => _runtime.SetCyberpunkVrAsync(p.Enabled, ct));
-        _rpc.Handle<CyberpunkVrStartParams, InstallResultDto>("cyberpunk/setVrStart", (p, ct) => _runtime.SetCyberpunkVrStartAsync(p, ct));
-        _rpc.Handle<MonitorPlayParams, InstallResultDto>("cyberpunk/setMonitorPlay", (p, ct) => _runtime.SetCyberpunkMonitorPlayAsync(p, ct));
-        _rpc.Handle<CyberpunkVrPlayParams, InstallResultDto>("cyberpunk/setVrPlay", (p, ct) => _runtime.SetCyberpunkVrPlayAsync(p, ct));
-        _rpc.Handle<InstallResultDto>("cyberpunk/enterVr", ct => _runtime.EnterCyberpunkVrAsync(ct));
-        _rpc.Handle<VrHeadsetDto>("cyberpunk/headset", ct => _runtime.FindHeadsetAsync(ct));
-        _rpc.Handle<CyberpunkDirectoryParams, InstallResultDto>("cyberpunk/setDirectory", (p, ct) => _runtime.SetCyberpunkDirectoryAsync(p.Directory, ct));
+        _rpc.Handle<SkseInstallParams, InstallResultDto>("skse/install", (p, ct) => _runtime.InstallSkseAsync(p.GameId, p.Source, p.ArchivePath, ct));
+        _rpc.Handle<SkseSwitchParams, InstallResultDto>("skse/setAlwaysActive", (p, ct) => _runtime.SetAlwaysActiveAsync(p.GameId, p.Enabled, ct));
+        _rpc.Handle<SkseSwitchParams, InstallResultDto>("skse/setAllowRemoteDesktop", (p, ct) => _runtime.SetAllowRemoteDesktopAsync(p.GameId, p.Enabled, ct));
+        _rpc.Handle<VrHeadsetDto>("vr/headset", ct => _runtime.FindHeadsetAsync(ct));
         _rpc.Handle<DllGameVrParams, InstallResultDto>("dllGame/setVr", (p, ct) => _runtime.SetDllGameVrAsync(p, ct));
+        _rpc.Handle<DllGameVrStartParams, InstallResultDto>("dllGame/setVrStart", (p, ct) => _runtime.SetDllGameVrStartAsync(p, ct));
         _rpc.Handle<DllGameVrPlayParams, InstallResultDto>("dllGame/setVrPlay", (p, ct) => _runtime.SetDllGameVrPlayAsync(p, ct));
         _rpc.Handle<DllGameParams, InstallResultDto>("dllGame/enterVr", (p, ct) => _runtime.EnterDllGameVrAsync(p, ct));
         _rpc.Handle<DllGameChoiceParams, InstallResultDto>("dllGame/setChoice", (p, ct) => _runtime.SetDllGameChoiceAsync(p, ct));
         _rpc.Handle<DllGameMonitorParams, InstallResultDto>("dllGame/setMonitorPlay", (p, ct) => _runtime.SetDllGameMonitorPlayAsync(p, ct));
         _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/setDirectory", (p, ct) => _runtime.SetDllGameDirectoryAsync(p, ct));
         _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/findNvidia", (p, ct) => _runtime.FindDllGameNvidiaAsync(p, ct));
-        _rpc.Handle<InstallResultDto>("cyberpunk/launch", ct => _runtime.LaunchCyberpunkAsync(ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
         _rpc.Handle<GamepadInstallResultDto>("gamepad/install", ct => _runtime.InstallGamepadDriverAsync(ct));
 
@@ -336,7 +329,8 @@ internal sealed partial class StudioRpc
             _shell.TakePendingAiDialog(),
             _shell.Mode,
             _shell.AskMode,
-            _shell.TakeStartPage()));
+            _shell.TakeStartPage(),
+            [.. ModBridge.Installers.Connectors.All.Select(c => new ConnectorGameDto(c.Game, c.Name, c.Gallery))]));
     }
 
     private async Task<StudioSettings> UpdateSettingsAsync(SettingsPatch patch, CancellationToken ct)

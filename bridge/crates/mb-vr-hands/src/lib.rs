@@ -14,16 +14,20 @@
 //! | [`fingers`] | botões e toques → quanto cada dedo fecha |
 //! | [`pad`] | controles do headset → controle comum; volante; giro em passos |
 //! | [`limb`] | o braço do personagem até a mão da pessoa, com o cotovelo sempre dobrado |
+//! | [`inside`] | o corpo de outra pessoa em cima dos olhos de quem joga |
 //! | [`skeleton`] | os ossos do personagem, achados pelos nomes |
 //! | [`arm`] | a mão da arma e a mão livre vão até os controles; o modo canhoto |
+//! | [`friend`] | o corpo de um amigo do co-op: as mãos e a mira dele por cima da animação |
 //! | [`hand`] | a mão desenhada: cada dedo, e a ponta do indicador |
 //! | [`torso`] | o tronco fora do rosto, agachar e virar o corpo |
 //! | [`gait`] | o quadril embaixo da cabeça e os pés fincados no chão |
+//! | [`seat`] | quem é levado por um veículo continua nos olhos do personagem |
 //! | [`person`] | o corpo da pessoa, visto pelo headset ou por rastreadores, no do personagem |
 //! | [`aim`] | o tiro sai pela mão |
 //! | [`ready`] | a arma pronta quando a pessoa quer atirar |
 //! | [`reload`] | a recarga por partes, em cada tipo de arma, e o que falta em cada uma |
 //! | [`deflect`] | aparar um golpe com a faca, e a cravada |
+//! | [`flip`] | o gatilho da mão da faca vira a lâmina: a pegada invertida |
 //! | [`slash`] | o golpe da lâmina que o jogo só conta depois de a mão passar |
 //! | [`touch`] | tocar uma tela do mundo com o dedo |
 //! | [`pointer`] | o laser dos menus como o ponteiro do jogo, junto com o analógico |
@@ -39,11 +43,14 @@ pub mod body;
 pub mod deflect;
 pub mod feel;
 pub mod fingers;
+pub mod flip;
+pub mod friend;
 pub mod gadget;
 pub mod gait;
 pub mod hand;
 pub mod hold;
 pub mod holster;
+pub mod inside;
 pub mod limb;
 pub mod mirror;
 pub mod mount;
@@ -51,11 +58,15 @@ pub mod moves;
 pub mod pad;
 pub mod person;
 pub mod pointer;
+pub mod puppet;
 pub mod rack;
 pub mod reach;
 pub mod ready;
 pub mod reload;
+pub mod seat;
 pub mod seized;
+pub mod sent;
+pub mod shown;
 pub mod signs;
 pub mod skeleton;
 pub mod slash;

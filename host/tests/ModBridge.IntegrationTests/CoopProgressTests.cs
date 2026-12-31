@@ -19,6 +19,7 @@ public sealed class CoopProgressTests
     private const string Door = "mock:door:cellar";
     private const string Lever = "mock:lever:bridge";
     private const string Boss = "mock:boss:giant";
+    private const string Scene = "mock:scene:crypt";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -69,6 +70,74 @@ public sealed class CoopProgressTests
     }
 
     [Fact]
+    public async Task TwoWorlds_ShareACampaign_AndTheSceneWaitsForThePlace()
+    {
+        await using var ana = new Side("Ana");
+        await using var bia = new Side("Bia");
+        await ana.OpenAsync();
+        await bia.OpenAsync();
+        var room = await ana.Session.Client.Coop.HostAsync(
+            new CoopHostRequest { Session = ana.Session.Id, PlayerName = "Ana", Port = FreeUdpPort(), Address = "127.0.0.1", MaxPlayers = 2 }, Ct);
+        await using var host = ana.Play(room, new CoopOptions { ShareKarma = true });
+        host.Changed += () => host.View.JoinAsks.ToList().ForEach(ask => _ = host.ApproveAsync(ask.Peer, true, CancellationToken.None));
+        host.Start();
+        await using var guest = bia.Play(await bia.Session.Client.Coop.JoinAsync(
+            new CoopJoinRequest { Session = bia.Session.Id, PlayerName = "Bia", Invite = room.Invite }, Ct));
+        guest.Start();
+        await UntilAsync("os dois mundos comparados", () => Task.FromResult(host.View.Progress!.Ready && guest.View.Progress is { Ready: true, Comparison: not null } && guest.View.Options.ShareKarma), host, guest);
+        await UntilAsync("o karma da sala", () => Task.FromResult(guest.View.Progress!.Values.Count == 1), host, guest);
+
+        await bia.DoAsync("away");
+        Assert.True((await bia.LineAsync(Scene)) is { Together: true, IsReady: false });
+        await ana.DoAsync(Scene);
+        await ana.DoAsync("mock:story 3");
+        await UntilAsync("a história no save da Bia", async () => await bia.StateAsync("mock:story") == 3, host, guest);
+        await Task.Delay(1500, Ct);
+        Assert.Equal(0u, await bia.StateAsync(Scene)); // o lugar não carregou no dela
+        await bia.DoAsync("there");
+        await UntilAsync("a cena no save da Bia", async () => await bia.StateAsync(Scene) == 1, host, guest);
+
+        await bia.DoAsync("mock:choice:giant spare");
+        await bia.DoAsync("mock:karma -5");
+        await UntilAsync("a escolha e o karma no save da Ana",
+            async () => (await ana.LineAsync("mock:choice:giant")).Choice == "spare" && (await ana.LineAsync("mock:karma")).Value == -5, host, guest);
+        await ana.DoAsync("mock:party ana=dead");
+        await UntilAsync("o grupo no save da Bia", async () => (await bia.LineAsync("mock:party")).Members.Single().State == "dead", host, guest);
+        await Task.Delay(1500, Ct);
+        Assert.Equal((-5, -5), ((await ana.LineAsync("mock:karma")).Value, (await bia.LineAsync("mock:karma")).Value));
+    }
+
+    /// <summary>"Todos prontos": quem chega primeiro espera, e a cena começa nos dois.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoWorlds_ASceneBeginsWhenBothArrive(bool hostFirst)
+    {
+        await using var ana = new Side("Ana");
+        await using var bia = new Side("Bia");
+        await ana.OpenAsync();
+        await bia.OpenAsync();
+        var room = await ana.Session.Client.Coop.HostAsync(
+            new CoopHostRequest { Session = ana.Session.Id, PlayerName = "Ana", Port = FreeUdpPort(), Address = "127.0.0.1", MaxPlayers = 2 }, Ct);
+        await using var host = ana.Play(room);
+        host.Changed += () => host.View.JoinAsks.ToList().ForEach(ask => _ = host.ApproveAsync(ask.Peer, true, CancellationToken.None));
+        host.Start();
+        await using var guest = bia.Play(await bia.Session.Client.Coop.JoinAsync(
+            new CoopJoinRequest { Session = bia.Session.Id, PlayerName = "Bia", Invite = room.Invite }, Ct));
+        guest.Start();
+        await UntilAsync("os dois mundos lidos", () => Task.FromResult(host.View.Progress!.Ready && guest.View.Progress is { Ready: true, Comparison: not null }), host, guest);
+
+        var (first, second) = hostFirst ? (ana, bia) : (bia, ana);
+        await first.DoAsync("reach");
+        await UntilAsync("a sala espera", () => Task.FromResult(host.View.Progress!.Together is [{ Missing.Count: 1 }]), host, guest);
+        await Task.Delay(1500, Ct);
+        Assert.Equal((0u, 0u), (await ana.StateAsync(Scene), await bia.StateAsync(Scene)));
+        await second.DoAsync("reach");
+        await UntilAsync("a cena nos dois", async () => await ana.StateAsync(Scene) == 1 && await bia.StateAsync(Scene) == 1, host, guest);
+        await UntilAsync("ninguém mais espera", () => Task.FromResult(host.View.Progress!.Together.Count == 0), host, guest);
+    }
+
+    [Fact]
     public async Task AnInvite_GoesOutByTheGame_AndIsTakenOnce()
     {
         await using var ana = new Side("Ana");
@@ -115,12 +184,14 @@ public sealed class CoopProgressTests
             _bridge.SkipIfUnavailable();
         }
 
-        public CoopPlay Play(CoopRoom room) =>
-            new(new SessionGame(Session), new BridgeLink(Session.Client), room, new CoopSelf { Name = name, Token = Guid.NewGuid().ToString("N") }, new CoopOptions(), saves: this);
+        public CoopPlay Play(CoopRoom room, CoopOptions? options = null) =>
+            new(new SessionGame(Session), new BridgeLink(Session.Client), room, new CoopSelf { Name = name, Token = Guid.NewGuid().ToString("N") }, options ?? new CoopOptions(), saves: this);
 
         public Task DoAsync(string what) => Session.Player.ChatAsync($"/mb progress {what}", ct: Ct);
 
-        public async Task<uint> StateAsync(string key) => (await Session.Coop.WatchProgressAsync(ct: Ct)).Marks.Single(m => m.Key == key).State;
+        public async Task<uint> StateAsync(string key) => (await LineAsync(key)).State;
+
+        public async Task<CoopProgressInfo> LineAsync(string key) => (await Session.Coop.WatchProgressAsync(ct: Ct)).Marks.Single(m => m.Key == key);
 
         public Task<string> CopyAsync(CoopSaveSource? game, CancellationToken ct) =>
             Task.FromResult(SaveBackups.Create("mock", Path.Combine(_home, "saves"), "*.sav", Copies, DateTimeOffset.Now).Folder);

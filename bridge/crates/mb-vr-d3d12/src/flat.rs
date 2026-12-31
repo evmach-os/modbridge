@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 
 use mb_vr::View;
 use mb_vr::math::Pose;
-use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
-use windows::core::{Error, Result};
+use windows::core::Result;
 
+use crate::Log;
 use crate::ahead::Ahead;
 use crate::capture::{Capture, Picture, Taken};
 use crate::config::MonitorFrames;
@@ -26,13 +26,14 @@ use crate::halfway::{Halfway, half};
 use crate::over::Over;
 use crate::stereo::Shot;
 use crate::window::Window;
-use crate::{Log, hooks};
 
 /// De quanto em quanto tempo ver se o jogo entregou uma imagem.
 const TICK: Duration = Duration::from_micros(500);
 /// Uma falha dos quadros gerados não pode virar uma por quadro.
 const CALM_DOWN: Duration = Duration::from_secs(3);
 const MAX_FAILURES: u32 = 3;
+/// De quanto em quanto tempo ver se a sobreposição da Steam abriu.
+const STORE: Duration = Duration::from_millis(50);
 /// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
 const SLOWEST: Duration = Duration::from_millis(45);
 /// Quanto o último intervalo pesa na média: um engasgo não muda o ritmo.
@@ -65,8 +66,6 @@ pub trait Feed: Send + Sync {
     fn take(&self) -> Option<Picture>;
     /// `used`: a leitura dela foi mandada à placa.
     fn give_back(&self, picture: Picture, used: bool);
-    /// Faz `f` sem os nossos ganchos no DXGI: ver [`hooks`].
-    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String>;
 }
 
 impl Feed for Arc<Capture> {
@@ -92,10 +91,6 @@ impl Feed for Arc<Capture> {
 
     fn give_back(&self, picture: Picture, used: bool) {
         Capture::give_back(self, picture, used);
-    }
-
-    fn untouched(&self, f: &mut dyn FnMut()) -> std::result::Result<(), String> {
-        hooks::untouched(self, f)
     }
 }
 
@@ -156,7 +151,9 @@ pub fn paints(format: DXGI_FORMAT) -> bool {
     crate::over::paints(format)
 }
 
-pub use crate::over::answer;
+#[cfg(debug_assertions)]
+pub use crate::over::BORN;
+pub use crate::over::{answer, covers};
 
 /// De onde a câmera vai estar vendo daqui a meio intervalo, se continuar como vinha.
 fn later(old: Shot, new: Shot) -> Option<Shot> {
@@ -177,13 +174,7 @@ impl Flat {
         let (Some(device), Some(window)) = (feed.device(), feed.window()) else {
             return Ok(None);
         };
-        let mut over = None;
-        feed.untouched(&mut || {
-            let made = Over::new(&device, window.handle(), taken.image, taken.color);
-            over = Some(made);
-        })
-        .map_err(|e| Error::new(E_FAIL, e))?;
-        let over = over.ok_or_else(Error::empty)??;
+        let over = Over::new(&device, window.handle(), taken.image, taken.color)?;
         let maker = match frames {
             MonitorFrames::Game => Maker::Nobody,
             MonitorFrames::Nvidia => Maker::Nvidia(Box::new(Halfway::new(&device, over.queue())?)),
@@ -211,6 +202,8 @@ impl Flat {
         if let Some(p) = &self.held {
             self.over.show(&p.left.texture, layer_of(&p.left))?;
             SHOWN[0].fetch_add(1, Relaxed);
+            mb_menu::pace::shown(false);
+            mb_menu::pace::answered(p.left.at, p.left.before.map(|b| b.1), Instant::now());
             #[cfg(debug_assertions)]
             note(p.left.at, true);
         }
@@ -221,6 +214,7 @@ impl Flat {
         SHOWN[1].fetch_add(1, Relaxed);
         let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
         self.over.show(texture, layer)?;
+        mb_menu::pace::shown(true);
         #[cfg(debug_assertions)]
         if let Some(p) = &self.held {
             note(p.left.at, false);
@@ -267,6 +261,13 @@ impl Flat {
                 self.real()
             }
         }
+    }
+
+    /// Só a imagem do jogo aparece, até chegar outra.
+    fn step_aside(&mut self, feed: &dyn Feed) -> Result<()> {
+        (self.next, self.interval) = (None, None);
+        self.over.step_aside();
+        self.give_back(feed)
     }
 
     fn give_back(&mut self, feed: &dyn Feed) -> Result<()> {
@@ -337,13 +338,21 @@ fn stop(flat: &mut Option<Flat>, feed: &dyn Feed) {
 pub struct Show {
     flat: Option<Flat>,
     failures: u32,
+    /// Quando a sobreposição da Steam foi vista pela última vez, e se estava aberta.
+    store: Option<(Instant, bool)>,
 }
 
 impl Show {
-    /// Um passo, e a espera até o próximo. `false` = falhou demais: só aparece a imagem do jogo.
+    /// Um passo, e a espera até o próximo. `false` = só aparece a imagem do jogo: falhou demais, ou a sobreposição da Steam, que
+    /// desenha nela, está aberta.
     pub fn turn(&mut self, feed: &dyn Feed, frames: MonitorFrames, log: &Log) -> bool {
         if self.failures >= MAX_FAILURES {
             std::thread::park_timeout(CALM_DOWN);
+            return false;
+        }
+        if self.gives_way() {
+            self.step_aside(feed);
+            std::thread::sleep(STORE);
             return false;
         }
         let frames = maker_for(frames, NO_NVIDIA.load(Relaxed));
@@ -355,6 +364,7 @@ impl Show {
             // Se o problema for outro, a Reprojeção falha também, e as falhas dela são contadas.
             Err(e) if frames == MonitorFrames::Nvidia => {
                 NO_NVIDIA.store(true, Relaxed);
+                mb_menu::pace::instead();
                 log.line(format!(
                     "sem a geração da NVIDIA ({}): a Reprojeção faz os quadros",
                     e.message()
@@ -375,6 +385,27 @@ impl Show {
             }
         }
         true
+    }
+
+    /// Aparece só a imagem do jogo por enquanto, sem desmontar a saída.
+    pub fn step_aside(&mut self, feed: &dyn Feed) {
+        let aside = self.flat.as_mut().map_or(Ok(()), |f| f.step_aside(feed));
+        if aside.is_err() {
+            stop(&mut self.flat, feed);
+        }
+        feed.set_want(false);
+    }
+
+    /// A nossa saída cobre a imagem do jogo, e com ela a sobreposição.
+    fn gives_way(&mut self) -> bool {
+        match self.store {
+            Some((at, open)) if at.elapsed() < STORE => open,
+            _ => {
+                let open = mb_menu::store::open();
+                self.store = Some((Instant::now(), open));
+                open
+            }
+        }
     }
 
     /// Volta a aparecer só a imagem do jogo.

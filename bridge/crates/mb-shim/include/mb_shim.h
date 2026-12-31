@@ -1,6 +1,6 @@
 /*
  * mb_shim.h — API C do mb-shim: cliente Game Link reaproveitável para shims nativos (Skyrim primeiro; depois BG3,
- * Witcher 3, Cyberpunk). Contrato: docs/CONTRACTS.md §6 (Game Link) e §22; desenho: games/skyrim/README.md.
+ * Witcher 3, Cyberpunk). Contrato: docs/CONTRACTS.md §6 (Game Link) e §22; desenho: modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md.
  *
  * Regras:
  *  - Nenhuma função bloqueia: a rede, o Hello, a reconexão (0,5 s → 5 s), o heartbeat (LinkPing/LinkPong) e o

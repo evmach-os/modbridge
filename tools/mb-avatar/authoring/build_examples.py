@@ -10,7 +10,7 @@ Texturas em BC7 (``python -m pip install etcpak``; sem ele, o mb-avatar cai para
 Seed-san e Twist vêm de models/download.py (VRM, licença VRM Public License).
 Lucy (vestido), Lucy (traje) e Kael são gerados aqui pelo Blender + MPFB2
 (authoring/make_avatar.py); a Lucy com traje usa o mesmo corpo/rosto/cabelo.
-Saída: games/skyrim/dist/avatar (ignorado pelo git), ou ``--out``.
+Saída: modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar (ignorado pelo git), ou ``--out``.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ EXAMPLES = {
              [*_GEN_OPTS, *_KAEL_MATS, "--own-weights", "abas", "--skirt", "abas=BLR:abas", "--skin-gloss", "20",
               "--skin-specular", "0.5"], ("kael", "kael")),
 }
-DEFAULT_OUT = TOOL.parents[1] / "games" / "skyrim" / "dist" / "avatar"
+DEFAULT_OUT = TOOL.parents[1].parent / "modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar"
 
 
 def blender() -> str:

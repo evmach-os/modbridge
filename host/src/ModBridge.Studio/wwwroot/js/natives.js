@@ -22,7 +22,7 @@ import * as projectAi from './project-ai.js';
 import { gameFilter, filterItems, gameName, ALL } from './game-filter.js';
 import { aiMissing, more, setRow, toggle } from './ui.js';
 import { go } from './pages.js';
-import { hasCharacter, isCharacterOption } from './character-page.js';
+import { isCharacterOption } from './character-page.js';
 
 /** Silêncio depois de um "Não" no "Tornar este projeto seu?" (não pergunta de novo a cada tecla). */
 const DECLINE_QUIET_MS = 30000;
@@ -390,16 +390,16 @@ export async function openOptionsPage(page) {
   const touched = debounce(save, 500);
 
   const projectOption = data.options.find((o) => o.type === 'ai-model');
-  // O personagem do Cyberpunk tem a tela dele.
-  const character = hasCharacter(data.options);
-  const rows = data.options.filter((o) => o !== projectOption && !(character && isCharacterOption(o))).map((option) => optionRow(option, data.values || {}, touched));
+  // Quem anda com a pessoa num jogo tem a tela dele.
+  const { character } = data;
+  const rows = data.options.filter((o) => o !== projectOption && !(character && isCharacterOption(character, o))).map((option) => optionRow(option, data.values || {}, touched));
   const aiRow = projectOption ? optionRow({ ...projectOption, label: 'Modelo de IA' }, data.values || {}, touched) : projectAiRow(touched);
   if (projectOption) rows.unshift(aiRow);
   const others = (state.projectAi && state.projectAi.others) || [];
   const title = data.source === 'native' ? data.nativeTitle || data.nativeId : p.name;
 
   await page.show({
-    title: `Opções: ${title}`,
+    title,
     actions: [status, rows.length ? h('button', { type: 'button', class: 'btn', text: 'Voltar ao padrão', onclick: async () => {
       const ok = await dialogs.confirmDialog({ title: 'Voltar ao padrão', message: 'Todas as opções deste mod voltam ao valor original. A memória e o aprendizado não mudam.', okLabel: 'Voltar ao padrão' });
       if (!ok) return;
@@ -408,7 +408,6 @@ export async function openOptionsPage(page) {
     } }) : null],
     body: h('div', { class: 'options' },
       projectOption ? null : aiRow.el,
-      character ? setRow('Personagem no Cyberpunk 2077', 'Aparência, jeito de falar e o que fazer na história', h('button', { type: 'button', class: 'btn', text: 'Escolher', onclick: () => go('personagem') })) : null,
       rows.map((row) => row.el),
       rows.length ? null : h('p', { class: 'muted', text: 'Este projeto não declara outras opções.' }),
       state.mode === 'studio' ? more('Avançado', setRow('Outros modelos no código', others.length

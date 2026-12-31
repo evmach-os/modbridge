@@ -42,7 +42,7 @@ public sealed class ResidentEvil4RemakeInstallerTests : IDisposable
         ProcessStarter = (ProcessStartInfo _) => { },
     };
 
-    private ResidentEvil4RemakeInstaller New() => new(Options) { ChosenDirectory = _game };
+    private ConnectorInstaller New() => new(Connectors.Find("re4")!, Options) { ChosenDirectory = _game };
 
     [Fact]
     public async Task Install_GoesBesideTheExecutable_AndRemoveLeavesTheFolderAsItWas()
@@ -107,7 +107,7 @@ public sealed class ResidentEvil4RemakeInstallerTests : IDisposable
     [Fact]
     public async Task AGameWithoutVr_RefusesIt()
     {
-        var old = new ResidentEvil4Installer(Options);
+        var old = new ConnectorInstaller(Connectors.Find("re4-2005")!, Options);
         Assert.False(old.HasVr);
         await Assert.ThrowsAsync<InvalidOperationException>(() => old.SetVrAsync(true, TestUtil.Ct));
         Assert.False(File.Exists(old.ConfigFile));

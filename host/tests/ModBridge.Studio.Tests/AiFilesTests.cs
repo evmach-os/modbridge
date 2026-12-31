@@ -493,7 +493,7 @@ public sealed class AiFilesTests : IDisposable
     {
         var dir = NewProject();
         var result = Generate(dir, hint: "minecraft");
-        Assert.Equal(GameGuide.Minecraft, result.Game);
+        Assert.Equal("minecraft", result.Game);
         var jogo = Read(dir, ".modbridge/ai/JOGO.md");
         Assert.StartsWith("# Jogo do projeto: Minecraft", jogo, StringComparison.Ordinal);
         Assert.Contains("`player.chat`", jogo, StringComparison.Ordinal);

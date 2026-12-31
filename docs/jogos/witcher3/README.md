@@ -1,7 +1,7 @@
 # The Witcher 3 — como rodar
 
-**Situação: planejado – fase 10.** Ainda não há shim: o adaptador `witcher3` do bridge é um stub
-com zero capacidades, então o jogo **não abre sessão** e os comandos de jogo (`player.*`, `npc.*`,
+**Situação: planejado – fase 10.** Ainda não há shim: não há nada dele no bridge, então o
+jogo **não abre sessão** e os comandos de jogo (`player.*`, `npc.*`,
 `world.*`, companheiro, percepção, eventos) não existem para ele. O que já funciona é o input
 virtual e a captura do bridge, que atuam no Windows e não precisam de shim.
 

@@ -1,7 +1,7 @@
 # Modelos do mb-avatar — fontes, licenças e créditos
 
 Os modelos **não são versionados** (10 MB cada): `download.py` baixa para `models/cache/` (ignorado pelo git) e
-confere o SHA-256 fixado. Os arquivos gerados a partir deles (`games/skyrim/dist/avatar/`) também ficam fora do git.
+confere o SHA-256 fixado. Os arquivos gerados a partir deles (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/`) também ficam fora do git.
 
 Os dois são amostras oficiais do repositório da especificação VRM
 (<https://github.com/vrm-c/vrm-specification/tree/master/samples>), sob a
@@ -24,7 +24,7 @@ instalação do jogo) — ver o README, "Redistribuição".
 ## Lucy, Lucy (traje) e Kael (avatares originais do ModBridge)
 
 Gerados por `authoring/make_avatar.py` (Blender sem interface + extensão MPFB2). Nenhum arquivo deles é versionado:
-o GLB vai para `models/cache/generated/` e a saída para `games/skyrim/dist/avatar/`. Personagens originais (nomes,
+o GLB vai para `models/cache/generated/` e a saída para `modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/`. Personagens originais (nomes,
 roupas e silhueta definidos em `authoring/specs.py`); nada de nomes, logos ou peças-assinatura de personagens
 existentes.
 

@@ -137,6 +137,9 @@ pub struct HandInput {
     pub secondary: bool,
     /// Só existe na mão esquerda do Touch.
     pub menu: bool,
+    /// O aperto do menu, ou o último, já serviu ao ModBridge: soltar não é um toque para o jogo. Vale até o próximo aperto, para quem
+    /// lê de vez em quando não o perder.
+    pub menu_taken: bool,
     pub touch: Touches,
 }
 

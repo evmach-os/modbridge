@@ -181,6 +181,7 @@ async fn sessions_and_capabilities() {
         // Protocolo 1.15.
         "coop.progress",
         "coop.invite",
+        "coop.menu",
         // Protocolo 1.13.
         "vr.status",
         "vr.pose",
@@ -192,7 +193,7 @@ async fn sessions_and_capabilities() {
     ] {
         assert!(names.contains(&n), "{n}");
     }
-    assert_eq!(names.len(), 57);
+    assert_eq!(names.len(), 58);
 
     bridge.shutdown("fim do teste").await;
 }
@@ -1522,8 +1523,8 @@ async fn gamelink_capabilities_update_end_to_end() {
         "SessionInfo acompanha a mudança"
     );
 
-    // Perde tudo: player.query some e o comando é recusado no bridge (UNIMPLEMENTED: o
-    // jogo "fake" não tem adaptador que declare a capacidade).
+    // Perde tudo: player.query some e o comando é recusado no bridge (UNAVAILABLE: a sessão já
+    // soube fazer, então a falta é passageira).
     wr.send(capabilities_update(&[], "permissões revogadas"))
         .await
         .expect("update");
@@ -1545,7 +1546,7 @@ async fn gamelink_capabilities_update_end_to_end() {
         })
         .await
         .expect_err("sem player.query");
-    assert_eq!(err.code(), Code::Unimplemented);
+    assert_eq!(err.code(), Code::Unavailable);
 
     // Volta a declarar player.query: o comando chega ao shim de novo.
     wr.send(capabilities_update(

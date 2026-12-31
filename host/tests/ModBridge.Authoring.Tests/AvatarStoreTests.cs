@@ -16,9 +16,12 @@ public sealed class AvatarStoreTests : IDisposable
 
     public AvatarStoreTests()
     {
-        _store = new AvatarStore(Path.Combine(_base, "dados"));
+        _store = new AvatarStore(Path.Combine(_base, "dados"), Plugin);
         _game = Path.Combine(_base, "Steam", "steamapps", "common", "Skyrim Special Edition");
     }
+
+    // A descrição do plugin, da pasta de conectores de prova.
+    private static string? Plugin() => GameInstallers.All.OfType<SkseInstaller>().Single(g => g.Skse.Avatars is not null).AvatarPlugin;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -53,19 +56,13 @@ public sealed class AvatarStoreTests : IDisposable
     [Fact]
     public void Esp_without_user_avatars_is_the_one_in_the_package()
     {
-        var repo = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "games", "skyrim", "esp", "ModBridge.esp")))
-        {
-            repo = repo.Parent;
-        }
-
-        Assert.Equal(File.ReadAllBytes(Path.Combine(repo!.FullName, "games", "skyrim", "esp", "ModBridge.esp")), AvatarStore.BuildEsp([]));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(Plugin()!, "ModBridge.esp")), _store.BuildEsp([]));
     }
 
     [Fact]
     public void User_avatars_enter_the_appearance_list_without_renumbering_anything()
     {
-        var before = EspReader.Read(AvatarStore.BuildEsp([])).AllRecords().ToDictionary(r => r.EditorId!, r => r.FormId);
+        var before = EspReader.Read(_store.BuildEsp([])).AllRecords().ToDictionary(r => r.EditorId!, r => r.FormId);
 
         var ana = Save("ana");
         var beto = Save("beto", "male");
@@ -118,14 +115,14 @@ public sealed class AvatarStoreTests : IDisposable
     [Theory]
     [InlineData("Ana Júlia", "ana_julia")]
     [InlineData("  ..\\..\\x ", "x")]
-    public void Name_is_made_safe(string text, string expected) => Assert.Equal(expected, AvatarStore.CheckName(text));
+    public void Name_is_made_safe(string text, string expected) => Assert.Equal(expected, _store.CheckName(text));
 
     [Theory]
     [InlineData("Lucy")]
     [InlineData("Lucy Traje")]
     [InlineData("default")]
     [InlineData("///")]
-    public void Bundled_and_empty_names_are_refused(string text) => Assert.Throws<AuthoringException>(() => AvatarStore.CheckName(text));
+    public void Bundled_and_empty_names_are_refused(string text) => Assert.Throws<AuthoringException>(() => _store.CheckName(text));
 
     [Fact]
     public async Task Install_waits_for_the_game_to_close_and_uninstall_gives_everything_back()
@@ -220,7 +217,7 @@ public sealed class AvatarStoreTests : IDisposable
     [Fact]
     public void A_cena_guardada_e_trocada_no_novo_envio_e_nao_se_mistura_entre_avatar_e_objeto()
     {
-        var store = new AvatarStore(Path.Combine(_base, "casa"));
+        var store = new AvatarStore(Path.Combine(_base, "casa"), Plugin);
         var cena = Path.Combine(_base, "cena.blend");
         Write(cena, "um");
         store.KeepBlend(item: false, "ana", cena);
@@ -233,7 +230,7 @@ public sealed class AvatarStoreTests : IDisposable
         Assert.True(File.Exists(cena));
     }
 
-    private SkyrimInstaller NewInstaller()
+    private SkseInstaller NewInstaller()
     {
         Write(Path.Combine(_game, "SkyrimSE.exe"), "1.7.104.0");
         Write(Path.Combine(_game, "steam_api64.dll"), "x");
@@ -242,7 +239,7 @@ public sealed class AvatarStoreTests : IDisposable
         Write(Path.Combine(_game, "Data", "Skyrim.esm"), "vanilla");
         Write(Path.Combine(_base, "dist", "Data", "SKSE", "Plugins", "ModBridge.dll"), "0.5.0.0");
         Write(Path.Combine(_base, "dist", "Data", "ModBridge.esp"), "esp do pacote");
-        return new SkyrimInstaller(new SkyrimInstallerOptions
+        return new SkseInstaller(Connectors.Find("skyrim")!, new SkseInstallerOptions
         {
             SteamDirectoryLocator = () => Path.Combine(_base, "Steam"),
             FileVersionReader = p => File.Exists(p) ? File.ReadAllText(p) : null,

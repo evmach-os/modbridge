@@ -15,7 +15,7 @@ use crate::board::Board;
 use crate::capture::Image;
 use crate::color::Source as Color;
 use crate::layer::{self, Layer};
-use crate::{gpu, hooks, notice};
+use crate::{gpu, guest, hooks, notice};
 
 const BUFFERS: usize = 3;
 const WAIT_MS: u32 = 1000;
@@ -26,10 +26,15 @@ pub static TAKES_LAYER: AtomicBool = AtomicBool::new(false);
 /// Há uma saída nossa na janela do jogo.
 static COVERS: AtomicBool = AtomicBool::new(false);
 
+/// Ver [`COVERS`].
+pub fn covers() -> bool {
+    COVERS.load(Acquire)
+}
+
 /// O que o `Present` do jogo deve responder. Coberto pela nossa saída, o Windows diz que ele não está visível, e há jogo que então
 /// para de desenhar.
 pub fn answer(result: HRESULT) -> HRESULT {
-    if result == DXGI_STATUS_OCCLUDED && COVERS.load(Acquire) {
+    if result == DXGI_STATUS_OCCLUDED && covers() {
         return S_OK;
     }
     result
@@ -38,6 +43,10 @@ pub fn answer(result: HRESULT) -> HRESULT {
 /// Só para testes: a fita grava a nossa saída, e não a do jogo embaixo dela.
 #[cfg(debug_assertions)]
 pub static LIVE: AtomicBool = AtomicBool::new(false);
+
+/// Só para testes: quantas saídas já nasceram.
+#[cfg(debug_assertions)]
+pub static BORN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 struct Frame {
     allocator: ID3D12CommandAllocator,
@@ -56,7 +65,7 @@ struct Attached {
 }
 
 impl Attached {
-    /// Fora de [`hooks::untouched`]: o `Present` do jogo que cair aqui já precisa de [`answer`].
+    /// O `Present` do jogo que cair aqui já precisa de [`answer`].
     fn new(window: HWND, swapchain: &IDXGISwapChain3) -> Result<Self> {
         COVERS.store(true, Release);
         // SAFETY: a janela pode ter sumido: aí a chamada só falha. Os objetos vivem durante as chamadas.
@@ -95,7 +104,7 @@ pub struct Over {
 }
 
 /// O formato da saída: a composição não aceita os sRGB, que têm os mesmos bits.
-fn plain(format: DXGI_FORMAT) -> DXGI_FORMAT {
+pub(crate) fn plain(format: DXGI_FORMAT) -> DXGI_FORMAT {
     match format {
         DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => DXGI_FORMAT_R8G8B8A8_UNORM,
         DXGI_FORMAT_B8G8R8A8_UNORM_SRGB => DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -109,7 +118,6 @@ pub(crate) fn paints(format: DXGI_FORMAT) -> bool {
 }
 
 impl Over {
-    /// Chame dentro de [`hooks::untouched`].
     pub fn new(device: &ID3D12Device, window: HWND, image: Image, color: Color) -> Result<Self> {
         // SAFETY: device vivo; estruturas completas, vivas durante as chamadas.
         unsafe {
@@ -136,11 +144,13 @@ impl Over {
             let swapchain: IDXGISwapChain3 =
                 hooks::quietly(|| factory.CreateSwapChainForComposition(&queue, &desc, None))?
                     .cast()?;
-            // A primeira vez é aqui, vazia: ver `hooks::untouched`. Só a partir de `show` ela fica na janela.
+            // A primeira vez é aqui, vazia: uma sobreposição pode demorar nela. Só a partir de `show` ela fica na janela.
             hooks::quietly(|| swapchain.Present(0, DXGI_PRESENT(0))).ok()?;
             if let Some(space) = color.declared {
                 hooks::quietly(|| swapchain.SetColorSpace1(space))?;
             }
+            #[cfg(debug_assertions)]
+            BORN.fetch_add(1, Relaxed);
             let frames = (0..BUFFERS)
                 .map(|_| {
                     gpu::command_list(device).map(|(allocator, list)| Frame {
@@ -151,6 +161,7 @@ impl Over {
                     })
                 })
                 .collect::<Result<_>>()?;
+            guest::prepare(device, image)?;
             Ok(Self {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 queue,
@@ -204,18 +215,20 @@ impl Over {
             gpu::transition(list, &buffer, rest, to);
             let [a, b] = [&buffer, texture].map(gpu::first_subresource);
             list.CopyTextureRegion(&a, 0, 0, 0, &b, None);
+            let target = D3D12_RESOURCE_STATE_RENDER_TARGET;
+            gpu::transition(list, &buffer, to, target);
             if let Some((paint, layer)) = self.layer.as_ref().zip(layer) {
-                let target = D3D12_RESOURCE_STATE_RENDER_TARGET;
-                gpu::transition(list, &buffer, to, target);
                 let size = (self.image.width, self.image.height);
                 paint.draw(list, i, layer, &buffer, size);
-                gpu::transition(list, &buffer, target, rest);
-            } else {
-                gpu::transition(list, &buffer, to, rest);
             }
+            let guests = guest::draw(list, i, &buffer, self.image);
+            gpu::transition(list, &buffer, target, rest);
             gpu::transition(list, texture, from, rest);
             list.Close()?;
             self.queue.ExecuteCommandLists(&[Some(frame.list.cast()?)]);
+            if guests {
+                guest::sent(&self.queue)?;
+            }
             if notice::any() {
                 self.board.draw(&self.queue, &buffer, self.image, self.hdr);
             }
@@ -234,6 +247,16 @@ impl Over {
         }
         TAKES_LAYER.store(self.layer.is_some(), Release);
         self.follow_window()
+    }
+
+    /// Sai da janela, e volta na próxima imagem. A saída continua viva: quando nascia e morria, a sobreposição da Steam piscava.
+    pub fn step_aside(&mut self) {
+        (self.place, self.fits) = (None, [0; 2]);
+        TAKES_LAYER.store(false, Release);
+        COVERS.store(false, Release);
+        guest::clear();
+        #[cfg(debug_assertions)]
+        LIVE.store(false, Relaxed);
     }
 
     /// A imagem ocupa a janela inteira, como a do jogo.
@@ -273,6 +296,7 @@ impl Drop for Over {
         COVERS.store(false, Release);
         #[cfg(debug_assertions)]
         LIVE.store(false, Relaxed);
+        guest::forget();
         if gpu::wait(&self.fence, self.sent, 2 * WAIT_MS) {
             return;
         }

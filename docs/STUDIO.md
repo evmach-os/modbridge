@@ -422,6 +422,31 @@ versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz 
 4. O host fecha o jogo e abre de novo: a sala continua, e a partida volta.
 5. Copiem o diagnóstico dos dois lados, mesmo que tudo dê certo.
 
+### A tela Jogar
+
+À esquerda ficam os jogos, com **Procurar**, o filtro (todos, só os prontos, com amigos, com VR, favoritos) e a estrela, que põe o jogo no alto da lista. À direita, o
+jogo escolhido: o botão grande instala ou atualiza o que faltar e abre o jogo, e a seta ao lado dele traz o atalho na área de trabalho, o VR de novo e a medida de desempenho.
+
+| Aba | O que tem |
+| --- | --- |
+| Configurações | As opções do jogo, em grupos que abrem e fecham, com **Procurar opção deste jogo** |
+| Mods | O mod que liga com este jogo |
+| Amigos | Abrir uma sala ou entrar com um convite, nos jogos que têm co-op |
+| Verificações | O que foi conferido, a versão do mod, a pasta, reparar, remover e o controle virtual |
+| Registro | A última abertura com o mod e o relatório |
+
+### O mod de cada jogo (tela Jogar)
+
+O ModBridge não traz os mods dentro dele: baixa o do seu jogo quando você pede.
+
+- **Preparar** baixa, confere e deixa pronto, com o tamanho e o andamento na tela. **Cancelar** para sem deixar nada pela metade.
+- **Atualizar** aparece quando há uma versão nova do mod, com **O que mudou**. Com o jogo aberto, espera ele fechar.
+- **Voltar à versão anterior**, em **Verificações › Versão do mod**, desfaz a última atualização. O ModBridge só oferece outra quando sair uma mais nova que a recusada.
+- **Sem internet**, o que já foi baixado ou instalado continua funcionando.
+- **Veio da 0.9.2 ou de antes?** O mod que já está no seu jogo continua valendo. O ModBridge só o troca se você pedir.
+
+O ModBridge procura os jogos só no seu computador e não conta a ninguém quais você tem. O único pedido que sai é o do arquivo, para o GitHub do projeto.
+
 ### Cyberpunk 2077 (tela Jogar)
 
 Só a versão 2.51 da Steam. A tela faz tudo; não é preciso copiar arquivos.
@@ -449,7 +474,7 @@ a conta. Remova o mod para voltar ao online.
   [guia do Dark Souls III](jogos/darksouls3/README.md#imagem).
 - **Arquivos do DLSS:** aparece quando faltam. **Procurar nos meus jogos** copia os de outro jogo seu.
 
-### Criar mod conversando (painel Criar mod)
+### Criar mod conversando (Criar com IA › Conversa)
 
 Comece sem projeto: descreva o mod em português ("quero um vendedor de poções que só aparece à noite") e siga o painel.
 
@@ -478,7 +503,7 @@ Comece sem projeto: descreva o mod em português ("quero um vendedor de poções
   `"funcionou"` no `resultado.json` e use `--resumo <resultado.json>` para a linha do `mod-models.js`.
 - Para desligar: **Configurações → Criar mod conversando**. O painel some.
 
-### Programar com a IA do motor (painel Programar)
+### Programar com a IA do motor (Criar com IA › Programar)
 
 O motor-llm também programa nos scripts do projeto aberto, com modelo local ou online. Escreva o pedido; a caixa
 mostra a IA em uso, com **Trocar…**. A IA lê os arquivos, propõe as mudanças, compila com as mesmas regras do painel Problemas e corrige os
@@ -492,7 +517,7 @@ erros (até 5 vezes sozinha).
 - **Modelo online** só com o aceite dos "Modelos online" (IA e modelos). Sem ele, o aceite aparece e nada sai do computador.
 - Um projeto que usa um nativo é só leitura: torne-o seu primeiro.
 
-### Modelar com a IA no Blender (painel Blender)
+### Modelar com a IA no Blender (tela Blender)
 
 Precisa do Blender 4.2 ou mais novo com a extensão MPFB2 e o pacote de assets CC0 do MakeHuman
 ([models/LICENSES.md](../tools/mb-avatar/models/LICENSES.md)). "Abrir o Blender" já conecta. Para usar um Blender que você abriu,
@@ -705,7 +730,7 @@ Ficam em `%LOCALAPPDATA%\ModBridge\studio.json` e são alteradas pela tela de co
 | Endereço do Control API (Avançado) | `pipe://nome` ou `tcp://host:porta` do bridge |
 | IA ligada (`aiEnabled`, em **IA e modelos**) | ligada (padrão) ou desligada — desligada, o Studio não consulta o motor-llm nem em segundo plano |
 | Pasta do Cyberpunk (`cyberpunkDirectory`) | vazia (padrão) = procurar na Steam; muda no cartão do jogo |
-| Pasta do Dark Souls III (`darkSouls3Directory`) | Idem |
+| Pasta dos outros jogos que entram por DLL (`gameDirectories`) | Idem, uma por jogo |
 | Caminho do motor-llm (`motorLlmPath`, em **IA e modelos › Avançado**) | caminho do `MotorLLM.exe`; preenchido sozinho quando o processo é visto |
 | Abrir o motor com o Studio (`startMotorWithStudio`, em **IA e modelos**) | desligado (padrão) ou ligado |
 | Criar mod conversando (`modCreationEnabled`) | ligado (padrão) ou desligado; desligado, o painel "Criar mod" some |
@@ -722,7 +747,7 @@ Ao atualizar, ele baixa, confere, espera o que estiver aberto (jogo, sala com am
 falhar no meio, ou se a versão nova não abrir, a anterior continua. Só mudam os arquivos que vieram no pacote: projetos, ajustes, saves e o que você pôs na
 pasta ficam. Depois, um botão atualiza de uma vez os mods dos jogos que ficaram para trás.
 
-Em **Ajustes › Atualização**:
+Em **Ajustes › Atualizações**:
 
 | Opção | O que faz |
 | --- | --- |
@@ -735,6 +760,19 @@ Em **Ajustes › Atualização**:
 Um convite de um amigo em outra versão oferece ir para a versão dele, mesmo mais antiga. Ao reabrir, a tela do convite vem primeiro; na primeira abertura, a
 pergunta "O que você quer abrir por aqui?" fica para a próxima vez. As opções ficam em `atualizacao.json`, na pasta de dados. A cópia
 compilada no seu computador não se atualiza.
+
+### Desempenho
+
+Em **Ajustes › Desempenho**, nos dois modos. Mostra quanto o ModBridge, o conector e o jogo gastam. Tudo fica no seu computador.
+
+| Parte | O que faz |
+| --- | --- |
+| Ao vivo | Uma vez por segundo, com o último minuto em gráfico. Um limite passado fica destacado. Para quando você sai da tela ou fecha a janela |
+| Gravar | Mede até você parar, mesmo com a janela fechada na bandeja. No fim, o resultado em frases, o detalhe por parte e **Copiar resultado** |
+| Histórico | As gravações guardadas. Escolha duas e aperte **Comparar**; a tela avisa se o computador, o jogo ou o que estava ligado mudou |
+| Quadros lentos | Com um conector que informa os quadros, os 10 piores de cada minuto, de 16 ms ou mais, vão para `desempenho/quadros-lentos-AAAA-MM-DD.csv`, na pasta de dados. Ligado sozinho; a chave desliga na hora. Some depois de 30 dias |
+
+O mesmo sem a janela: `modbridge medir --segundos 60` (com `--json` para um programa ler).
 
 ## 9. Problemas comuns
 
@@ -768,7 +806,7 @@ versões completas e evoluídas dos exemplos 06 — os exemplos continuam lá pa
 `ModBridge.exe` (no repositório, `host/nativos/<id>/`) e **se atualizam junto com o app**.
 
 **Usar um nativo:** num projeto **vazio** (sem `.cs`), o Explorador mostra o aviso **"Projeto vazio — usar um nativo?"**
-com a lista; ou use **Projeto › Nativos** na barra de ferramentas (sem projeto aberto, ou com um projeto que já tem código, o
+com a lista; ou use a tela **Prontos** (sem projeto aberto, ou com um projeto que já tem código, o
 Studio cria um projeto novo e o liga ao nativo). O manifesto do projeto ganha `"nativeRef": "<id>"` e:
 
 - o projeto passa a rodar o código do nativo (F5, segundo plano, painel IA — tudo igual a um projeto comum); `tickMs` e
@@ -861,7 +899,7 @@ entrada `modbridge` das configs MCP (as outras entradas ficam como estão) e as 
 - Avisos (ponteiro editado, JSON inválido numa config MCP, entrada tirada do `.claude/settings.json`...) aparecem no
   painel **Console**.
 
-**Abrir com IA.** **Criar com IA › Abrir com IA**, na barra de ferramentas (com um projeto aberto), lista as ferramentas
+**Abrir com IA.** **Criar com IA › Abrir com outra ferramenta** (com um projeto aberto), lista as ferramentas
 encontradas no PATH — `claude` (Claude Code), `code` (VS Code + Copilot), `cursor`, `grok`, `gemini` e `codex` — e abre a
 escolhida **na pasta do projeto**: as de terminal no Windows Terminal (ou no Prompt de Comando, se ele não existir), os
 editores com a pasta. Antes de abrir, o Studio confere os arquivos de IA. O campo **"O que você quer fazer?"** é

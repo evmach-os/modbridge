@@ -12,13 +12,15 @@ internal static class StudioDiagnostics
 
     public static string LogPath => ModBridgeHome.PathOf("studio.log");
 
-    public static void Write(string context, Exception? exception = null)
+    public static void Write(string context, Exception? exception = null) => Note(context, exception?.ToString() ?? "");
+
+    public static void Note(string context, string text)
     {
         try
         {
             var line = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{context}] {exception}{Environment.NewLine}");
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{context}] {text}{Environment.NewLine}");
             lock (s_lock)
             {
                 var path = LogPath;

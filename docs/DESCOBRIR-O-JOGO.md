@@ -16,6 +16,8 @@ pessoa encontre cada falha jogando. Serve a pessoas e a IA, para qualquer jogo. 
 | Você está somando mais um número a uma lista depois de um relato | Pare e procure o que esses números têm em comum |
 | Você precisa que a pessoa faça algo no jogo para saber que aquilo existe | Procure a tabela no arquivo ou na memória |
 | A correção vale para um chefe, uma porta, um golpe | Pergunte: qual é a função do jogo por onde **todos** passam? |
+| Você provou o começo do jogo e quer dizer que o resto funciona | Passe pela lista inteira, com saltos entre capítulos e foto de cada situação |
+| Você ia sugerir que a pessoa contorne um trecho (trocar para o monitor, pular a parte) | É defeito: ponha na lista e conserte pela regra da família |
 | Você está imitando um resultado (tocar a animação, mover o corpo) | Procure a função que o próprio jogo chama para aquilo |
 
 Uma lista só se justifica quando o caso é mesmo único, como uma cena da história. Nesse caso, diga isso à pessoa.
@@ -25,13 +27,22 @@ Uma lista só se justifica quando o caso é mesmo único, como uma cena da hist�
 Do mais barato ao mais caro. As três primeiras não precisam do jogo aberto nem da pessoa.
 
 1. **Dados que o jogo já descreve:** arquivos de texto, tabelas, e o registro de tipos do motor, quando ele tem um. Com ele, classes e campos
-   saem pelo nome, e não por endereço (Cyberpunk: [rtti-notes.md](../games/cyberpunk/docs/rtti-notes.md); RE Engine: `mb-re-types`).
+   saem pelo nome, e não por endereço (Cyberpunk: [rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md); RE Engine: `mb-re-types`).
 2. **O executável no disco:** nomes de classe, textos de depuração e o código das funções. Veja o passo 4.
 3. **Os roteiros do jogo:** quem abre porta, acorda inimigo, começa luta e liga marcas.
 4. **A memória, só lendo, com o jogo aberto:** para confirmar o que já se leu, e não para descobrir do zero.
 5. **A pessoa jogando:** para provar no fim. Peça um roteiro só, com tudo que falta ver.
 
-Documentação da comunidade ajuda a saber o que procurar. Confira cada número na versão instalada antes de usar, e só copie código com licença que permita.
+### Antes de tudo, os mods que já existem
+
+Procure quem já resolveu parte do problema naquele jogo ou no mesmo motor: o que liga scripts ao jogo (Cyber Engine Tweaks no Cyberpunk, REFramework
+na RE Engine), os de co-op, os de VR e as listas da comunidade. Procure de novo quando um item travar sem causa.
+
+- **É guia, e nunca dependência.** O conector funciona sem ele, a pessoa não precisa instalá-lo, e ele não entra no pacote.
+- **Aprenda como ele resolveu:** que função do jogo chama, em que etapa do quadro, que condição confere. Depois escreva o nosso.
+- **Confira tudo na versão instalada:** número e endereço mudam de uma versão para outra, e o mod também pode estar errado.
+- **Licença antes de ler o código para aproveitar.** Copiar, só se ela permitir. Serviu de guia ou deu código: crédito em `AVISOS-DE-TERCEIROS.md`.
+- **Anote** no documento do jogo o que se procurou, o que se achou e o que serviu, também quando não houver nada.
 
 ## 3. O que levantar de cada coisa
 
@@ -79,7 +90,7 @@ python tools/ler-jogo.py JOGO.exe chamam  5fb0c0   # quem a chama
   uma função que recebe quem agarra, quem é agarrado e o número da linha, e prende os dois.
 - **A regra que saiu:** o jogo de quem está envolvido decide, e o outro prende os mesmos dois. Vale para o golpe pelas costas, o contra-ataque e o
   inimigo que agarra, com qualquer arma, sem nenhuma lista.
-- **No código:** a parte comum em `mb-coop` (`Grab`), e os endereços em `adapters/darksouls3/dll/src/grab.rs`.
+- **No código:** a parte comum em `mb-coop` (`Grab`), e os endereços em `modbridge-conectores/conectores/darksouls3/rust/dll/src/grab.rs`.
 - **O que falta:** ver no jogo, com duas pessoas. Até lá, é código lido e teste de unidade.
 
 ## 5. Ligar isso ao ModBridge

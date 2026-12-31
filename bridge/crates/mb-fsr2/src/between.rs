@@ -4,12 +4,13 @@
 //! lugar errado, e a imagem treme e borra. Aqui sai a câmera do outro olho e entra a deste, no quadro anterior.
 
 use std::mem::ManuallyDrop;
-use std::time::{Duration, Instant};
 
 use mb_dlss::keep;
+use mb_dlss::later::{self, Later, Uses};
+use mb_dlss::seats::Seats;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
-use windows::core::{Error, Result};
+use windows::core::{Error, Interface, Result};
 
 use crate::Frame;
 use crate::own::{barriers, texture};
@@ -25,7 +26,8 @@ const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R16G16_FLOAT;
 const EACH: u32 = 5;
 /// Mais vezes do que cabem nos quadros a caminho da placa.
 const TURNS: u32 = 32;
-const LINGER: Duration = Duration::from_secs(2);
+/// Texturas trocadas que ainda esperam a placa: 16 tamanhos.
+const MOST: usize = 64;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -45,11 +47,14 @@ pub struct Cameras {
     pub engine_before: Matrix,
 }
 
+/// O que é de uma vista do jogo.
 struct Textures {
-    size: [u32; 2],
     /// O movimento novo de cada olho, e o que os objetos andaram sozinhos.
     new: [ID3D12Resource; 2],
     rest: [ID3D12Resource; 2],
+    uses: Uses,
+    /// A última câmera de cada olho.
+    last: [Option<Matrix>; 2],
 }
 
 pub struct Between {
@@ -59,10 +64,28 @@ pub struct Between {
     heap: ID3D12DescriptorHeap,
     step: u32,
     turn: u32,
-    textures: Option<Textures>,
-    old: Vec<(Instant, Textures)>,
-    /// A última câmera de cada olho.
-    last: [Option<Matrix>; 2],
+    /// Pelo tamanho.
+    textures: Seats<[u32; 2], Textures>,
+    uses: Uses,
+    /// De cada grupo de descritores.
+    turns: Vec<Uses>,
+    old: Later<ID3D12DeviceChild>,
+}
+
+impl Drop for Between {
+    fn drop(&mut self) {
+        for old in self.textures.take() {
+            self.retire(old);
+        }
+        let all = [
+            self.signature.cast(),
+            self.pipeline.cast(),
+            self.heap.cast(),
+        ];
+        for one in all.into_iter().flatten() {
+            self.old.put(one, self.uses.clone());
+        }
+    }
 }
 
 impl Between {
@@ -100,34 +123,46 @@ impl Between {
                 heap,
                 step,
                 turn: 0,
-                textures: None,
-                old: Vec::new(),
-                last: [None; 2],
+                textures: Seats::new(),
+                uses: Uses::default(),
+                turns: vec![Uses::default(); TURNS as usize],
+                old: Later::new(MOST),
             })
         }
     }
 
-    fn ready(&mut self, size: [u32; 2]) -> Result<&Textures> {
-        self.old.retain(|(at, _)| at.elapsed() < LINGER);
-        if self.textures.as_ref().is_none_or(|t| t.size != size) {
+    fn retire(&mut self, old: Textures) {
+        for one in old.new.into_iter().chain(old.rest) {
+            self.old.put(one.into(), old.uses.clone());
+        }
+    }
+
+    fn ready(&mut self, size: [u32; 2]) -> Result<()> {
+        for old in self.textures.forgotten() {
+            self.retire(old);
+        }
+        if !self.textures.has(&size) {
             let make = || texture(&self.device, size, FORMAT, READ);
             let new = Textures {
-                size,
                 new: [make()?, make()?],
                 rest: [make()?, make()?],
+                uses: Uses::default(),
+                last: [None; 2],
             };
-            let old = self.textures.replace(new);
-            self.old.extend(old.map(|t| (Instant::now(), t)));
-            self.last = [None; 2];
+            if let Some(old) = self.textures.room() {
+                self.retire(old);
+            }
+            self.textures.put(size, new);
         }
-        self.textures.as_ref().ok_or_else(Error::empty)
+        Ok(())
     }
 
     /// O movimento da imagem do olho `eye` (0 é o que o jogo desenha primeiro), legível até a próxima dele. `None` = não há uma anterior
     /// deste olho: o passado não vale.
     ///
     /// # Safety
-    /// Ver [`Frame`].
+    /// Ver [`Frame`]. Depois do último uso do que volta daqui, a lista precisa de [`later::seal`]: na função de [`crate::hand_to`] isso já
+    /// é feito.
     pub unsafe fn draw(
         &mut self,
         f: &Frame<'_>,
@@ -135,16 +170,32 @@ impl Between {
         cameras: &Cameras,
     ) -> Result<Option<ID3D12Resource>> {
         let size = f.constants.render;
+        let now = Some(later::used(f.list));
+        self.old.tidy();
+        if !self.textures.has(&size) && self.old.is_full() {
+            return Ok(None);
+        }
         self.ready(size)?;
-        let before = self.last[eye].replace(cameras.now);
-        let other = self.last[1 - eye];
+        let Some((t, away)) = self.textures.find(&size) else {
+            return Ok(None);
+        };
+        if away {
+            t.last = [None; 2];
+        }
+        let before = t.last[eye].replace(cameras.now);
+        let other = t.last[1 - eye];
         let (Some(before), Some(back)) = (before, inverse(&cameras.now)) else {
             return Ok(None);
         };
-        self.turn = (self.turn + 1) % TURNS;
-        let Some(t) = &self.textures else {
+        let next = (self.turn + 1) % TURNS;
+        // A placa ainda lê estes descritores.
+        if self.turns[next as usize].is_held() {
             return Ok(None);
-        };
+        }
+        self.turns[next as usize].add(now);
+        t.uses.add(now);
+        self.uses.add(now);
+        self.turn = next;
         let to = |there: &Matrix| through(&back, there);
         let numbers = Numbers {
             to_engine: to(&cameras.engine_before),
@@ -203,7 +254,7 @@ impl Between {
 
     /// O passado dos dois olhos deixa de valer.
     pub fn forget(&mut self) {
-        self.last = [None; 2];
+        self.textures.iter_mut().for_each(|t| t.last = [None; 2]);
     }
 }
 
@@ -263,10 +314,10 @@ mod tests {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
-    use windows::core::Interface;
 
     use super::*;
-    use crate::own::place;
+    use crate::own::{Own, place};
+    use mb_dlss::seats::SEATS;
 
     /// Uma câmera em `x`, longe da origem, olhando para -Z.
     fn camera(x: f32) -> Matrix {
@@ -524,5 +575,134 @@ mod tests {
                 assert!((v - want).abs() < 0.002, "{x}: {v} em vez de {want}");
             }
         }
+    }
+
+    /// A cena e um modelo de menu no mesmo quadro: nada é trocado, e cada uma mantém a sua imagem anterior.
+    #[test]
+    fn two_views_in_turns_keep_what_is_theirs() {
+        let mut gpu = Gpu::new();
+        let depth = gpu.filled(DXGI_FORMAT_R32_FLOAT, |_| DEEP.to_bits());
+        let motion = gpu.filled(FORMAT, |_| 0);
+        let output = texture(&gpu.device, SIZE, FORMAT, WRITE).unwrap();
+        let mut between = Between::new(&depth).unwrap();
+        let mut own = Own::default();
+        let mut seen = [const { Vec::new() }; 2];
+        for frame in 0..40 {
+            let view = frame as usize % 2;
+            let size = [[64, 8], [16, 8]][view];
+            let list = &gpu.list.clone();
+            let f = Frame {
+                list,
+                color: &depth,
+                depth: &depth,
+                motion: &motion,
+                output: &output,
+                constants: crate::Constants {
+                    render: size,
+                    display: size,
+                    frame,
+                    jitter: [0.0; 2],
+                },
+                scene: None,
+            };
+            let cameras = Cameras {
+                now: camera(0.0),
+                engine_before: camera(0.0),
+            };
+            // SAFETY: tudo vive até a placa terminar, e `gpu.run` espera por ela.
+            unsafe {
+                let made = between.draw(&f, 0, &cameras).unwrap();
+                assert_eq!(made.is_some(), frame >= 2, "{frame}");
+                let ours = own.texture(list, &depth, size, FORMAT.0 as u16).unwrap();
+                own.give(list, &ours, &output, size);
+                later::seal(list);
+                seen[view].push(ours);
+            }
+            gpu.run();
+            assert_eq!((between.old.len(), own.waiting()), (0, 0));
+        }
+        for one in &seen {
+            assert!(one.iter().all(|t| *t == one[0]), "a mesma do começo ao fim");
+        }
+    }
+
+    #[test]
+    fn with_a_late_queue_what_was_replaced_waits_for_the_gpu() {
+        const LISTS: usize = 6;
+        let mut gpu = Gpu::new();
+        let depth = gpu.filled(DXGI_FORMAT_R32_FLOAT, |_| DEEP.to_bits());
+        let motion = gpu.filled(FORMAT, |_| 0);
+        let output = texture(&gpu.device, SIZE, FORMAT, WRITE).unwrap();
+        let mut between = Between::new(&depth).unwrap();
+        let mut own = Own::default();
+        let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        // SAFETY: device vivo.
+        let lists: Vec<_> = (0..LISTS)
+            .map(|_| unsafe {
+                let allocator: ID3D12CommandAllocator =
+                    gpu.device.CreateCommandAllocator(kind).unwrap();
+                let list: ID3D12GraphicsCommandList =
+                    (gpu.device.CreateCommandList(0, kind, &allocator, None)).unwrap();
+                list.Close().unwrap();
+                (allocator, list)
+            })
+            .collect();
+        // SAFETY: device vivo.
+        let gate: ID3D12Fence =
+            unsafe { gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap();
+        let mut waiting = Vec::new();
+        for frame in 0..4 * LISTS as u32 {
+            let (allocator, list) = &lists[frame as usize % LISTS];
+            // Na primeira volta a fila está parada, e o tamanho muda sempre.
+            let first = frame < LISTS as u32;
+            let size = [if first { 16 + 8 * frame } else { 64 }, 8];
+            // SAFETY: a placa terminou com a lista; tudo vive até ela terminar de novo.
+            unsafe {
+                allocator.Reset().unwrap();
+                list.Reset(allocator, None).unwrap();
+                let f = Frame {
+                    list,
+                    color: &depth,
+                    depth: &depth,
+                    motion: &motion,
+                    output: &output,
+                    constants: crate::Constants {
+                        render: size,
+                        display: size,
+                        frame,
+                        jitter: [0.0; 2],
+                    },
+                    scene: None,
+                };
+                let cameras = Cameras {
+                    now: camera(0.0),
+                    engine_before: camera(0.0),
+                };
+                // Duas vezes: na segunda há uma imagem anterior deste olho.
+                between.draw(&f, 0, &cameras).unwrap();
+                assert!(between.draw(&f, 0, &cameras).unwrap().is_some());
+                let ours = own.texture(list, &depth, size, FORMAT.0 as u16).unwrap();
+                own.give(list, &ours, &output, size);
+                later::seal(list);
+                list.Close().unwrap();
+                gpu.queue.Wait(&gate, 1).unwrap();
+                (gpu.queue).ExecuteCommandLists(&[Some(list.cast().unwrap())]);
+                gpu.sent += 1;
+                gpu.queue.Signal(&gpu.fence, gpu.sent).unwrap();
+                waiting.push((between.old.len(), own.waiting()));
+                if frame + 1 >= LISTS as u32 {
+                    gate.Signal(1).unwrap();
+                    (gpu.fence)
+                        .SetEventOnCompletion(gpu.sent, HANDLE::default())
+                        .unwrap();
+                }
+            }
+        }
+        // Quatro texturas do movimento e uma da imagem por tamanho: com a fila parada, nenhuma sai.
+        // As últimas ainda têm a vaga delas.
+        let out = |i: usize| (i + 1).saturating_sub(SEATS);
+        let stuck: Vec<_> = (0..LISTS).map(|i| (4 * out(i), out(i))).collect();
+        assert_eq!(waiting[..LISTS], stuck);
+        assert_eq!(waiting.last(), Some(&(0, 0)));
     }
 }

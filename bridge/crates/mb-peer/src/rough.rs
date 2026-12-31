@@ -22,13 +22,13 @@ pub struct Rough {
 }
 
 impl Rough {
-    /// Duas casas longe uma da outra, as duas no cabo: o ping quase não oscila, perde-se um pacote em mil, e há um engasgo pequeno a cada
+    /// Duas casas longe uma da outra, as duas no cabo: o ping quase não oscila, perdem-se cinco pacotes em mil, e há um engasgo pequeno a cada
     /// 20 s.
     pub fn wired(ping_ms: f64) -> Self {
         Self {
             delay_ms: ping_ms / 2.0,
             jitter_ms: 3.0,
-            loss: 0.1,
+            loss: 0.5,
             hiccup_ms: 30.0,
             hiccup_every_ms: 20_000.0,
         }
@@ -126,7 +126,7 @@ mod tests {
             .map(|_| net.wait(&mut dice, Duration::from_millis(15)))
             .collect();
         let lost = all.iter().filter(|w| w.is_none()).count();
-        assert!((5..50).contains(&lost), "{lost}");
+        assert!((60..150).contains(&lost), "{lost}");
         let mut ms: Vec<f64> = (all.iter().flatten())
             .map(|w| w.as_secs_f64() * 1_000.0)
             .collect();

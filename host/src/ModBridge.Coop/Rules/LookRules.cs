@@ -7,6 +7,7 @@ public sealed record CoopLook(string Id, string Name);
 
 /// <summary>
 /// Quem usa qual aparência. A primeira da lista do jogo é a de quem ele conta a história: fica com o host, a menos que ele escolha outra.
+/// Aí ela vai para quem a pediu, ou para o primeiro que não escolheu: alguém é o herói.
 /// Ninguém repete enquanto houver uma livre.
 /// </summary>
 public static class LookRules
@@ -27,6 +28,8 @@ public static class LookRules
             return given;
         }
 
+        var hero = offered[0].Id;
+        var free = !wanted.Values.Contains(hero);
         var turn = 1;
         foreach (var (peer, asked) in wanted.OrderBy(w => w.Key))
         {
@@ -36,13 +39,13 @@ public static class LookRules
             {
                 given[peer] = asked;
             }
-            else if (host)
+            else if (host || (free && offered.Count > 1 && given.ContainsKey(CoopKeys.Host) && !given.ContainsValue(hero)))
             {
-                given[peer] = offered[0].Id;
+                given[peer] = hero;
             }
             else
             {
-                // A do herói só para quem a pediu. Acabaram: repete, em roda, a dos outros.
+                // Acabaram: repete, em roda, a dos outros.
                 given[peer] = offered.Skip(1).FirstOrDefault(l => !given.ContainsValue(l.Id))?.Id
                     ?? offered[offered.Count == 1 ? 0 : 1 + (turn++ % (offered.Count - 1))].Id;
             }

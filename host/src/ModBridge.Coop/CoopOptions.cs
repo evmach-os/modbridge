@@ -41,6 +41,17 @@ public enum XpShare
     Killer,
 }
 
+/// <summary>De quem é o avanço na história feito com a sala aberta (§26.8).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CoopAdvance>))]
+public enum CoopAdvance
+{
+    /// <summary>Vale no save de todos.</summary>
+    Together,
+
+    /// <summary>Só no save do host. O que se entrega a cada um, os convidados ainda levam.</summary>
+    HelpHost,
+}
+
 /// <summary>Quantos cabem numa sala, contando o host. Quem escolhe é ele, ao abrir.</summary>
 public static class CoopRoomSizes
 {
@@ -66,6 +77,15 @@ public sealed record CoopOptions
     /// <summary>Quanto vale o dano dos inimigos nos convidados.</summary>
     public double EnemyDamage { get; init; } = 1;
 
+    /// <summary>
+    /// Quanto da própria vida cada inimigo tem com mais alguém na sala. Só em jogo sem equilíbrio próprio para mais de um jogador: onde há um,
+    /// vale o dele, e nunca os dois juntos.
+    /// </summary>
+    public double EnemyHealth { get; init; } = DefaultEnemyHealth;
+
+    /// <summary>15% a mais.</summary>
+    public const double DefaultEnemyHealth = 1.15;
+
     /// <summary>De quem é o loot. Vale para o próximo corpo ou baú, não para os que já foram abertos.</summary>
     public LootShare Loot { get; init; }
 
@@ -88,6 +108,15 @@ public sealed record CoopOptions
     /// <summary>Quanto tempo um caído espera ajuda, em segundos.</summary>
     public int DownedSeconds { get; init; } = 60;
 
+    /// <summary>O avanço vale para todos, ou só para o host.</summary>
+    public CoopAdvance Advance { get; init; }
+
+    /// <summary>O karma que um ganha ou perde muda o de todos. Só em <see cref="CoopAdvance.Together"/>.</summary>
+    public bool ShareKarma { get; init; }
+
+    /// <summary>O mesmo, com facções e a relação com personagens.</summary>
+    public bool ShareReputation { get; init; }
+
     /// <summary>O host confirma cada "ir até o host".</summary>
     public bool AskBeforeVisit { get; init; }
 
@@ -96,10 +125,12 @@ public sealed record CoopOptions
     {
         PlayerDamage = Range(PlayerDamage, 0.1, 5),
         EnemyDamage = Range(EnemyDamage, 0, 5),
+        EnemyHealth = double.IsFinite(EnemyHealth) ? Math.Clamp(EnemyHealth, 0.5, 5) : DefaultEnemyHealth,
         DownedSeconds = Math.Clamp(DownedSeconds, 10, 600),
         Loot = Enum.IsDefined(Loot) ? Loot : LootShare.Each,
         Money = Enum.IsDefined(Money) ? Money : MoneyShare.Each,
         Xp = Enum.IsDefined(Xp) ? Xp : XpShare.Fighters,
+        Advance = Enum.IsDefined(Advance) ? Advance : CoopAdvance.Together,
     };
 
     private static double Range(double v, double min, double max) => double.IsFinite(v) ? Math.Clamp(v, min, max) : 1;
@@ -122,6 +153,9 @@ public sealed record CoopSelf
 
     /// <summary>Dividir chefes derrotados e lugares de descanso.</summary>
     public bool ShareMilestones { get; init; } = true;
+
+    /// <summary>Os outros assuntos que você não divide (<see cref="ModBridge.Sdk.CoopProgressTopics"/>).</summary>
+    public IReadOnlyList<string> TopicsOff { get; init; } = [];
 
     /// <summary>
     /// Identifica este computador para o host lembrar o que você já pegou. Aleatório, sem nada seu, e só o host o recebe.

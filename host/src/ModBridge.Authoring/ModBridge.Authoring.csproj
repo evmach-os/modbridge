@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>ModBridge.Authoring</RootNamespace>
     <AssemblyName>ModBridge.Authoring</AssemblyName>
-    <Description>Criação assistida no Studio: motor-llm como IA de programação, Blender ao vivo e avatares do Skyrim.</Description>
+    <Description>Criação assistida no Studio: motor-llm como IA de programação, Blender ao vivo e avatares.</Description>
     <!-- CS1573: records internos com só parte dos parâmetros documentada. -->
     <NoWarn>$(NoWarn);CS1573</NoWarn>
   </PropertyGroup>
@@ -22,9 +22,7 @@
   <ItemGroup>
     <Compile Include="..\..\..\tools\mb-esp\src\MbEsp\*.cs" Exclude="..\..\..\tools\mb-esp\src\MbEsp\Program.cs"
              Link="Avatars\MbEsp\%(Filename)%(Extension)" />
-    <!-- Descrição base do plugin: a do pacote; os avatares do usuário entram por cima (nunca renumeram os daqui). -->
-    <EmbeddedResource Include="..\..\..\games\skyrim\esp\ModBridge.esp.toml" LogicalName="ModBridge.esp.toml" />
-    <EmbeddedResource Include="..\..\..\games\skyrim\esp\vanilla.lock.toml" LogicalName="vanilla.lock.toml" />
+    <!-- A descrição base do plugin mora no conector do jogo; os avatares do usuário entram por cima (nunca renumeram os de lá). -->
   </ItemGroup>
 
   <ItemGroup>

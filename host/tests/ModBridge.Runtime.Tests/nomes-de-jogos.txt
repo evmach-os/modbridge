@@ -1,0 +1,9 @@
+# Linhas do programa e do bridge que ainda citam um jogo, por arquivo. Os números só diminuem: ao tirar uma, diminua aqui.
+# Nenhum arquivo novo entra: o que é de um jogo mora no conector dele. Quem confere é o ConnectorReaderTests.
+# O que resta: o adaptador do VRChat, que fala por OSC de dentro do bridge, e os nomes antigos do aprendizado, para os projetos já feitos compilarem.
+1 bridge/bridge-app/Cargo.toml
+19 bridge/bridge-app/src/cli.rs
+17 bridge/bridge-app/src/lib.rs
+1 host/src/ModBridge.Runtime/MockGame.cs
+1 host/src/ModBridge.Scripting/Learning/Companion/OldNames.cs
+1 host/src/ModBridge.Studio/Services/RuntimeService.cs

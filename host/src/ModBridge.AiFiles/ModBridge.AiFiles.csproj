@@ -17,6 +17,8 @@
     <ProjectReference Include="..\ModBridge.Scripting\ModBridge.Scripting.csproj" />
     <ProjectReference Include="..\ModBridge.Ai\ModBridge.Ai.csproj" />
     <ProjectReference Include="..\ModBridge.Memory\ModBridge.Memory.csproj" />
+    <!-- As palavras que indicam um jogo vêm do manifesto do conector dele. -->
+    <ProjectReference Include="..\ModBridge.Installers\ModBridge.Installers.csproj" />
   </ItemGroup>
 
   <ItemGroup>

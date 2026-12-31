@@ -27,7 +27,7 @@ public sealed class ResidentEvil4InstallerTests : IDisposable
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
-    private ResidentEvil4Installer New() => new(new DllGameInstallerOptions
+    private ConnectorInstaller New() => new(Connectors.Find("re4-2005")!, new DllGameInstallerOptions
     {
         SteamDirectoryLocator = () => null,
         BundledPayloadLocator = () => _payload,

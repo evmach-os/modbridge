@@ -363,6 +363,42 @@ fn refused_functions_are_left_untouched() {
     assert_eq!(hook.unwrap_err(), HookError::NotCode);
 }
 
+/// Um programa que guardou o começo da função antes de nós o devolve ao sair, e com isso apaga o nosso.
+#[test]
+fn a_hook_erased_by_others_can_be_put_back() {
+    let _alone = alone();
+    detour!(detour, ORIGINAL, 1000);
+    let target = code(&ADD_ONE);
+    let before = bytes_at(target, 16);
+    // SAFETY: função do teste e desvio de mesma assinatura.
+    let mut hook = unsafe { InlineHook::new(target, detour as *const () as usize) }.unwrap();
+    ORIGINAL.store(hook.trampoline(), SeqCst);
+    install(&mut hook);
+    let write = |bytes: &[u8]| {
+        let (page, mut old) = (target as *mut c_void, 0);
+        // SAFETY: página do teste, que ninguém executa agora.
+        unsafe {
+            VirtualProtect(page, 0x1000, PAGE_READWRITE, &mut old);
+            page.cast::<u8>()
+                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &mut old);
+        }
+    };
+    write(&before);
+    assert_eq!(function(target)(1), 2);
+    install(&mut hook);
+    assert_eq!(function(target)(1), 1002);
+    // Já no lugar, ou com o de outro por cima, nada muda.
+    let ours = bytes_at(target, 16);
+    install(&mut hook);
+    assert_eq!(bytes_at(target, 16), ours);
+    let theirs = [&[0xB8, 7, 0, 0, 0, 0xC3], &ours[6..]].concat();
+    write(&theirs);
+    install(&mut hook);
+    assert_eq!(bytes_at(target, 16), theirs);
+    write(&ours);
+}
+
 #[test]
 fn hooks_of_others_are_respected() {
     let _alone = alone();
