@@ -19,10 +19,15 @@ RAIZ = Path(__file__).resolve().parent.parent
 PARTES = {
     "imagem": ["mb-vr-d3d12"],
     "headset": ["mb-vr-d3d12"],
+    "sobreposicao": ["mb-vr-d3d12"],
     "bridge": ["modbridge-bridge-app", "mb-script"],
     "placa": ["mb-d3d*", "mb-dlss", "mb-framegen", "mb-fsr2", "mb-image-host", "mb-latency", "mb-vr", "mb-vr-*"],
 }
-ALVOS = {"imagem": " --lib", "headset": " --test *"}
+ALVOS = {"imagem": " --lib", "headset": " --test *", "sobreposicao": " --test *"}
+# Os testes do headset rodam um por vez; os da sobreposição da Steam levam metade do tempo.
+FILTROS = {"headset": "--skip steam::", "sobreposicao": "steam::"}
+# Compila o mesmo que outra parte: usa o cache dela, e não guarda um igual.
+CACHES = {"sobreposicao": "headset"}
 # O que os testes de integração do host executam.
 EXECUTAVEIS = {"modbridge-bridge-app", "mb-script"}
 
@@ -114,11 +119,12 @@ def escolher(arquivos, tudo=False):
         sim.add("integracao")
 
     rust = [
-        {"parte": parte, "testes": " ".join(f"-p {c}" for c in sorted(lista)) + ALVOS.get(parte, "")}
+        {"parte": parte, "testes": " ".join(f"-p {c}" for c in sorted(lista)) + ALVOS.get(parte, ""),
+         "filtro": FILTROS.get(parte, ""), "cache": CACHES.get(parte, parte)}
         for parte, lista in dividir(todos).items()
         if lista & mudou
     ]
-    dotnet = ["unidade"] * ("unidade" in sim) + ["coop", "partida"] * ("coop" in sim) + ["exemplos", "jogos", "linguagens", "ia", "resto"] * ("integracao" in sim)
+    dotnet = ["unidade"] * ("unidade" in sim) + ["coop", "partida"] * ("coop" in sim) + ["exemplos", "jogos", "linguagens", "ia", "vr", "resto"] * ("integracao" in sim)
     return {
         "rust": rust,
         "dotnet": dotnet,
@@ -133,14 +139,14 @@ def conferir():
     assert set().union(*partes.values()) == set(todos), "um crate ficou de fora"
     nomes = lambda *a: [r["parte"] for r in escolher(a)["rust"]]
     completo = escolher([], tudo=True)
-    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 8
+    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 9
     assert escolher(["arquivo-novo.xyz"]) == completo
     assert escolher([".github/workflows/ci.yml"]) == completo
     assert nomes("bridge/Cargo.lock") == list(partes)
     nada = escolher(["README.md", "games/README.md", ".claude/settings.json"])
     assert not any(nada.values()), nada
     assert nomes("bridge/adapters/vrchat/src/lib.rs") == ["bridge", "resto"]
-    assert {"imagem", "headset"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
+    assert {"imagem", "headset", "sobreposicao"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
     assert escolher(["host/tests/conectores/darksouls3/faixa.svg"])["dotnet"]
     assert escolher(["bridge/crates/mb-proto/build.rs"])["ponte"]
     so_docs = escolher(["docs/TESTING.md"])

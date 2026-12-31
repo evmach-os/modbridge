@@ -2,7 +2,7 @@
 # fila e, juntos, levam 9 minutos. A parte "resto" é tudo o que as outras não rodam: um teste novo nunca fica de fora.
 # Antes: dotnet build host/ModBridge.sln -c Release
 param(
-    [Parameter(Mandatory)][ValidateSet('unidade', 'coop', 'partida', 'exemplos', 'jogos', 'linguagens', 'ia', 'resto')][string]$Parte,
+    [Parameter(Mandatory)][ValidateSet('unidade', 'coop', 'partida', 'exemplos', 'jogos', 'linguagens', 'ia', 'vr', 'resto')][string]$Parte,
     [switch]$Listar
 )
 $ErrorActionPreference = 'Stop'
@@ -32,7 +32,8 @@ $metodos = @{
     linguagens = @('*.ProjectHostTests.LuaExample_*', '*.ProjectHostTests.TypeScriptExample_*')
 }
 $classes = @{
-    ia = @('*.ExamplesAiTests', '*.VrTests', '*.EntityParametersTests', '*.BrainTests', '*.PartnerSkyrimProfileTests')
+    ia = @('*.ExamplesAiTests', '*.BrainTests', '*.PartnerSkyrimProfileTests')
+    vr = @('*.VrTests', '*.EntityParametersTests')
 }
 $filtros = if ($Parte -eq 'resto') {
     $metodos.Values | ForEach-Object { $_ } | ForEach-Object { '-method-', $_ }
