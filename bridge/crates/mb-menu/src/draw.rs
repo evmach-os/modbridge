@@ -176,16 +176,21 @@ fn paint(view: &View, size: (u32, u32), scale: f32, foot: &str) -> Result<Canvas
     Ok(canvas)
 }
 
+/// As linhas mais largas do painel. A folha tem sempre esta largura: os números mudam a cada segundo, e ela não pode mexer com eles.
+const WIDEST: [[&str; 2]; 3] = [
+    ["240 / 480 fps   188 ms", ""],
+    ["DLSS", "Ultradesempenho, 3840x2160"],
+    ["Imagem", "3840x2160"],
+];
+
 /// O painel de desempenho, com letras de `letter` pontos.
 pub fn panel(panel: &Panel, letter: i32) -> Result<Canvas> {
     let ruler = Canvas::new((1, 1))?;
     let wide = |text: &str| ruler.extent(text, letter)[0];
     let (side, tall) = (letter * 2 / 3, letter * 3 / 2);
     let chart = if panel.bars.is_empty() { 0 } else { tall * 2 };
-    let rows = panel.rows.iter().map(|(a, b)| wide(a) + wide(b) + letter);
-    let inner = rows.chain([wide(&panel.head)]).max().unwrap_or(0);
-    // O número muda a cada segundo: a folha só muda de largura aos passos.
-    let w = (inner + 2 * side).div_euclid(letter * 2) * letter * 2 + letter * 2;
+    let rows = WIDEST.map(|[a, b]| wide(a) + wide(b) + letter);
+    let w = rows.into_iter().max().unwrap_or(0) + 2 * side;
     let lines = panel.rows.len() as i32 + 1;
     let h = lines * tall + chart + side;
     let canvas = Canvas::new((w as u32, h as u32))?;
@@ -196,8 +201,23 @@ pub fn panel(panel: &Panel, letter: i32) -> Result<Canvas> {
     };
     canvas.text(&panel.head, line(0), (letter, 600), INK, DT_LEFT);
     for (i, (label, value)) in (1..).zip(&panel.rows) {
-        canvas.text(label, line(i), (letter, 400), SOFT, DT_LEFT);
-        canvas.text(value, line(i), (letter, 600), INK, DT_RIGHT);
+        let [left, top, right, bottom] = line(i);
+        // O nome comprido de um amigo termina em reticências antes do número dele.
+        let middle = (right - wide(value) - letter).max(left);
+        canvas.text(
+            label,
+            [left, top, middle, bottom],
+            (letter, 400),
+            SOFT,
+            DT_LEFT,
+        );
+        canvas.text(
+            value,
+            [left, top, right, bottom],
+            (letter, 600),
+            INK,
+            DT_RIGHT,
+        );
     }
     if chart > 0 {
         let [left, top, right, _] = line(lines);
@@ -394,7 +414,7 @@ mod tests {
     fn the_panel_grows_with_the_level() {
         let row = |a: &str, b: &str| (a.to_string(), b.to_string());
         let some = [
-            row("Tempo de quadro", "16,7 ms"),
+            row("Frame", "16,7 ms"),
             row("1%", "41 fps"),
             row("Latência", "24 ms"),
             row("CPU", "35%"),
@@ -430,6 +450,17 @@ mod tests {
             last = canvas.size.1;
             save(&format!("painel-{i}.ppm"), &canvas);
         }
+        // A largura não muda com os números, os nomes nem com o quanto se mostra.
+        let long = [
+            row("Frame", "4,2 ms"),
+            row("DLSS", "Ultradesempenho, 3840x2160"),
+            row("Um nome de amigo bem mais comprido", "188 ms, perde 10,5%"),
+        ];
+        let long = of("240 / 480 fps   188 ms", &long, Vec::new());
+        let widths = all.iter().chain([&long]).map(|p| panel(p, 36).unwrap());
+        let widths: Vec<u32> = widths.map(|c| c.size.0).collect();
+        assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+        save("painel-comprido.ppm", &panel(&long, 36).unwrap());
         // Na menor imagem, o maior ainda cabe.
         let small = panel(&all[2], 14).unwrap().size;
         assert!(small.0 < 640 && small.1 < 700, "{small:?}");

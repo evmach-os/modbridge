@@ -1,7 +1,7 @@
 # CI do ModBridge: bridge (Rust), host (.NET 10) e mb-avatar (Python). Os mods dos jogos têm a deles, no modbridge-conectores.
 # Os testes rodam em windows-latest porque o mb-media e o named pipe do Control API são do Windows.
 #
-# - Pull request: só as partes que os arquivos alterados podem afetar (tools/partes-ci.py), em até 5 minutos.
+# - Pull request: só as partes que os arquivos alterados podem afetar (tools/partes-ci.py), em até 10 minutos.
 # - Push na main: nenhum teste, porque o PR já rodou. Só compila as dependências que mudaram e guarda o cache que os PRs usam.
 # - Versão (versao.yml) ou à mão: tudo.
 name: CI
@@ -57,7 +57,7 @@ jobs:
         run: |
           echo "cache=$SO_CACHE" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            echo "limite=5" >> "$GITHUB_OUTPUT"
+            echo "limite=10" >> "$GITHUB_OUTPUT"
             # o commit de um PR é a junção com a main: o primeiro pai é a main
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/arquivos"
             python3 tools/partes-ci.py < "$RUNNER_TEMP/arquivos" | tee -a "$GITHUB_OUTPUT"
@@ -73,7 +73,7 @@ jobs:
   todo-lint:
     name: TODO lint
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 

@@ -73,7 +73,7 @@ fn follow(
             capture.rearm();
         }
         watch.update(capture)?;
-        let known = capture.source().is_some();
+        let known = capture.is_known();
         if known && frames != MonitorFrames::Game && show.turn(capture, frames, log) {
             continue;
         }
