@@ -253,7 +253,7 @@ pub struct Body {
     /// O veículo em que ele está, e onde esse veículo está, se é ele quem dirige.
     pub rides: Option<super::boats::Other>,
     /// A peça de um só em que ele está.
-    pub uses: Option<u32>,
+    pub uses: Vec<u32>,
     /// O lugar dele no veículo daqui: vale mais do que o que a sala diz.
     pub seat: Option<Pose>,
     playing: Playing,
@@ -293,7 +293,7 @@ impl Body {
             doors: Vec::new(),
             area: None,
             rides: None,
-            uses: None,
+            uses: Vec::new(),
             seat: None,
             playing: Playing::default(),
             hand: None,

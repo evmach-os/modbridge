@@ -306,10 +306,17 @@ fn constants(types: &Db, of: &str) -> Result<HashMap<i32, String>, String> {
         .ok_or_else(|| format!("{of}: sem os nomes"))
 }
 
-/// O número de uma área começa pelo da região dela: 40510 fica na vila.
+/// A área de alguém. Quem nada ou voa pode não estar em nenhuma, como o chefe do lago: ele está onde está quem joga aqui.
+fn area_of(own: i32, player: impl FnOnce() -> i32) -> i32 {
+    if own > 0 { own } else { player() }
+}
+
+/// O número de uma área começa pelo da região dela: 40510 fica na vila. O da fuga, embaixo da ilha, é a única exceção: conferido nas 413
+/// áreas com a conta do próprio jogo (`EnvSceneStructureDB.getPrefectureID`).
 fn region(stage: i32) -> String {
     match stage / 10_000 {
         ..=0 => String::new(),
+        5 if stage / 1_000 == 59 => "ilha".into(),
         4 => "vila".into(),
         5 => "castelo".into(),
         6 => "ilha".into(),
@@ -486,7 +493,9 @@ impl Remake {
     /// Vazio enquanto não há partida rodando: a sala espera por ele para pôr alguém no mundo.
     fn world(&self, who: Object) -> String {
         if self.is_playing() {
-            region((self.calls.stage)(self.context(), who))
+            region(area_of((self.calls.stage)(self.context(), who), || {
+                self.stage()
+            }))
         } else {
             String::new()
         }
@@ -1366,5 +1375,23 @@ mod tests {
         // Virado para -x.
         let half = (-90f32).to_radians() / 2.0;
         assert!((yaw([0.0, half.sin(), 0.0, half.cos()]) - 90.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn who_swims_outside_every_area_is_where_the_player_is() {
+        // Lidos na luta do lago: o chefe e quem joga.
+        assert_eq!(region(area_of(-1, || 46_900)), "vila");
+        assert_eq!(region(area_of(59_103, || 46_900)), "ilha");
+        // Enquanto o lugar carrega, ninguém está em nenhuma.
+        assert_eq!(region(area_of(-1, || -1)), "");
+    }
+
+    #[test]
+    fn the_escape_under_the_island_is_part_of_it() {
+        assert_eq!(region(59_103), "ilha");
+        assert_eq!(
+            (region(69_100), region(55_900)),
+            ("ilha".into(), "castelo".into())
+        );
     }
 }

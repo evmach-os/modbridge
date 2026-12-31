@@ -41,3 +41,21 @@ O headset simulado não aparece quando o jogo abre como administrador: o OpenXR 
 - Testes inteiros do ramo em 30/12, 18:40: C# com 2387 passando e nenhuma falha. Rust: as duas falhas do código (Skyrim e Minecraft sem o `coop.menu`) foram corrigidas; 41 testes
   que abrem janela falharam porque ninguém tinha entrado no Windows: **falta repetir esses** com a conta aberta.
 - Mover os conectores para o repositório deles, PR, `main`, publicar, instalar de verdade e só então a tag.
+
+## Onde ficam as peças raras (lido do jogo em 31/12)
+
+Pela árvore de cenas: `Environments/stNN_NNN/gimmick_stNN_NNN`. Vale para o salto de capítulo mais `leva` até o lugar.
+
+| Peça | Ambiente | Lugar |
+| --- | --- | --- |
+| Jet ski (`GmJetSki`) | st59_900 | -304; 23; -186 |
+| Peça em dupla (`GmDoubleInteract`) | st52_202 | 122; 24; 16 |
+| Barcos do lago (`GmBoat`) | st46_900 | 286; -8; 134 e 232; -8; 57 |
+| Vagonetes (`GmRailCar`) | st55_900 | 448; -33; -314 e outros 35 |
+
+## Mods que servem de guia (nunca de dependência)
+
+| Mod | O que se sabe | Serve para |
+| --- | --- | --- |
+| [REFramework](https://github.com/praydog/REFramework) (MIT) | Já é o nosso guia do sistema de tipos e do segundo olho | Motor e VR |
+| [Multiplayer Mod, de claybtv](https://www.nexusmods.com/residentevil42023/mods/6539) | Co-op da campanha para dois. Notícias falam em inimigo que trava, inventário que pausa o jogo do outro e Del Lago instável. Código, licença e o que ele exige: não conferidos, a página recusa leitura automática | Comparar o que é difícil no co-op |

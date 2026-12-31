@@ -1455,7 +1455,8 @@ mod tests {
         // As do motor só ganham endereço com o jogo aberto: ali basta o nome existir.
         let late = |e: &String| e.ends_with("sem código");
         let lacking = Hands::find(&types).map_or(Vec::new(), |h| h.lacking);
-        let wrong: Vec<_> = (all.into_iter().filter_map(Result::err))
+        let boats = coop::boats::check(&types);
+        let wrong: Vec<_> = (all.into_iter().chain(boats).filter_map(Result::err))
             .chain(lacking)
             .filter(|e| !late(e))
             .collect();

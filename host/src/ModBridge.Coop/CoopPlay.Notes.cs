@@ -32,7 +32,7 @@ public sealed partial class CoopPlay
             EquipNote n => mine(n.Key) && n.Worn is { Count: <= 32 } ? n : null,
             ActionNote n => mine(n.Key) ? n : null,
             HitNote n => mine(n.By) ? n : null,
-            AllyOrderNote n => CoopKeys.IsAlly(n.Key) && n.Order is Near or Away ? n : null,
+            AllyOrderNote n => CoopKeys.IsAlly(n.Key) && n.Order is Near or Away or Up ? n : null,
             ProfileNote n => n with { Name = NameOf(note.From), Avatar = n.Avatar ?? "", Body = Fine(n.Body) },
             WhereNote n => double.IsFinite(n.X + n.Y + n.Z) && n.World is not null ? n : null,
             ChatNote n => Clean(n.Text) is { Length: > 0 } text ? n with { Text = text } : null,

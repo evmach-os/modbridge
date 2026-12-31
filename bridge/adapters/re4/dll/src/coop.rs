@@ -4,7 +4,7 @@
 
 pub mod ally;
 pub mod area;
-mod boats;
+pub mod boats;
 mod body;
 #[cfg(debug_assertions)]
 mod catalog;
@@ -250,6 +250,9 @@ impl Tools {
         if let Err(why) = &self.boats {
             tell(&format!("cada um tem o seu barco: {why}"));
         }
+        for why in self.boats.iter().flat_map(boats::Calls::lacks) {
+            tell(&why);
+        }
     }
 }
 
@@ -285,6 +288,8 @@ struct Friends {
     begun: Option<Instant>,
     /// Como a Ashley está no jogo de quem hospeda.
     ally: Option<AllyState>,
+    /// O veículo em que ela, ou o Luis, está sentada lá, neste passo.
+    seated: Option<u32>,
     /// O jogo daqui deixava que a levassem: devolver, quando ela voltar a ser dele.
     kept: bool,
 }
@@ -582,6 +587,7 @@ impl Club {
                 let rounds = game.rounds(b);
                 one.striking = self.gun.fired(&one.hand, rounds, doing.shooting);
                 one.busy = game.in_scene();
+                one.rides = self.friends.boats.is_aboard();
                 if self.friends.fallen.down {
                     one.health[0] = 0;
                 }
@@ -625,7 +631,7 @@ impl Club {
                     if let Some(rides) = self.friends.boats.text() {
                         one.asks = format!("{} {rides}", one.asks);
                     }
-                    if let Some(uses) = self.friends.seats.text() {
+                    if let Some(uses) = self.friends.seats.text(game.hosts) {
                         one.asks = format!("{} {uses}", one.asks);
                     }
                     let foes = game.everyone().into_iter();
@@ -736,6 +742,7 @@ impl Friends {
         self.hold(game, &all, tools);
         laps::lap("agarrões");
         self.ride(game, tools, me);
+        self.escort(game, tools, &all);
         self.sit(game, tools);
         laps::lap("barcos");
         let mut jobs = Vec::new();
@@ -781,7 +788,8 @@ impl Friends {
             notice::say(&what);
         }
         laps::lap("história");
-        self.fallen.step(game, &tools.fallen, &tools.moves, me);
+        let rides = self.boats.is_aboard();
+        (self.fallen).step(game, &tools.fallen, &tools.moves, me, rides);
         self.share_out(game, &all, me);
     }
 
@@ -824,8 +832,10 @@ impl Friends {
                 }
                 Hold::Try(grab) => {
                     let foes = all.iter().filter(|b| b.is == Is::Foe);
-                    let foes = foes.map(|b| (b, grips.kind(c, b.who), game.place(b).0));
-                    let other = grab.other(body.pose.at, grips::REACH_M, foes);
+                    // Um morto ao lado não agarra ninguém.
+                    let foes = foes.filter(|b| game.life(b).is_some_and(|l| l[0] > 0));
+                    let foes = foes.map(|b| (b, b.code, grips.kind(c, b.who), game.place(b).0));
+                    let other = grab.very(body.pose.at, grips::REACH_M, foes);
                     let done = other.filter(|foe| {
                         self.foes.taken(game, foe, &tools.foes());
                         body.taken(c, tools, b.who);
@@ -893,16 +903,44 @@ impl Friends {
         }
     }
 
+    /// Quem acompanha a pessoa senta no vagonete quando se senta no jogo de quem hospeda: sem ele no lugar, o jogo não deixa subir.
+    fn escort(&mut self, game: &Remake, tools: &Tools, all: &[Being]) {
+        let vehicle = self.seated.take();
+        let Ok(calls) = &tools.boats else { return };
+        let Some(mate) = all.iter().find(|b| b.is == Is::Partner) else {
+            return;
+        };
+        let c = game.context();
+        let at = game.place(mate).0;
+        let how = vehicle.map_or(boats::Escort::Leave, |v| self.boats.escort(c, calls, v, at));
+        // Sentado, ou a caminho, é o jogo que o move. Antes do pedido também: a pose da sala não o deixaria sentar.
+        if how != boats::Escort::Leave || self.boats.has_both(calls) {
+            self.foes.taken(game, mate, &tools.foes());
+        }
+        if let (boats::Escort::Bring(to), Some(vehicle)) = (how, vehicle) {
+            if to != at {
+                let pose = mb_coop::Pose {
+                    at: to,
+                    ..mb_coop::Pose::default()
+                };
+                _ = tools.body.put_who(c, mate.who, &pose);
+            }
+            if let Some(body) = tools.body.body_of(c, mate.who).filter(|_| !game.in_scene()) {
+                self.boats.sit(c, calls, vehicle, body);
+            }
+        }
+    }
+
     /// A peça em que um amigo está não é de mais ninguém.
     fn sit(&mut self, game: &Remake, tools: &Tools) {
         let Ok(calls) = &tools.things.seats else {
             return;
         };
         let up = self.all.values().filter(|b| !b.is_down());
-        let friends: Vec<_> = up.filter_map(|b| b.uses).collect();
+        let friends: Vec<_> = up.flat_map(|b| b.uses.clone()).collect();
         let (things, all) = (&mut self.things, &tools.things);
         let loaded = || things.seats(game.context(), all);
-        self.seats.step(calls, loaded, friends);
+        self.seats.step(game.context(), calls, loaded, friends);
     }
 
     fn now(&mut self) -> i64 {
@@ -985,7 +1023,7 @@ impl Friends {
             self.boats.end(game.context(), calls);
         }
         if let Ok(calls) = &tools.things.seats {
-            self.seats.end(calls);
+            self.seats.end(game.context(), calls);
         }
         if let Some(me) = all.iter().find(|b| b.is == Is::Player) {
             self.fallen.end(game, &tools.fallen, &tools.moves, me);
@@ -1028,12 +1066,14 @@ impl<'a> Hands<'a> {
     }
 
     /// Um amigo acertou este inimigo. Se ele segurava a pessoa daqui, solta.
-    fn wince(&self, foe: &Being) {
+    fn wince(&mut self, foe: &Being) {
         let (c, all) = (self.game.context(), self.game.everyone());
         let me = all.iter().find(|b| b.is == Is::Player);
         let frees = (self.tools.grips.as_ref().ok().zip(me))
             .is_some_and(|(grips, me)| grips.grabs(c, foe.who, me.who));
-        _ = self.tools.hurt.wince(c, foe.who, frees);
+        if self.friends.hurt.may(foe.code, frees, Instant::now()) {
+            _ = self.tools.hurt.wince(c, foe.who, frees);
+        }
     }
 
     fn being(&self, id: u32) -> Option<Being> {
@@ -1249,7 +1289,10 @@ impl Engine for Hands<'_> {
             return Vec::new();
         };
         let all = self.game.everyone();
-        calls.read(self.game, &all).into_iter().collect()
+        let aboard = (self.tools.boats.as_ref().ok())
+            .and_then(|boats| self.friends.boats.mate(self.game.context(), boats));
+        let one = calls.read(self.game, &all);
+        one.map(|a| Ally { aboard, ..a }).into_iter().collect()
     }
 
     fn order(&mut self, id: u32, order: AllyOrder) {
@@ -1267,6 +1310,17 @@ impl Engine for Hands<'_> {
         }
     }
 
+    fn lay(&mut self, id: u32, down: bool) {
+        let who = self.being(id).filter(|b| b.is == Is::Partner);
+        if let (Some(b), Ok(calls)) = (who, &self.tools.ally)
+            && !self.game.in_scene()
+        {
+            let done = calls.lay(self.game.context(), b.who, down).is_some();
+            let how = if down { "cai" } else { "se levanta" };
+            tell(&format!("a Ashley {how} com a sala: {done}"));
+        }
+    }
+
     fn attend(&mut self, id: u32, state: AllyState) {
         if let (Ok(calls), Some(b)) = (&self.tools.ally, self.being(id)) {
             self.friends.kept |= calls.keep(self.game.context(), b.who);
@@ -1274,6 +1328,10 @@ impl Engine for Hands<'_> {
         if self.friends.ally.replace(state) != Some(state) {
             tell(&format!("a Ashley de quem hospeda: {}", state.name()));
         }
+    }
+
+    fn board(&mut self, _id: u32, vehicle: u32) {
+        self.friends.seated = Some(vehicle);
     }
 
     fn ask(&mut self, id: u32, what: &str) {
@@ -1385,7 +1443,7 @@ impl Engine for Hands<'_> {
             // Emprestado ao jogo daqui, é aqui que ele sente o golpe de um amigo.
             let before = self.game.life(&b).map_or(0, |l| l[0]);
             let hurt = (1..before).contains(&health) && b.is == Is::Foe;
-            if hurt && self.friends.foes.leads(id) && self.friends.hurt.may(id, Instant::now()) {
+            if hurt && self.friends.foes.leads(id) {
                 self.wince(&b);
             }
             if health <= 0 && b.is == Is::Foe {
@@ -1417,7 +1475,7 @@ impl Engine for Hands<'_> {
         self.set_health(id, now + by);
         // Só o golpe de um amigo tira vida por aqui, e só no jogo de quem manda no inimigo.
         let hurt = by < 0 && now + by > 0 && !self.friends.foes.knows(id);
-        if hurt && self.friends.hurt.may(id, Instant::now()) {
+        if hurt {
             let foe = self.being(id).filter(|b| b.is == Is::Foe);
             if let Some(b) = foe {
                 self.wince(&b);

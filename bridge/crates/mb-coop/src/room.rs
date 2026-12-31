@@ -1448,6 +1448,15 @@ impl Room {
         if me.busy {
             return None;
         }
+        if me.rides {
+            (g.stood, g.last, g.left) = Default::default();
+            (g.due_ms, g.stray_ms, g.load_ms, g.want) = Default::default();
+            (g.look, g.bad, g.taken) = Default::default();
+            // Nem quem caiu a bordo e se levantou é levado ao descer, nem volta ao lugar de onde partiu.
+            (g.away, g.joining, g.firm) = Default::default();
+            g.call.see(None, now);
+            return None;
+        }
         let stood = g.stood.replace(me.at);
         if stood.is_some_and(|before| flat(before, me.at) > LEAP_M) {
             g.left = g.firm.map(|firm| (now + LANDS_MS, me.at[1], firm));
@@ -1908,6 +1917,22 @@ mod tests {
         assert!(run(&mut r, &mut all, 100).is_none());
         all[0].at = [3.0, 0.0, 0.1];
         assert!(run(&mut r, &mut all, 1_000).is_some());
+        // Os dois no mesmo veículo ficam colados, e ele corre: ninguém é tirado dele, nem ao descer longe.
+        all[0].at[0] = 40.0;
+        assert!(run(&mut r, &mut all, 8_000).is_none());
+        all[0].rides = true;
+        for x in [3.0, 3.1, 12.0, 60.0, 200.0] {
+            all[0].at = [x, 0.0, 0.1];
+            assert!(run(&mut r, &mut all, 3_000).is_none(), "tirado em {x}");
+        }
+        // Caiu a bordo, e levantou-se ali.
+        all[0].health[0] = 0;
+        assert!(run(&mut r, &mut all, 500).is_none());
+        all[0].health[0] = 100;
+        assert!(run(&mut r, &mut all, 500).is_none());
+        all[0].at = [40.0, 0.0, 0.0];
+        all[0].rides = false;
+        assert!(run(&mut r, &mut all, 8_000).is_none(), "levado ao descer");
         // Uma cena acabou, e a pessoa ficou longe: ela segue de onde está.
         all[0].at[0] = 40.0;
         all[0].busy = true;

@@ -52,30 +52,41 @@ enum How {
     /// A ação que o movimento de quem a usa manda à peça. Quem diz que ela está feita é o passo, e não a marca: a marca só vem depois de a
     /// pessoa passar, e quer dizer que a porta já se fechou atrás dela.
     Act(i32),
+    /// O passo, e antes dele a troca da peça inteira pela quebrada (`setDisplayAfter`): nela, quem troca é o golpe, e não o passo.
+    Shown(&'static str),
+    /// A função da própria peça que a deixa feita, com o movimento e o som. Vem antes da marca: com ela ligada, algumas não fazem nada.
+    Call(&'static str),
     /// Não há como mudá-la à vista. Ela fica como está, com o botão ou os golpes valendo, e aparece feita quando o jogo a carregar de novo.
     Later,
 }
-use How::{Act as Acts, Flag, Later, Play, Step};
+use How::{Act as Acts, Call, Flag, Later, Play, Shown, Step};
 
 /// A ação "abre" de `GmMotionDoor.executeFSMAction`.
 const OPENS: i32 = 10;
 
 /// O que, feito uma vez, está feito para todos.
 const ONCE: &[(&str, How)] = &[
+    ("GmAbyssBlastWall", Step("Break")),
     ("GmAppearanceDoor", Step("Open")),
-    ("GmAtticAccessDoor", Play("Fsm_End")),
     ("GmAttachWindowBoard", Step("Set")),
+    ("GmAtticAccessDoor", Play("Fsm_End")),
     ("GmAutoDoor", Flag),
     ("GmBarvatorGate", Flag),
     ("GmBigDoor", Step("ForceOpened")),
     ("GmBlastFurnaceCoverOpenLever", Flag),
     ("GmBlastFurnaceLever", Flag),
+    ("GmBlastRock", Shown("Break")),
+    ("GmBlastWall", Flag),
     ("GmBreakDoor", Later),
     ("GmBreakWall", Later),
+    ("GmCesspoolLid", Step("Close")),
+    ("GmCesspoolStick", Step("Break")),
+    ("GmCh1d3z0Nest", Step("Break")),
     ("GmChain", Flag),
     ("GmChurchEmblemHolder", Step("Moved")),
     ("GmCorrelatedShutterBase", Flag),
     ("GmCrank", Flag),
+    ("GmCrestDoorPadlock", Flag),
     ("GmCrestPuzzleDoor", Step("Opened")),
     ("GmDogCaughtInTrap", Flag),
     ("GmDoorLockBase", Flag),
@@ -86,6 +97,7 @@ const ONCE: &[(&str, How)] = &[
     ("GmFlagLever", Flag),
     ("GmFoldableLadder", Flag),
     ("GmHeptaPuzzle", Step("Cleared")),
+    ("GmHitWall", Step("Break")),
     ("GmHoneyCombPuzzle", Flag),
     ("GmLever", Flag),
     ("GmLockWall", Flag),
@@ -99,10 +111,16 @@ const ONCE: &[(&str, How)] = &[
     ("GmPuzzleCrystalBall", Flag),
     ("GmPuzzleLantern", Flag),
     ("GmPuzzleStainedGlass", Flag),
+    ("GmRailCarBarricade", Call("onBreak")),
+    // A agulha do trilho, em que se atira: a marca diz que ela está para o lado certo. No errado, o vagonete acaba em fim de jogo.
+    ("GmRailSwitch", Call("ChangeSuccessSwitch")),
+    ("GmShieldPuzzle", Call("makeFinish")),
+    ("GmShootPicture", Step("Break")),
     ("GmShutterItemInsertionPoint", Flag),
     ("GmSimpleGate", Flag),
     ("GmSlideGate", Flag),
     ("GmStonePiecePuzzle", Flag),
+    ("GmStrikeRock", Call("forceBreak")),
     ("GmSwitchLever", Flag),
     ("GmSwordShutter", Flag),
     ("GmThumbTurn", Flag),
@@ -110,6 +128,7 @@ const ONCE: &[(&str, How)] = &[
     ("GmUseItem", Flag),
     ("GmUseItemGate", Flag),
     ("GmVillageShrine", Step("Moved")),
+    ("GmWindmill", Step("Break")),
     ("GmWindowBoard", Flag),
 ];
 
@@ -147,10 +166,16 @@ const HOLDERS: &[&str] = &[
 enum Trap {
     Mine,
     Bear,
+    /// O barril vermelho. Ele não tem marca, e nos trilhos do vagonete quem não o estoura morre nele.
+    Drum,
 }
 
 /// As armadilhas que se gastam, e em que passos (`RoutineType`) cada uma já está gasta. Escondida não é gasta: o jogo ainda não a pôs ali.
-const TRAPS: &[(&str, Trap)] = &[("GmSensorBomb", Trap::Mine), ("GmLegHoldTrap", Trap::Bear)];
+const TRAPS: &[(&str, Trap)] = &[
+    ("GmSensorBomb", Trap::Mine),
+    ("GmLegHoldTrap", Trap::Bear),
+    ("GmOilDrum", Trap::Drum),
+];
 
 impl Trap {
     fn is_spent(self, step: i32) -> bool {
@@ -159,11 +184,14 @@ impl Trap {
             Self::Mine => matches!(step, 1 | 3 | MINE_DONE),
             // Fechando e fechada.
             Self::Bear => matches!(step, 2 | 3),
+            // Estourando, desfeito.
+            Self::Drum => matches!(step, 1 | DRUM_GONE),
         }
     }
 }
 
 const MINE_DONE: i32 = 4;
+const DRUM_GONE: i32 = 2;
 
 /// O que se divide.
 #[derive(Clone, Copy)]
@@ -178,13 +206,24 @@ struct Kind {
 enum Way {
     Flag,
     Step(SetNumber, i32),
+    Shown(Switch, SetNumber, i32),
     Play(Slot, &'static str),
     Act {
         run: SetNumber,
         step: Number,
         which: i32,
     },
+    Call(Do),
     Later,
+}
+
+/// A função que põe a peça num passo, e o número desse passo.
+fn step_of(types: &Db, class: &str, name: &str) -> Option<(SetNumber, i32)> {
+    let all = types.constants(&format!("{class}.RoutineType"));
+    let step = all.iter().find(|(n, _)| n == name).map(|(_, step)| *step)?;
+    // SAFETY: a assinatura é a que o banco diz, no formato do motor.
+    let set = unsafe { function(types, class, "set_Routine", &[]) }.ok()?;
+    Some((set, step as i32))
 }
 
 impl How {
@@ -194,12 +233,10 @@ impl How {
         let way = unsafe {
             match self {
                 Flag => Some(Way::Flag),
-                Step(name) => {
-                    let all = types.constants(&format!("{class}.RoutineType"));
-                    let step = all.iter().find(|(n, _)| n == name).map(|(_, step)| *step);
-                    let set = function(types, class, "set_Routine", &[]).ok();
-                    set.zip(step).map(|(set, step)| Way::Step(set, step as i32))
-                }
+                Step(name) => step_of(types, class, name).map(|(set, step)| Way::Step(set, step)),
+                Shown(name) => (function(types, class, "setDisplayAfter", &[]).ok())
+                    .zip(step_of(types, class, name))
+                    .map(|(show, (set, step))| Way::Shown(show, set, step)),
                 Play(name) => {
                     let names = ["_Port", "_Portrayal"];
                     let port = names.iter().find_map(|n| Slot::of(types, class, n).ok());
@@ -208,6 +245,7 @@ impl How {
                 Acts(which) => (function(types, class, "executeFSMAction", &[]).ok())
                     .zip(function(types, class, "get_Routine", &[]).ok())
                     .map(|(run, step)| Way::Act { run, step, which }),
+                Call(name) => function(types, class, name, &[]).ok().map(Way::Call),
                 Later => Some(Way::Later),
             }
         };
@@ -252,6 +290,8 @@ pub struct Calls {
     shared: Kinds<Kind>,
     mine: Number,
     set_mine: SetNumber,
+    drum: Number,
+    set_drum: SetNumber,
     bear: Number,
     close_bear: Do,
     everything: Slot,
@@ -319,6 +359,7 @@ impl Calls {
         let traps = (TRAPS.iter()).map(|(n, trap)| (named(n), kind(false, Some(*trap))));
         const MINE: &str = "chainsaw.GmSensorBomb";
         const BEAR: &str = "chainsaw.GmLegHoldTrap";
+        const DRUM: &str = "chainsaw.GmOilDrum";
         const BAR: &str = "chainsaw.GmDoorLockBase";
         let sleeps = types.slot(BAR, "get_IsSleep");
         let far = [("GmContextDoor", true), ("GimmickContext", false)];
@@ -353,6 +394,8 @@ impl Calls {
                 shared: Kinds::of(types, once.chain(holders).chain(traps))?,
                 mine: function(types, MINE, "get_Routine", &[])?,
                 set_mine: function(types, MINE, "set_Routine", &[])?,
+                drum: function(types, DRUM, "get_Routine", &[])?,
+                set_drum: function(types, DRUM, "set_Routine", &[])?,
                 bear: function(types, BEAR, "get_Routine", &[])?,
                 close_bear: function(types, BEAR, "requestSetClosed", &[])?,
                 everything: Slot::of(types, "chainsaw.GimmickManager", "_Context")?,
@@ -1131,6 +1174,7 @@ impl Calls {
         let step = trap.map(|trap| match trap {
             Trap::Mine => trap.is_spent((self.mine)(c, part)),
             Trap::Bear => trap.is_spent((self.bear)(c, part)),
+            Trap::Drum => trap.is_spent((self.drum)(c, part)),
         });
         step.unwrap_or_else(|| (self.flag)(c, part))
     }
@@ -1141,24 +1185,34 @@ impl Calls {
             Some(Trap::Mine) => (self.set_mine)(c, near.part, MINE_DONE),
             // Com alguém preso nela aqui, ela se fecha sozinha quando ele sair.
             Some(Trap::Bear) if (self.bear)(c, near.part) == 0 => (self.close_bear)(c, near.part),
-            Some(Trap::Bear) | None => {}
+            Some(Trap::Drum) if (self.drum)(c, near.part) == 0 => {
+                (self.set_drum)(c, near.part, DRUM_GONE)
+            }
+            Some(Trap::Bear | Trap::Drum) | None => {}
         }
         let nothing = std::ptr::null_mut();
         if let Way::Act { run, which, .. } = near.how {
             // Sem a marca: com ela, o jogo recusa abri-la, e a carrega fechada.
             return run(c, near.part, which);
         }
+        if let Way::Call(run) = near.how {
+            run(c, near.part);
+        }
         // É a marca que o jogo guarda, e lê quando a peça carrega de novo.
         (self.set_flag)(c, near.part, true, nothing, nothing);
         match near.how {
             Way::Step(set, step) => set(c, near.part, step),
+            Way::Shown(show, set, step) => {
+                show(c, near.part, true);
+                set(c, near.part, step);
+            }
             Way::Play(port, name) => {
                 let port = port.get(near.part);
                 if let Some((port, name)) = port.zip(self.words.text(c, name)) {
                     (self.play)(c, port, name, nothing, nothing);
                 }
             }
-            Way::Flag | Way::Act { .. } | Way::Later => {}
+            Way::Flag | Way::Act { .. } | Way::Call(_) | Way::Later => {}
         }
     }
 
@@ -1184,20 +1238,41 @@ mod tests {
         ONCE.iter().any(|(n, _)| *n == name)
     }
 
+    /// Lidas no código de cada uma, e a barreira também no jogo: só com o passo, elas mudam por dentro e continuam de pé.
+    #[test]
+    fn what_the_blow_swaps_is_not_done_by_the_step_alone() {
+        for name in ["GmBlastRock", "GmRailCarBarricade", "GmStrikeRock"] {
+            let how = ONCE.iter().find(|(n, _)| *n == name).map(|(_, how)| *how);
+            assert!(matches!(how, Some(Shown(_) | Call(_))), "de pé: {name}");
+        }
+    }
+
     /// As classes que não ouvem a marca, nem olham para ela a cada quadro: ligada só ela, ficariam com o botão apagado e a passagem fechada.
     #[test]
     fn a_way_is_never_only_marked_when_the_mark_does_not_move_it() {
         const DEAF: &[&str] = &[
+            "GmAbyssBlastWall",
             "GmAppearanceDoor",
             "GmAtticAccessDoor",
             "GmBigDoor",
+            "GmBlastRock",
             "GmBreakDoor",
             "GmBreakWall",
+            "GmCesspoolLid",
+            "GmCesspoolStick",
+            "GmCh1d3z0Nest",
             "GmDoorPryopen",
             "GmDoubleInteract",
             "GmDrawbridge",
+            "GmHitWall",
             "GmMotionDoor",
             "GmMotionHatch",
+            "GmRailCarBarricade",
+            "GmRailSwitch",
+            "GmShieldPuzzle",
+            "GmShootPicture",
+            "GmStrikeRock",
+            "GmWindmill",
         ];
         for name in DEAF {
             let how = ONCE.iter().find(|(n, _)| n == name).map(|(_, how)| *how);
@@ -1233,7 +1308,7 @@ mod tests {
     #[test]
     fn boxes_open_to_everyone_without_a_word_and_the_storage_stays_alone() {
         assert!(HOLDERS.iter().all(|n| !is_once(n)));
-        for own in ["GmItemBox", "GmSaveLoadWoodBox", "GmOilDrum"] {
+        for own in ["GmItemBox", "GmSaveLoadWoodBox"] {
             assert!(!is_once(own) && !HOLDERS.contains(&own), "{own}");
         }
     }
@@ -1267,6 +1342,10 @@ mod tests {
         }
         for (step, spent) in (0..).zip(bear) {
             assert_eq!(Trap::Bear.is_spent(step), spent, "urso {step}");
+        }
+        // Barril: espera, estoura, desfeito.
+        for (step, spent) in (0..).zip([false, true, true]) {
+            assert_eq!(Trap::Drum.is_spent(step), spent, "barril {step}");
         }
     }
 

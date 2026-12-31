@@ -36,6 +36,7 @@ Os três ficam lado a lado, na mesma pasta.
   caso jogando.
 - Conserte com uma regra que valha para todos os parecidos. Lista de casos só quando o caso for mesmo único, e dizendo isso.
 - Prefira chamar a função que o próprio jogo usa a imitar o resultado dela.
+- Procure um mod que já resolveu aquilo e use-o como **guia, nunca como dependência** ([como](docs/DESCOBRIR-O-JOGO.md)).
 - O que a regra não reconhecer vai para o log, uma vez, com o número.
 - **Vale para tudo, e não só para o co-op:** antes de chamar o VR, ou qualquer parte, de pronto, tenha a lista de tudo o que existe nela (câmeras,
   veículos, armas fixas, chefes, cenas, quebra-cabeças, ações), com cada item numa das situações da regra 8.
@@ -124,7 +125,7 @@ Vale para todo jogo e todo agente. A ferramenta `tools/abertura.py` cobra isto (
    nota) ou **acabamento**. É uma lista só: os documentos saem dela (`documento`).
 2. **Código da família inteira**, com uma regra só. Primeiro as que travam.
 3. **Teste sem o jogo**, com a fita de uma abertura quando houver (`mb-coop`, `tape`). Passou: `pronto`.
-4. **Uma abertura para várias famílias prontas**, com uma versão só, feita do código principal. Até 5 minutos, na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar
+4. **Uma abertura para várias famílias prontas**, com uma versão só, feita do código principal. Até 10 minutos, na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar
    foco, mouse ou teclado. Jogo com servidor online ou proteção contra trapaça: só offline.
 5. **Falhou?** Só aquele item volta ao passo 3, pelo caminho do erro. As outras famílias continuam: um defeito não para o resto.
 

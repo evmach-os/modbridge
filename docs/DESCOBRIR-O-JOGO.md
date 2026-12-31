@@ -33,7 +33,16 @@ Do mais barato ao mais caro. As três primeiras não precisam do jogo aberto nem
 4. **A memória, só lendo, com o jogo aberto:** para confirmar o que já se leu, e não para descobrir do zero.
 5. **A pessoa jogando:** para provar no fim. Peça um roteiro só, com tudo que falta ver.
 
-Documentação da comunidade ajuda a saber o que procurar. Confira cada número na versão instalada antes de usar, e só copie código com licença que permita.
+### Antes de tudo, os mods que já existem
+
+Procure quem já resolveu parte do problema naquele jogo ou no mesmo motor: o que liga scripts ao jogo (Cyber Engine Tweaks no Cyberpunk, REFramework
+na RE Engine), os de co-op, os de VR e as listas da comunidade. Procure de novo quando um item travar sem causa.
+
+- **É guia, e nunca dependência.** O conector funciona sem ele, a pessoa não precisa instalá-lo, e ele não entra no pacote.
+- **Aprenda como ele resolveu:** que função do jogo chama, em que etapa do quadro, que condição confere. Depois escreva o nosso.
+- **Confira tudo na versão instalada:** número e endereço mudam de uma versão para outra, e o mod também pode estar errado.
+- **Licença antes de ler o código para aproveitar.** Copiar, só se ela permitir. Serviu de guia ou deu código: crédito em `AVISOS-DE-TERCEIROS.md`.
+- **Anote** no documento do jogo o que se procurou, o que se achou e o que serviu, também quando não houver nada.
 
 ## 3. O que levantar de cada coisa
 

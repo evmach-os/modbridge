@@ -346,8 +346,8 @@ message CoopPuppetEquip {
 }
 
 // Um gesto que não cabe na pose ("attack", "power_attack", "bash", "bow", "cast", "stagger", "jump", "activate").
-// Com a chave de um aliado do jogo: "ally" = como ele está no de quem hospeda, com `hand` no formato "ESTADO ORDEM" (following, waiting,
-// hidden, carried, down ou dead; near, away ou -); "order" = uma ordem para ele, com `hand` near ou away.
+// Com a chave de um aliado do jogo: "ally" = como ele está no de quem hospeda, com `hand` no formato "ESTADO ORDEM [VEÍCULO]" (following, waiting,
+// hidden, carried, down ou dead; near, away ou -; o veículo em que ele está sentado); "order" = uma ordem para ele, com `hand` near ou away.
 message CoopPuppetAction {
   uint32 key = 1;
   string action = 2;

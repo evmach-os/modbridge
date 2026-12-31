@@ -10,6 +10,9 @@ public sealed partial class CoopPlay
     private const string Near = "near";
     private const string Away = "away";
 
+    /// <summary>No lugar de uma ordem: a pessoa daqui o socorreu.</summary>
+    private const string Up = "up";
+
     /// <summary>O gesto com que o conector conta como o aliado está, e o de uma ordem.</summary>
     private const string AllyIs = "ally";
     private const string AllyOrder = "order";
@@ -25,7 +28,7 @@ public sealed partial class CoopPlay
     private Task AllyHappenedAsync(uint key, string action, string text, CancellationToken ct) => (action, IsHost) switch
     {
         (AllyIs, true) => ToAllAsync(new AllyNote(key, text), ct),
-        (AllyOrder, false) when text is Near or Away => ToHostAsync(new AllyOrderNote(key, text), ct),
+        (AllyOrder, false) when text is Near or Away or Up => ToHostAsync(new AllyOrderNote(key, text), ct),
         _ => Task.CompletedTask,
     };
 

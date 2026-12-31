@@ -89,12 +89,14 @@ impl Calls {
     /// Quem está preso à pessoa daqui, e em quê.
     pub fn of(&self, c: Object, all: &[Being], me: Object) -> Option<Grab> {
         let mut foes = all.iter().filter(|b| b.is == Is::Foe);
-        let foe = foes.find(|b| self.holds(c, b.who, me))?.who;
+        let of = foes.find(|b| self.holds(c, b.who, me))?;
+        let foe = of.who;
         let driver = self.driver(c, foe)?;
         Some(Grab {
             number: (self.doing)(c, driver),
             kind: self.kind(c, foe),
             holds: (self.category)(c, driver) != self.grapple,
+            who: Some(of.code),
         })
     }
 

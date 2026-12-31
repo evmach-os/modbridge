@@ -359,6 +359,7 @@ fn grabbed(b: &Being) -> Option<Grab> {
         number: held.number,
         kind,
         holds: held.holds,
+        who: None,
     })
 }
 

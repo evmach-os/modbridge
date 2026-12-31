@@ -12,16 +12,15 @@ pub struct Grab {
     pub kind: u32,
     /// A pessoa é quem agarra? Falso: ela foi agarrada.
     pub holds: bool,
+    /// Quem é o outro, no número que ele tem nos jogos dos dois. `None` = o jogo não tem um número assim.
+    pub who: Option<u32>,
 }
 
 impl Grab {
     pub fn text(self) -> String {
-        format!(
-            "{NAME} {} {} {}",
-            self.number,
-            self.kind,
-            u8::from(self.holds)
-        )
+        let who = self.who.map_or_else(String::new, |id| format!(" {id}"));
+        let holds = u8::from(self.holds);
+        format!("{NAME} {} {} {holds}{who}", self.number, self.kind)
     }
 
     /// Vem de outro computador: qualquer coisa fora do lugar não é um agarrão.
@@ -35,10 +34,12 @@ impl Grab {
             "1" => true,
             _ => return None,
         };
+        let who = all.next().map(str::parse).transpose().ok()?;
         all.next().is_none().then_some(Self {
             number,
             kind,
             holds,
+            who,
         })
     }
 
@@ -50,6 +51,21 @@ impl Grab {
         all: impl IntoIterator<Item = (T, u32, [f32; 3])>,
     ) -> Option<T> {
         nearest(self.kind, at, reach, all)
+    }
+
+    /// O mesmo, num jogo em que cada um tem o seu número: num grupo, vale o que o agarrou, e não o mais perto. Sem ele por perto, o mais perto.
+    pub fn very<T>(
+        self,
+        at: [f32; 3],
+        reach: f32,
+        all: impl IntoIterator<Item = (T, u32, u32, [f32; 3])>,
+    ) -> Option<T> {
+        let (its, rest): (Vec<_>, Vec<_>) =
+            (all.into_iter()).partition(|(_, id, ..)| Some(*id) == self.who);
+        let near = |all: Vec<(T, u32, u32, _)>| {
+            self.other(at, reach, all.into_iter().map(|(t, _, k, at)| (t, k, at)))
+        };
+        near(its).or_else(|| near(rest))
     }
 }
 
@@ -172,6 +188,7 @@ mod tests {
         number: 11_000,
         kind: 7,
         holds: true,
+        who: None,
     };
 
     #[test]
@@ -183,6 +200,12 @@ mod tests {
             ..GRAB
         };
         assert_eq!(Grab::parse(&taken.text()), Some(taken));
+        let known = Grab {
+            who: Some(77),
+            ..taken
+        };
+        assert_eq!(known.text(), "grab 11000 7 0 77");
+        assert_eq!(Grab::parse(&known.text()), Some(known));
         for bad in [
             "",
             "68010",
@@ -190,7 +213,8 @@ mod tests {
             "grab 1 2",
             "grab 1 2 3",
             "grab x 2 1",
-            "grab 1 2 1 4",
+            "grab 1 2 1 x",
+            "grab 1 2 1 4 5",
             "grab -1 2 1",
         ] {
             assert_eq!(Grab::parse(bad), None, "{bad}");
@@ -248,6 +272,20 @@ mod tests {
             assert_eq!(h.step(true, now), Hold::Kept(5));
         }
         assert_eq!(h.step(true, end + 1), Hold::LetGo(5));
+    }
+
+    #[test]
+    fn in_a_crowd_it_is_the_one_who_did_it() {
+        let at = |x: f32| [x, 0.0, 0.0];
+        let all = [('a', 70, 7, at(0.5)), ('b', 71, 7, at(1.2))];
+        let by = |id| Grab {
+            who: Some(id),
+            ..GRAB
+        };
+        assert_eq!(by(71).very(at(0.0), 4.0, all), Some('b'));
+        assert_eq!(by(99).very(at(0.0), 4.0, all), Some('a'), "não está aqui");
+        assert_eq!(by(71).very(at(0.0), 1.0, all), Some('a'), "está longe");
+        assert_eq!(GRAB.very(at(0.0), 4.0, all), Some('a'));
     }
 
     #[test]

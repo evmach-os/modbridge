@@ -181,8 +181,15 @@ impl Fallen {
         }
     }
 
-    /// Um quadro, com quem joga aqui no mundo.
-    pub fn step(&mut self, game: &Remake, calls: &Calls, moves: &moves::Calls, me: &Being) {
+    /// Um quadro, com quem joga aqui no mundo. `rides` = está num veículo: cai sentado, e o jogo continua a levá-lo.
+    pub fn step(
+        &mut self,
+        game: &Remake,
+        calls: &Calls,
+        moves: &moves::Calls,
+        me: &Being,
+        rides: bool,
+    ) {
         let c = game.context();
         let Some(points) = some((calls.points)(c, me.who)) else {
             return;
@@ -221,6 +228,9 @@ impl Fallen {
             if let Some(people) = some((calls.people)(c)) {
                 (calls.stop)(c, people, FIRST_PLAYER, ITSELF);
             }
+            if rides {
+                return;
+            }
             moves.think(c, me.who, false);
             let down = moves::read(moves::DOWN);
             moves.play(c, me.who, &mut self.playing, &down);
@@ -230,7 +240,7 @@ impl Fallen {
         (calls.invincible)(c, points, false);
         (calls.heal)(c, points, ALL);
         moves.think(c, me.who, true);
-        if let Some(to) = back {
+        if let Some(to) = back.filter(|_| !rides) {
             let area = Some(to.stage).filter(|area| *area > 0);
             #[cfg(debug_assertions)]
             let area = area.filter(|_| !super::without("volta"));
@@ -243,7 +253,7 @@ impl Fallen {
         let c = game.context();
         if self.down {
             self.back = Some(None);
-            self.step(game, calls, moves, me);
+            self.step(game, calls, moves, me, false);
         }
         if let Some(points) = some((calls.points)(c, me.who)) {
             (calls.no_death)(c, points, false);

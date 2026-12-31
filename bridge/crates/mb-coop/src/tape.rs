@@ -53,7 +53,9 @@ macro_rules! every {
             peek fights(id: u32) -> Option<bool> = None;
             see allies() -> Vec<Ally> = Vec::new();
             act order(id: u32, order: AllyOrder);
+            act lay(id: u32, down: bool);
             flow attend(id: u32, state: AllyState);
+            flow board(id: u32, vehicle: u32);
             act place(id: u32, at: [f32; 3], yaw: f32);
             flow nudge(id: u32, by: [f32; 3], at: [f32; 3], yaw: f32);
             act strike(id: u32);
@@ -559,5 +561,22 @@ pub(crate) mod limbs {
             left: left.map(hand),
             right: right.map(hand),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Com a fita ligada, a sala fala com o jogo por aqui: um pedido fora da lista cairia no vazio, sem erro nenhum.
+    #[test]
+    fn every_request_goes_through() {
+        let lib = include_str!("lib.rs").replace('\r', "");
+        let all = lib.split("pub trait Engine").nth(1).unwrap();
+        let all = all.split("\n}").next().unwrap();
+        let here = include_str!("tape.rs").split("mod tests").next().unwrap();
+        let missing: Vec<&str> = (all.lines())
+            .filter_map(|l| l.strip_prefix("    fn ")?.split(['(', '<']).next())
+            .filter(|name| !here.contains(&format!(" {name}(")))
+            .collect();
+        assert!(missing.is_empty(), "sem passagem: {missing:?}");
     }
 }

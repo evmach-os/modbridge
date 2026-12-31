@@ -1,5 +1,6 @@
 //! O aliado que o próprio jogo dá a quem joga: a pessoa que se protege, ou quem luta ao lado. Na sala há um só, o de quem hospeda: o lugar, o
 //! movimento, a vida e o que lhe acontece vêm de lá, e o de cada um só o imita. Todos dão ordens, e vale a última que chega a quem hospeda.
+//! Caído, ele fica no chão em todos, e quem o socorrer em qualquer jogo o levanta em todos.
 //! Ser levado e ser solto só acontece no jogo de quem hospeda: derrubar quem o leva, de qualquer jogo, o solta, porque a vida é uma só.
 
 use std::collections::HashMap;
@@ -71,15 +72,20 @@ impl AllyOrder {
 pub struct Ally {
     pub id: u32,
     pub state: AllyState,
-    /// A ordem que ele cumpre; `None` = o jogo não diz.
+    /// A ordem que ele cumpre; `None` = o jogo não diz, ou é o lugar que manda agora: o que muda aí não é ordem de ninguém.
     pub order: Option<AllyOrder>,
     /// O inimigo que o leva.
     pub captor: Option<u32>,
+    /// O veículo em que ele está sentado, pronto para partir.
+    #[serde(default)]
+    pub aboard: Option<u32>,
 }
 
 /// O nome, na sala, de como ele está e de uma ordem.
 pub(crate) const IS: &str = "ally";
 pub(crate) const ORDER: &str = "order";
+/// No lugar de uma ordem: a pessoa de um convidado o socorreu.
+const UP: &str = "up";
 
 /// O jogo leva um instante para cumprir uma ordem: de quanto em quanto pedir de novo, e quando desistir.
 const AGAIN_MS: i64 = 1_500;
@@ -91,6 +97,8 @@ const ASKED_MS: i64 = 2_000;
 struct Ward {
     /// De quem hospeda: como ele está lá, e a ordem que vale.
     told: Option<(AllyState, Option<AllyOrder>)>,
+    /// O veículo em que ele está sentado lá.
+    aboard: Option<u32>,
     /// A última ordem lida aqui, e a que nós mesmos pedimos ao jogo.
     local: Option<AllyOrder>,
     ours: Option<AllyOrder>,
@@ -99,6 +107,12 @@ struct Ward {
     tried_ms: Option<i64>,
     /// A ordem que a pessoa daqui deu e ainda não foi confirmada.
     asked: Option<(AllyOrder, i64)>,
+    /// Ele já esteve no chão aqui desde que caiu lá: se está de pé, foi socorrido aqui.
+    lain: bool,
+    /// Quando foi socorrido aqui; em quem hospeda, desde quando um amigo o socorreu.
+    helped: Option<i64>,
+    /// O último pedido ao jogo para o derrubar ou levantar.
+    fell_ms: Option<i64>,
     sent: String,
 }
 
@@ -111,6 +125,41 @@ impl Ward {
         }
     }
 
+    /// Põe no chão ou de pé, sem insistir a cada quadro.
+    fn lay(&mut self, game: &mut impl Engine, id: u32, down: bool, now: i64) {
+        if self.fell_ms.is_none_or(|at| now - at >= AGAIN_MS) {
+            self.fell_ms = Some(now);
+            game.lay(id, down);
+        }
+    }
+
+    /// No de um convidado: no chão enquanto está no chão em quem hospeda. Verdadeiro = a pessoa daqui acaba de o socorrer.
+    fn falls(&mut self, game: &mut impl Engine, a: &Ally, now: i64) -> bool {
+        let there = matches!(self.told, Some((AllyState::Down, _)));
+        let here = a.state == AllyState::Down;
+        if there == here {
+            (self.lain, self.fell_ms) = (here, None);
+            if !there {
+                self.helped = None;
+            }
+            return false;
+        }
+        if !there {
+            // Ninguém cai só aqui.
+            self.lay(game, a.id, false, now);
+            return false;
+        }
+        if std::mem::take(&mut self.lain) {
+            self.helped = Some(now);
+            return true;
+        }
+        // Socorrido aqui e ainda não lá: a notícia está a caminho.
+        if self.helped.is_none_or(|at| now - at >= ASKED_MS) {
+            self.lay(game, a.id, true, now);
+        }
+        false
+    }
+
     /// No jogo de quem hospeda: a ordem de um amigo, e o que contar a todos.
     fn host(&mut self, game: &mut impl Engine, a: &Ally, now: i64) -> Option<String> {
         if let Some((order, since)) = self.wish {
@@ -120,8 +169,18 @@ impl Ward {
                 self.obey(game, a.id, order, now);
             }
         }
+        if let Some(since) = self.helped {
+            if a.state != AllyState::Down || now - since > WISH_MS {
+                (self.helped, self.fell_ms) = (None, None);
+            } else {
+                self.lay(game, a.id, false, now);
+            }
+        }
         let order = a.order.map_or("-", AllyOrder::name);
-        let text = format!("{} {order}", a.state.name());
+        let mut text = format!("{} {order}", a.state.name());
+        if let Some(vehicle) = a.aboard {
+            text += &format!(" {vehicle}");
+        }
         (self.sent != text).then(|| {
             self.sent.clone_from(&text);
             text
@@ -168,8 +227,15 @@ impl Allies {
                 let state = words.next().and_then(AllyState::read);
                 if let Some(state) = state {
                     let order = words.next().and_then(AllyOrder::read);
-                    self.0.entry(key).or_default().told = Some((state, order));
+                    let aboard = words.next().and_then(|w| w.parse().ok());
+                    let ward = self.0.entry(key).or_default();
+                    (ward.told, ward.aboard) = (Some((state, order)), aboard);
                 }
+                true
+            }
+            ORDER if own && text == UP => {
+                let ward = self.0.entry(key).or_default();
+                (ward.helped, ward.fell_ms) = (Some(now), None);
                 true
             }
             ORDER if own => {
@@ -214,8 +280,14 @@ impl Allies {
             }
             let given = ward.guest(game, a, now);
             words.extend(given.map(|order| (a.id, ORDER, order.name().into())));
+            if ward.falls(game, a, now) {
+                words.push((a.id, ORDER, UP.into()));
+            }
             if let Some((state, _)) = ward.told {
                 game.attend(a.id, state);
+            }
+            if let Some(vehicle) = ward.aboard {
+                game.board(a.id, vehicle);
             }
         }
         room.captors(captors);
@@ -227,6 +299,7 @@ impl Allies {
             if !keys.contains(key) {
                 *ward = Ward {
                     told: ward.told,
+                    aboard: ward.aboard,
                     ..Ward::default()
                 };
             }
@@ -262,6 +335,8 @@ mod tests {
         assert!(all.hear(1, false, IS, "", 0) && all.0.is_empty());
         assert!(all.hear(1, false, IS, "carried -", 0));
         assert_eq!(all.0[&1].told, Some((AllyState::Carried, None)));
+        assert!(all.hear(1, false, IS, "following near 77", 0) && all.0[&1].aboard == Some(77));
+        assert!(all.hear(1, false, IS, "following near", 0) && all.0[&1].aboard.is_none());
         assert!(all.hear(1, true, ORDER, "pula", 0) && all.0[&1].wish.is_none());
         assert!(!all.hear(1, false, ORDER, "near", 0), "só quem hospeda");
         assert!(!all.hear(1, true, "attack", "", 0));

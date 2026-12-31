@@ -37,6 +37,8 @@ O caminho de um erro (duas tentativas, e depois só assim ele volta ao jogo):
 
     tirar ID --motivo "por quê"                                           sai da lista por decisão da pessoa; a história dele fica em fora.json
 
+    perdas                                                                quantas aberturas o roteiro perdeu, e quanto tempo isso levou
+
     --conferir                                                            os testes desta ferramenta
 
 No roteiro, cada item tem a sua linha "PREMISSA ID": ele confere que a situação existe mesmo antes de julgar o resultado.
@@ -67,10 +69,37 @@ SITUACOES = ["recusado", "corrigido, falta testar", "feito, falta testar", "falt
 CONTAS = {"recusas": ("recusado {} vez", "recusado {} vezes"), "sem_efeito": ("{} conserto não resolveu", "{} consertos não resolveram"),
           "perdidas": ("{} abertura perdida", "{} aberturas perdidas"), "medidas": ("{} só para medir", "{} só para medir")}
 VALE_S = 15 * 60
+PAUSA_MIN = 30
 
 
 class Nao(Exception):
     """Por que não pode."""
+
+
+def perdas(itens):
+    """As aberturas que o roteiro perdeu (nada foi julgado) ou aproveitou só em parte, e os minutos de cada uma.
+
+    Os minutos vão do resultado anterior até o dela: escrever, abrir e olhar. É estimativa: o que se fez no meio entra junto, e uma pausa
+    conta no máximo `PAUSA_MIN`."""
+    abertas = {}
+    for id, item in itens.items():
+        for h in item.get("historico", []):
+            if h["tipo"] in ("provado", "falhou", "nao-deu", "mediu"):
+                lugar = h["texto"].split(" ")[0].rstrip(":;,")
+                com_hora = re.match(r".*-\d{4}(?=\D|$)", lugar)
+                chave = (h["quando"], com_hora[0] if com_hora else lugar)
+                abertas.setdefault(chave, []).append((h["tipo"], id))
+    def minuto(quando):
+        return time.mktime(time.strptime(f"2000/{quando}", "%Y/%d/%m %H:%M")) / 60
+    horas = sorted({q for q, _ in abertas}, key=minuto)
+    gasto = {q: min(PAUSA_MIN, minuto(q) - minuto(a)) for a, q in zip(horas, horas[1:])}
+    fila = []
+    for (q, lugar), tudo in sorted(abertas.items(), key=lambda x: (minuto(x[0][0]), x[0][1])):
+        junto = sum(outra == q for outra, _ in abertas)
+        tipos = {t for t, _ in tudo}
+        como = "valeu" if "nao-deu" not in tipos else "perdida" if tipos == {"nao-deu"} else "em parte"
+        fila.append((q, lugar, como, gasto.get(q, 0) / junto, [i for t, i in tudo if t == "nao-deu"]))
+    return fila
 
 
 class Mesa:
@@ -252,6 +281,8 @@ class Mesa:
 
     def pedir(self, quem, ids, roteiro: Path, ensaio, motivo=None):
         """O bilhete, ou tudo o que falta, de uma vez."""
+        # O bilhete vale para o que foi pedido nele: um pedido novo, mesmo recusado, anula o velho.
+        self.anula(quem)
         faltas, itens = [], self.itens()
         versao = self.le("versao.json", None)
         if not ids:
@@ -308,6 +339,9 @@ class Mesa:
         if faltas:
             raise Nao("\n".join(faltas))
         self.grava(f"bilhete-{quem}.json", {"hora": time.time(), "itens": ids, "motivo": motivo, "pastas": list(versao["arquivos"])})
+
+    def anula(self, quem):
+        self.grava(f"bilhete-{quem}.json", None)
 
     def bilhete(self, quem):
         b = self.le(f"bilhete-{quem}.json", None)
@@ -525,6 +559,8 @@ def conferir():
         mesa.pedir("a", ["porta"], roteiro, bom)
         mesa.bilhete("a")
         nega("não tem bilhete", mesa.bilhete, "b")
+        nega("a lista está vazia", mesa.pedir, "a", [], roteiro, None)
+        nega("não tem bilhete", mesa.bilhete, "a")
         # Provado não se repete, até o código dele mudar; e aí a versão da rodada precisa ter a mudança.
         mesa.resultado("porta", "provado", "foto.png")
         nega("já está provado", mesa.pedir, "a", ["porta"], roteiro, bom)
@@ -638,6 +674,7 @@ def main():
     a = s.add_parser("codigo"); a.add_argument("id"); a.add_argument("tem", choices=["sim", "nao"]); a.add_argument("--onde"); a.add_argument("--procurei")
     a = s.add_parser("importar"); a.add_argument("arquivo", type=Path); a.add_argument("--prefixo", required=True); a.add_argument("--pesos", default=""); a.add_argument("--parte")
     a = s.add_parser("lista"); a.add_argument("--familia"); a.add_argument("--parte"); a.add_argument("--tudo", action="store_true")
+    s.add_parser("perdas")
     a = s.add_parser("ficha"); a.add_argument("id")
     a = s.add_parser("documento"); a.add_argument("saida", type=Path)
     a = s.add_parser("pronto"); a.add_argument("ids"); a.add_argument("--codigo", nargs="+"); a.add_argument("--teste", required=True)
@@ -680,6 +717,14 @@ def main():
             print(f"{mesa.situacao(i)} | {mesa.nota(i) or 'nenhuma tentativa'} | {i['nome']} | arquivos: {', '.join(i.get('codigo', [])) or 'nenhum'}")
             for h in i.get("historico", []):
                 print(f"  {h['quando']} {h['tipo']}: {h['texto']}")
+        elif o.faz == "perdas":
+            fila = perdas({**mesa.le("fora.json", {}), **mesa.itens()})
+            for q, lugar, como, m, ids in fila:
+                if como != "valeu":
+                    print(f"{q} | {como} | {m:.0f} min | {', '.join(ids)} | {lugar}")
+            for como in ("valeu", "em parte", "perdida"):
+                deste = [m for _, _, c, m, _ in fila if c == como]
+                print(f"{como}: {len(deste)} aberturas, {sum(deste):.0f} min")
         elif o.faz == "documento":
             o.saida.write_text(mesa.documento(), "utf8")
         elif o.faz == "pronto":

@@ -12,6 +12,7 @@
 #[path = "../tests/falso/mod.rs"]
 mod falso;
 
+use mb_coop::{Ally, AllyOrder, AllyState};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
@@ -155,6 +156,39 @@ fn main() {
                     w.off.remove(&id)
                 };
             }
+            // `aliada ID ESTADO ORDEM X Y Z VIDA [INIMIGO|-] [VEÍCULO]`: quem o jogo dela protege está assim (`following`, `waiting`, `hidden`, `carried`,
+            // `down`, `dead`), com a ordem `near` ou `away`; INIMIGO o leva, ou está sentado no VEÍCULO.
+            Some("aliada") => {
+                let id = whole(1).unwrap_or(0);
+                let state = match words.get(2).copied().unwrap_or_default() {
+                    "waiting" => AllyState::Waiting,
+                    "hidden" => AllyState::Hidden,
+                    "carried" => AllyState::Carried,
+                    "down" => AllyState::Down,
+                    "dead" => AllyState::Dead,
+                    _ => AllyState::Following,
+                };
+                let order = match words.get(3).copied() {
+                    Some("near") => Some(AllyOrder::Near),
+                    Some("away") => Some(AllyOrder::Away),
+                    _ => None,
+                };
+                let health = number(7).unwrap_or(1.0) as i32;
+                let who = w.people.entry(id).or_default();
+                who.at = std::array::from_fn(|k| number(k + 4).unwrap_or(0.0));
+                who.health = [health, health.max(who.health[1])];
+                let (captor, aboard) = (whole(8), whole(9));
+                w.allies.insert(
+                    id,
+                    Ally {
+                        id,
+                        state,
+                        order,
+                        captor,
+                        aboard,
+                    },
+                );
+            }
             Some("outro-save") => w.beaten.clear(),
             Some("vida") => {
                 let who = whole(1).and_then(|id| w.people.get_mut(&id));
@@ -254,6 +288,16 @@ fn main() {
                     all += &format!(
                         "nasceu {id} {x:.2} {y:.2} {z:.2} {:.0} {} {}\n",
                         b.yaw, b.place, b.sheet
+                    );
+                }
+                // `aliada ID ESTADO ORDEM INIMIGO | DITO`: como está no jogo dela, e como quem hospeda diz que está.
+                for (id, a) in &w.allies {
+                    let told = w.attended.get(id).map_or("-", |s| s.name());
+                    let order = a.order.map_or("-", AllyOrder::name);
+                    all += &format!(
+                        "aliada {id} {} {order} {:?} | {told}\n",
+                        a.state.name(),
+                        a.captor
                     );
                 }
                 // `esta ID X Y Z VIDA CHEIA`: cada inimigo, agora.

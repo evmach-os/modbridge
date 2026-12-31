@@ -89,7 +89,7 @@ public sealed record AlliesNote(IReadOnlyList<EnemyInfo> Allies) : CoopNote;
 /// <summary>Host → todos: como um aliado está (<paramref name="State"/>, do jeito que o conector escreve).</summary>
 public sealed record AllyNote(uint Key, string State) : CoopNote;
 
-/// <summary>Convidado → host: dei esta ordem ao aliado (<c>near</c> ou <c>away</c>). Vale a última que chega.</summary>
+/// <summary>Convidado → host: dei esta ordem ao aliado (<c>near</c> ou <c>away</c>) ou o socorri (<c>up</c>). Vale a última que chega.</summary>
 public sealed record AllyOrderNote(uint Key, string Order) : CoopNote;
 
 /// <summary>Host → todos: vida e morte que mudaram.</summary>

@@ -151,6 +151,8 @@ pub struct Someone {
     pub flags: u32,
     /// O jogo está com o corpo dele: uma cena, ou uma porta.
     pub busy: bool,
+    /// Quem joga aqui está num veículo. Ali dois ficam colados, e anda-se depressa: a sala não o tira do lugar.
+    pub rides: bool,
     /// O que tem na mão, no nome que o outro jogo entende.
     pub hand: String,
     /// Um inimigo do jogo. Só a vida destes pode mudar com o número de pessoas ([`Engine::toughen`]).
@@ -314,8 +316,13 @@ pub trait Engine {
     }
     /// Dá esta ordem ao aliado, como se quem joga aqui a desse. Vem de novo, de tempos em tempos, até ele a cumprir.
     fn order(&mut self, _id: u32, _order: AllyOrder) {}
+    /// Põe o aliado no chão, à espera de ajuda, ou de pé, pelo caminho do jogo. Vem de novo, de tempos em tempos, até acontecer.
+    fn lay(&mut self, _id: u32, _down: bool) {}
     /// Como o aliado está no jogo de quem hospeda, a cada passo.
     fn attend(&mut self, _id: u32, _state: AllyState) {}
+    /// O aliado está sentado neste veículo no jogo de quem hospeda ([`Ally::aboard`]), a cada passo enquanto estiver. Há veículo que só parte
+    /// com ele dentro: senta-se o daqui, pelo caminho do jogo, sem recomeçar se ele já está.
+    fn board(&mut self, _id: u32, _vehicle: u32) {}
     fn place(&mut self, id: u32, at: [f32; 3], yaw: f32);
     /// Soma isto ao lugar onde ele está agora, sem desfazer o que andou desde a leitura. `at` = onde ele estava nela.
     fn nudge(&mut self, id: u32, by: [f32; 3], at: [f32; 3], yaw: f32) {

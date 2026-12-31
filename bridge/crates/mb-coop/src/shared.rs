@@ -49,6 +49,7 @@ struct Game {
     count: u32,
     pal: Option<Ally>,
     orders: u32,
+    laid: u32,
     strikes: bool,
     /// As baixas que este jogo contou, e se a do inimigo de agora já entrou.
     defeats: u32,
@@ -109,7 +110,22 @@ impl Engine for Game {
         self.pal.as_mut().unwrap().order = Some(order);
     }
     fn attend(&mut self, _: u32, state: AllyState) {
-        self.pal.as_mut().unwrap().state = state;
+        // Cair e levantar não vêm de graça: são pedidos ao jogo.
+        let pal = self.pal.as_mut().unwrap();
+        if ![state, pal.state].contains(&AllyState::Down) {
+            pal.state = state;
+        }
+    }
+    fn board(&mut self, _: u32, vehicle: u32) {
+        self.pal.as_mut().unwrap().aboard = Some(vehicle);
+    }
+    fn lay(&mut self, _: u32, down: bool) {
+        self.laid += 1;
+        self.pal.as_mut().unwrap().state = if down {
+            AllyState::Down
+        } else {
+            AllyState::Following
+        };
     }
     fn set_health(&mut self, id: u32, health: i32) {
         if let Some(t) = self.twins.get_mut(&id) {
@@ -336,6 +352,7 @@ impl Net {
                     count: 0,
                     pal: None,
                     orders: 0,
+                    laid: 0,
                     strikes: false,
                     defeats: 0,
                     done: false,
@@ -849,6 +866,7 @@ fn with_a_pal() -> Net {
             state: AllyState::Following,
             order: Some(AllyOrder::Near),
             captor: None,
+            aboard: None,
         });
     }
     net.share(0, PAL_KEY, Some(PAL));
@@ -856,6 +874,24 @@ fn with_a_pal() -> Net {
         net.bind(i, PAL_KEY, PAL);
     }
     net
+}
+
+/// O vagonete só parte com ele sentado: quem o senta em cada jogo é o que se passa no de quem hospeda.
+#[test]
+fn an_ally_takes_the_same_seat_in_every_game() {
+    let mut net = with_a_pal();
+    net.run(1_000, |_, _, _| {});
+    let seat = |net: &Net, i: usize| net.pcs[i].game.pal.unwrap().aboard;
+    assert_eq!([1, 2].map(|i| seat(&net, i)), [None; 2]);
+    net.pcs[0].game.pal.as_mut().unwrap().aboard = Some(77);
+    net.run(1_000, |_, _, _| {});
+    assert_eq!([1, 2].map(|i| seat(&net, i)), [Some(77); 2]);
+    // Desceu: ninguém o senta de novo.
+    net.pcs[0].game.pal.as_mut().unwrap().aboard = None;
+    net.run(1_000, |_, _, _| {});
+    net.pcs[1].game.pal.as_mut().unwrap().aboard = None;
+    net.run(1_000, |_, _, _| {});
+    assert_eq!(seat(&net, 1), None);
 }
 
 #[test]
@@ -908,6 +944,52 @@ fn everyone_gives_orders_and_the_last_one_is_of_all() {
     net.pcs[2].game.pal.as_mut().unwrap().order = Some(AllyOrder::Away);
     net.run(4_000, |_, _, _| {});
     assert_eq!(orders(&net), [AllyOrder::Near; 3]);
+}
+
+#[test]
+fn what_a_place_forces_on_an_ally_is_nobodys_order() {
+    let mut net = with_a_pal();
+    let set = |net: &mut Net, i: usize, order| net.pcs[i].game.pal.as_mut().unwrap().order = order;
+    set(&mut net, 0, Some(AllyOrder::Away));
+    net.run(2_000, |_, _, _| {});
+    let given = |net: &Net| net.pcs[0].game.orders;
+    let before = given(&net);
+    // Só no jogo de um convidado, ele passa por um lugar que o obriga a ficar perto, e sai de lá.
+    set(&mut net, 1, None);
+    net.run(3_000, |_, _, _| {});
+    set(&mut net, 1, Some(AllyOrder::Near));
+    net.run(2_000, |_, _, _| {});
+    assert_eq!(given(&net), before, "ninguém pediu nada a quem hospeda");
+    let orders = [0, 1, 2].map(|i| net.pcs[i].game.pal.unwrap().order);
+    assert_eq!(orders, [Some(AllyOrder::Away); 3], "e volta a de todos");
+}
+
+#[test]
+fn an_ally_falls_for_all_and_whoever_helps_raises_it_for_all() {
+    let states = |net: &Net| [0, 1, 2].map(|i| net.pcs[i].game.pal.unwrap().state);
+    let laid = |net: &Net| [0, 1, 2].map(|i| net.pcs[i].game.laid);
+    for helper in 0..3 {
+        let mut net = with_a_pal();
+        net.run(1_000, |_, _, _| {});
+        net.pcs[0].game.pal.as_mut().unwrap().state = AllyState::Down;
+        net.run(1_500, |_, _, _| {});
+        assert_eq!(states(&net), [AllyState::Down; 3]);
+        assert_eq!(laid(&net), [0, 1, 1], "um pedido basta");
+        net.pcs[helper].game.pal.as_mut().unwrap().state = AllyState::Following;
+        net.run(1_500, |_, _, _| {});
+        assert_eq!(states(&net), [AllyState::Following; 3], "{helper}");
+        assert!(
+            laid(&net).iter().all(|n| *n <= 2),
+            "{helper}: {:?}",
+            laid(&net)
+        );
+    }
+    // Só no jogo de um convidado ninguém cai.
+    let mut net = with_a_pal();
+    net.run(1_000, |_, _, _| {});
+    net.pcs[1].game.pal.as_mut().unwrap().state = AllyState::Down;
+    net.run(1_000, |_, _, _| {});
+    assert_eq!(states(&net), [AllyState::Following; 3]);
 }
 
 #[test]

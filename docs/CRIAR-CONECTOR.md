@@ -34,6 +34,7 @@ Antes de escrever, descubra e anote no `README.md` do conector:
 | Onde grava os saves: pasta ou nuvem da Steam? | Qual separação usar (passo 3) |
 | Tem partida online ou proteção contra trapaça? | Pode custar a conta da pessoa: só offline, ou não fazer |
 | O número da versão muda a cada atualização? | Se não, use `Pe::stamp()` (data da compilação e tamanho) |
+| Que mods já ligam scripts, co-op ou VR a este jogo ou ao motor dele? | Servem de guia, e nunca de dependência ([como](DESCOBRIR-O-JOGO.md)) |
 
 `cargo run -p mb-loader --example inspecionar -- "<jogo>.exe"` ajuda com o executável.
 
@@ -273,7 +274,7 @@ se apresenta como outro jogo. Fotografe **o lado de quem assiste**, antes e depo
 ## 10. Provar
 
 - Testes sem o jogo: versão recusada, contas e saves. `cargo clippy -- -D warnings`, em 32 bits também se for o caso.
-- No jogo: só com um conjunto de mudanças pronto, até 5 minutos por vez, na área isolada (`tools/janela-isolada.ps1`).
+- No jogo: só com um conjunto de mudanças pronto, até 10 minutos por vez, na área isolada (`tools/janela-isolada.ps1`).
 - Meça o conector com `modbridge medir --segundos 120`, ou **Ajustes › Desempenho › Gravar**: 0,1% low, quadros abaixo de 20 ms e o tempo do conector por quadro.
   Para isso, a DLL chama `mb_shim::frames::RING.frame(cost::spent(&TRECHOS), fora)` no começo de cada quadro do jogo e `session.report_frames(nomes, look)` ao ligar;
   `fora` é menu, carregamento ou cena. O exemplo é `adapters/re4/dll/src/pace.rs`.

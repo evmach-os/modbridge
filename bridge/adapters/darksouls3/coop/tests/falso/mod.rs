@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use mb_coop::{Ally, AllyOrder, AllyState};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -167,6 +168,9 @@ pub struct World {
     /// Os de cena desligada, e como cada ficha estava quando o jogo a autorizou.
     pub off: BTreeSet<u32>,
     pub births: BTreeMap<u32, Nest>,
+    /// Num jogo que dá um aliado a quem joga: como ele está aqui, e como quem hospeda diz que ele está.
+    pub allies: BTreeMap<u32, Ally>,
+    pub attended: BTreeMap<u32, AllyState>,
     low: HashMap<u32, Instant>,
     ways: HashMap<u32, (Way, Instant)>,
     asked: Option<(Make, Instant)>,
@@ -322,6 +326,29 @@ impl Engine for Fake {
         let mut w = self.world();
         let lift = w.lifts.get_mut(&id);
         Ok(lift.map(|side| *side = on).is_some())
+    }
+
+    fn allies(&mut self) -> Vec<Ally> {
+        let w = self.world();
+        let here = w.allies.values().filter(|a| w.people.contains_key(&a.id));
+        here.copied().collect()
+    }
+    fn order(&mut self, id: u32, order: AllyOrder) {
+        if let Some(a) = self.world().allies.get_mut(&id) {
+            a.order = Some(order);
+        }
+    }
+    fn lay(&mut self, id: u32, down: bool) {
+        if let Some(a) = self.world().allies.get_mut(&id) {
+            a.state = if down {
+                AllyState::Down
+            } else {
+                AllyState::Following
+            };
+        }
+    }
+    fn attend(&mut self, id: u32, state: AllyState) {
+        self.world().attended.insert(id, state);
     }
 
     fn body(&mut self) -> Option<String> {
@@ -490,6 +517,9 @@ fn state(id: u32, p: &Person, w: &World) -> EntityState {
     };
     let tags = match (id == ME, p.hostile) {
         (true, _) => vec!["player".to_string(), "local".into()],
+        (false, false) if w.allies.contains_key(&id) => {
+            vec!["npc".into(), "friendly".into(), "ally".into()]
+        }
         (false, true) => vec!["npc".into(), "hostile".into()],
         (false, false) => vec!["npc".into()],
     };
@@ -601,7 +631,10 @@ fn play(address: String, capabilities: Vec<Capability>, mut game: Fake, stop: &A
         // As aparências do outro jogo: é quem hospeda que as distribui.
         let looks = ["leon", "policial-motorista", "policial-passageiro"].map(|l| Look::new(l, l));
         let puppet = capabilities.iter_mut().find(|c| c.name == "coop.puppet");
-        puppet.map(|c| c.params.insert("looks".into(), offered(&looks)));
+        if let Some(c) = puppet {
+            c.params.insert("looks".into(), offered(&looks));
+            c.params.insert("allies".into(), yes(true));
+        }
         let combat = capabilities.iter_mut().find(|c| c.name == "coop.combat");
         combat.map(|c| c.params.insert("confirmed".into(), yes(true)));
     }
@@ -773,4 +806,27 @@ pub fn start(name: &str, x: f32) -> World {
         place: "m40_00".into(),
         ..World::default()
     }
+}
+
+/// A sala só liga os aliados de dois jogos se cada jogo contar qual é o dele.
+#[test]
+fn an_ally_is_told_to_the_room() {
+    let mut world = World::default();
+    let pal = Person {
+        health: [10, 10],
+        ..Person::default()
+    };
+    let ally = Ally {
+        id: 7,
+        state: AllyState::Following,
+        order: Some(AllyOrder::Near),
+        captor: None,
+        aboard: None,
+    };
+    world.allies.insert(7, ally);
+    let tags = state(7, &pal, &world).tags;
+    assert!(
+        tags.iter().any(|t| t == "ally"),
+        "a sala não sabe do aliado"
+    );
 }

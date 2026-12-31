@@ -4,6 +4,9 @@
 //! O vagonete é a mesma coisa num trilho: o jogo o faz andar sozinho, e o lugar dele é a distância percorrida (`RailDistance`). Quem subiu
 //! primeiro marca o ritmo; o do outro o alcança aos poucos ([`mb_coop::ride::catch_up`]).
 //!
+//! Quem acompanha a pessoa também tem lugar no vagonete, e o jogo só deixa subir com ele já sentado ([`Mate`]). No jogo de um convidado quem
+//! o move é a sala: sentado lá, senta-se o daqui, pelo gatilho que ele mesmo usaria.
+//!
 //! O jet ski é como o barco, só que o lugar dele é o do corpo físico (`_CurrRigid`): o jogo tira dele, em cada quadro, o trecho do percurso.
 
 use std::time::{Duration, Instant};
@@ -13,7 +16,9 @@ use mb_coop::ride::{Duty, Place, Rider, Told, Trip, catch_up};
 use mb_loader::memory::{Memory, ProcessMemory};
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
-use mb_re_types::object::{Four, Kinds, Slot, function, some};
+use mb_re_types::list::array;
+use mb_re_types::object::{Family, Four, Kinds, Slot, function, some, text};
+use mb_re_types::words::Words;
 
 use super::tell;
 
@@ -153,6 +158,104 @@ impl Rail {
     }
 }
 
+type Part = extern "system-unwind" fn(Object, Object, Object) -> Object;
+type Execute = extern "system-unwind" fn(Object, Object, Object, Object);
+
+/// O lugar do parceiro no vagonete.
+struct Mate {
+    words: Words,
+    crew: Slot,
+    mate: Slot,
+    mates: Family,
+    /// Sentado, e pronto para partir: ter o lugar não basta.
+    is_ready: Is,
+    alone: Slot,
+    object: Get,
+    part: Part,
+    triggers: Slot,
+    trigger: Slot,
+    name: Slot,
+    execute: Execute,
+}
+
+/// O gatilho com que o parceiro se senta.
+const RIDE: &str = "RidePartner";
+const HOLDER: &str = "chainsaw.InteractHolder";
+/// `GmRailCar.Step`: parado, à espera de quem suba.
+const WAITING: u32 = 3;
+/// O jogo leva um instante para o sentar.
+const SIT_AGAIN: Duration = Duration::from_millis(1_500);
+/// Mais longe que isto do vagonete daqui, ele é trazido antes.
+const BESIDE_M: f32 = 3.0;
+
+impl Mate {
+    fn find(types: &Db) -> Result<Self, String> {
+        const CAR: &str = "chainsaw.GmRailCar";
+        const MATE: &str = "chainsaw.RailCarCrewPartner";
+        const TRIGGER: &str = "chainsaw.InteractTrigger";
+        let own = |name: &str| Slot::of(types, CAR, &format!("<{name}>k__BackingField"));
+        // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
+        unsafe {
+            Ok(Self {
+                crew: own("Crew")?,
+                mate: own("SubCrew")?,
+                mates: Family::of(types, MATE)?,
+                alone: Slot::of(types, CAR, "_IsStandAlone")?,
+                triggers: Slot::of(types, HOLDER, "_Triggers")?,
+                trigger: Slot::of(
+                    types,
+                    "chainsaw.InteractHolder.TriggerContainer",
+                    "_Trigger",
+                )?,
+                name: Slot::of(types, TRIGGER, "UniqueName")?,
+                // As do motor só têm endereço com o jogo aberto: no fim, para não esconderem o que falta acima.
+                is_ready: function(types, MATE, "IsRideOnStadbyOK", &[])?,
+                execute: function(
+                    types,
+                    TRIGGER,
+                    "execute",
+                    &["via.GameObject", "chainsaw.collision.GimmickSensorUserData"],
+                )?,
+                words: Words::find(types)?,
+                object: function(types, "via.Component", "get_GameObject", &[])?,
+                part: function(types, "via.GameObject", "getComponent", &["System.Type"])?,
+            })
+        }
+    }
+
+    fn sits(&self, car: Object) -> bool {
+        self.mate.get(car).is_some()
+    }
+
+    fn is_ready(&self, c: Object, car: Object) -> bool {
+        let mate = self.mate.get(car).filter(|m| self.mates.has(*m));
+        mate.is_some_and(|m| (self.is_ready)(c, m))
+    }
+
+    /// Senta-o. O jogo não confere nada por este caminho: com alguém já no lugar, ele recomeçaria a sentar.
+    fn sit(&self, c: Object, car: Object, body: Object) -> Option<()> {
+        let alone = ProcessMemory.block(self.alone.at(car)?, 1)?;
+        let is_free = self.crew.get(car).is_none() && !self.sits(car) && alone == [0];
+        let class = self.words.class(c, HOLDER).filter(|_| is_free)?;
+        let holder = some((self.part)(c, some((self.object)(c, car))?, class))?;
+        let all = array(self.triggers.get(holder)?).into_iter();
+        let mut all = all.filter_map(|key| self.trigger.get(some(key)?));
+        let own = all.find(|t| self.name.get(*t).and_then(text).as_deref() == Some(RIDE))?;
+        (self.execute)(c, own, body, std::ptr::null_mut());
+        Some(())
+    }
+}
+
+/// O que há de cada veículo neste jogo, um a um: na busca inteira, o primeiro que faltasse esconderia os outros.
+#[cfg(test)]
+pub fn check(types: &Db) -> [Result<(), String>; 3] {
+    [
+        Rail::find(types).map(drop),
+        Ski::find(types).map(drop),
+        Mate::find(types).map(drop),
+    ]
+}
+
 /// Quanto separa, na conta da sala, um trilho do outro.
 const APART: f32 = 1_000.0;
 
@@ -160,6 +263,7 @@ pub struct Calls {
     kinds: Kinds<Kind>,
     rail: Result<Rail, String>,
     ski: Result<Ski, String>,
+    mate: Result<Mate, String>,
     aboard: Is,
     place: GetFour,
     turn: GetFour,
@@ -178,6 +282,18 @@ pub struct Calls {
 }
 
 impl Calls {
+    /// O que não se achou neste jogo, e o que deixa de funcionar por isso.
+    pub fn lacks(&self) -> Vec<String> {
+        let all = [
+            ("o vagonete", self.rail.as_ref().err()),
+            ("o jet ski", self.ski.as_ref().err()),
+            ("o lugar do parceiro no vagonete", self.mate.as_ref().err()),
+        ];
+        let all = all.into_iter();
+        all.filter_map(|(what, why)| Some(format!("{what} fica o de cada jogo: {}", why?)))
+            .collect()
+    }
+
     pub fn find(types: &Db) -> Result<Self, String> {
         const BOAT: &str = "chainsaw.GmBoat";
         const SPOT: &str = "via.Transform";
@@ -195,6 +311,7 @@ impl Calls {
                 )?,
                 rail: Rail::find(types),
                 ski: Ski::find(types),
+                mate: Mate::find(types),
                 aboard: function(types, BOAT, "get_IsGetOn", &[])?,
                 place: function(types, SPOT, "get_Position", &[])?,
                 turn: function(types, SPOT, "get_Rotation", &[])?,
@@ -312,6 +429,19 @@ pub struct Boats {
     is_ski: bool,
     /// Como o jogo daqui tinha deixado o arpão, antes de ele passar ao amigo.
     before: Option<bool>,
+    /// O último pedido para sentar o parceiro.
+    sat: Option<Instant>,
+}
+
+/// O que fazer com o parceiro que, no jogo de quem hospeda, está sentado num veículo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Escort {
+    /// O veículo não está carregado aqui, ou não é dos que precisam dele.
+    Leave,
+    /// Já está sentado, ou a caminho.
+    Sits,
+    /// Trazê-lo para aqui, e pedir.
+    Bring([f32; 3]),
 }
 
 /// O que um amigo disse do veículo em que está.
@@ -396,6 +526,11 @@ impl Boats {
         }
     }
 
+    /// Quem joga aqui está num veículo.
+    pub fn is_aboard(&self) -> bool {
+        self.mine.is_some()
+    }
+
     pub fn text(&self) -> Option<&str> {
         Some(self.said.as_str()).filter(|s| !s.is_empty())
     }
@@ -414,6 +549,64 @@ impl Boats {
             yaw: -yaw,
             ..*pose
         })
+    }
+
+    fn cars<'a>(&'a self, calls: &'a Calls) -> impl Iterator<Item = (&'a Boat, &'a Mate)> {
+        let mate = calls.mate.as_ref().ok().into_iter();
+        mate.flat_map(move |m| {
+            let cars = self.near.iter();
+            cars.filter(|b| calls.kinds.find(b.part) == Some(Kind::Rail))
+                .map(move |b| (b, m))
+        })
+    }
+
+    /// O veículo em que o parceiro daqui está sentado, pronto para partir.
+    pub fn mate(&self, c: Object, calls: &Calls) -> Option<u32> {
+        let mut cars = self.cars(calls);
+        cars.find(|(b, m)| m.is_ready(c, b.part))
+            .map(|(b, _)| b.code)
+    }
+
+    /// Ele está sentado no mesmo vagonete que a pessoa daqui: quem o move é o jogo.
+    pub fn has_both(&self, calls: &Calls) -> bool {
+        let mut cars = self.cars(calls);
+        cars.any(|(b, m)| m.sits(b.part) && m.crew.get(b.part).is_some())
+    }
+
+    /// No jogo de quem hospeda ele está sentado neste veículo. `at` = onde o daqui está.
+    pub fn escort(&self, c: Object, calls: &Calls, vehicle: u32, at: [f32; 3]) -> Escort {
+        // Sentado noutro, fica nesse até descer: tirá-lo a meio do caminho deixaria aquele sem parceiro.
+        if self
+            .cars(calls)
+            .any(|(b, m)| b.code != vehicle && m.sits(b.part))
+        {
+            return Escort::Sits;
+        }
+        let mut cars = self.cars(calls);
+        let Some((car, mate)) = cars.find(|(b, _)| b.code == vehicle) else {
+            return Escort::Leave;
+        };
+        let step = calls.rail(car.part).and_then(|r| r.step.at(car.part));
+        let waits = step.and_then(|at| ProcessMemory.u32(at)) == Some(WAITING);
+        if mate.sits(car.part) || !waits {
+            return Escort::Sits;
+        }
+        let place = calls.at(c, car).at;
+        let far: f32 = (0..3).map(|i| (place[i] - at[i]).powi(2)).sum();
+        Escort::Bring(if far.sqrt() > BESIDE_M { place } else { at })
+    }
+
+    /// Pede ao jogo que o sente, sem insistir a cada quadro. `body` = o corpo dele.
+    pub fn sit(&mut self, c: Object, calls: &Calls, vehicle: u32, body: Object) {
+        let now = Instant::now();
+        if self.sat.is_some_and(|at| now - at < SIT_AGAIN) {
+            return;
+        }
+        self.sat = Some(now);
+        let mut cars = self.cars(calls);
+        let car = cars.find(|(b, _)| b.code == vehicle);
+        let done = car.and_then(|(b, m)| m.sit(c, b.part, body)).is_some();
+        tell(&format!("o parceiro senta no vagonete {vehicle}: {done}"));
     }
 
     /// Trocar quem dirige.
