@@ -28,6 +28,9 @@ public sealed class ConnectorInstaller(ConnectorManifest manifest, DllGameInstal
     public override bool HasVr => Manifest.Vr;
 
     /// <inheritdoc />
+    public override bool VrInProgress => Manifest.VrInProgress;
+
+    /// <inheritdoc />
     protected override string AppId => Manifest.Steam;
 
     /// <inheritdoc />

@@ -467,7 +467,8 @@ internal sealed record DllGameCardDto(
 /// <param name="Enabled">VR; senão, monitor.</param>
 /// <param name="OpenXr">Programa de VR ativo no Windows, ou nulo.</param>
 /// <param name="Play">Como se joga em VR.</param>
-internal sealed record DllGameVrDto(bool Enabled, string? OpenXr, bool OpenXrExists, ModBridge.Installers.CyberpunkVrPlay Play);
+/// <param name="InProgress">O VR deste jogo ainda está em desenvolvimento.</param>
+internal sealed record DllGameVrDto(bool Enabled, string? OpenXr, bool OpenXrExists, ModBridge.Installers.CyberpunkVrPlay Play, bool InProgress);
 
 /// <summary><c>dllGame/setVr</c>: verdadeiro = VR; falso = monitor.</summary>
 internal sealed record DllGameVrParams(string GameId, bool Enabled);

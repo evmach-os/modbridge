@@ -202,6 +202,8 @@ impl Flat {
         if let Some(p) = &self.held {
             self.over.show(&p.left.texture, layer_of(&p.left))?;
             SHOWN[0].fetch_add(1, Relaxed);
+            mb_menu::pace::shown(false);
+            mb_menu::pace::answered(p.left.at, p.left.before.map(|b| b.1), Instant::now());
             #[cfg(debug_assertions)]
             note(p.left.at, true);
         }
@@ -212,6 +214,7 @@ impl Flat {
         SHOWN[1].fetch_add(1, Relaxed);
         let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
         self.over.show(texture, layer)?;
+        mb_menu::pace::shown(true);
         #[cfg(debug_assertions)]
         if let Some(p) = &self.held {
             note(p.left.at, false);
@@ -361,6 +364,7 @@ impl Show {
             // Se o problema for outro, a Reprojeção falha também, e as falhas dela são contadas.
             Err(e) if frames == MonitorFrames::Nvidia => {
                 NO_NVIDIA.store(true, Relaxed);
+                mb_menu::pace::instead();
                 log.line(format!(
                     "sem a geração da NVIDIA ({}): a Reprojeção faz os quadros",
                     e.message()

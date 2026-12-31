@@ -66,6 +66,10 @@ public sealed class MenuDesk(IMenuDoor door, TimeProvider? time = null)
             if (!p.Self && p.Connected)
             {
                 person.PingMs = p.RttMs;
+                if (p.Loss >= 0)
+                {
+                    person.Loss = p.Loss;
+                }
             }
 
             menu.People.Add(person);

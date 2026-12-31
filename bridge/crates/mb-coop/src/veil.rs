@@ -27,6 +27,14 @@ const LATER_MS: i64 = 10_000;
 const HURT_MS: i64 = 10_000;
 /// Quem já apareceu só some a esta distância, e fora da vista.
 const FAR_M: f32 = 25.0;
+/// Escondido há tanto tempo, com quem hospeda dizendo que não o tem: sai do mundo. A lista de lá pode chegar um pouco depois do lugar.
+const SETTLED_MS: i64 = 1_500;
+/// O jogo não o tirou, ou não pôde: outra tentativa só depois disto. Até lá ele fica escondido.
+const AGAIN_MS: i64 = 10_000;
+/// Chamado de volta, o corpo leva este tempo, no máximo, para nascer de novo.
+const BACK_MS: i64 = 15_000;
+/// Chamado pela sala, ele é dela até a lista nova chegar.
+const CALLED_MS: i64 = 10_000;
 
 /// Um inimigo do jogo daqui, na leitura de agora.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +55,8 @@ pub struct Local {
 pub enum Step {
     Hide(u32),
     Show(u32),
+    /// Já escondido, e quem hospeda não o tem: sai do mundo como o jogo tira quem fica para trás ([`crate::Engine::retire`]).
+    Retire(u32),
     /// Quem hospeda deve fazer este nascer lá também.
     Ask(u32),
     /// Um que se pediria caiu aqui antes de ser de quem hospeda: lá também cai.
@@ -84,6 +94,30 @@ struct Foe {
     hurt: Option<i64>,
     /// Estava à espera na leitura de antes.
     waited: bool,
+    /// Caiu aqui, e ainda não se sabe se é da sala.
+    fell: bool,
+    /// Morto no jogo de quem hospeda.
+    over: bool,
+    place: String,
+    /// Desde quando está escondido.
+    since: i64,
+    /// Quando se pediu ao jogo que o tirasse do mundo, e se ele já saiu.
+    out: Option<i64>,
+    gone: bool,
+    /// Quando foi chamado de volta, ainda sem corpo.
+    back: Option<i64>,
+    /// Quando a sala o chamou.
+    called: Option<i64>,
+}
+
+impl Foe {
+    /// Volta a aparecer. Verdadeiro = estava escondido ou fora do mundo.
+    fn show(&mut self, now: i64) -> bool {
+        if self.out.take().is_some() && std::mem::take(&mut self.gone) {
+            self.back = Some(now);
+        }
+        std::mem::take(&mut self.hidden)
+    }
 }
 
 #[derive(Default)]
@@ -120,7 +154,7 @@ impl Veil {
     /// O que quem hospeda confirma. Devolve quem estava escondido e agora é de lá: volta antes de qualquer outra ordem.
     pub fn hear(&mut self, word: &CoopConfirmed, now: i64) -> Vec<u32> {
         if !word.enabled {
-            return self.lose();
+            return self.lose(now);
         }
         if !self.is_fresh(now) {
             self.since = now;
@@ -136,13 +170,39 @@ impl Veil {
         self.refused = ids(&word.refused);
         self.leads = word.leads;
         let known = self.known.iter().copied().collect::<Vec<_>>();
-        known.into_iter().filter(|id| self.show(*id)).collect()
+        known.into_iter().filter(|id| self.show(*id, now)).collect()
     }
 
     /// Ele passa a ser de quem hospeda, ou acabou de sê-lo. Verdadeiro = estava escondido.
-    pub fn show(&mut self, id: u32) -> bool {
+    pub fn show(&mut self, id: u32, now: i64) -> bool {
+        self.foes.get_mut(&id).is_some_and(|f| f.show(now))
+    }
+
+    /// A sala chama este pelo número. Verdadeiro = estava escondido ou fora do mundo, e tem de voltar antes da ordem.
+    pub fn call(&mut self, id: u32, now: i64) -> bool {
         let foe = self.foes.get_mut(&id);
-        foe.is_some_and(|f| std::mem::take(&mut f.hidden))
+        foe.is_some_and(|f| {
+            f.called = Some(now);
+            f.show(now)
+        })
+    }
+
+    /// O jogo não pôde tirá-lo do mundo agora.
+    pub fn stays(&mut self, id: u32, now: i64) {
+        if let Some(foe) = self.foes.get_mut(&id) {
+            (foe.out, foe.since) = (None, now + AGAIN_MS - SETTLED_MS);
+        }
+    }
+
+    /// A vida que quem hospeda diz que ele tem. Morto lá, não há mais o que avisar.
+    pub fn life(&mut self, id: u32, dead: bool) {
+        if let Some(foe) = self.foes.get_mut(&id) {
+            foe.over = dead;
+        }
+        if dead && self.fallen.remove(&id).is_some_and(|(_, asks)| asks > 0) {
+            let what = format!("{id:#010x}: quem hospeda já o tem por morto");
+            self.notes.push(what);
+        }
     }
 
     #[cfg(test)]
@@ -156,16 +216,14 @@ impl Veil {
     }
 
     /// Quem hospeda caiu, ou não diz mais nada: todos voltam na hora.
-    fn lose(&mut self) -> Vec<u32> {
+    fn lose(&mut self, now: i64) -> Vec<u32> {
         self.fell |= self.heard.take().is_some();
         self.watching = false;
-        let hidden = self.foes.iter_mut().filter(|(_, f)| f.hidden);
-        let back: Vec<_> = hidden
-            .map(|(id, f)| {
-                f.hidden = false;
-                *id
-            })
-            .collect();
+        let back = self
+            .foes
+            .iter_mut()
+            .filter_map(|(id, f)| f.show(now).then_some(*id));
+        let back: Vec<_> = back.collect();
         if !back.is_empty() {
             let n = back.len();
             (self.notes).push(format!("{n} de volta: sem notícia de quem hospeda"));
@@ -175,7 +233,7 @@ impl Veil {
 
     /// Fim da sala. Devolve quem estava escondido.
     pub fn clear(&mut self) -> Vec<u32> {
-        let hidden = self.lose();
+        let hidden = self.lose(0);
         *self = Self::default();
         hidden
     }
@@ -199,7 +257,7 @@ impl Veil {
         now: i64,
     ) -> Vec<Step> {
         if !self.is_fresh(now) {
-            return self.lose().into_iter().map(Step::Show).collect();
+            return self.lose(now).into_iter().map(Step::Show).collect();
         }
         // No primeiro passo, o que está aberto já estava, e quem está de pé a pessoa já pode ter visto.
         let first = !std::mem::replace(&mut self.watching, true);
@@ -208,12 +266,20 @@ impl Veil {
         self.open = open
             .map(|p| (p.clone(), self.open.get(p).copied().unwrap_or(since)))
             .collect();
-        self.foes.retain(|id, _| all.iter().any(|l| l.id == *id));
+        let open = &self.open;
+        self.foes.retain(|id, f| {
+            let here = all.iter().any(|l| l.id == *id);
+            // Com a área fechada aqui, a ficha dele também se foi: quando ela abrir, ele nasce como os outros.
+            f.gone |= !here && f.out.is_some();
+            let returns = f.back.is_some_and(|at| now - at < BACK_MS);
+            here || (f.gone || returns) && open.contains_key(&f.place)
+        });
         let firm = !self.fell || now - self.since >= FIRM_MS;
         let mut steps = Vec::new();
+        self.absent(all, &mut steps, now);
         for l in all {
             let opened = self.open.get(&l.place).copied();
-            let new = !self.foes.contains_key(&l.id);
+            let mut new = !self.foes.contains_key(&l.id);
             let foe = self.foes.entry(l.id).or_insert_with(|| Foe {
                 born: now,
                 hidden: false,
@@ -228,25 +294,46 @@ impl Veil {
                 health: l.health,
                 hurt: None,
                 waited: false,
+                fell: false,
+                over: false,
+                place: l.place.clone(),
+                since: now,
+                out: None,
+                gone: false,
+                back: None,
+                called: None,
             });
+            if foe.gone {
+                // Ninguém o chamou, e o jogo o trouxe: começa de novo.
+                (foe.out, foe.gone, foe.hidden, new) = (None, false, false, true);
+            }
+            if foe.back.take().is_some() {
+                // Um corpo novo, que ninguém viu ainda.
+                (foe.health, new) = (l.health, true);
+            }
             // Saiu da espera, ou caiu nela: foi alguém daqui, e não o mapa.
             foe.late |= foe.waited && (!l.waits || l.health <= 0);
             foe.waited = l.waits;
             // Com a rede caída cada jogo andou sozinho: o que caiu nesse tempo não se conta depois.
-            let fell = !first && foe.health > 0 && l.health <= 0;
+            foe.fell |= !first && !foe.over && foe.health > 0 && l.health <= 0;
             if l.health < foe.health && !l.shared {
                 foe.hurt = Some(now);
             }
             foe.health = l.health;
-            let theirs = l.shared || self.known.contains(&l.id);
+            let called = foe.called.is_some_and(|at| now - at < CALLED_MS);
+            let theirs = l.shared || called || self.known.contains(&l.id);
             // O que já foi dele, ou nasceu com ele morto, é da sala: se faltar lá, pede-se, em vez de sumir.
             foe.late |= theirs || self.leads;
             let refused = self.refused.contains(&l.id);
             let confirmed = self.places.contains(&l.place);
-            if fell && !l.shared && foe.late {
-                self.fallen.insert(l.id, (now - ASK_MS, 0));
-            } else if l.health > 0 {
+            if l.health > 0 {
+                foe.fell = false;
                 self.fallen.remove(&l.id);
+            } else if foe.late && std::mem::take(&mut foe.fell) {
+                // A morte do ligado já vai pelo golpe, e a de lá chega por si: só se avisa se ele seguir vivo lá. É o que cobre quem caiu entre
+                // a última leitura e a ligação, ou sozinho logo ao nascer.
+                let from = if l.shared { now } else { now - ASK_MS };
+                self.fallen.insert(l.id, (from, 0));
             }
             let spared = !theirs && l.health > 0 && !l.waits && spares(l.id);
             let extra = !theirs && l.health > 0 && !l.waits && !spared;
@@ -276,8 +363,19 @@ impl Veil {
             let may =
                 new && !first || (confirmed || refused) && calm && l.far_m >= FAR_M && !sees(l.id);
             if unwanted && !foe.hidden && may {
-                foe.hidden = true;
+                (foe.hidden, foe.since) = (true, now);
                 steps.push(Step::Hide(l.id));
+            } else if unwanted && foe.hidden && (confirmed || refused) {
+                // Ele já não se vê: o que falta é o jogo parar de contá-lo.
+                let stuck = foe.out.is_some_and(|at| now - at >= AGAIN_MS);
+                if stuck {
+                    let id = l.id;
+                    (self.notes).push(format!("o jogo não tirou {id:#010x} do mundo"));
+                }
+                if (foe.out.is_none() && now - foe.since >= SETTLED_MS) || stuck {
+                    foe.out = Some(now);
+                    steps.push(Step::Retire(l.id));
+                }
             } else if !unwanted && (foe.hidden || new) {
                 if foe.hidden {
                     let why = if theirs {
@@ -301,7 +399,7 @@ impl Veil {
                     (self.notes).push(format!("de volta {id:#010x}, do lugar {place}: {why}"));
                 }
                 // Também na primeira vez: ele pode ter ficado escondido de quando saiu da leitura.
-                foe.hidden = false;
+                foe.show(now);
                 steps.push(Step::Show(l.id));
             }
         }
@@ -310,11 +408,44 @@ impl Veil {
         self.fallen.retain(|id, (at, asks)| {
             if now - *at >= ASK_MS {
                 (*at, *asks) = (now, *asks + 1);
+                let which = format!("{id:#010x} caiu aqui: aviso {asks} a quem hospeda");
+                self.notes.push(which);
                 steps.push(Step::Fell(*id));
             }
             *asks < ASKS && !refused.contains(id)
         });
         steps
+    }
+}
+
+impl Veil {
+    /// Os que saíram do mundo: continuam lembrados, e voltam assim que deixar de valer o que os tirou.
+    fn absent(&mut self, all: &[Local], steps: &mut Vec<Step>, now: i64) {
+        for (id, foe) in &mut self.foes {
+            if !foe.gone || all.iter().any(|l| l.id == *id) {
+                continue;
+            }
+            let refused = self.refused.contains(id);
+            let why = if self.known.contains(id) {
+                "é de quem hospeda"
+            } else if self.leads {
+                "quem hospeda está morto"
+            } else if foe.late && !refused {
+                "a recusa foi retirada"
+            } else if !foe.late && !self.places.contains(&foe.place) {
+                "quem hospeda já não tem o lugar"
+            } else {
+                // Recusado, continua-se a pedir de longe em longe: só assim a recusa pode ser retirada.
+                if foe.late && foe.asked.is_none_or(|at| now - at >= LATER_MS) {
+                    foe.asked = Some(now);
+                    steps.push(Step::Ask(*id));
+                }
+                continue;
+            };
+            foe.show(now);
+            (self.notes).push(format!("chamado de volta ao mundo {id:#010x}: {why}"));
+            steps.push(Step::Show(*id));
+        }
     }
 }
 
@@ -672,6 +803,11 @@ mod tests {
         stuck: bool,
         /// Como cada um nasceu a pedido.
         came: Vec<(u32, Option<crate::Nest>)>,
+        /// Fora do mundo, vivos, com a vida de quando saíram; e quantas saídas houve.
+        out: HashMap<u32, i32>,
+        left: usize,
+        /// O jogo não os deixa sair agora.
+        kept: bool,
     }
 
     /// Há chão até 100 m.
@@ -732,7 +868,20 @@ mod tests {
                 self.hidden.insert(id);
             } else {
                 self.hidden.remove(&id);
+                if let Some(life) = self.out.remove(&id) {
+                    self.foes.insert(id, life);
+                }
             }
+        }
+        fn retire(&mut self, id: u32) -> bool {
+            assert!(self.hidden.contains(&id), "só sai quem ninguém vê");
+            if let Some(life) = self.foes.remove(&id).filter(|_| !self.kept) {
+                self.out.insert(id, life);
+                self.left += 1;
+                return true;
+            }
+            self.foes.insert(id, 100);
+            false
         }
         fn ground(&self) -> Option<&dyn crate::Ground> {
             Some(&Floor)
@@ -751,7 +900,8 @@ mod tests {
             if self.off.contains(&id) {
                 return Ok(crate::Summoned::Later);
             }
-            if self.foes.insert(id, 100).is_none() {
+            if let std::collections::hash_map::Entry::Vacant(new) = self.foes.entry(id) {
+                new.insert(100);
                 self.came.push((id, birth.cloned()));
             }
             Ok(crate::Summoned::Comes)
@@ -1030,6 +1180,221 @@ mod tests {
         }
     }
 
+    /// Um convidado em que o 50 e o 51 sobram, já fora do mundo.
+    fn guest_with_two_out() -> Play {
+        let mut guest = Play::new(&[]);
+        guest.run(100, &word(&[HERE], &[]));
+        guest.coop.veil.open(HERE, guest.now);
+        guest.town.foes = [(50, 70), (51, 100)].into();
+        guest.run(1_000, &word(&[HERE], &[]));
+        assert_eq!(guest.hidden(), [50, 51], "primeiro só escondidos");
+        assert!(guest.town.out.is_empty(), "a lista de lá pode atrasar");
+        guest.run(1_000, &word(&[HERE], &[]));
+        assert!(guest.town.foes.is_empty());
+        assert_eq!(guest.town.out, [(50, 70), (51, 100)].into());
+        guest
+    }
+
+    #[test]
+    fn who_is_left_over_leaves_the_world_and_stays_out() {
+        let mut guest = guest_with_two_out();
+        guest.run(60_000, &word(&[HERE], &[]));
+        assert_eq!((guest.town.out.len(), guest.town.left), (2, 2));
+        assert!(guest.told().is_empty(), "quem sobra não se pede");
+        // O jogo o trouxe sozinho: some e sai de novo.
+        let life = guest.town.out.remove(&50).unwrap();
+        guest.town.foes.insert(50, life);
+        guest.town.hidden.clear();
+        guest.run(20, &word(&[HERE], &[]));
+        assert_eq!(guest.hidden(), [50], "na mesma leitura");
+        guest.run(2_000, &word(&[HERE], &[]));
+        assert_eq!((guest.town.out.len(), guest.town.left), (2, 3));
+    }
+
+    #[test]
+    fn who_is_out_comes_back_whole_when_the_host_has_him() {
+        let mut guest = guest_with_two_out();
+        guest.run(20, &word(&[HERE], &[50]));
+        assert_eq!(guest.town.foes, [(50, 70)].into(), "com a vida que tinha");
+        assert!(!guest.hidden().contains(&50));
+        guest.run(20_000, &word(&[HERE], &[50]));
+        assert_eq!(guest.town.foes, [(50, 70)].into());
+        assert_eq!(guest.town.out, [(51, 100)].into());
+        // Lá ele já não está, e aqui foi da sala: pede-se, em vez de sumir.
+        guest.told();
+        guest.run(1_000, &word(&[HERE], &[]));
+        assert_eq!(guest.told(), [(crate::entity_id(50), false)]);
+    }
+
+    #[test]
+    fn everybody_comes_back_when_the_room_or_the_network_ends_or_the_host_dies() {
+        let dead = CoopConfirmed {
+            leads: true,
+            ..word(&[HERE], &[])
+        };
+        let elsewhere = word(&["40200"], &[]);
+        for (how, said) in [
+            ("morto", Some(dead)),
+            ("adeus", Some(CoopConfirmed::default())),
+            ("outra área", Some(elsewhere)),
+            ("rede", None),
+            ("fim", None),
+        ] {
+            let mut guest = guest_with_two_out();
+            match said {
+                Some(said) => guest.run(40, &said),
+                None if how == "fim" => {
+                    guest.ask(Action::Reset(Default::default()));
+                }
+                None => {
+                    for _ in 0..FRESH_MS / 20 + 2 {
+                        guest.step();
+                    }
+                }
+            }
+            assert!(guest.town.out.is_empty(), "{how}");
+            assert_eq!(guest.town.foes, [(50, 70), (51, 100)].into(), "{how}");
+        }
+    }
+
+    #[test]
+    fn who_is_out_and_dies_in_the_host_dies_here_too() {
+        let mut guest = guest_with_two_out();
+        // A morte chega antes da lista: volta, e o aviso seguinte o derruba.
+        assert_eq!(guest.summon(50, true), ["waiting"]);
+        assert_eq!(guest.town.foes, [(50, 70)].into());
+        guest.run(1_000, &word(&[HERE], &[]));
+        assert!(!guest.hidden().contains(&50), "não some antes de cair");
+        assert!(guest.summon(50, true).is_empty());
+        assert_eq!(guest.town.foes[&50], 0);
+        // Chamado vivo, também volta.
+        guest.summon(51, false);
+        assert_eq!(guest.town.foes[&51], 100);
+    }
+
+    #[test]
+    fn a_game_that_cannot_take_him_out_keeps_him_hidden() {
+        let mut guest = Play::new(&[]);
+        guest.town.kept = true;
+        guest.run(100, &word(&[HERE], &[]));
+        guest.coop.veil.open(HERE, guest.now);
+        guest.town.foes = [(50, 100)].into();
+        guest.run(5_000, &word(&[HERE], &[]));
+        assert_eq!(guest.hidden(), [50]);
+        guest.town.kept = false;
+        guest.run(12_000, &word(&[HERE], &[]));
+        assert_eq!((guest.town.out.len(), guest.town.left), (1, 1));
+    }
+
+    #[test]
+    fn a_boss_or_one_in_a_scene_never_leaves() {
+        let mut s = Scene::new(Some(word(&[HERE], &[])), vec![local(1), local(2)]);
+        s.spared.insert(1);
+        s.run(1_000);
+        assert_eq!(s.hidden(), [2]);
+        // A cena o pegou antes de ele sair: volta.
+        s.spared.insert(2);
+        s.run(5_000);
+        assert!(s.hidden().is_empty());
+        let retired = |(_, step): &(i64, Step)| matches!(step, Step::Retire(_));
+        assert!(!s.log.iter().any(retired));
+    }
+
+    #[test]
+    fn a_refused_one_out_of_the_world_is_still_asked_for() {
+        let mut guest = Play::new(&[]);
+        guest.run(7_000, &word(&[HERE], &[]));
+        guest.town.foes.insert(50, 100);
+        let refused = CoopConfirmed {
+            refused: vec![crate::entity_id(50)],
+            ..word(&[HERE], &[])
+        };
+        guest.run(3_000, &refused);
+        assert!(guest.town.out.contains_key(&50));
+        guest.told();
+        guest.run(30_000, &refused);
+        assert_eq!(guest.told().len(), 3, "a cada dez segundos");
+        guest.run(40, &word(&[HERE], &[]));
+        assert!(guest.town.foes.contains_key(&50), "a recusa foi retirada");
+    }
+
+    /// O 50, ligado ao de quem hospeda, que está morto e assiste.
+    fn guest_linked_with_the_host_dead() -> (Play, CoopConfirmed) {
+        let mut guest = Play::new(&[]);
+        let said = CoopConfirmed {
+            leads: true,
+            ..word(&[HERE], &[50])
+        };
+        guest.run(7_000, &said);
+        guest.town.foes.insert(50, 100);
+        guest.run(100, &said);
+        (guest, said)
+    }
+
+    #[test]
+    fn who_falls_between_the_last_reading_and_the_link_is_told() {
+        let (mut guest, said) = guest_linked_with_the_host_dead();
+        // Ligado, e caído na mesma leitura: nenhum golpe foi contado.
+        guest.bind(50);
+        guest.town.foes.insert(50, 0);
+        guest.ask(Action::Guard(mb_shim::v1::CoopGuard {
+            entity_id: crate::entity_id(50),
+            enabled: true,
+        }));
+        guest.told();
+        guest.run(1_000, &said);
+        assert!(
+            guest.told().is_empty(),
+            "a morte de lá pode estar a caminho"
+        );
+        guest.run(2_000, &said);
+        assert_eq!(guest.told(), [(crate::entity_id(50), true)]);
+        // Morto lá: acabou.
+        guest.ask(Action::Life(CoopLife {
+            key: 1 << 24 | 0x100,
+            dead: true,
+            max_health: 100.0,
+            ..CoopLife::default()
+        }));
+        guest.run(30_000, &said);
+        assert!(guest.told().is_empty());
+    }
+
+    #[test]
+    fn who_dies_by_order_of_the_host_is_not_told_back() {
+        let (mut guest, said) = guest_linked_with_the_host_dead();
+        guest.bind(50);
+        guest.ask(Action::Guard(mb_shim::v1::CoopGuard {
+            entity_id: crate::entity_id(50),
+            enabled: true,
+        }));
+        guest.run(1_000, &said);
+        guest.told();
+        guest.ask(Action::Life(CoopLife {
+            key: 1 << 24 | 0x100,
+            dead: true,
+            max_health: 100.0,
+            ..CoopLife::default()
+        }));
+        assert_eq!(guest.town.foes[&50], 0);
+        guest.run(30_000, &said);
+        assert!(guest.told().is_empty());
+    }
+
+    #[test]
+    fn who_fell_here_before_the_host_had_the_place_is_told_when_it_does() {
+        let mut guest = Play::new(&[]);
+        guest.run(100, &word(&[], &[]));
+        guest.coop.veil.open(HERE, guest.now);
+        guest.town.foes.insert(50, 100);
+        guest.run(6_000, &word(&[], &[]));
+        guest.town.foes.insert(50, 0);
+        guest.run(1_000, &word(&[], &[]));
+        assert!(guest.told().is_empty(), "ainda não é da sala");
+        guest.run(20, &word(&[HERE], &[50]));
+        assert_eq!(guest.told(), [(crate::entity_id(50), true)]);
+    }
+
     #[test]
     fn who_waits_is_neither_hidden_nor_asked_for() {
         let mut guest = guest_beside_one_who_waits();
@@ -1177,9 +1542,15 @@ mod tests {
         guest.bind(50);
         guest.run(100, &word(&[HERE], &[50]));
         guest.told();
-        guest.town.foes.insert(50, 0);
+        guest.ask(Action::Life(CoopLife {
+            key: 1 << 24 | 0x100,
+            dead: true,
+            max_health: 100.0,
+            ..CoopLife::default()
+        }));
+        assert_eq!(guest.town.foes[&50], 0);
         guest.run(5_000, &word(&[HERE], &[50]));
-        assert!(guest.told().is_empty(), "já era de quem hospeda");
+        assert!(guest.told().is_empty(), "foi ele quem disse");
 
         let mut guest = guest_beside_one_who_waits();
         guest.now += 10_000;

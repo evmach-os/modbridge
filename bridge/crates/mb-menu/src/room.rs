@@ -3,11 +3,13 @@
 
 use std::sync::{Mutex, PoisonError};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Person {
     pub name: String,
     /// Em milésimos de segundo. `None` = ainda sem medida.
     pub ping: Option<u32>,
+    /// A parte dos pacotes que se perde, de 0 a 1.
+    pub loss: Option<f64>,
     /// Quem está neste computador.
     pub me: bool,
 }
@@ -19,7 +21,7 @@ pub struct Asks {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Room {
     pub open: bool,
     pub people: Vec<Person>,

@@ -404,6 +404,8 @@ impl Listener {
         let thread = std::thread::Builder::new()
             .name("modbridge-teclas".into())
             .spawn(move || {
+                let mut letters = letters;
+                letters.push((crate::perf::SECTION, Code(crate::perf::LETTER)));
                 let mut ears = Ears::new(letters);
                 while !flag.load(Acquire) {
                     ears.step(Instant::now());
@@ -499,7 +501,12 @@ impl Ears {
         self.press_step(now, is, front, letter.is_some());
         if let Some(i) = letter {
             self.used = true;
-            tell(Event::Letter(i));
+            // A última é a do painel de desempenho, que se resolve aqui.
+            if i + 1 == self.letters.len() {
+                crate::perf::next();
+            } else {
+                tell(Event::Letter(i));
+            }
         }
         self.end_letters(now, is && front);
         self.follow_menu(now, front);
@@ -627,7 +634,7 @@ fn tell(event: Event) {
 }
 
 /// Nas provas do jogo aberto, sem tocar no teclado da pessoa: `MODBRIDGE_TECLAS` diz um arquivo, e cada linha dele é
-/// `espera_ms tecla segura_ms`, com a tecla em hexadecimal, a partir do fim da anterior. Mudar o arquivo começa de novo. Enquanto o
+/// `espera_ms tecla segura_ms`, com a tecla em hexadecimal, a partir do fim da anterior; com `junto` no fim, do começo dela. Mudar o arquivo começa de novo. Enquanto o
 /// roteiro corre, o jogo vale como o da frente.
 #[cfg(debug_assertions)]
 mod pretend {
@@ -644,15 +651,19 @@ mod pretend {
     static SCRIPT: Mutex<Option<Script>> = Mutex::new(None);
 
     pub fn read(text: &str) -> Vec<(Duration, Duration, u16)> {
-        let mut at = Duration::ZERO;
+        let (mut at, mut last) = (Duration::ZERO, Duration::ZERO);
         let line = |line: &str| {
             let mut parts = line.split_whitespace();
             let wait = Duration::from_millis(parts.next()?.parse().ok()?);
             let key = u16::from_str_radix(parts.next()?, 16).ok()?;
             let hold = Duration::from_millis(parts.next()?.parse().ok()?);
-            let from = at + wait;
-            at = from + hold;
-            Some((from, at, key))
+            // `junto`: enquanto a anterior está apertada, a partir do começo dela.
+            if parts.next() == Some("junto") {
+                return Some((last + wait, last + wait + hold, key));
+            }
+            last = at + wait;
+            at = last + hold;
+            Some((last, at, key))
         };
         text.lines().filter_map(line).collect()
     }
@@ -801,5 +812,10 @@ mod tests {
         let ms = Duration::from_millis;
         let all = pretend::read("100 77 80\n# nada\n50 28 60\n");
         assert_eq!(all, [(ms(100), ms(180), 0x77), (ms(230), ms(290), 0x28)]);
+        let all = pretend::read("100 77 700\n250 53 120 junto\n50 28 60\n");
+        assert_eq!(
+            all[1..],
+            [(ms(350), ms(470), 0x53), (ms(850), ms(910), 0x28)]
+        );
     }
 }

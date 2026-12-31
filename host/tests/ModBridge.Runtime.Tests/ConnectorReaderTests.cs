@@ -75,6 +75,14 @@ public sealed class ConnectorReaderTests : IDisposable
         Assert.Equal("Jogar", m.Screen.Play);
     }
 
+    [Fact]
+    public void AVrInProgress_IsSaid_AndNeedsAVr()
+    {
+        Assert.False(Read(Good).Manifest!.VrInProgress);
+        Assert.True(Read(With("supports.vrInProgress", "true")).Manifest!.VrInProgress);
+        Assert.Contains("vrInProgress", Read(With("supports", """{ "vrInProgress": true }""")).Refusal);
+    }
+
     [Theory]
     [InlineData("format", "2")]
     [InlineData("needs.protocol", "99")]
@@ -126,6 +134,7 @@ public sealed class ConnectorReaderTests : IDisposable
     [InlineData("choices[1].key", "\"scenes\"")]
     [InlineData("supports.vr", "\"sim\"")]
     [InlineData("supports.progress", "9")]
+    [InlineData("supports.vrInProgress", "\"sim\"")]
     [InlineData("versions", "[]")]
     [InlineData("versions[0].stamp", "\"abc\"")]
     [InlineData("name", null)]

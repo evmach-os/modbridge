@@ -951,12 +951,19 @@ fn on_present(swapchain: &IDXGISwapChain) {
     };
     if inner.game.as_ref() != Some(&device) {
         mb_latency::service::gpu(Some(mb_latency::Gpu::D3d11(device.clone())));
+        // SAFETY: só leituras do device do jogo.
+        let card =
+            unsafe { (device.cast::<IDXGIDevice>()).and_then(|d| d.GetAdapter()?.GetDesc()) };
+        mb_menu::perf::adapter(card.map_or(0, |d| {
+            i64::from(d.AdapterLuid.HighPart) << 32 | i64::from(d.AdapterLuid.LowPart)
+        }));
         *inner = Inner {
             turn: inner.turn + 1,
             game: Some(device),
             ..Inner::default()
         };
     }
+    mb_menu::perf::frame(Instant::now(), None);
     let making = std::mem::take(&mut inner.making);
     views::ours(|| inner.old.clear());
     inner.frames += 1;

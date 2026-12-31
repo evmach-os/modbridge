@@ -14,8 +14,13 @@ use mb_re_types::list::{array, objects};
 use mb_re_types::object::{Slot, function, some, text};
 use mb_re_types::words::Words;
 
+use super::tell;
+
 type GetStatic = extern "system-unwind" fn(Object) -> Object;
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
+type FadeIn = extern "system-unwind" fn(Object, Object, i32, f32, Object, Object);
+type IsFaded = extern "system-unwind" fn(Object, Object, i32) -> bool;
+type Done = extern "system-unwind" fn(Object, Object) -> bool;
 type Number = extern "system-unwind" fn(Object, Object) -> i32;
 type Count = extern "system-unwind" fn(Object, Object) -> u32;
 type Is = extern "system-unwind" fn(Object, Object, i32) -> bool;
@@ -35,6 +40,8 @@ const CHAPTERS: u32 = 0;
 const GROUPS: u32 = 0x1FFF;
 /// O último é o dos chefes, um lugar para cada tipo de inimigo: `chainsaw.CharacterKindID` a partir daqui.
 const BOSSES: u32 = GROUPS - 1;
+/// O dos pedidos do mercador, um lugar para cada um ([`super::quests`]).
+const REQUESTS: u32 = BOSSES - 1;
 /// Quando a sala volta a um capítulo, a história recomeça dali: as marcas passam a levar a vez, nos três bits de cima do grupo. Um
 /// conector que não a conhece recusa essas marcas, e nada se mistura.
 const TIME: u32 = 26;
@@ -46,19 +53,24 @@ const SURE_MS: i64 = 6_000;
 const BACK: u32 = 7 << 10;
 const FIRST_KIND: i32 = 200_000;
 
+/// Os grupos que valem em qualquer vez: o chefe vencido e o pedido cumprido não se desfazem numa volta.
+fn is_alone(group: u32) -> bool {
+    matches!(group, BOSSES | REQUESTS | BACK)
+}
+
 pub fn is_story(id: u32) -> bool {
     id & STORY == STORY
 }
 
 fn number(group: u32, place: u32) -> Option<u32> {
-    let fits = group < EACH_TIME - 1 || matches!(group, BOSSES | BACK);
+    let fits = group < EACH_TIME - 1 || is_alone(group);
     (fits && place <= 0xFFFF).then_some(STORY | group << 16 | place)
 }
 
 /// A mesma marca, na vez `time`. Um chefe vencido e uma volta não têm vez.
 fn in_time(id: u32, time: u32) -> u32 {
     match place(id).0 {
-        BOSSES | BACK => id,
+        group if is_alone(group) => id,
         _ => id & !(7 << TIME) | time << TIME,
     }
 }
@@ -66,7 +78,7 @@ fn in_time(id: u32, time: u32) -> u32 {
 /// De que vez é.
 fn time(id: u32) -> u32 {
     match place(id).0 {
-        BOSSES | BACK => 0,
+        group if is_alone(group) => 0,
         _ => id >> TIME & 7,
     }
 }
@@ -104,7 +116,7 @@ pub fn act(id: u32) -> Option<(Act, String)> {
 fn place(id: u32) -> (u32, u32) {
     let group = id >> 16 & GROUPS;
     let group = match group {
-        BOSSES | BACK => group,
+        group if is_alone(group) => group,
         _ => group & EACH_TIME,
     };
     (group, id & 0xFFFF)
@@ -200,6 +212,14 @@ pub struct Calls {
     bosses: Get,
     boss_kind: Number,
     boss_end: Clock,
+    saves: GetStatic,
+    save_waits: Done,
+    fades: GetStatic,
+    is_dark: IsFaded,
+    fade_in: FadeIn,
+    /// O escurecimento entre uma parte do jogo e outra.
+    between: i32,
+    pub quests: Result<super::quests::Calls, String>,
     /// Os grupos da última leitura, com os objetos do jogo de que saíram.
     seen: RefCell<(Vec<usize>, Vec<Group>)>,
 }
@@ -238,6 +258,9 @@ impl Calls {
         const FLOW: &str = "share.MainModeManager";
         const STATS: &str = "chainsaw.GameStatsManager";
         const BOSS: &str = "chainsaw.BossLapTime";
+        const SAVES: &str = "share.SaveDataManager";
+        const FADES: &str = "share.FadeManager";
+        const FADE: &str = "share.FadeManager.FadeType";
         let argument = format!("{CHANGE}.Argument");
         let scene = format!("{argument}.CSSetting");
         let parts = parts(
@@ -292,6 +315,23 @@ impl Calls {
                 bosses: function(types, "chainsaw.OngoingStats", "get_BossLaps", &[])?,
                 boss_kind: function(types, BOSS, "get_ID", &[])?,
                 boss_end: function(types, BOSS, "get_EndTime", &[])?,
+                saves: function(types, SAVES, "get_Instance", &[])?,
+                save_waits: function(types, SAVES, "isSuspendGameSave", &[])?,
+                fades: function(types, FADES, "get_Instance", &[])?,
+                is_dark: function(types, FADES, "isCompletedFadeOut", &[FADE])?,
+                fade_in: function(
+                    types,
+                    FADES,
+                    "requestFadeIn",
+                    &[FADE, "System.Single", "System.String", "System.Action"],
+                )?,
+                between: types
+                    .constants(FADE)
+                    .into_iter()
+                    .find(|(name, _)| name == "INTER_GAMESTATE")
+                    .and_then(|(_, n)| i32::try_from(n).ok())
+                    .ok_or("não achei o escurecimento entre as partes")?,
+                quests: super::quests::Calls::find(types),
                 seen: RefCell::default(),
             })
         }
@@ -359,10 +399,14 @@ impl Calls {
             .collect()
     }
 
-    /// O capítulo e os chefes: poucos, lidos sempre na hora.
+    /// O capítulo, os chefes e os pedidos cumpridos: poucos, lidos sempre na hora.
     fn milestones(&self, c: Object) -> Vec<u32> {
         let here = self.here(c).and_then(|i| number(CHAPTERS, i));
-        here.into_iter().chain(self.beaten(c)).collect()
+        let requests = self.quests.as_ref().map(|q| q.done(c));
+        let requests = requests.unwrap_or_default().into_iter();
+        let requests = requests.filter_map(|n| number(REQUESTS, n));
+        let all = here.into_iter().chain(self.beaten(c));
+        all.chain(requests).collect()
     }
 
     /// Os capítulos desta campanha, e se dá para voltar a cada um: só aos que já passaram e que o jogo tem de onde começar.
@@ -413,6 +457,21 @@ impl Calls {
         let part = self.parts.get(to as usize);
         part.zip(some((self.places)(c)))
             .is_some_and(|(part, at)| some((self.begin)(c, at, part.head)).is_some())
+    }
+
+    /// O começo da campanha tem uma sequência só dele, que acaba com a tela escura: quem a clareia é a entrada de uma partida nova, por onde
+    /// a troca de capítulo não passa.
+    fn light(&self, c: Object) {
+        if let Some(fades) = some((self.fades)(c)).filter(|f| (self.is_dark)(c, *f, self.between)) {
+            let none = std::ptr::null_mut();
+            (self.fade_in)(c, fades, self.between, 0.5, none, none);
+            tell("o capítulo começou com a tela escura: clareada");
+        }
+    }
+
+    /// O jogo já pediu uma cena, e ela ainda não começou: até lá ele não grava. A troca grava, e esperaria para sempre.
+    fn scene_is_due(&self, c: Object) -> bool {
+        some((self.saves)(c)).is_some_and(|s| (self.save_waits)(c, s))
     }
 
     /// A troca de capítulo que o jogo faz no fim de cada um: guarda o que a pessoa leva e carrega o começo do outro. `again`: a sala o
@@ -521,6 +580,8 @@ pub struct Story {
     time: u32,
     /// A sala acaba de voltar: as marcas de agora são o novo ponto de partida.
     came_back: bool,
+    /// A troca foi pedida, e a tela do capítulo novo ainda não foi conferida.
+    arriving: bool,
     /// Os capítulos que este jogo não tem de onde começar e já foram ditos, e o que ainda falta dizer à pessoa.
     no_way: Vec<u32>,
     news: Option<String>,
@@ -607,7 +668,7 @@ impl Story {
         let mut all = Vec::new();
         if came_back {
             // As da vez anterior deixam de valer. As de agora já estavam aqui, menos o capítulo: é ele que chama os amigos.
-            let old = |id| !matches!(place(id).0, BOSSES | BACK) && time(id) != now;
+            let old = |id| !is_alone(place(id).0) && time(id) != now;
             all.extend(self.told.lose(old).into_iter().map(|id| (id, false)));
             let given = on.iter().filter(|id| place(**id).0 != CHAPTERS);
             given.for_each(|id| self.told.given(*id));
@@ -627,6 +688,9 @@ impl Story {
         if group == BOSSES {
             // O corpo dele cai pela sala, e o que ele abre está nas outras marcas: esta só conta à pessoa.
             return true;
+        }
+        if group == REQUESTS {
+            return calls.quests.as_ref().is_ok_and(|q| q.close(c, n));
         }
         let when = time(id);
         if group == CHAPTERS {
@@ -747,8 +811,13 @@ impl Story {
             }
             return None;
         }
+        let free = free && !calls.scene_is_due(c);
         let here = free.then(|| calls.here(c)).flatten();
         let went = self.arrive(here, now);
+        if self.arriving && here.is_some() && !self.chapter.is_going() {
+            self.arriving = false;
+            calls.light(c);
+        }
         match went {
             Go::Stay => None,
             Go::To(to) => {
@@ -760,6 +829,7 @@ impl Story {
                     return self.news.take();
                 }
                 let done = calls.go(c, n, when > self.time);
+                self.arriving = done.is_some();
                 #[cfg(debug_assertions)]
                 crate::carry::note(format!("capítulo: de {here:?} para {n}, pedido {done:?}"));
                 done.and(calls.name(n))
@@ -792,7 +862,7 @@ mod tests {
         assert_eq!(in_time(id, 0), id);
         let again = in_time(id, 3);
         assert_eq!((place(again), time(again)), ((12, 345), 3));
-        for alone in [BOSSES, BACK] {
+        for alone in [BOSSES, REQUESTS, BACK] {
             let id = number(alone, 5).unwrap();
             assert_eq!((in_time(id, 2), time(id)), (id, 0));
         }

@@ -77,6 +77,9 @@ public sealed record ConnectorManifest
     /// <summary>Joga em VR.</summary>
     public bool Vr { get; init; }
 
+    /// <summary>O VR ainda está em desenvolvimento: a tela avisa, e a pessoa pode ligá-lo mesmo assim.</summary>
+    public bool VrInProgress { get; init; }
+
     /// <summary>Tem co-op.</summary>
     public bool Coop { get; init; }
 

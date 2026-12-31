@@ -118,6 +118,11 @@ fn turn_on(exe: &Path, log: &FileLog) -> Result<(), String> {
         log.line("só a trava e os saves (teste): o resto do ModBridge ficou de fora");
         return Ok(());
     }
+    // Numa versão de teste, uma placa travada diz em que comando parou. Tem de vir antes de o jogo criar o device.
+    #[cfg(debug_assertions)]
+    if let Err(e) = mb_vr_d3d12::lost::keep_details() {
+        log.line(format!("sem os detalhes de uma perda da placa: {e}"));
+    }
     // Só anota o que o jogo cria na placa, e tem de ver desde o começo. Demora mais de 1 s: cria um device.
     image::watch(log);
     saves::wait(saves, log)?;

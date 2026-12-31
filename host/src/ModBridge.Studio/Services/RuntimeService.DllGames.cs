@@ -33,7 +33,7 @@ internal sealed partial class RuntimeService
         }
 
         var openXr = OpenXrRuntimes.Active();
-        return new DllGameVrDto(installer.VrEnabled, openXr?.Name, openXr?.Exists ?? false, installer.VrPlay);
+        return new DllGameVrDto(installer.VrEnabled, openXr?.Name, openXr?.Exists ?? false, installer.VrPlay, installer.VrInProgress);
     }
 
     /// <summary><c>dllGame/setChoice</c>.</summary>

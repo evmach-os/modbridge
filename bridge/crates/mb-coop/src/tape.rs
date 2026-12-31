@@ -39,6 +39,7 @@ macro_rules! every {
             peek spares(id: u32) -> bool = true;
             peek sees(id: u32) -> bool = true;
             act veil(id: u32, on: bool);
+            see retire(id: u32) -> bool = false;
             peek birth(id: u32) -> Option<Nest> = None;
             peek stands(id: u32) -> Option<[f32; 3]> = None;
             see summon(id: u32, birth: Option<&Nest>) -> Result<Summoned, String> = Ok(Summoned::Later);

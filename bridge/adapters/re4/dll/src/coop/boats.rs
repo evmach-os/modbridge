@@ -1,16 +1,21 @@
 //! O barco do lago com dois dentro. Cada jogo tem o seu barco, com quem joga nele ao leme; o amigo aparece no banco da frente. Quem dirige e
 //! onde o barco fica é regra comum ([`mb_coop::ride`]): o de quem não dirige segue o do outro. O arpão fica com quem não dirige.
+//!
+//! O vagonete é a mesma coisa num trilho: o jogo o faz andar sozinho, e o lugar dele é a distância percorrida (`RailDistance`). Quem subiu
+//! primeiro marca o ritmo; o do outro o alcança aos poucos ([`mb_coop::ride::catch_up`]).
 
 use std::time::{Duration, Instant};
 
 use mb_coop::Pose;
-use mb_coop::ride::{Duty, Place, Rider, Told, Trip};
+use mb_coop::ride::{Duty, Place, Rider, Told, Trip, catch_up};
+use mb_loader::memory::{Memory, ProcessMemory};
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
 use mb_re_types::object::{Four, Kinds, Slot, function, some};
 
 use super::tell;
 
+type GetStatic = extern "system-unwind" fn(Object) -> Object;
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type Is = extern "system-unwind" fn(Object, Object) -> bool;
 type Do = extern "system-unwind" fn(Object, Object);
@@ -23,8 +28,86 @@ const LOOK: Duration = Duration::from_millis(200);
 const BOW_M: f32 = 1.7;
 const APART_M: f32 = 0.7;
 
+/// O que leva gente dentro.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Boat,
+    Rail,
+}
+
+/// O vagonete. Sem isto, cada um anda no seu.
+struct Rail {
+    manager: GetStatic,
+    /// O carro em que a pessoa daqui está.
+    mine: Get,
+    step: Slot,
+    distance: Slot,
+    speed: Slot,
+    number: Slot,
+}
+
+/// `GmRailCar.Step`: de sentar até acabar de andar.
+const RIDING: std::ops::RangeInclusive<u32> = 5..=7;
+
+impl Rail {
+    fn find(types: &Db) -> Result<Self, String> {
+        const CAR: &str = "chainsaw.GmRailCar";
+        const ALL: &str = "chainsaw.RailCarManager";
+        let own = |name: &str| Slot::of(types, CAR, &format!("<{name}>k__BackingField"));
+        // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
+        unsafe {
+            Ok(Self {
+                manager: function(types, ALL, "get_Instance", &[])?,
+                mine: function(types, ALL, "getPlayerRailCar", &[])?,
+                step: Slot::of(types, CAR, "_CurrentStep")?,
+                distance: own("RailDistance")?,
+                // Quanto ele andou neste quadro.
+                speed: own("FixedSpeed")?,
+                number: own("RailNo")?,
+            })
+        }
+    }
+
+    fn aboard(&self, c: Object, car: Object) -> bool {
+        let mine = some((self.manager)(c)).and_then(|m| some((self.mine)(c, m)));
+        let step = self.step.at(car).and_then(|at| ProcessMemory.u32(at));
+        mine == Some(car) && step.is_some_and(|s| RIDING.contains(&s))
+    }
+
+    fn real(slot: &Slot, car: Object) -> Option<f32> {
+        ProcessMemory.u32(slot.at(car)?).map(f32::from_bits)
+    }
+
+    /// Quanto já andou, e em que trilho. A distância vai no lugar do x: na sala ele é um veículo como os outros.
+    fn at(&self, car: Object) -> Option<Place> {
+        let number = ProcessMemory.u32(self.number.at(car)?)?;
+        Some(Place {
+            at: [Self::real(&self.distance, car)?, 0.0, number as f32 * APART],
+            turn: [0.0, 0.0, 0.0, 1.0],
+        })
+    }
+
+    fn take(&self, car: Object, from: Place, to: Place, passed: f32) {
+        // Numa agulha, um pode estar um instante antes noutro trilho: lá a distância é outra conta.
+        if (from.at[2] - to.at[2]).abs() > 1.0 {
+            return;
+        }
+        let Some((at, moved)) = self.distance.at(car).zip(Self::real(&self.speed, car)) else {
+            return;
+        };
+        let more = catch_up(to.at[0] - from.at[0], moved, passed);
+        let at = std::ptr::with_exposed_provenance_mut::<f32>(at as usize);
+        // SAFETY: um número de um objeto vivo do jogo, na etapa em que ele deixa mexer no cenário.
+        unsafe { at.write(at.read() + more) };
+    }
+}
+
+/// Quanto separa, na conta da sala, um trilho do outro.
+const APART: f32 = 1_000.0;
+
 pub struct Calls {
-    boats: Kinds<()>,
+    kinds: Kinds<Kind>,
+    rail: Result<Rail, String>,
     aboard: Is,
     place: GetFour,
     turn: GetFour,
@@ -50,7 +133,14 @@ impl Calls {
         // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
         unsafe {
             Ok(Self {
-                boats: Kinds::of(types, [(BOAT.to_string(), ())])?,
+                kinds: Kinds::of(
+                    types,
+                    [
+                        (BOAT.to_string(), Kind::Boat),
+                        ("chainsaw.GmRailCar".to_string(), Kind::Rail),
+                    ],
+                )?,
+                rail: Rail::find(types),
                 aboard: function(types, BOAT, "get_IsGetOn", &[])?,
                 place: function(types, SPOT, "get_Position", &[])?,
                 turn: function(types, SPOT, "get_Rotation", &[])?,
@@ -67,6 +157,18 @@ impl Calls {
                 unarmed: Slot::of(types, "chainsaw.BoatCrewPL", "_DisableHarpoon")?,
             })
         }
+    }
+
+    fn is_aboard(&self, c: Object, part: Object) -> bool {
+        match self.kinds.find(part) {
+            Some(Kind::Boat) => (self.aboard)(c, part),
+            Some(Kind::Rail) => (self.rail.as_ref()).is_ok_and(|r| r.aboard(c, part)),
+            None => false,
+        }
+    }
+
+    fn rail(&self, part: Object) -> Option<&Rail> {
+        (self.rail.as_ref().ok()).filter(|_| self.kinds.find(part) == Some(Kind::Rail))
     }
 
     fn at(&self, c: Object, spot: Object) -> Place {
@@ -130,6 +232,8 @@ unsafe impl Send for Boat {}
 pub struct Boats {
     trip: Trip,
     near: Vec<Boat>,
+    /// Onde o vagonete estava no quadro anterior.
+    rolled: Option<f32>,
     looked: Option<Instant>,
     last: Option<Instant>,
     /// O que se diz aos amigos.
@@ -162,17 +266,24 @@ impl Boats {
             .last
             .replace(now)
             .map_or(0.0, |at| (now - at).as_secs_f32());
-        if self.looked.is_none_or(|at| now - at >= LOOK) {
+        // Com uma por perto, em todo quadro: a que saiu do cenário já não é de ninguém, e o lugar dela pode ser de outra coisa.
+        if !self.near.is_empty() || self.looked.is_none_or(|at| now - at >= LOOK) {
             self.looked = Some(now);
             let all = things().into_iter();
             self.near = all
                 .map(|(code, part, spot)| Boat { code, part, spot })
                 .collect();
         }
-        let alive = |b: &&Boat| calls.boats.find(b.part).is_some() && (calls.aboard)(c, b.part);
+        let alive = |b: &&Boat| calls.is_aboard(c, b.part);
         let boat = self.near.iter().find(alive).copied();
         let here = boat.map(|b| (b.code, calls.at(c, b.spot)));
-        let duty = self.trip.step(here, tie, others, passed, ms);
+        let rail = boat.and_then(|b| calls.rail(b.part).map(|r| (r, b.part)));
+        let on_rail = rail.and_then(|(r, part)| r.at(part));
+        // Com o jogo em pausa a velocidade continua escrita, e só o lugar diz que ele parou.
+        let rolled = on_rail.map(|p| p.at[0]);
+        let is_rolling = rolled != std::mem::replace(&mut self.rolled, rolled);
+        let counted = here.map(|(code, place)| (code, on_rail.unwrap_or(place)));
+        let duty = self.trip.step(counted, tie, others, passed, ms);
         if self.duty.map(name) != Some(name(duty)) {
             if self.duty.is_some() || duty != Duty::Out {
                 tell(&format!("barco {:?}: {}", here.map(|h| h.0), name(duty)));
@@ -186,11 +297,17 @@ impl Boats {
         };
         let seat = place.inside(me.0, 0.0).0;
         if let Duty::Follows(Some(to)) = duty {
-            calls.take(c, &boat, place, to);
-            place = to;
+            if let Some(((rail, car), from)) = rail.zip(on_rail) {
+                if let Some(goal) = self.trip.goal(ms).filter(|_| is_rolling) {
+                    rail.take(car, from, goal, passed);
+                }
+            } else {
+                calls.take(c, &boat, place, to);
+                place = to;
+            }
         }
         // Com alguém para atirar, quem dirige só dirige. Sozinho, volta a ser como o jogo deixou.
-        if duty == (Duty::Drives { alone: false }) {
+        if rail.is_none() && duty == (Duty::Drives { alone: false }) {
             let was = calls.disarm(c, &boat, true);
             self.before = self.before.or(was);
         } else if let Some(was) = self.before.take() {
@@ -200,7 +317,7 @@ impl Boats {
         let rider = self.trip.rider(place, place.outside(seat, 0.0).0, me.1);
         let told = matches!(duty, Duty::Drives { .. }).then_some(Told {
             vehicle: code,
-            place,
+            place: on_rail.unwrap_or(place),
         });
         self.said = rider.map_or_else(String::new, |r| r.write());
         if let Some(told) = told {
@@ -233,7 +350,7 @@ impl Boats {
     pub fn end(&mut self, c: Object, calls: &Calls) {
         let boat = |code| self.near.iter().find(|b| b.code == code).copied();
         if let (Some(was), Some((code, ..))) = (self.before, self.mine)
-            && let Some(boat) = boat(code).filter(|b| calls.boats.find(b.part).is_some())
+            && let Some(boat) = boat(code).filter(|b| calls.kinds.find(b.part) == Some(Kind::Boat))
         {
             calls.disarm(c, &boat, was);
         }

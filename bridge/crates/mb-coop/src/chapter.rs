@@ -9,6 +9,9 @@ const ALONE_MS: i64 = 6_000;
 /// Quanto uma troca pode demorar antes de se pedir de novo, e quantas vezes se pede.
 const AGAIN_MS: i64 = 90_000;
 const TRIES: u8 = 2;
+/// Depois de uma cena ou de um carregamento, quanto o jogo tem de ficar livre, sem parar: entre uma cena e a que a continua há um
+/// instante livre, e uma troca pedida ali deixa a seguinte sem começar e o jogo preso.
+const CALM_MS: i64 = 2_000;
 
 /// A vez e o capítulo num número só: numa vez nova, qualquer capítulo está adiante de todos os da anterior.
 pub const fn at(time: u32, chapter: u32) -> u32 {
@@ -24,6 +27,8 @@ pub const fn split(place: u32) -> (u32, u32) {
 #[derive(Default)]
 pub struct Chapter {
     wish: Option<Wish>,
+    /// A última vez que o jogo não estava livre.
+    held: Option<i64>,
 }
 
 struct Wish {
@@ -76,8 +81,11 @@ impl Chapter {
         self.wish.is_some()
     }
 
-    /// `here`: o capítulo de agora, ou `None` com o jogo carregando, em cena ou no menu.
+    /// `here`: o capítulo de agora, ou `None` com o jogo carregando, em cena, com uma cena já pedida ou no menu.
     pub fn step(&mut self, here: Option<u32>, now: i64) -> Go {
+        if here.is_none() {
+            self.held = Some(now);
+        }
         let Some((wish, here)) = self.wish.as_mut().zip(here) else {
             return Go::Stay;
         };
@@ -87,7 +95,7 @@ impl Chapter {
             return Go::Stay;
         }
         let since = wish.asked.map_or(wish.since + ALONE_MS, |a| a + AGAIN_MS);
-        if now < since {
+        if now < since || self.held.is_some_and(|at| now < at + CALM_MS) {
             return Go::Stay;
         }
         if wish.tries >= TRIES {
@@ -120,8 +128,8 @@ mod tests {
         assert!(c.is_going());
         assert_eq!(c.step(Some(5), 1_000), Go::Stay);
         assert_eq!(c.step(None, 7_000), Go::Stay, "numa cena");
-        assert_eq!(c.step(Some(5), 8_000), Go::To(2));
-        assert_eq!(c.step(Some(5), 9_000), Go::Stay, "já pediu");
+        assert_eq!(c.step(Some(5), 9_000), Go::To(2));
+        assert_eq!(c.step(Some(5), 10_000), Go::Stay, "já pediu");
         assert_eq!(c.step(Some(2), 30_000), Go::Stay);
         assert!(!c.is_going());
     }
@@ -153,5 +161,17 @@ mod tests {
         assert_eq!(c.step(Some(3), 106_000), Go::To(4));
         assert_eq!(c.step(Some(3), 200_000), Go::Stuck(4));
         assert!(!c.is_going());
+    }
+
+    #[test]
+    fn the_gap_between_two_scenes_is_not_the_time_to_go() {
+        let mut c = Chapter::default();
+        c.friend_at(1, 0);
+        // Um filme de quase um minuto, um instante livre, e a cena seguinte.
+        assert_eq!(c.step(None, 57_000), Go::Stay);
+        assert_eq!(c.step(Some(2), 57_016), Go::Stay, "entre duas cenas");
+        assert_eq!(c.step(None, 80_000), Go::Stay);
+        assert_eq!(c.step(Some(2), 80_016), Go::Stay);
+        assert_eq!(c.step(Some(2), 82_000), Go::To(1));
     }
 }

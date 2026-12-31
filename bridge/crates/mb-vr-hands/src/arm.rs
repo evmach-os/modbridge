@@ -141,8 +141,7 @@ fn follow_mirrored(
     };
     limbs[1].extend(bones, parents, other.position)?;
     reach(bones, parents, right, other)?;
-    for i in 0..FINGERS - 1 {
-        let [l, r] = [fingers[0][i], fingers[1][i]];
+    for (&l, &r) in fingers[0].iter().zip(&fingers[1]).take(FINGERS - 1) {
         let (a, b) = (bones[l].rotation, bones[r].rotation);
         (bones[l].rotation, bones[r].rotation) = (flip.local(b), flip.local(a));
     }

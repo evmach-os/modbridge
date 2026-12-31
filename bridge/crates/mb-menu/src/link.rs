@@ -28,6 +28,7 @@ fn read(told: &CoopMenu) -> Room {
             .map(|p| Person {
                 name: name(&p.name),
                 ping: p.ping_ms,
+                loss: p.loss,
                 me: p.me,
             })
             .collect(),
@@ -66,6 +67,7 @@ mod tests {
         let person = |name: &str, ping_ms, me| CoopMenuPerson {
             name: name.into(),
             ping_ms,
+            loss: ping_ms.map(|_| 0.005),
             me,
         };
         let room = read(&CoopMenu {
@@ -84,6 +86,7 @@ mod tests {
         assert!(room.open && room.can_copy && !room.can_open && room.people[0].me);
         assert_eq!(room.people[1].name.chars().count(), NAME);
         assert_eq!(room.people[1].ping, Some(75));
+        assert_eq!(room.people[1].loss, Some(0.005));
         assert_eq!((&*room.asks[0].peer, &*room.asks[0].name), ("7", "Bia"));
         assert_eq!(name(" \t"), "Alguém");
     }

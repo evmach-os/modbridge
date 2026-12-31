@@ -76,10 +76,18 @@ impl Wish {
 static WISHES: Mutex<[Wish; 2]> = Mutex::new([Wish::NOTHING; 2]);
 static IN_VR: AtomicBool = AtomicBool::new(false);
 static GAME: OnceLock<Game> = OnceLock::new();
+static LOG: OnceLock<FileLog> = OnceLock::new();
 static STATE: Mutex<State> = Mutex::new(State {
     theirs: None,
     asked: None,
     latency: None,
+    hearing: Hearing {
+        asked: None,
+        size: [[0; 2]; 2],
+        wrong: 0,
+        told: false,
+    },
+    came: 0,
 });
 /// Quem amplia é o nosso, para a thread do desenho.
 static OURS: AtomicBool = AtomicBool::new(false);
@@ -238,7 +246,60 @@ impl Game {
             }
         }
     }
+
+    /// Faz o motor refazer a imagem com os ajustes que já tem.
+    fn tell_again(&self, context: Object) {
+        let (_, set) = self.functions[ENABLED];
+        set(context, 0);
+        set(context, 1);
+    }
 }
+
+/// Quantas imagens iguais, no tamanho errado, provam que o motor não ouviu.
+const DEAF: u32 = 60;
+
+/// O motor só guarda o tamanho novo: quem o faz refazer a imagem é a troca de quem amplia, ou da tela. Mudado sozinho, ele esperava o próximo
+/// carregamento. Avisar na mesma hora em que a tela muda faria a imagem ser refeita duas vezes seguidas, com a placa ainda usando a primeira:
+/// por isso só se avisa depois de ver que as imagens seguem chegando no tamanho antigo, com a tela parada, e uma vez para cada pedido.
+#[derive(Default)]
+struct Hearing {
+    asked: Option<Values>,
+    size: [[u32; 2]; 2],
+    wrong: u32,
+    told: bool,
+}
+
+impl Hearing {
+    /// A cada quadro, com o que o motor tem agora e a última imagem que chegou (`render` e `display`). Verdadeiro = avise o motor.
+    fn is_deaf(&mut self, asked: Values, [render, display]: [[u32; 2]; 2], fresh: bool) -> bool {
+        if self.asked != Some(asked) || self.size != [render, display] {
+            let told = self.told && self.asked == Some(asked);
+            *self = Self {
+                asked: Some(asked),
+                size: [render, display],
+                wrong: 0,
+                told,
+            };
+        }
+        let Some(part) = shrink(asked).filter(|_| fresh && !self.told && render[0] > 0) else {
+            return false;
+        };
+        let right = display[0] as f32 / part;
+        let wrong = (render[0] as f32 - right).abs() > right * 0.04;
+        self.wrong = if wrong { self.wrong + 1 } else { 0 };
+        self.told = self.wrong >= DEAF;
+        self.told
+    }
+}
+
+/// Quantas vezes menor que a tela é a imagem que estes ajustes pedem. `None` = quem amplia não é o FSR 2.
+fn shrink([algorithm, quality, on]: Values) -> Option<f32> {
+    let part = [1.0, 1.5, 1.7, 2.0, 3.0].get(quality as usize).copied();
+    part.filter(|_| algorithm == FSR2 && on != 0)
+}
+
+/// A última imagem principal que chegou ao FSR 2: quantas já vieram, e os dois tamanhos.
+static CAME: Mutex<(u32, [[u32; 2]; 2])> = Mutex::new((0, [[0; 2]; 2]));
 
 /// Só a thread do motor usa.
 struct State {
@@ -247,6 +308,9 @@ struct State {
     /// O que pedimos por último.
     asked: Option<Values>,
     latency: Option<Latency>,
+    hearing: Hearing,
+    /// Quantas imagens já tinham chegado no quadro anterior.
+    came: u32,
 }
 
 /// O número do motor para cada tamanho.
@@ -314,7 +378,16 @@ fn frame() {
         Some(wanted) => {
             state.theirs.get_or_insert(now);
             game.write(context, wanted);
-            state.asked = Some(game.read(context));
+            let asked = game.read(context);
+            state.asked = Some(asked);
+            let (came, size) = *lock(&CAME);
+            let fresh = std::mem::replace(&mut state.came, came) != came;
+            if state.hearing.is_deaf(asked, size, fresh) {
+                game.tell_again(context);
+                if let Some(log) = LOG.get() {
+                    log.line("o motor não ouviu o tamanho novo da imagem: avisado de novo");
+                }
+            }
         }
         None => {
             state.asked = None;
@@ -343,6 +416,13 @@ struct View {
 
 /// Uma imagem do jogo chegou ao FSR 2. `false` = ele a amplia.
 fn on_image(f: &Frame<'_>) -> bool {
+    {
+        let mut came = lock(&CAME);
+        *came = (
+            came.0.wrapping_add(1),
+            [f.constants.render, f.constants.display],
+        );
+    }
     let ours = OURS.load(Acquire);
     let camera = f.scene.and_then(|s| Camera::read(s, &f.constants));
     let mut d = lock(&DRAWING);
@@ -397,6 +477,7 @@ fn on_image(f: &Frame<'_>) -> bool {
 
 /// Acha o motor e entra no quadro, numa thread própria. `game` e `data`: onde podem estar os arquivos da NVIDIA.
 pub fn start(game: &Path, data: &Path, log: &FileLog) -> Result<(), String> {
+    _ = LOG.set(log.clone());
     let to = log.clone();
     service::configure(vec![game.into(), data.into()], move |text| to.line(text));
     frames::start(log)?;
@@ -495,6 +576,40 @@ fn film(log: &FileLog) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_size_is_told_again_only_when_the_images_prove_the_engine_did_not_hear() {
+        const EYE: [u32; 2] = [2064, 2208];
+        let (quality, small, right) = ([FSR2, 1, 1], [[1032, 1104], EYE], [[1376, 1472], EYE]);
+        let run =
+            |h: &mut Hearing, size, n| (0..n).filter(|_| h.is_deaf(quality, size, true)).count();
+        // Ele ouviu, ou a tela ainda está mudando: não se mexe em nada.
+        assert_eq!(run(&mut Hearing::default(), right, 500), 0);
+        let mut h = Hearing::default();
+        assert_eq!(run(&mut h, [[952, 520], [1904, 1041]], DEAF - 1), 0);
+        assert_eq!(run(&mut h, right, 500), 0);
+        // Não ouviu: uma vez só, mesmo que continue errado.
+        assert_eq!(run(&mut h, small, DEAF - 1), 0);
+        assert_eq!(run(&mut h, small, 500), 1);
+        assert_eq!(run(&mut h, right, 5) + run(&mut h, small, 500), 0);
+        // Outro pedido vale de novo; sem imagem nova, não se conta nada.
+        assert!(!h.is_deaf([FSR2, 3, 1], small, true));
+        assert_eq!(run(&mut h, small, 500), 1);
+        let mut still = Hearing::default();
+        assert_eq!(
+            (0..500)
+                .filter(|_| still.is_deaf(quality, small, false))
+                .count(),
+            0
+        );
+        // Quem amplia é outro: não é da nossa conta.
+        assert_eq!(
+            (0..500)
+                .filter(|_| still.is_deaf([1, 1, 1], small, true))
+                .count(),
+            0
+        );
+    }
 
     #[test]
     fn the_game_is_only_touched_when_asked() {

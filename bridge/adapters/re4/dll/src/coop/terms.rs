@@ -191,6 +191,7 @@ extern "system-unwind" fn around<const N: usize>(
     let real = unsafe { std::mem::transmute::<usize, Any>(REAL[N].load(Acquire)) };
     let how = PLACES[N].2;
     if how == Around::Lives {
+        super::nests::before_save(c);
         let saved = real(c, of, a, b);
         if let (Some(game), Some(made)) = (
             GAME.get(),
@@ -307,12 +308,12 @@ impl Calls {
         lacks = lacks.or_else(|| (!seen).then(|| "o jogo ainda não passou pelo save".into()));
         lacks.map_or(Ok(()), Err)
     }
+}
 
-    fn may_save(&self) -> bool {
-        // A função que grava os inimigos já é a nossa.
-        let lives = PLACES.iter().position(|p| p.2 == Around::Lives);
-        lives.is_some_and(|n| REAL[n].load(Relaxed) != 0)
-    }
+/// A função que grava os inimigos já é a nossa?
+pub fn may_save() -> bool {
+    let lives = PLACES.iter().position(|p| p.2 == Around::Lives);
+    lives.is_some_and(|n| REAL[n].load(Relaxed) != 0)
 }
 
 /// O que falta para jogar na dificuldade de quem hospeda, para o registro dizer uma vez.
@@ -372,7 +373,7 @@ impl Terms {
     /// A vida cheia dele vai mudar para `now`: o save guarda `own`. Falso = o jogo ainda não deixa garantir isso.
     pub fn grow(&self, calls: &Calls, id: u32, own: i32, now: i32) -> bool {
         _ = calls.ready();
-        if !calls.may_save() {
+        if !may_save() {
             return false;
         }
         let mut lives = lock(&LIVES);

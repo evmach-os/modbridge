@@ -75,8 +75,7 @@ pub extern "system" fn modbridge_start() -> u32 {
 
 fn start() -> u32 {
     let Some(exe) = executable() else { return OFF };
-    let log =
-        FileLog::open(exe.parent().unwrap_or(Path::new(".")), "cyberpunk").in_background();
+    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "cyberpunk").in_background();
     // Antes de tudo, e em qualquer versão do jogo.
     #[cfg(debug_assertions)]
     test_saves::confine(&log, exe.parent().unwrap_or(Path::new(".")));

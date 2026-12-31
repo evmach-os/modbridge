@@ -22,6 +22,8 @@ use crate::{Log, gpu};
 
 const SIDE: i32 = 44;
 const WAIT_MS: u32 = 500;
+/// A letra do painel de desempenho no headset.
+const PERF_LETTER: i32 = 36;
 
 fn draw(view: &View) -> Result<Canvas> {
     let (title, text, seconds, stick) = match view {
@@ -65,7 +67,24 @@ pub fn texture(
     queue: &ID3D12CommandQueue,
     view: &View,
 ) -> Result<ID3D12Resource> {
-    let canvas = draw(view)?;
+    painted(device, queue, &draw(view)?)
+}
+
+/// O painel de desempenho, e o tamanho dele em pontos.
+pub fn perf(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    panel: &mb_menu::perf::Panel,
+) -> Result<(ID3D12Resource, (u32, u32))> {
+    let canvas = draw::panel(panel, PERF_LETTER)?;
+    Ok((painted(device, queue, &canvas)?, canvas.size))
+}
+
+fn painted(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    canvas: &Canvas,
+) -> Result<ID3D12Resource> {
     let format = DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
     let kind = D3D12_COMMAND_LIST_TYPE_DIRECT;
     upload(device, (queue, kind), canvas.size, format, canvas.pixels())

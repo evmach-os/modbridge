@@ -1395,6 +1395,8 @@ mod tests {
         let all = [
             Players::find(&types).map(drop),
             coop::stand::Calls::find(&types).map(drop),
+            coop::lairs::Calls::find(&types).map(drop),
+            coop::nests::Nests::find(&types).map(drop),
             Effects::find(&types).map(drop),
             Dummies::find(&types).map(drop),
             #[cfg(debug_assertions)]

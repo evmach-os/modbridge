@@ -77,8 +77,7 @@ fn start() -> u32 {
     let Ok(exe) = std::env::current_exe() else {
         return OFF;
     };
-    let log =
-        FileLog::open(exe.parent().unwrap_or(Path::new(".")), "darksouls3").in_background();
+    let log = FileLog::open(exe.parent().unwrap_or(Path::new(".")), "darksouls3").in_background();
     match turn_on(&exe, &log) {
         Ok(()) => ON,
         Err(reason) => {

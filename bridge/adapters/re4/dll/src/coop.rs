@@ -14,6 +14,7 @@ pub mod foes;
 mod grips;
 mod ground;
 mod hurt;
+pub mod lairs;
 mod lamp;
 pub mod limbs;
 #[cfg(debug_assertions)]
@@ -21,7 +22,9 @@ pub mod mirror;
 mod moves;
 pub mod nests;
 mod pieces;
+mod quests;
 mod scenes;
+mod seats;
 pub mod stand;
 mod story;
 pub mod terms;
@@ -236,6 +239,14 @@ impl Tools {
                 "as cenas da história não esperam os amigos: {why}"
             ));
         }
+        if let Err(why) = &self.story.quests {
+            tell(&format!(
+                "os pedidos do mercador ficam os de cada um: {why}"
+            ));
+        }
+        if let Err(why) = &self.things.seats {
+            tell(&format!("dois podem usar o mesmo canhão: {why}"));
+        }
         if let Err(why) = &self.boats {
             tell(&format!("cada um tem o seu barco: {why}"));
         }
@@ -263,6 +274,7 @@ struct Friends {
     /// A pessoa leu que uma cena espera os amigos.
     told_to_wait: bool,
     boats: boats::Boats,
+    seats: seats::Seats,
     /// Quem hospeda: na dúvida, o leme é dele. E se o botão de trocar já estava apertado.
     hosts: bool,
     swaps: bool,
@@ -534,6 +546,11 @@ impl Club {
         }
         if self.is_open() {
             self.friends.feel(game, &all, &self.tools);
+            let things = &mut self.friends.things;
+            let waiting = things.waiting(game.context(), &self.tools.things);
+            for one in people.iter_mut().filter(|p| p.foe) {
+                one.waits = waiting.iter().any(|(id, _)| *id == one.id);
+            }
             if let Some(one) = people.iter_mut().find(|p| p.player) {
                 one.scene = held(game, &all, &self.tools);
             }
@@ -608,6 +625,9 @@ impl Club {
                     if let Some(rides) = self.friends.boats.text() {
                         one.asks = format!("{} {rides}", one.asks);
                     }
+                    if let Some(uses) = self.friends.seats.text() {
+                        one.asks = format!("{} {uses}", one.asks);
+                    }
                     if let Some(file) = moves.lent(c, b.who) {
                         one.asks = format!("{} {}", one.asks, mb_re_types::layers::lent(file));
                     }
@@ -652,6 +672,9 @@ impl Friends {
         #[cfg(debug_assertions)]
         if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
             nests.list(game.context());
+        }
+        if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
+            nests.settle(game.context());
         }
         if self.veils.is_idle() || !game.is_playing() {
             return;
@@ -711,6 +734,7 @@ impl Friends {
         self.hold(game, &all, tools);
         laps::lap("agarrões");
         self.ride(game, tools, me);
+        self.sit(game, tools);
         laps::lap("barcos");
         let mut jobs = Vec::new();
         let others = all.iter().filter(|b| matches!(b.is, Is::Foe | Is::Partner));
@@ -867,12 +891,24 @@ impl Friends {
         }
     }
 
+    /// A peça em que um amigo está não é de mais ninguém.
+    fn sit(&mut self, game: &Remake, tools: &Tools) {
+        let Ok(calls) = &tools.things.seats else {
+            return;
+        };
+        let up = self.all.values().filter(|b| !b.is_down());
+        let friends: Vec<_> = up.filter_map(|b| b.uses).collect();
+        let (things, all) = (&mut self.things, &tools.things);
+        let loaded = || things.seats(game.context(), all);
+        self.seats.step(calls, loaded, friends);
+    }
+
     fn now(&mut self) -> i64 {
         let begun = *self.begun.get_or_insert_with(Instant::now);
         i64::try_from(begun.elapsed().as_millis()).unwrap_or(i64::MAX)
     }
 
-    /// Os inimigos que são deste jogo vão atrás de quem está mais perto. O jogo só os manda atrás de quem joga aqui.
+    /// Os inimigos que são deste jogo vão atrás de quem está mais perto (a regra é `mb_coop::prey`). O jogo só os manda atrás de quem joga aqui.
     fn share_out(&mut self, game: &Remake, all: &[Being], me: &Being) {
         let up = self.all.iter().filter(|(_, b)| !b.is_down());
         let friends: Vec<_> = up.map(|(code, b)| (*code, b.pose.at)).collect();
@@ -881,7 +917,10 @@ impl Friends {
         for foe in all.iter().filter(|b| b.is == Is::Foe) {
             let before = old.get(&foe.code).copied();
             let mine = !self.foes.knows(foe.code);
-            let to = mine.then(|| mb_coop::prey(game.place(foe).0, place, &friends, before));
+            let to = mine.then(|| {
+                let chasing = game.aware(foe) == Some(true);
+                mb_coop::prey(game.place(foe).0, place, &friends, before, chasing)
+            });
             let friend = to.flatten();
             if let Some(b) = friend.and_then(|f| all.iter().find(|b| b.code == f)) {
                 // Quem está distraído também nota um amigo ao lado dele.
@@ -891,11 +930,23 @@ impl Friends {
                 {
                     game.point_out(foe, b);
                 }
+                if before != Some(b.code) {
+                    let hunted = game.hunted(foe, all).map(|b| b.code);
+                    tell(&format!(
+                        "alvo: o inimigo {} vai atrás do amigo {} (no jogo, até aqui: {hunted:?})",
+                        foe.code, b.code
+                    ));
+                }
                 self.prey.insert(foe.code, b.code);
             } else if self.fallen.down {
                 // Quem caiu não é mais alvo: a luta segue com os outros.
                 game.forget(foe, me);
-            } else if before.is_some() {
+            } else if let Some(before) = before {
+                let hunted = game.hunted(foe, all).map(|b| b.code);
+                tell(&format!(
+                    "alvo: o inimigo {} larga o amigo {before} (no jogo, até aqui: {hunted:?})",
+                    foe.code
+                ));
                 game.redirect(foe, me);
             }
         }
@@ -915,8 +966,11 @@ impl Friends {
         let all = game.everyone();
         self.veils.end();
         self.unveil(game);
-        if let Some(nests) = game.nests.as_ref().ok().filter(|_| game.is_playing()) {
-            nests.end(game.context());
+        if let Ok(nests) = &game.nests {
+            nests.end();
+            if game.is_playing() {
+                nests.close_all(game.context());
+            }
         }
         self.foes.end(game, &all, &tools.foes());
         let ashley = all.iter().find(|b| b.is == Is::Partner);
@@ -927,6 +981,9 @@ impl Friends {
         self.scenes.forget();
         if let Ok(calls) = &tools.boats {
             self.boats.end(game.context(), calls);
+        }
+        if let Ok(calls) = &tools.things.seats {
+            self.seats.end(calls);
         }
         if let Some(me) = all.iter().find(|b| b.is == Is::Player) {
             self.fallen.end(game, &tools.fallen, &tools.moves, me);
@@ -1118,8 +1175,16 @@ impl Engine for Hands<'_> {
             tell(&format!("escondido até quem hospeda o ter: {id:#010x}"));
         }
         self.friends.veils.set(id, on);
+        if let Some(nests) = self.game.nests.as_ref().ok().filter(|_| !on) {
+            nests.admit(id);
+        }
         // Quem volta por ordem da sala recebe outra logo a seguir: já tem de estar inteiro.
         self.friends.unveil(self.game);
+    }
+
+    fn retire(&mut self, id: u32) -> bool {
+        let nests = self.game.nests.as_ref();
+        nests.is_ok_and(|n| self.game.is_playing() && n.retire(self.game.context(), id))
     }
 
     fn birth(&self, id: u32) -> Option<Nest> {
@@ -1130,6 +1195,19 @@ impl Engine for Hands<'_> {
     fn stands(&self, id: u32) -> Option<[f32; 3]> {
         let nests = self.game.nests.as_ref().ok()?;
         nests.nest(self.game.context(), id)
+    }
+
+    fn rouse(&mut self, id: u32) {
+        let (c, calls) = (self.game.context(), &self.tools.things);
+        let out = self.friends.things.release(c, calls, id);
+        let how = if out {
+            "sai aqui também"
+        } else {
+            "a peça ainda não deixa"
+        };
+        tell(&format!(
+            "{id:#010x}, à espera, já saiu no jogo de um amigo: {how}"
+        ));
     }
 
     fn summon(&mut self, id: u32, birth: Option<&Nest>) -> Result<Summoned, String> {

@@ -175,7 +175,7 @@ impl Canvas {
         (least, vec![text], false)
     }
 
-    fn extent(&self, text: &str, size: i32) -> [i32; 2] {
+    pub(crate) fn extent(&self, text: &str, size: i32) -> [i32; 2] {
         let letters = HSTRING::from(text).to_vec();
         let mut found = SIZE::default();
         // SAFETY: contexto vivo; a fonte sai dele antes de ser solta.

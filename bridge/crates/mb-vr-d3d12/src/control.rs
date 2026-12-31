@@ -194,6 +194,7 @@ fn catalog(o: &Options) -> mb_menu::Catalog {
         latency: o.latency,
         own: o.game_latency,
         one_eye: o.depth_mode,
+        panel: true,
     };
     let comfort = settings::comfort(o.laser, o.body_items);
     mb_menu::Catalog {
@@ -246,6 +247,7 @@ pub fn start(options: Options) -> std::io::Result<Vr> {
             .spawn(move || Control::new(options, status, inbox, panel).run(&stop))?
     };
     let (menu, control) = (commands.clone(), thread.thread().clone());
+    mb_menu::pace::counts();
     mb_menu::setup(file, catalog, move |event| {
         if let Some(command) = hotkeys::command(event) {
             let _ = menu.send(command);

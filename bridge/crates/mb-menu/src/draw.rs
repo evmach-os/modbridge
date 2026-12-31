@@ -6,6 +6,7 @@ use windows::core::Result;
 
 use crate::canvas::{Canvas, measure, rgb};
 use crate::menu::View;
+use crate::perf::{BARS, Panel, TALLEST};
 
 pub const BACK: COLORREF = rgb(0x1c, 0x1f, 0x24);
 pub const LINE: COLORREF = rgb(0x34, 0x3a, 0x44);
@@ -175,6 +176,55 @@ fn paint(view: &View, size: (u32, u32), scale: f32, foot: &str) -> Result<Canvas
     Ok(canvas)
 }
 
+/// O painel de desempenho, com letras de `letter` pontos.
+pub fn panel(panel: &Panel, letter: i32) -> Result<Canvas> {
+    let ruler = Canvas::new((1, 1))?;
+    let wide = |text: &str| ruler.extent(text, letter)[0];
+    let (side, tall) = (letter * 2 / 3, letter * 3 / 2);
+    let chart = if panel.bars.is_empty() { 0 } else { tall * 2 };
+    let rows = panel.rows.iter().map(|(a, b)| wide(a) + wide(b) + letter);
+    let inner = rows.chain([wide(&panel.head)]).max().unwrap_or(0);
+    // O número muda a cada segundo: a folha só muda de largura aos passos.
+    let w = (inner + 2 * side).div_euclid(letter * 2) * letter * 2 + letter * 2;
+    let lines = panel.rows.len() as i32 + 1;
+    let h = lines * tall + chart + side;
+    let canvas = Canvas::new((w as u32, h as u32))?;
+    canvas.fill([0, 0, w, h], BACK);
+    let line = |i: i32| {
+        let top = side / 2 + i * tall;
+        [side, top, w - side, top + tall]
+    };
+    canvas.text(&panel.head, line(0), (letter, 600), INK, DT_LEFT);
+    for (i, (label, value)) in (1..).zip(&panel.rows) {
+        canvas.text(label, line(i), (letter, 400), SOFT, DT_LEFT);
+        canvas.text(value, line(i), (letter, 600), INK, DT_RIGHT);
+    }
+    if chart > 0 {
+        let [left, top, right, _] = line(lines);
+        let (top, bottom) = (top + side / 2, top + chart);
+        canvas.fill([left, bottom, right, bottom + 1], LINE);
+        let step = (right - left) as f32 / BARS as f32;
+        // O mais novo à direita, mesmo com poucos.
+        let first = BARS - panel.bars.len().min(BARS);
+        for (i, ms) in (first..).zip(&panel.bars) {
+            let ms = f32::from(*ms);
+            let high = ((bottom - top) as f32 * (ms / TALLEST).min(1.0)).round() as i32;
+            let x = |i: usize| left + (i as f32 * step).round() as i32;
+            // Acima de 1/30 de segundo, a pessoa sente.
+            let color = if ms > 34.0 {
+                crate::canvas::HURT
+            } else {
+                PICKED
+            };
+            canvas.fill(
+                [x(i), bottom - high.max(1), x(i + 1).max(x(i) + 1), bottom],
+                color,
+            );
+        }
+    }
+    Ok(canvas)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +311,7 @@ mod tests {
                     latency: true,
                     own,
                     one_eye: true,
+                    panel: true,
                 };
                 let mut monitor = settings::monitor(image);
                 // Há jogo em que as do vídeo pedem para reabrir.
@@ -335,6 +386,117 @@ mod tests {
         }
         assert!(hints.len() > 20, "{hints:?}");
         assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// As três folhas do painel, para olhar.
+    #[test]
+    fn the_panel_grows_with_the_level() {
+        let row = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let some = [
+            row("Tempo de quadro", "16,7 ms"),
+            row("1%", "41 fps"),
+            row("Latência", "24 ms"),
+            row("CPU", "35%"),
+            row("GPU", "97%"),
+        ];
+        let more = [
+            row("Temp. GPU", "71 °C"),
+            row("VRAM", "7373 MB"),
+            row("Imagem", "2560x1440"),
+            row("DLSS", "Qualidade, 1707x960"),
+            row("FG", "NVIDIA"),
+            row("Ana", "75 ms, perde 0,5%"),
+        ];
+        let of = |head: &str, rows: &[(String, String)], bars| Panel {
+            head: head.into(),
+            rows: rows.to_vec(),
+            bars,
+        };
+        let bars = (0..BARS).map(|i| if i % 37 == 20 { 45 } else { 15 + (i % 4) as u8 });
+        let all = [
+            of("60 / 120 fps   24 ms", &[], Vec::new()),
+            of("60 / 120 fps", &some, Vec::new()),
+            of(
+                "60 / 120 fps",
+                &[&some[..], &more[..]].concat(),
+                bars.collect(),
+            ),
+        ];
+        let mut last = 0;
+        for (i, one) in all.iter().enumerate() {
+            let canvas = panel(one, 36).unwrap();
+            assert!(canvas.size.1 > last);
+            last = canvas.size.1;
+            save(&format!("painel-{i}.ppm"), &canvas);
+        }
+        // Na menor imagem, o maior ainda cabe.
+        let small = panel(&all[2], 14).unwrap().size;
+        assert!(small.0 < 640 && small.1 < 700, "{small:?}");
+    }
+
+    /// A linha dos quadros gerados só tem números com o jogo aberto: aqui, os maiores.
+    #[test]
+    fn the_pace_is_not_cut() {
+        use crate::pace::{Pace, Rate};
+        let most = |made, answer| Rate {
+            game: 240,
+            made,
+            answer,
+        };
+        let mut bad = Vec::new();
+        for now in [None, Some(most(0, None)), Some(most(240, Some(188)))] {
+            for i in 0..8 {
+                let [instead, nvidia, vr] = [0, 1, 2].map(|b| i >> b & 1 == 1);
+                let (value, hint) = Pace { now, instead }.words(nvidia, vr);
+                let view = View::Rows {
+                    title: "Configuração de vídeo".into(),
+                    rows: vec![Row {
+                        label: "Na tela agora".into(),
+                        value,
+                    }],
+                    selected: 0,
+                    hint,
+                    more: [false; 2],
+                };
+                bad.extend(cut(&view, WIDTH as i32, 1.0, STICKS));
+                for screen in [[1280, 720], [1920, 1080], [3840, 2160]] {
+                    let wide = place(&view, screen)[2] as i32;
+                    bad.extend(cut(&view, wide, scale(&view, screen), KEYS));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+        // A folha como a pessoa a vê, com os quadros gerados funcionando e sem funcionar.
+        for (name, made) in [("ritmo-bom.ppm", 60), ("ritmo-parado.ppm", 0)] {
+            let now = Some(Rate {
+                game: 60,
+                made,
+                answer: Some(24),
+            });
+            let (value, hint) = Pace {
+                now,
+                instead: false,
+            }
+            .words(true, false);
+            let row = |label: &str, value: &str| Row {
+                label: label.into(),
+                value: value.into(),
+            };
+            let view = View::Rows {
+                title: "Configuração de vídeo".into(),
+                rows: vec![
+                    row("DLSS", "Qualidade"),
+                    row("Quadros gerados", "NVIDIA"),
+                    row("Na tela agora", &value),
+                    row("Baixa latência", "Automática"),
+                    row("Voltar", ""),
+                ],
+                selected: 2,
+                hint,
+                more: [false; 2],
+            };
+            save(name, &in_headset(&view).unwrap());
+        }
     }
 
     #[test]

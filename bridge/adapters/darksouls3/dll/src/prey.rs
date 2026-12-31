@@ -110,7 +110,7 @@ fn choose(all: &[Being], before: &HashMap<u64, u32>) -> Wanted {
         let list = foe.targets? + KNOWN;
         let old = before.get(&list).copied();
         let old = old.filter(|old| friends.iter().any(|(id, _)| id == old));
-        let friend = mb_darksouls3_coop::prey(foe.position, place, &friends, old);
+        let friend = mb_darksouls3_coop::prey(foe.position, place, &friends, old, false);
         // Quem morreu aqui não é alvo; sem amigo por perto, a escolha fica com o jogo.
         Some((list, friend.or(me.filter(up).map(|b| b.handle))?))
     });

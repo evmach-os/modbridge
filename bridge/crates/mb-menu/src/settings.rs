@@ -54,7 +54,13 @@ fn same(a: &str, b: &str) -> bool {
 
 impl Setting {
     /// Uma chave só. `choices`: valor e nome; o primeiro é o de costume.
-    fn one(section: &str, key: &str, name: &str, hint: &str, choices: &[(&str, &str)]) -> Self {
+    pub(crate) fn one(
+        section: &str,
+        key: &str,
+        name: &str,
+        hint: &str,
+        choices: &[(&str, &str)],
+    ) -> Self {
         let choice = |(value, name): &(&str, &str)| Choice {
             name: (*name).into(),
             writes: vec![(key.into(), quoted(value))],
@@ -123,6 +129,8 @@ pub struct Image {
     pub own: bool,
     /// O jogo sabe desenhar um olho só, e o outro sai dele.
     pub one_eye: bool,
+    /// Quem usa conta as imagens e desenha o painel de desempenho.
+    pub panel: bool,
 }
 
 const MODES: [(&str, &str); 5] = [
@@ -250,6 +258,7 @@ pub fn monitor(image: Image) -> Vec<Setting> {
             ],
         ));
     }
+    all.extend(image.panel.then(crate::perf::setting));
     all
 }
 
@@ -300,6 +309,7 @@ pub fn headset(image: Image) -> Vec<Setting> {
             &choices,
         ));
     }
+    all.extend(image.panel.then(crate::perf::setting));
     all
 }
 
@@ -493,6 +503,7 @@ mod tests {
         latency: true,
         own: false,
         one_eye: false,
+        panel: true,
     };
 
     fn say(all: &[Setting], file: &str) -> Vec<(String, String)> {
@@ -532,6 +543,7 @@ mod tests {
         let own = Image {
             own: true,
             one_eye: true,
+            panel: true,
             ..ALL
         };
         let vr = headset(own);

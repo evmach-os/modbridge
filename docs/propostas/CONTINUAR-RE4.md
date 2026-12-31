@@ -1,4 +1,4 @@
-# Resident Evil 4 remake: onde o trabalho parou (30/12, 16:40)
+# Resident Evil 4 remake: onde o trabalho parou (30/12, 17:15)
 
 Para continuar em qualquer computador. O plano inteiro está em [PLANO-UNIFICADO.md](PLANO-UNIFICADO.md); as regras, no [AGENTS.md](../../AGENTS.md) (7 e 8). A segunda pessoa
 dos testes é sempre simulada: duas pessoas de verdade ainda não jogaram.
@@ -10,24 +10,34 @@ dos testes é sempre simulada: duas pessoas de verdade ainda não jogaram.
 - Guarda com a faca e facada: o corpo do amigo acompanha. A mão ainda fica de 15 a 30 cm fora em alguns momentos; não segura a versão.
 - VR: capítulo 16 e o rosto do Luis nos dois olhos.
 - Quem cai e volta à vida.
+- O inimigo que sobra sai do mundo e volta com a mesma vida (0,3 s); com quem hospeda caído, todos voltam; a morte sem golpe registrado chega ao outro jogo (0,9 s).
+- O aldeão do armário sai nos dois jogos (0,3 s) e morre junto. Visto na leitura do jogo; a foto não mostra o aldeão.
+- O Leon pula a janela da casa, de dentro para o telhado, e o amigo chega ao mesmo lugar. Do telhado para dentro o jogo não ofereceu o pulo: sem prova de que ofereça.
+
+## A ordem agora (decidido pelo usuário em 30/12)
+
+**v0.10.0 = co-op completo. v0.10.1 = VR. v0.10.2 = o que era da v0.10.1.** O trabalho do VR para até a v0.10.0 sair; só a conferência de que o co-op funciona com alguém em VR continua.
+A situação de cada item, hoje, está em [ESTADO-RE4.md](ESTADO-RE4.md); o que segue é de 30/12, 17:15.
 
 ## Falta no co-op
 
-1. Pular a janela. Falhou várias vezes pelo roteiro: antes de tentar de novo, ler no código que gatilho ela usa.
-2. Aldeões atrás do amigo no telhado.
-3. Inimigo à espera (armário) saindo nos dois jogos: a parte comum está em `mb-coop` (`wake`); **falta escrever a do RE4**.
-4. Inimigo que sobra some, e o que falta nasce no lugar certo. Troca recomendada: em vez de desligar chaves, `CharacterSpawnParam.invalidateSpawn(true)` tira pelo caminho do
-   próprio jogo, sem matar, e `false` devolve. Devolver todos antes de salvar e ao fim da sala; nunca chefe nem quem está em cena. Há um rascunho sem teste fora do repositório.
-5. Morte sem golpe registrado chegar ao outro jogo. A abertura que falhou usou uma sala velha, então não vale. Brecha lida no código: cair entre a última leitura e a ligação.
-6. Chute, golpe no chão, golpe final e esquiva.
-7. Quem tem save adiante voltar ao capítulo do amigo.
+1. Aldeões atrás do amigo no telhado: falhou duas vezes. Causa vista na gravação: o mod escolhia pela menor distância em linha reta, e a volta até a escada passa
+   mais perto do Leon. **Consertado e testado no código** (`mb-coop`, `prey`); falta ver no jogo.
+2. Chute, golpe no chão, golpe final e esquiva.
+3. Quem tem save adiante voltar ao capítulo do amigo.
 
-## Falta no VR
+## Falta no VR (v0.10.1)
 
 De 218 itens: 17 provados, 32 vistos antes, 1 errado, 168 sem prova. A regra das câmeras 3, 4 e 5, metralhadora, canhão, lasers e binóculo está escrita e testada, sem ter sido
-vista. Defeito achado: trocar para o DLSS do mod em Quality com o jogo aberto deixa a imagem em Performance até o próximo carregamento.
+vista. Trocar para o DLSS do
+mod em Quality com o jogo aberto deixava a imagem em Performance. O primeiro conserto é suspeito de ter parado a placa de vídeo na única vez em que o VR completo foi
+ligado com o jogo aberto (17:18): o jogo travou, e o Windows não conseguiu encerrar o processo. O novo só avisa o motor depois de 60 imagens no tamanho errado, com a tela
+parada: **testado no código, sem ser visto no jogo**. É a primeira coisa a conferir.
+
+O headset simulado não aparece quando o jogo abre como administrador: o OpenXR ignora `XR_RUNTIME_JSON` nesse nível. `tools/janela-isolada.ps1` agora abre sempre em nível normal.
 
 ## Falta para a v0.10.0
 
-- Conferir a compilação e os testes inteiros deste ramo: **ainda não foi feito** depois do envio.
+- Testes inteiros do ramo em 30/12, 18:40: C# com 2387 passando e nenhuma falha. Rust: as duas falhas do código (Skyrim e Minecraft sem o `coop.menu`) foram corrigidas; 41 testes
+  que abrem janela falharam porque ninguém tinha entrado no Windows: **falta repetir esses** com a conta aberta.
 - Mover os conectores para o repositório deles, PR, `main`, publicar, instalar de verdade e só então a tag.

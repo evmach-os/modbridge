@@ -105,6 +105,8 @@ pub const CAPABILITIES: &[&str] = &[
 
 /// Capacidades que o Skyrim **não** declara (o jogo não tem o conceito).
 pub const NOT_APPLICABLE: &[&str] = &[
+    // O menu do ModBridge ainda não abre dentro do Skyrim.
+    names::COOP_MENU,
     names::WORLD_BLOCK,
     names::WORLD_BLOCKS,
     names::COMPANION_DIG,

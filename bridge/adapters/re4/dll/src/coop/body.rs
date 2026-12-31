@@ -252,6 +252,8 @@ pub struct Body {
     pub area: Option<i32>,
     /// O veículo em que ele está, e onde esse veículo está, se é ele quem dirige.
     pub rides: Option<super::boats::Other>,
+    /// A peça de um só em que ele está.
+    pub uses: Option<u32>,
     /// O lugar dele no veículo daqui: vale mais do que o que a sala diz.
     pub seat: Option<Pose>,
     playing: Playing,
@@ -291,6 +293,7 @@ impl Body {
             doors: Vec::new(),
             area: None,
             rides: None,
+            uses: None,
             seat: None,
             playing: Playing::default(),
             hand: None,
@@ -314,6 +317,7 @@ impl Body {
         self.doors = mb_coop::doors::read(what);
         self.area = super::area::read(what).or(self.area);
         self.rides = mb_coop::ride::Rider::read(what).map(|r| (r, mb_coop::ride::Told::read(what)));
+        self.uses = mb_coop::busy::read(what);
         self.lamp.lit = super::lamp::read(what);
         self.left_handed = what.split(' ').any(|p| p == LEFT_HANDED);
         let all = Heard::read(what, Instant::now());

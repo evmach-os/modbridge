@@ -944,6 +944,19 @@ impl Remake {
         true
     }
 
+    /// O corpo que o jogo escolheu para este inimigo perseguir.
+    fn quarry(&self, foe: &Being) -> Option<Object> {
+        let (c, at) = (self.context(), &self.calls);
+        let hate = some((at.hate)(c, self.foe(foe).ok()?))?;
+        some((at.prey_body)(c, some((at.prey)(c, hate))?))
+    }
+
+    /// Entre estes, quem o jogo escolheu para este inimigo perseguir.
+    pub fn hunted<'a>(&self, foe: &Being, all: &'a [Being]) -> Option<&'a Being> {
+        let (c, at, body) = (self.context(), &self.calls, self.quarry(foe)?);
+        all.iter().find(|b| some((at.body)(c, b.who)) == Some(body))
+    }
+
     /// Cria alguém pela classe da ficha dele. O jogo ainda vai carregar o corpo.
     pub fn warm(&self, sheet: &str) {
         if let Ok(births) = self.births() {

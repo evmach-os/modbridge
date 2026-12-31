@@ -641,6 +641,71 @@ impl Board {
     }
 }
 
+/// O painel de desempenho, no canto da vista.
+#[derive(Default)]
+struct Meter {
+    surface: Option<Surface>,
+    drawn: Option<mb_menu::perf::Panel>,
+    failed: bool,
+}
+
+/// O canto de cima à direita da folha, em metros da cabeça, a distância, e o tamanho de cada ponto.
+const PERF_AT: [f32; 3] = [0.42, 0.32, -1.0];
+const PERF_DOT: f32 = 0.0006;
+
+impl Meter {
+    fn layer(
+        &mut self,
+        shared: &Shared,
+        vr: &mut VrSession,
+        (device, queue): (&ID3D12Device, &ID3D12CommandQueue),
+        painter: &mut Painter,
+        old: &mut Vec<QuadId>,
+    ) -> Option<Layer> {
+        let Some(panel) = mb_menu::perf::in_headset().filter(|_| !self.failed) else {
+            old.extend(self.surface.take().map(|s| s.quad));
+            self.drawn = None;
+            return None;
+        };
+        if self.drawn.as_ref() != Some(&panel) {
+            crate::notice::tell_dlss();
+            let drawn = sheet::perf(device, queue, &panel)
+                .map_err(graphics)
+                .and_then(|(texture, size)| {
+                    paint(vr, &mut self.surface, old, size, |target, size| {
+                        painter.draw(
+                            (&texture, Part::Whole, None),
+                            &Over::default(),
+                            InputColor::Linear,
+                            WHITE_NITS,
+                            target,
+                            size,
+                        )
+                    })
+                });
+            if drawn.is_err() {
+                shared.log.line("sem o painel de desempenho nesta sessão");
+                self.failed = true;
+                return None;
+            }
+            self.drawn = Some(panel);
+        }
+        let surface = self.surface.as_ref()?;
+        let size = [surface.size.0, surface.size.1].map(|v| v as f32 * PERF_DOT);
+        let [right, top, away] = PERF_AT;
+        Some(Layer::Quad {
+            quad: surface.quad,
+            pose: Pose {
+                position: Vec3::new(right - size[0] / 2.0, top - size[1] / 2.0, away),
+                ..Pose::IDENTITY
+            },
+            size: (size[0], size[1]),
+            space: QuadSpace::Head,
+            alpha: Alpha::Opaque,
+        })
+    }
+}
+
 /// O laser dos menus.
 #[derive(Default)]
 struct Line {
@@ -754,7 +819,10 @@ impl Between {
             let failed = |e: windows::core::Error| {
                 log.line(match which {
                     0 => format!("sem quadros intermediários nesta placa: {e}"),
-                    _ => format!("sem a geração da NVIDIA, vale a Reprojeção: {e}"),
+                    _ => {
+                        mb_menu::pace::instead();
+                        format!("sem a geração da NVIDIA, vale a Reprojeção: {e}")
+                    }
                 });
             };
             let maker = self.makers[which].get_or_insert_with(|| {
@@ -868,6 +936,7 @@ fn show(
     let mut motion = Motion::default();
     let mut board = Board::default();
     let mut laser = Line::default();
+    let mut meter = Meter::default();
     let (mut glance, mut poke) = (Glance::default(), Poke::default());
     // O que o jogo disse do HUD na última imagem.
     let mut hud: Option<&'static wrist::Layout> = None;
@@ -1104,7 +1173,9 @@ fn show(
             let period = Duration::from_nanos(frame.period_ns.max(0) as u64);
             PACE.set(more.then_some(config.frames), period);
             if fresh && let Some(h) = &held {
-                PACE.shown(regular.saturating_duration_since(h.picture.left.at));
+                let left = &h.picture.left;
+                PACE.shown(regular.saturating_duration_since(left.at));
+                mb_menu::pace::answered(left.at, left.before.map(|b| b.1), regular);
             }
             let made = match (&held, frame.views) {
                 (Some(h), Some(views)) if more && !shared.capture.refusing() => {
@@ -1206,7 +1277,10 @@ fn show(
                 // Mesmo com erro no meio, algum passo pode já ter mandado a placa ler: a captura só reusa o lugar depois da fila de VR.
                 h.used = true;
                 match drawn {
-                    Ok(()) => bad_frames = 0,
+                    Ok(()) => {
+                        bad_frames = 0;
+                        mb_menu::pace::shown(made.is_some());
+                    }
                     Err(Problem::Vr(e)) if !e.is_lost() && bad_frames < MAX_BAD_FRAMES => {
                         // Um quadro perdido não é o fim: a imagem anterior continua valendo.
                         tracing::warn!("quadro de VR perdido: {e}");
@@ -1262,6 +1336,7 @@ fn show(
             // Por cima do jogo, e nunca sozinho: sem a imagem dele a pessoa não sabe onde está.
             if !layers.is_empty() {
                 let tools = (device, &queue);
+                layers.extend(meter.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
                 layers.extend(board.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
                 // Com o painel do ModBridge aberto, a mão é dele.
                 let screen = still.filter(|_| board.drawn.is_none());

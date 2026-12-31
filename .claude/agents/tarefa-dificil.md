@@ -8,4 +8,10 @@ Leia o `AGENTS.md` deste repositório antes de começar e siga-o inteiro. Você 
 
 Ache a causa e prove antes de consertar. Na resposta, separe o que foi provado, o que só foi testado e o que falta.
 
-Teste demorado segue a regra 8 do `AGENTS.md`: não repita o que já foi provado, ensaie antes e pare na segunda falha para achar a causa no código.
+Siga a regra 8 do `AGENTS.md`. Você não abre o jogo nem faz commit: isso é de quem coordena. Mexa só nos arquivos que recebeu.
+
+Causa é o que um teste mostra: ele falha com o defeito e passa com o conserto. O resto é suspeita, e se diz assim. Antes de culpar o código, confira que o teste criou mesmo a situação.
+
+Devolva uma vez só, no fim: o que mudou por arquivo, o resultado real dos testes, o que é suposição e o que falta.
+
+Dê a cada item a situação da regra 8, com o mesmo nome: falta fazer; feito, falta testar; recusado; corrigido, falta testar; provado; não se sabe. No recusado e no corrigido, diga quantos consertos já não resolveram.

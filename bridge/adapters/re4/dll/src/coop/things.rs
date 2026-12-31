@@ -20,6 +20,8 @@ use mb_re_types::object::{Family, Four, Kinds, Slot, function, some};
 use mb_re_types::virtuals;
 use mb_re_types::words::Words;
 
+use super::lairs;
+
 type GetStatic = extern "system-unwind" fn(Object) -> Object;
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type Number = extern "system-unwind" fn(Object, Object) -> i32;
@@ -78,6 +80,8 @@ const ONCE: &[(&str, How)] = &[
     ("GmDogCaughtInTrap", Flag),
     ("GmDoorLockBase", Flag),
     ("GmDoorPryopen", Play("End")),
+    // Do Leon com a Ashley: neste passo o jogo a põe no fim do movimento, sem os dois.
+    ("GmDoubleInteract", Step("Cleared")),
     ("GmDrawbridge", Later),
     ("GmFlagLever", Flag),
     ("GmFoldableLadder", Flag),
@@ -241,6 +245,10 @@ pub struct Calls {
     doors: Kinds<()>,
     /// O que leva gente dentro ([`super::boats`]).
     boats: Kinds<()>,
+    /// O que só um usa de cada vez.
+    pub(super) seats: Result<super::seats::Calls, String>,
+    /// O que guarda um inimigo à espera.
+    lairs: Result<lairs::Calls, String>,
     shared: Kinds<Kind>,
     mine: Number,
     set_mine: SetNumber,
@@ -334,7 +342,13 @@ impl Calls {
                 is_set: function(types, BASE, "get_HasInitialized", &[])?,
                 far_flag: function(types, FAR, "getGmFlag", &[])?,
                 doors: Kinds::of(types, [(DOOR.to_string(), ())])?,
-                boats: Kinds::of(types, [("chainsaw.GmBoat".to_string(), ())])?,
+                boats: Kinds::of(
+                    types,
+                    ["chainsaw.GmBoat", "chainsaw.GmRailCar"].map(|n| (n.to_string(), ())),
+                )?,
+                seats: super::seats::Calls::find(types),
+                lairs: lairs::Calls::find(types)
+                    .inspect_err(|e| super::tell(&format!("inimigos à espera: {e}"))),
                 shared: Kinds::of(types, once.chain(holders).chain(traps))?,
                 mine: function(types, MINE, "get_Routine", &[])?,
                 set_mine: function(types, MINE, "set_Routine", &[])?,
@@ -414,13 +428,18 @@ impl Calls {
             near: None,
             door: None,
             boat: None,
+            seat: None,
+            lair: None,
         };
         some((self.core_context)(c, core))?;
         for part in array(self.parts.get(core)?).into_iter().filter_map(some) {
             let shared = self.shared.find(part).filter(|_| piece.near.is_none());
             let (door, boat) = (self.doors.find(part), self.boats.find(part));
+            let lair = self.lairs.as_ref().is_ok_and(|l| l.is_one(part));
             piece.shared |= shared.is_some();
-            if shared.is_none() && door.is_none() && boat.is_none() || !(self.is_set)(c, part) {
+            let seat = self.seats.as_ref().is_ok_and(|s| s.is_one(part));
+            let none = shared.is_none() && door.is_none() && boat.is_none() && !lair && !seat;
+            if none || !(self.is_set)(c, part) {
                 continue;
             }
             if let Some(Kind { door, trap, how }) = shared {
@@ -439,6 +458,8 @@ impl Calls {
             }
             piece.door = piece.door.or(door.map(|()| part));
             piece.boat = piece.boat.or(boat.map(|()| part));
+            piece.seat = piece.seat.or(seat.then_some(part));
+            piece.lair = piece.lair.or(lair.then_some(part));
         }
         Some(piece)
     }
@@ -602,6 +623,8 @@ struct Piece {
     near: Option<Near>,
     door: Option<Object>,
     boat: Option<Object>,
+    seat: Option<Object>,
+    lair: Option<Object>,
 }
 
 // SAFETY: são só endereços; quem os usa é a etapa do jogo, que confere antes se ainda são desta peça (`Calls::is_still`).
@@ -768,6 +791,39 @@ impl Things {
             Some((p.code, boat, calls.spot(c, core)?))
         };
         self.loaded.iter().filter_map(one).collect()
+    }
+
+    /// As peças carregadas que só um usa de cada vez.
+    pub(super) fn seats(&mut self, c: Object, calls: &Calls) -> Vec<(u32, Object)> {
+        self.meet(c, calls);
+        let one = |(core, p): (usize, &Piece)| {
+            let (core, seat) = (std::ptr::with_exposed_provenance_mut(core), p.seat?);
+            (calls.is_still(c, core, p.code, seat)).then_some((p.code, seat))
+        };
+        self.loaded.iter().filter_map(one).collect()
+    }
+
+    /// Os inimigos que uma peça daqui ainda segura, com a peça.
+    pub(super) fn waiting(&mut self, c: Object, calls: &Calls) -> Vec<(u32, Object)> {
+        let Ok(lairs) = &calls.lairs else {
+            return Vec::new();
+        };
+        self.meet(c, calls);
+        let one = |(core, p): (usize, &Piece)| {
+            let (core, part) = (std::ptr::with_exposed_provenance_mut(core), p.lair?);
+            (calls.is_still(c, core, p.code, part)).then_some(())?;
+            Some((calls.code_of(c, lairs.waiting(part)?)?, part))
+        };
+        self.loaded.iter().filter_map(one).collect()
+    }
+
+    /// Solta um deles, como se a pessoa daqui tivesse chegado à peça.
+    pub(super) fn release(&mut self, c: Object, calls: &Calls, who: u32) -> bool {
+        let all = self.waiting(c, calls);
+        let Some((_, part)) = all.iter().find(|(id, _)| *id == who) else {
+            return false;
+        };
+        (calls.lairs.as_ref()).is_ok_and(|lairs| lairs.release(c, *part))
     }
 
     /// As portas comuns carregadas, com o número e onde estão.
@@ -1137,6 +1193,7 @@ mod tests {
             "GmBreakDoor",
             "GmBreakWall",
             "GmDoorPryopen",
+            "GmDoubleInteract",
             "GmDrawbridge",
             "GmMotionDoor",
             "GmMotionHatch",

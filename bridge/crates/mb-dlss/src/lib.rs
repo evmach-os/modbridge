@@ -52,6 +52,17 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Como o menu o chama.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dlaa => "DLAA",
+            Self::Quality => "Qualidade",
+            Self::Balanced => "Equilibrado",
+            Self::Performance => "Desempenho",
+            Self::Ultra => "Ultradesempenho",
+        }
+    }
+
     fn scale(self) -> f64 {
         match self {
             Self::Dlaa => 1.0,
@@ -251,6 +262,15 @@ pub struct Setup {
     /// Perto = 1 e longe = 0.
     pub depth_reversed: bool,
     pub noise: Noise,
+}
+
+static WORKING: std::sync::Mutex<Option<(std::time::Instant, Setup)>> = std::sync::Mutex::new(None);
+
+/// O que o DLSS ampliou por último, se foi agora há pouco.
+pub fn working() -> Option<Setup> {
+    let last = *WORKING.lock().unwrap_or_else(|e| e.into_inner());
+    last.filter(|(at, _)| at.elapsed().as_secs() < 1)
+        .map(|(_, s)| s)
 }
 
 /// Um quadro. As texturas podem ser maiores: vale a parte que começa em `*_from`, do tamanho combinado no [`Setup`].
@@ -513,8 +533,11 @@ impl<A: Api> Upscaler<'_, A> {
             p.set_float(c"DLSS.Exposure.Scale", 1.0);
             p.set_int(c"Reset", i32::from(frame.reset));
             let functions = &self.runtime.functions;
-            functions.evaluate(commands.as_raw(), &self.handle, p)
+            functions.evaluate(commands.as_raw(), &self.handle, p)?;
         }
+        let now = Some((std::time::Instant::now(), self.setup));
+        *WORKING.lock().unwrap_or_else(|e| e.into_inner()) = now;
+        Ok(())
     }
 }
 

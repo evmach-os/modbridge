@@ -1,5 +1,7 @@
 # Listas do Resident Evil 4 remake (30/12)
 
+**A situação de cada item, hoje, está em [ESTADO-RE4.md](ESTADO-RE4.md)**, feito pela ferramenta. Aqui ficam as regras, as provas e a origem da lista.
+
 As fotos e os registros citados ficam no computador dos testes. O que mudou depois está em [CONTINUAR-RE4.md](CONTINUAR-RE4.md).
 
 ## Co-op do Resident Evil 4: o que está provado, falhou e falta (30/12, 15:38)
@@ -25,6 +27,9 @@ Uma linha por item. **Provado** = visto no jogo, com foto, vídeo ou contagem do
 | Cena do Dr. Salvador e cena do sino começam com os dois na sala | `trancas/provas/2c/`, `2b/` |
 | Leon cai, assiste a luta, a casa e a rua, e volta no lugar certo, também longe e como convidado | `trancas/provas/1b/`, `1c/`, `2b/` |
 | Quem assiste não vê mais a tela vermelha | `trancas/provas/2b/c1-telhado.png` |
+| O que sobra e está longe sai do mundo e volta com a mesma vida | `trancas/v-r3a/roteiro.txt` |
+| Aldeão do armário (0x18041d) saindo igual nos dois jogos, pela leitura do jogo | `trancas/v-r3d/roteiro.txt` |
+| Pular a janela, de dentro para o telhado | `trancas/v-r3d/junta.png` |
 | Inimigo que falta nasce com o mesmo número, e morre junto | `trancas/v-r1a/`, `provas/2a/` |
 | 30 inimigos: 54 a 60 quadros por segundo; o mod gasta 1,8 ms na média e 3,5 no pior quadro | `trancas/provas/2a/registro-inteiro.txt` |
 | 5 cópias morrem uma a uma, 0,4 s cada | `trancas/provas/2a/roteiro.txt` |
@@ -37,7 +42,6 @@ Uma linha por item. **Provado** = visto no jogo, com foto, vídeo ou contagem do
 | Item | Estado |
 |---|---|
 | Inimigo que nasce longe não vai para onde a outra pessoa o tem (25 m) | conserto escrito pela "inimigos"; causa ainda é suspeita |
-| O que sobra e está longe não some (0 de 2) | sem causa provada; o mod mandou esconder |
 | Com quem hospeda morta, até 8 inimigos mortos pelo Leon seguiam vivos no jogo dela, e 5 vivos ficaram escondidos | sem causa; pode ser do simulador |
 | Corpo da amiga parado longe da câmera por mais de 10 s | consertado (prazo de 2 s), com teste; falta ver no jogo |
 | Aviso "O lugar não carregou" empilhado | consertado, com teste; falta compilar tudo e ver |
@@ -47,9 +51,7 @@ Uma linha por item. **Provado** = visto no jogo, com foto, vídeo ou contagem do
 | Item | Por que não foi visto |
 |---|---|
 | Porta se abrindo pela amiga com o Leon parado | na 1c ele empurrava; na 2c o roteiro errou |
-| Pular a janela, os dois | o roteiro pediu a área errada; a casa pode não carregar: não testado com a certa |
 | Aldeões perseguindo a amiga no telhado | nem com o Leon vivo foram: precisam estar acordados |
-| Aldeão do armário (0x18041d) saindo igual nos dois jogos | o passo leu errado |
 | Quem hospeda volta depois do sino | o tempo acabou durante a cena |
 | Inimigos depois do sino no jogo dela (19 vivos; no dele, 0) | o simulador não toca a cena |
 | Atirar, recarregar, trocar de arma e faca, julgados de frente | escuro e de costas; a faca nova já está no código, falta a foto |

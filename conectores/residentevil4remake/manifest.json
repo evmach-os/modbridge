@@ -11,6 +11,7 @@
   "saves": { "pattern": "*.bin" },
   "supports": {
     "vr": true,
+    "vrInProgress": true,
     "coop": true,
     "progress": 1,
     "abilities": [
@@ -35,7 +36,7 @@
       "values": [{ "value": "false", "name": "Desligado" }, { "value": "true", "name": "Ligado" }]
     }
   ],
-  "notice": "Com o mod, você joga em VR ou no monitor. Os saves de jogar com o mod ficam numa pasta do ModBridge, fora da nuvem da Steam. Na primeira vez ela recebe uma cópia dos seus, e os seus não são mais tocados.",
+  "notice": "Com o mod, você joga no monitor ou em VR, que ainda está em desenvolvimento. Os saves de jogar com o mod ficam numa pasta do ModBridge, fora da nuvem da Steam. Na primeira vez ela recebe uma cópia dos seus, e os seus não são mais tocados.",
   "screen": {
     "art": "faixa.svg",
     "note": "Em desenvolvimento, no monitor e em VR: a campanha inteira ainda não foi jogada. O save daqui é separado do seu, que fica como está na nuvem da Steam.",

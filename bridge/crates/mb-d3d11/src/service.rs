@@ -128,6 +128,7 @@ fn menu(path: &Path, mods: Vec<Setting>, room: bool, log: &Log) {
     let image = settings::Image {
         dlss: true,
         latency: true,
+        panel: true,
         ..Default::default()
     };
     let catalog = mb_menu::Catalog {
@@ -137,6 +138,7 @@ fn menu(path: &Path, mods: Vec<Setting>, room: bool, log: &Log) {
         ..Default::default()
     };
     // O arquivo é relido aqui mesmo, e a imagem é olhada a cada quadro: não há a quem avisar.
+    mb_menu::pace::counts();
     mb_menu::setup(path.to_path_buf(), catalog, |_| {});
     match Listener::start(Vec::new()) {
         Ok(listener) => listener.forever(),

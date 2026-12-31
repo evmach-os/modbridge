@@ -129,6 +129,7 @@ public static partial class ConnectorReader
             NoPackage = install.Optional("noPackage", 300),
             SavePattern = root.Child("saves").Text("pattern", 20, PatternShape(), dll.Proxy.Length > 0 ? null : string.Empty),
             Vr = supports.Flag("vr"),
+            VrInProgress = InProgress(supports),
             Coop = supports.Flag("coop"),
             Progress = supports.Number("progress", 0, 4, 0),
             Abilities = supports.Has("abilities") ? supports.List("abilities", 200, (list, name) => list.Text(name, 60, AbilityShape())) : [],
@@ -143,6 +144,10 @@ public static partial class ConnectorReader
             Screen = Screen(root.Child("screen"), folder, dll.Proxy.Length > 0 ? null : string.Empty),
         };
     }
+
+    /// <summary>Um aviso sobre um VR que o jogo não tem seria erro de quem escreveu o manifesto.</summary>
+    private static bool InProgress(Field supports) => supports.Flag("vrInProgress")
+        && (supports.Flag("vr") ? true : throw supports.Wrong("vrInProgress", "só vale com \"vr\": true"));
 
     private static (string Proxy, string Mod, IReadOnlyList<string> Programs) Dll(Field install)
     {

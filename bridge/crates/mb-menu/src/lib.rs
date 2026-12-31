@@ -8,6 +8,8 @@
 //! | [`tap`] | toque ou segurar: só as contas do tempo |
 //! | [`menu`] | as páginas e o que cada linha faz |
 //! | [`settings`] | as escolhas do `vr.toml`, e as do `manifest.json` do conector |
+//! | [`pace`] | quantas imagens do jogo e geradas vão para a tela, por segundo |
+//! | [`perf`] | o painel de desempenho, com F8 + S |
 //! | [`room`] | a sala, como o ModBridge a conta |
 //! | [`keys`] | teclado, mouse e controle enquanto o menu está aberto |
 //! | [`draw`], [`canvas`] | a folha, com as letras do Windows |
@@ -18,6 +20,8 @@ pub mod code;
 #[cfg(feature = "link")]
 pub mod link;
 pub mod menu;
+pub mod pace;
+pub mod perf;
 pub mod room;
 pub mod settings;
 pub mod tap;
@@ -130,6 +134,7 @@ pub fn reread() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => s.menu.file = Default::default(),
             Err(_) => {}
         }
+        perf::reread(&s.menu.file, &s.menu.catalog.monitor);
     });
 }
 
@@ -279,6 +284,49 @@ pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use crate::settings::Image;
+
+    #[test]
+    fn the_letter_walks_the_panel_and_keeps_the_choice() {
+        let _one = one_at_a_time();
+        let file = std::env::temp_dir().join(format!("mb-painel-{}.toml", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let image = |panel| Image {
+            panel,
+            ..Image::default()
+        };
+        let start = |panel| {
+            let catalog = Catalog {
+                monitor: settings::monitor(image(panel)),
+                ..Catalog::default()
+            };
+            setup(file.clone(), catalog, |_| {});
+        };
+        start(true);
+        assert!(!perf::on() && perf::on_monitor([1920, 1080]).is_none());
+        perf::next();
+        assert!(perf::on() && !any(), "aparece sem abrir o menu");
+        assert_eq!(perf::on_monitor([1920, 1080]).unwrap().head, "Medindo");
+        place(true, false, true);
+        assert!(!perf::on_screen() && perf::in_headset().is_some());
+        place(false, false, false);
+        // Fechar e abrir o jogo não o desliga.
+        start(true);
+        assert!(perf::on());
+        (0..3).for_each(|_| perf::next());
+        assert!(!perf::on());
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("[panel]") && text.contains("level = \"off\""),
+            "{text}"
+        );
+        // Quem não o desenha não o liga, mesmo com o arquivo pedindo.
+        std::fs::write(&file, "[panel]\nlevel = \"all\"\n").unwrap();
+        start(false);
+        perf::next();
+        assert!(!perf::on());
+        let _ = std::fs::remove_file(&file);
+        *lock() = None;
+    }
 
     #[test]
     fn a_choice_goes_to_the_file_and_keeps_the_rest() {

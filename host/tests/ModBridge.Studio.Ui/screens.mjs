@@ -147,7 +147,8 @@ export async function runScreens({ width = 1280, height = 820, theme = 'dark', m
   });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'modbridge-telas-'));
-  const browser = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  // Num terminal de administrador, o navegador se reabriria sem o privilégio, e este processo acabaria na hora.
+  const browser = spawn(browserPath(), ['--headless=new', '--do-not-de-elevate', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   try {
     const address = await new Promise((resolve, reject) => {
       let text = '';

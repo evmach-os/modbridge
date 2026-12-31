@@ -25,6 +25,7 @@ public sealed class MenuTests
         Assert.True(menu is { Open: true, CanInvite: true, CanCopy: true, CanOpen: false });
         Assert.True(menu.People[0].Me && !menu.People[0].HasPingMs);
         Assert.Equal(75u, menu.People[1].PingMs);
+        Assert.True(menu.People[1] is { HasLoss: true, Loss: 0 } && !menu.People[0].HasLoss);
         Assert.False(menu.People[2].HasPingMs); // ainda ligando
         Assert.All(menu.People, p => Assert.True(System.Text.Encoding.UTF8.GetByteCount(p.Name) <= 128));
         Assert.Equal(("7", "Caio"), (menu.Asks[0].Peer, menu.Asks[0].Name));

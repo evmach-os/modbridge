@@ -138,6 +138,9 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
     /// <summary>O mod tem VR: a pessoa escolhe entre ele e o monitor.</summary>
     public virtual bool HasVr => false;
 
+    /// <summary>O VR ainda está em desenvolvimento, e a tela diz isso.</summary>
+    public virtual bool VrInProgress => false;
+
     /// <summary>Os textos e o desenho da tela Jogar.</summary>
     public abstract GameScreen Screen { get; }
 

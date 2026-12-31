@@ -245,7 +245,7 @@ impl Game {
                 Some(Lead::React { pose, .. }) => b.at = pose.at,
                 _ => {
                     self.ours |= id == FOE;
-                    let to = match prey(b.at, Some(me), &friends, None) {
+                    let to = match prey(b.at, Some(me), &friends, None, false) {
                         Some(f) if self.host && id == FOE => self.all[&f].at,
                         _ => me,
                     };

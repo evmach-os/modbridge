@@ -6,7 +6,8 @@
 //! O código do jogo não é trocado: a lista das fichas da área (umas cem) é lida a cada quadro, e o jogo leva vários para criar um corpo.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_coop::{Nest, Summoned};
@@ -41,6 +42,7 @@ const REGENERATOR: &str = "chainsaw.Ch1d4z0SpawnParam";
 
 /// `CharacterSpawnParam.SpawnStatusFlag`: autorizada, já no mundo, e sem valer (derrotado, ou com a cena desligada).
 const PERMITTED: i32 = 1;
+const READY: i32 = 2;
 const ACTIVE: i32 = 4;
 const OVER: i32 = 8;
 /// O regenerador que persegue espera a pessoa daqui entrar na área dele. A pedido de um amigo, essa espera sai por este tempo.
@@ -100,6 +102,129 @@ impl Seen {
     }
 }
 
+/// Alguém que tiramos do mundo: o objeto da ficha, e se já foi chamado de volta.
+struct Barred {
+    sheet: usize,
+    back: bool,
+}
+
+impl Barred {
+    /// O que fazer com ele: `sheet` = o objeto de agora com o número dele, o estado, e se a cena está desligada.
+    fn next(&self, sheet: Option<(usize, i32, bool)>) -> Next {
+        match sheet {
+            // A área fechou ou recarregou: a ficha nova vem sem a marca.
+            None => Next::Forget,
+            Some((at, ..)) if at != self.sheet => Next::Forget,
+            // O próprio jogo o trouxe.
+            Some((_, status, _)) if status & OVER == 0 => Next::Forget,
+            // Com a cena desligada, ele volta quando ela ligar.
+            Some((_, _, off)) if self.back && !off => Next::Admit,
+            Some(_) => Next::Wait,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Next {
+    Wait,
+    Admit,
+    Forget,
+}
+
+/// Quem está fora do mundo por nossa conta. Fica fora do [`Nests`] porque o save também o lê.
+static BARRED: Mutex<BTreeMap<u32, Barred>> = Mutex::new(BTreeMap::new());
+static EXIT: OnceLock<Exit> = OnceLock::new();
+
+fn barred() -> MutexGuard<'static, BTreeMap<u32, Barred>> {
+    BARRED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// O jogo vai gravar os inimigos: ninguém pode estar fora do mundo por nossa conta. Quem ainda sobrar sai de novo depois.
+pub fn before_save(c: Object) {
+    let Some(exit) = EXIT.get().filter(|_| !barred().is_empty()) else {
+        return;
+    };
+    barred().values_mut().for_each(|one| one.back = true);
+    exit.settle(c);
+}
+
+/// O caminho do jogo para tirar alguém vivo do mundo e trazê-lo de volta.
+#[derive(Clone, Copy)]
+struct Exit {
+    all: GetStatic,
+    sheets: Get,
+    status: Number,
+    off: Is,
+    bar: Set,
+}
+
+impl Exit {
+    fn find(types: &Db) -> Result<Self, String> {
+        // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
+        unsafe {
+            Ok(Self {
+                all: function(types, MANAGER, "get_Instance", &[])?,
+                sheets: function(types, MANAGER, "get_CharacterSpawnParamDB", &[])?,
+                status: function(types, SHEET, "get_StatusFlag", &[])?,
+                off: function(types, SHEET, "get_IsUpdateDisabled", &[])?,
+                bar: function(types, SHEET, "invalidateSpawn", &["System.Boolean"])?,
+            })
+        }
+    }
+
+    fn sheets(&self, c: Object) -> Vec<(u32, Object)> {
+        let sheets = some((self.all)(c)).and_then(|all| some((self.sheets)(c, all)));
+        sheets.map_or_else(Vec::new, by_number)
+    }
+
+    fn retire(&self, c: Object, code: u32) -> bool {
+        let sheets = self.sheets(c);
+        let Some((_, sheet)) = sheets.iter().find(|(n, _)| *n == code) else {
+            return false;
+        };
+        if !may_leave((self.status)(c, *sheet)) || (self.off)(c, *sheet) {
+            return false;
+        }
+        let sheet_at = sheet.addr();
+        let one = Barred {
+            sheet: sheet_at,
+            back: false,
+        };
+        barred().insert(code, one);
+        (self.bar)(c, *sheet, true);
+        tell(&format!(
+            "fora do mundo até quem hospeda o ter: {code:#010x}"
+        ));
+        true
+    }
+
+    fn settle(&self, c: Object) {
+        if barred().is_empty() {
+            return;
+        }
+        let sheets = self.sheets(c);
+        let mut admitted = Vec::new();
+        barred().retain(|code, one| {
+            let sheet = sheets.iter().find(|(n, _)| n == code).map(|(_, s)| *s);
+            let now = sheet.map(|s| (s.addr(), (self.status)(c, s), (self.off)(c, s)));
+            let next = one.next(now);
+            match next {
+                Next::Wait => {}
+                Next::Admit => admitted.extend(sheet.map(|s| (*code, s))),
+                Next::Forget => tell(&format!(
+                    "o jogo trouxe {code:#010x} de volta, ou fechou a área dele"
+                )),
+            }
+            next == Next::Wait
+        });
+        // Fora da trava: o jogo pode fazer muita coisa aqui dentro.
+        for (code, sheet) in admitted {
+            (self.bar)(c, sheet, false);
+            tell(&format!("de volta ao mundo: {code:#010x}"));
+        }
+    }
+}
+
 pub struct Nests {
     all: GetStatic,
     ready: Has,
@@ -127,6 +252,7 @@ pub struct Nests {
     regenerator: Family,
     /// A área em que a pessoa tem de entrar, e o tipo dela: zero = nenhuma.
     chase: [Slot; 2],
+    exit: Exit,
     seen: RefCell<HashMap<u32, Seen>>,
     gates: RefCell<Vec<Gate>>,
 }
@@ -183,6 +309,8 @@ impl Nests {
             Slot::of(types, REGENERATOR, "_ForeverChaseArea")?,
             Slot::of(types, "chainsaw.CharacterAreaSetting", "_AreaType")?,
         ];
+        let exit = Exit::find(types)?;
+        _ = EXIT.set(exit);
         // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
         unsafe {
             Ok(Self {
@@ -212,6 +340,7 @@ impl Nests {
                 regenerator,
                 chase,
                 seen: RefCell::default(),
+                exit,
                 gates: RefCell::default(),
             })
         }
@@ -252,8 +381,14 @@ impl Nests {
     }
 
     /// Fim da sala: o que se deixou de exigir volta a valer.
-    pub fn end(&self, c: Object) {
+    pub fn end(&self) {
         self.seen.borrow_mut().clear();
+        // Fora da partida não se mexe em ficha nenhuma: [`Self::settle`] os devolve assim que ela seguir.
+        barred().values_mut().for_each(|one| one.back = true);
+    }
+
+    pub fn close_all(&self, c: Object) {
+        self.settle(c);
         if !self.gates.borrow().is_empty() {
             self.close(c, &self.sheets(c), true);
         }
@@ -304,6 +439,25 @@ impl Nests {
             place: (self.home)(c, sheet).to_string(),
             sheet: write(&words),
         })
+    }
+
+    /// Tira do mundo um inimigo vivo, como o jogo faz ao desligar a cena de uma ficha: ele guarda a vida e o lugar, apaga o corpo e deixa de
+    /// contá-lo, sem morte. A marca é da ficha, e não vai para o save. Falso = agora não dá.
+    pub fn retire(&self, c: Object, code: u32) -> bool {
+        // Sem a nossa função em volta do save, ele poderia ser gravado com alguém fora do mundo.
+        super::terms::may_save() && self.exit.retire(c, code)
+    }
+
+    /// Chama de volta quem tiramos: o jogo cria o corpo outra vez, com o que guardou. Quem não tiramos fica como está.
+    pub fn admit(&self, code: u32) {
+        if let Some(one) = barred().get_mut(&code) {
+            one.back = true;
+        }
+    }
+
+    /// A cada quadro, com ou sem sala: quem foi chamado volta assim que o jogo deixar.
+    pub fn settle(&self, c: Object) {
+        self.exit.settle(c);
     }
 
     /// Faz nascer o inimigo deste número, pela ficha dele, como ela estava no jogo do amigo.
@@ -467,6 +621,12 @@ impl Nests {
     }
 }
 
+/// Só sai quem está no mundo por inteiro, e que o jogo ainda não tirou.
+fn may_leave(status: i32) -> bool {
+    let whole = PERMITTED | READY | ACTIVE;
+    status & whole == whole && status & OVER == 0
+}
+
 fn write(words: &[(&str, u32)]) -> String {
     let all = words.iter().map(|(key, value)| format!("{key}={value:x}"));
     all.collect::<Vec<_>>().join(";")
@@ -496,6 +656,34 @@ mod tests {
         assert!(text.len() < 64);
         assert_eq!(words("").count(), 0);
         assert_eq!(words("papel=1;novo;parasita=zz;arma=2").count(), 2);
+    }
+
+    #[test]
+    fn who_was_taken_out_returns_only_when_called_and_when_the_scene_is_on() {
+        let mut one = Barred {
+            sheet: 10,
+            back: false,
+        };
+        let out = PERMITTED | READY | OVER;
+        assert_eq!(one.next(Some((10, out, false))), Next::Wait);
+        assert_eq!(one.next(Some((10, 7, false))), Next::Forget, "voltou só");
+        one.back = true;
+        assert_eq!(one.next(Some((10, out, true))), Next::Wait, "cena parada");
+        assert_eq!(one.next(Some((10, out, false))), Next::Admit);
+        assert_eq!(
+            one.next(Some((11, out, false))),
+            Next::Forget,
+            "outra ficha"
+        );
+        assert_eq!(one.next(None), Next::Forget, "a área fechou");
+    }
+
+    #[test]
+    fn only_who_is_whole_in_the_world_leaves_it() {
+        assert!(may_leave(7));
+        for not in [0, 1, 3, 5, 6, 8, 15] {
+            assert!(!may_leave(not), "{not}");
+        }
     }
 
     #[test]

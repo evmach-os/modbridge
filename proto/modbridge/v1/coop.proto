@@ -205,6 +205,8 @@ message CoopMenuPerson {
   // Ausente = ainda sem medida, ou é quem está neste computador.
   optional uint32 ping_ms = 2;
   bool me = 3;
+  // De 0 a 1, como em CoopPeer. Ausente = ainda sem medida, ou é quem está neste computador.
+  optional double loss = 4;
 }
 
 message CoopMenuAsk {

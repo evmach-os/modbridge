@@ -2758,7 +2758,7 @@ desenvolvimento. O bridge atende o jogo pelo `GenericAdapter`: valem as capacida
 | `versions` | Lista de `{ label, stamp? }`. Com `stamp` (data da compilação e tamanho, em hexadecimal), a versão é reconhecida por ele; sem, pela versão do arquivo. A primeira é a recomendada |
 | `install` | `kind`: `dll`, `fabric`, `skse` ou `none` (o jogo não recebe arquivos). `asks`: só instala com o sim da pessoa. `noPackage`: a frase que diz por que o mod não pode ser baixado; a tela a mostra, e não oferece versão. No `dll`: `to` (pasta do executável, dentro da do jogo), `proxy` e `files` (a proxy, uma DLL nossa e, se houver, programas nossos) |
 | `saves.pattern` | Extensão dos saves: `*.sav` |
-| `supports` | `vr`, `coop`, `progress` (0 a 4) e `abilities` (as capacidades, §4) |
+| `supports` | `vr`, `vrInProgress` (só com `vr`: a tela diz que o VR ainda está em desenvolvimento, e a pessoa pode ligá-lo mesmo assim), `coop`, `progress` (0 a 4) e `abilities` (as capacidades, §4) |
 | `choices` | `{ key, name, hint?, values \| usualKey, group?, section? }`. `values`: `"3d"` ou `{ value, name }`, e o primeiro é o padrão. `usualKey`: uma tecla que a pessoa troca. `section`: `comfort`, quando o painel do VR muda a mesma escolha |
 | `notice` | O que saber antes de instalar |
 | `texts` | Opcionais: `noticeTitle`, `installed`, `removed`, `kept` (algo nosso mudou e ficou na pasta) |

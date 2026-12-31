@@ -724,6 +724,9 @@ impl Capture {
         if self.known.load(Acquire) == address {
             self.ours.fetch_add(1, Relaxed);
             mb_latency::service::before_present();
+            if mb_menu::perf::on() {
+                mb_menu::perf::frame(Instant::now(), (self.image_read)());
+            }
             if !self.want.load(Acquire) && !crate::notice::any() {
                 self.cadence().pause();
                 return;
@@ -886,7 +889,9 @@ impl Capture {
             self.write(over, source, &buffer, hdr);
         }
         // Os vetores de movimento falam do intervalo entre as cenas, não entre os `Present`.
-        let at = (self.image_read)().unwrap_or_else(Instant::now);
+        let read = (self.image_read)();
+        mb_menu::pace::exact(read.is_some());
+        let at = read.unwrap_or_else(Instant::now);
         let (at, before) = last.next(self.ours.load(Relaxed), shot, at);
         // A partir daqui a thread de VR troca os lugares pelos que faltam.
         *pairs |= matches!(shot, Some(Shot::Half { .. }));
@@ -987,6 +992,9 @@ impl Capture {
                 *a == address && gpu::queue_device(q).is_some_and(|d| gpu::same(&d, device))
             })
             .map(|(_, q)| q.clone());
+        // SAFETY: device vivo durante o `Present`.
+        let card = unsafe { device.GetAdapterLuid() };
+        mb_menu::perf::adapter(i64::from(card.HighPart) << 32 | i64::from(card.LowPart));
         let (queue, how) = match born {
             Some(q) => (q, "vista na criação"),
             None => match self.search_queue(inner, swapchain, device) {

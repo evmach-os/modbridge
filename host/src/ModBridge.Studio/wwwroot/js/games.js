@@ -419,9 +419,10 @@ export async function openPlayPage(page) {
   const waitsHeadset = (vr) => vr.enabled && vrProgramReady(vr) && !vr.running && headset.state === 'missing';
 
   const playModeRow = (vr, set) => h('div', { class: 'page-head play-mode' }, h('h2', { text: 'Jogar em' }),
-    tabs({ options: [['monitor', 'Monitor'], ['vr', 'VR']], value: vr.enabled ? 'vr' : 'monitor', label: 'Jogar em', onChange: (id) => set(id === 'vr') }));
+    tabs({ options: [['monitor', 'Monitor'], ['vr', vr.inProgress ? 'VR (em desenvolvimento)' : 'VR']], value: vr.enabled ? 'vr' : 'monitor', label: 'Jogar em', onChange: (id) => set(id === 'vr') }));
 
   const vrLines = (vr) => (!vr.enabled ? [] : [
+    vr.inProgress ? checkLine(false, 'VR em desenvolvimento', 'partes do jogo ainda podem falhar no headset. Para jogar sem isso, escolha Monitor') : null,
     checkLine(vrProgramReady(vr), 'Programa de VR', vrProgramReady(vr) ? vr.openXr : vr.openXr ? `${vr.openXr} não está mais no computador` : 'nenhum ligado; abra o do seu headset'),
     vrProgramReady(vr) && headset.state !== 'unknown' ? checkLine(headset.state === 'connected', 'Headset', headset.state === 'connected' ? headset.name || 'conectado' : `não conectado; entre no ${vr.openXr} por ele`) : null,
   ]);

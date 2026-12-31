@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use toml::Table;
 
+use crate::pace::{Meter, Pace};
 use crate::room::{Room, Wish};
 use crate::settings::{self, Setting};
 
@@ -135,6 +136,9 @@ pub struct Menu {
     asked: [String; 2],
     count: Option<u32>,
     note: Option<(String, Instant)>,
+    meter: Meter,
+    /// O que chega à tela agora. `None` = ninguém conta aqui.
+    pace: Option<Pace>,
 }
 
 impl Menu {
@@ -252,7 +256,7 @@ impl Menu {
                 let shown = self.settings(page).iter().enumerate();
                 let shown = shown.filter(|(_, s)| s.shown(&self.file));
                 let mut all: Vec<_> = shown
-                    .map(|(i, s)| {
+                    .flat_map(|(i, s)| {
                         let now = s.choices.get(s.now(&self.file));
                         let value = now.map_or("", |c| c.name.as_str());
                         let later = "Precisa reabrir o jogo";
@@ -261,13 +265,32 @@ impl Menu {
                             (true, true) => later.into(),
                             (true, false) => format!("{}. {later}", s.hint),
                         };
-                        line(Act::Change(i), &s.name, value, &hint)
+                        let more = (page == Page::Video).then(|| self.pace_line(s)).flatten();
+                        std::iter::once(line(Act::Change(i), &s.name, value, &hint)).chain(more)
                     })
                     .collect();
                 all.push(back(Page::Main));
                 all
             }
         }
+    }
+
+    /// Logo abaixo dos quadros gerados, quando ligados: se funcionam, em números.
+    fn pace_line(&self, setting: &Setting) -> Option<Line> {
+        let off = match setting.usual.first()?.0.as_str() {
+            "frames" => "\"game\"",
+            "ratio" => "\"off\"",
+            _ => return None,
+        };
+        let chosen = &setting
+            .choices
+            .get(setting.now(&self.file))?
+            .writes
+            .first()?
+            .1;
+        let (value, hint) =
+            (self.pace.filter(|_| chosen != off)?).words(chosen == "\"nvidia\"", self.vr);
+        Some(line(Act::Nothing, "Na tela agora", &value, &hint))
     }
 
     /// À direita, só um estado ou um atalho. Nunca uma explicação.
@@ -481,6 +504,9 @@ impl Menu {
             return Some(View::Note(text.clone()));
         }
         let page = self.page?;
+        self.pace = (page == Page::Video)
+            .then(|| self.meter.look(now))
+            .flatten();
         let lines = self.lines();
         self.row = self.row.min(lines.len() - 1);
         self.first = self
@@ -681,6 +707,35 @@ mod tests {
     }
 
     #[test]
+    fn made_frames_say_if_they_work_only_when_on() {
+        let mut m = open(catalog());
+        m.page = Some(Page::Video);
+        let now = |m: &Menu| {
+            let lines = m.lines();
+            let at = lines.iter().position(|l| l.row.label == "Na tela agora")?;
+            assert_eq!(lines[at - 1].row.label, "Quadros gerados");
+            Some(lines[at].row.value.clone())
+        };
+        m.pace = Some(Pace {
+            now: Some(crate::pace::Rate {
+                game: 60,
+                made: 59,
+                answer: Some(14),
+            }),
+            instead: false,
+        });
+        assert_eq!(now(&m), None, "desligados");
+        m.file = settings::table("[monitor]\nframes = \"reprojection\"\n");
+        assert_eq!(now(&m).unwrap(), "60 / 119 fps, 14 ms");
+        m.vr = true;
+        assert_eq!(now(&m), None, "em VR a escolha é outra");
+        m.file = settings::table("[frames]\nratio = \"nvidia\"\n");
+        assert_eq!(now(&m).unwrap(), "60 / 119 fps, 14 ms");
+        m.pace = None;
+        assert_eq!(now(&m), None, "ninguém conta neste processo");
+    }
+
+    #[test]
     fn a_setting_goes_both_ways_and_says_when_it_is_for_later() {
         let mut m = open(catalog());
         pick(&mut m, "Configuração do mod");
@@ -713,6 +768,7 @@ mod tests {
         let person = |name: &str, ping, me| Person {
             name: name.into(),
             ping,
+            loss: None,
             me,
         };
         Room {

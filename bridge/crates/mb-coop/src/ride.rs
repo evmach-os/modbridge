@@ -22,6 +22,10 @@ const MOST: i32 = 1_000_000;
 /// Em quanto tempo ele chega ao lugar certo.
 const CATCH_S: f32 = 0.25;
 
+/// Num trilho: em quanto tempo se alcança o outro, e quanto do próprio passo se pode ganhar ou perder para isso.
+const RAIL_CATCH_S: f32 = 1.0;
+const RAIL_RUSH: f32 = 0.35;
+
 /// Onde um veículo está.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
@@ -179,6 +183,15 @@ impl Told {
     }
 }
 
+/// Num trilho o carro anda sozinho, e o lugar dele é um número só: quanto já andou. `gap` = quanto falta para o de quem marca o ritmo
+/// (negativo = passou dele); `moved` = quanto o daqui anda neste quadro. Devolve quanto somar: ele alcança aos poucos, nunca para, nunca anda
+/// para trás e nunca salta um trecho, onde pode haver um inimigo ou uma agulha.
+pub fn catch_up(gap: f32, moved: f32, passed: f32) -> f32 {
+    let most = moved.abs() * RAIL_RUSH;
+    let step = gap * (passed / RAIL_CATCH_S).clamp(0.0, 1.0);
+    step.clamp(-most, most)
+}
+
 /// O veículo daqui, que segue o de quem dirige.
 #[derive(Debug, Default)]
 pub struct Follow {
@@ -204,16 +217,21 @@ impl Follow {
         self.told = Some((place, now));
     }
 
-    /// Onde o daqui, que está em `here`, deve ficar depois de `passed` segundos.
-    pub fn step(&self, here: Place, passed: f32, now: i64) -> Option<Place> {
+    /// Onde o de quem dirige está agora.
+    fn goal(&self, now: i64) -> Option<Place> {
         let (told, at) = self.told?;
         // Sem notícia nova, ele parou: o que se adivinhou a mais é devolvido.
         let since = ((now - at) as f32 / 1_000.0).max(0.0);
         let since = since.min((2.0 * AHEAD_S - since).max(0.0));
-        let to = Place {
+        Some(Place {
             at: std::array::from_fn(|i| told.at[i] + self.speed[i] * since),
             ..told
-        };
+        })
+    }
+
+    /// Onde o daqui, que está em `here`, deve ficar depois de `passed` segundos.
+    pub fn step(&self, here: Place, passed: f32, now: i64) -> Option<Place> {
+        let to = self.goal(now)?;
         if here.far(&to) > JUMP_M {
             return Some(to);
         }
@@ -281,6 +299,11 @@ impl Trip {
         Duty::Follows(self.follow.step(here, passed, now))
     }
 
+    /// Onde está o de quem dirige, para quem não pode ir direto ao lugar dele ([`catch_up`]).
+    pub fn goal(&self, now: i64) -> Option<Place> {
+        self.follow.goal(now)
+    }
+
     /// Quem dirige passa o leme; quem não dirige o toma.
     pub fn swap(&mut self, others: &[(Rider, Option<Told>)]) {
         let Some((vehicle, order)) = &mut self.aboard else {
@@ -315,6 +338,23 @@ impl Trip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn on_rails_the_one_behind_catches_up_without_a_jump() {
+        // A 12 m/s e 60 quadros por segundo, 8 m atrás do amigo.
+        let (moved, passed) = (0.2, 1.0 / 60.0);
+        let (mut mine, mut theirs) = (0.0_f32, 8.0_f32);
+        for _ in 0..60 * 4 {
+            let step = moved + catch_up(theirs - mine, moved, passed);
+            assert!(step > 0.0 && step < 2.0 * moved, "{step}");
+            mine += step;
+            theirs += moved;
+        }
+        assert!((theirs - mine).abs() < 0.3, "{}", theirs - mine);
+        // Na frente, ele só anda mais devagar. Parado, fica parado.
+        assert!(moved + catch_up(-50.0, moved, passed) > 0.0);
+        assert_eq!(catch_up(8.0, 0.0, passed), 0.0);
+    }
 
     fn turned(yaw: f32, roll: f32) -> Turn {
         let (y, r) = (yaw.to_radians() / 2.0, roll.to_radians() / 2.0);

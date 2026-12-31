@@ -44,6 +44,9 @@ const MATE_BAR: f32 = 1.0 / 240.0;
 /// A largura de um amigo quando a vida vai em cima da cabeça dele, e a folga até ela.
 const HEAD_WIDE: f32 = 0.11;
 const HEAD_GAP: f32 = 1.0 / 120.0;
+/// A letra do painel de desempenho, e quanto o fundo dele cobre, até 255.
+const PERF_LETTER: f32 = 1.0 / 54.0;
+const PERF_COVERS: u8 = 190;
 /// Em partes da largura.
 const WIDEST: f32 = 0.5;
 
@@ -74,6 +77,8 @@ pub struct Shown {
     pub heads: Vec<(String, bool)>,
     /// O menu do ModBridge, ou um recado dele.
     pub menu: Option<mb_menu::View>,
+    /// O painel de desempenho.
+    pub perf: Option<mb_menu::perf::Panel>,
 }
 
 /// Onde a pessoa quer ver a vida de quem joga junto.
@@ -202,7 +207,7 @@ pub fn picture_in(place: Place, text: &str, all: &[(Mate, f32)]) -> (Shown, Now)
         text: text.into(),
         mates: on(place != Place::Head),
         heads: on(place != Place::Corner),
-        menu: None,
+        ..Shown::default()
     };
     (shown, now)
 }
@@ -396,20 +401,30 @@ pub fn close() {
 
 /// Talvez haja algo para mostrar. Custa quase nada.
 pub fn any() -> bool {
-    ANY.load(Acquire) && !HELD.load(Acquire) || mb_menu::any()
+    ANY.load(Acquire) && !HELD.load(Acquire) || mb_menu::any() || mb_menu::perf::on_screen()
 }
 
 /// Já houve o que mostrar neste jogo: vale acompanhar a imagem dele.
 pub fn wanted() -> bool {
-    WANTED.load(Acquire) || mb_menu::wanted()
+    WANTED.load(Acquire) || mb_menu::wanted() || mb_menu::perf::on()
 }
 
 /// O que está na tela agora, uma linha por aviso, e o que muda sem refazer nada. `None` = nada. `screen`: o tamanho da imagem. O menu
 /// aparece mesmo com o jogo ocupado: foi a pessoa que o abriu.
 pub fn showing(screen: [u32; 2]) -> Option<(Shown, Now)> {
     let menu = mb_menu::on_monitor(screen);
-    let (shown, now) = said_now().or_else(|| menu.is_some().then(Default::default))?;
-    Some((Shown { menu, ..shown }, now))
+    if mb_menu::perf::on() {
+        tell_dlss();
+    }
+    let perf = mb_menu::perf::on_monitor(screen);
+    let ours = menu.is_some() || perf.is_some();
+    let (shown, now) = said_now().or_else(|| ours.then(Default::default))?;
+    let shown = Shown {
+        menu,
+        perf,
+        ..shown
+    };
+    Some((shown, now))
 }
 
 fn said_now() -> Option<(Shown, Now)> {
@@ -855,6 +870,9 @@ pub fn sheets(shown: &Shown, screen: [u32; 2]) -> Result<Vec<Sheet>> {
     if let Some(view) = &shown.menu {
         all.push(menu(view, screen)?);
     }
+    if let Some(panel) = &shown.perf {
+        all.push(perf(panel, screen)?);
+    }
     if !shown.text.is_empty() {
         all.push(write(&shown.text, screen)?);
     }
@@ -880,6 +898,38 @@ fn menu(view: &mb_menu::View, screen: [u32; 2]) -> Result<Sheet> {
         head: None,
         rows: Rows::default(),
     })
+}
+
+/// O painel de desempenho, no alto à direita: o fundo deixa ver o jogo, e as letras não.
+fn perf(panel: &mb_menu::perf::Panel, screen: [u32; 2]) -> Result<Sheet> {
+    let letter = (screen[1] as f32 * PERF_LETTER).round().max(14.0) as i32;
+    let canvas = mb_menu::draw::panel(panel, letter)?;
+    let size = [canvas.size.0, canvas.size.1];
+    let margin = (screen[1] as f32 * MARGIN).ceil() as u32;
+    let back = parts(mb_menu::draw::BACK);
+    let point = |[b, g, r, _]: &[u8; 4]| {
+        let ink = [*r, *g, *b];
+        let covers = if ink == back { PERF_COVERS } else { 255 };
+        ([*r, *g, *b, covers], 0)
+    };
+    Ok(Sheet {
+        at: [screen[0].saturating_sub(size[0] + margin), margin],
+        size,
+        points: canvas
+            .pixels()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(point)
+            .collect(),
+        head: None,
+        rows: Rows::default(),
+    })
+}
+
+/// O que o DLSS do ModBridge faz agora, para o painel.
+pub(crate) fn tell_dlss() {
+    mb_menu::perf::dlss(mb_dlss::working().map(|s| (s.input, s.mode.name())));
 }
 
 /// Os avisos, no alto e no meio, num fundo leve.
@@ -1076,6 +1126,7 @@ mod tests {
         // Uma janela pequena demais fica sem elas, em vez de com um pedaço; e nunca há mais amigos do que forças.
         for screen in [[640, 360], [1280, 720], [2560, 1440], [3840, 2160]] {
             let shown = Shown {
+                perf: None,
                 menu: None,
                 text: String::new(),
                 mates: vec![named("Ana", false); FRIENDS + 1],

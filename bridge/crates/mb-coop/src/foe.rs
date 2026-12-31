@@ -32,9 +32,12 @@ fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
 }
 
-/// Até onde um inimigo vai atrás de um amigo, e quanto mais perto o outro tem de estar para ele mudar de alvo.
+/// Até onde um inimigo vai atrás de um amigo, e quanto mais perto o outro tem de estar para quem ainda não persegue ninguém mudar de alvo.
 const CHASE_M: f32 = 30.0;
 const SWITCH_M: f32 = 1.5;
+/// Quem já persegue alguém só o larga por outro a menos desta parte da distância. O caminho até um telhado dá a volta e passa mais perto de quem
+/// está na rua: pela menor distância, ele desistiria no meio do caminho.
+const LEAVE: f32 = 0.5;
 /// De quão perto ele nota um amigo, sem ainda perseguir ninguém.
 const NOTICE_M: f32 = 6.0;
 
@@ -42,18 +45,27 @@ pub fn notices(foe: [f32; 3], friend: [f32; 3]) -> bool {
     apart(foe, friend) <= NOTICE_M
 }
 
-/// O amigo que este inimigo persegue; `None` = quem joga aqui (`me`, se estiver de pé). `before` = o de antes.
+/// O amigo que este inimigo persegue; `None` = quem joga aqui (`me`, se estiver de pé). `before` = o de antes; `chasing` = ele já viu alguém e
+/// está atrás dele.
 pub fn prey(
     foe: [f32; 3],
     me: Option<[f32; 3]>,
     friends: &[(u32, [f32; 3])],
     before: Option<u32>,
+    chasing: bool,
 ) -> Option<u32> {
-    let kept = |on: bool| if on { SWITCH_M } else { 0.0 };
-    let far = |(code, at): &(u32, [f32; 3])| (apart(foe, *at) - kept(before == Some(*code)), *code);
-    let near = friends.iter().map(far).filter(|(d, _)| *d <= CHASE_M);
+    let weight = |far: f32, kept: bool| match (kept, chasing && far <= CHASE_M) {
+        (true, true) => far * LEAVE,
+        (true, false) => far - SWITCH_M,
+        (false, _) => far,
+    };
+    let near = friends
+        .iter()
+        .map(|(code, at)| (apart(foe, *at), *code))
+        .filter(|(far, _)| *far <= CHASE_M)
+        .map(|(far, code)| (weight(far, before == Some(code)), code));
     let (friend, code) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let mine = me.map(|me| apart(foe, me) - kept(before.is_none()));
+    let mine = me.map(|me| weight(apart(foe, me), before.is_none()));
     mine.is_none_or(|mine| friend < mine).then_some(code)
 }
 
@@ -295,21 +307,79 @@ mod tests {
     fn a_foe_goes_after_whoever_is_closest() {
         let (at, me) = ([0.0; 3], Some([5.0, 0.0, 0.0]));
         let friends = [(7, [2.0, 0.0, 0.0]), (8, [0.0, 0.0, 40.0])];
-        assert_eq!(prey(at, me, &friends, None), Some(7));
+        assert_eq!(prey(at, me, &friends, None, false), Some(7));
         let near = Some([2.5, 0.0, 0.0]);
         assert_eq!(
-            prey(at, near, &friends, None),
+            prey(at, near, &friends, None, false),
             None,
             "sem hesitar entre os dois"
         );
-        assert_eq!(prey(at, near, &friends, Some(7)), Some(7));
-        assert_eq!(prey(at, Some([0.2, 0.0, 0.0]), &friends, Some(7)), None);
+        assert_eq!(prey(at, near, &friends, Some(7), false), Some(7));
         assert_eq!(
-            prey(at, None, &friends, None),
+            prey(at, Some([0.2, 0.0, 0.0]), &friends, Some(7), false),
+            None
+        );
+        assert_eq!(
+            prey(at, None, &friends, None, false),
             Some(7),
             "quem caiu não conta"
         );
-        assert_eq!(prey(at, None, &friends[1..], None), None, "longe demais");
+        assert_eq!(
+            prey(at, None, &friends[1..], None, false),
+            None,
+            "longe demais"
+        );
+    }
+
+    /// O caminho de dois aldeões, gravado no jogo: do pé do telhado, onde o amigo está, até a escada, que fica do lado de quem joga aqui.
+    #[test]
+    fn a_foe_on_its_way_up_to_a_friend_does_not_leave_halfway() {
+        let (me, friend) = ([22.0, 1.3, 0.5], [(7, [9.53, 3.31, -19.62])]);
+        let way = [
+            [10.0, 0.1, -19.8],
+            [15.4, 0.2, -15.6],
+            [16.7, 0.1, -9.4],
+            [21.4, 0.1, -10.4],
+        ];
+        for at in way {
+            assert_eq!(
+                prey(at, Some(me), &friend, Some(7), true),
+                Some(7),
+                "{at:?}"
+            );
+        }
+        assert_eq!(
+            prey(way[2], Some(me), &friend, Some(7), false),
+            None,
+            "ainda não viu ninguém"
+        );
+        let beside = Some([17.5, 0.0, -8.0]);
+        assert_eq!(
+            prey(way[2], beside, &friend, Some(7), true),
+            None,
+            "alguém apareceu ao lado dele"
+        );
+    }
+
+    #[test]
+    fn a_foe_after_the_player_does_not_leave_for_a_friend_a_little_closer() {
+        let at = [0.0; 3];
+        let to = |x: f32| [(7, [x, 0.0, 0.0])];
+        assert_eq!(prey(at, Some([0.0, 0.0, 10.0]), &to(7.0), None, true), None);
+        assert_eq!(
+            prey(at, Some([0.0, 0.0, 10.0]), &to(4.0), None, true),
+            Some(7)
+        );
+        assert_eq!(
+            prey(at, Some([0.0, 0.0, 40.0]), &to(25.0), None, true),
+            Some(7),
+            "o outro já está longe demais"
+        );
+        assert_eq!(
+            prey(at, None, &to(25.0), None, true),
+            Some(7),
+            "quem joga aqui caiu"
+        );
     }
 
     #[test]

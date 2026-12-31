@@ -19,6 +19,7 @@ mod arrive;
 mod blend;
 mod body;
 mod bounty;
+pub mod busy;
 mod call;
 mod campaign;
 mod chapter;
@@ -267,6 +268,11 @@ pub trait Engine {
     /// Esconde por inteiro, ou devolve como estava: sem imagem, som, corpo, golpe nem inteligência, e sem que o jogo o dê por morto. Nada disto
     /// vai para um save. Devolver quem não está escondido não faz nada.
     fn veil(&mut self, _id: u32, _on: bool) {}
+    /// Tira do mundo, pelo caminho do próprio jogo, um que já está escondido: vivo, sem contar morte, sem soltar nada, e com a vida e o lugar
+    /// guardados. [`Engine::veil`] com falso o chama de volta. Falso = agora não dá, e ele fica só escondido.
+    fn retire(&mut self, _id: u32) -> bool {
+        false
+    }
     /// Como a ficha dele estava quando o jogo daqui o autorizou a nascer. `None` = não se sabe.
     fn birth(&self, _id: u32) -> Option<Nest> {
         None
@@ -831,7 +837,7 @@ impl Coop {
                     let why = "esse personagem não pode ser ligado: morreu ou é um jogador";
                     return Err((ResultCode::Unavailable, why.into()));
                 }
-                if self.veil.show(who.id) {
+                if self.veil.show(who.id, now) {
                     game.veil(who.id, false);
                 }
                 self.forget(game, b.key);
@@ -945,9 +951,15 @@ impl Coop {
             Action::Summon(s) => {
                 me(all).ok_or_else(closed)?;
                 let id = parse(&s.entity_id).ok_or_else(missing)?;
+                // Escondido, ele não morreria; fora do mundo, não nasceria.
+                if self.veil.call(id, now) {
+                    game.veil(id, false);
+                }
                 let own = all.iter().find(|a| a.id == id);
                 if let Some(own) = own.filter(|a| s.fell && a.foe && a.alive()) {
                     // Já caiu no jogo do amigo, e a morte vale para todos.
+                    let what = format!("{id:#010x} já caiu no jogo de um amigo: cai aqui também");
+                    self.pulse.note(vec![what]);
                     game.set_health(own.id, 0);
                     return Ok(Data::new());
                 }
@@ -1054,6 +1066,9 @@ impl Coop {
             .all(|v| v.is_finite())
         {
             return Err(wrong("vida inválida"));
+        }
+        if l.damage <= 0.0 {
+            self.veil.life(id, l.dead);
         }
         // Quem ainda não voltou à leitura recebe a vida quando voltar.
         let Some(who) = who else {
@@ -1568,6 +1583,11 @@ impl Coop {
             match step {
                 veil::Step::Hide(id) => game.veil(id, true),
                 veil::Step::Show(id) => game.veil(id, false),
+                veil::Step::Retire(id) => {
+                    if !game.retire(id) {
+                        self.veil.stays(id, now);
+                    }
+                }
                 veil::Step::Ask(id) => strays.push((id, false)),
                 veil::Step::Fell(id) => strays.push((id, true)),
             }

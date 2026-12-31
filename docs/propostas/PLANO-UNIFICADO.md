@@ -16,14 +16,24 @@
   quadros abaixo de 20 ms. Os dois olhos ligados, ali, só conferem o 3D.
 - Saves e pasta do jogo idênticos depois de cada teste. Commit, envio e publicação só quando o usuário pedir.
 
+## Versões (decidido pelo usuário em 30/12)
+
+| Versão | O que entrega | Pronta quando |
+| --- | --- | --- |
+| **v0.10.0** | **RE4 em co-op completo**, e os conectores no repositório deles. O VR vai como "em desenvolvimento", desligado | Co-op: nenhum item que trava ou aparece fora de provado, no monitor e com alguém em VR; e a partida em dois computadores. **Conectores (também obrigatório):** os 7 no repositório deles, publicados com o catálogo, baixados e instalados de verdade, e o ModBridge sem nenhum dentro |
+| **v0.10.1** | **RE4 em VR**: a campanha inteira no headset, sem ir ao monitor em nenhum trecho | VR: nenhum item que trava ou aparece fora de provado; e o headset de verdade |
+| **v0.10.2** | O que era da v0.10.1: Dark Souls III, geração de quadros, medidor da Steam em DirectX 11 e 9, arquivos do DLSS pela NVIDIA | Depois da revisão do plano com o usuário |
+
+O trabalho do VR para até a v0.10.0 sair. A situação de cada item está em [ESTADO-RE4.md](ESTADO-RE4.md).
+
 ## Ordem
 
 | Fase | O que entrega | Depende de |
 | --- | --- | --- |
 | **1. Base** | Lista completa do RE4, formato comum do progresso, inimigos iguais, troca segura do DLSS | nada |
 | **2. Código comum** | Sai dos jogos o que serve a todos | nada; anda junto com a 1 |
-| **3. RE4 em co-op** | Tudo da lista sincronizado, nas quatro combinações | 1 e 2 |
-| **4. RE4 em VR** | A campanha inteira jogável em VR | 1; anda junto com a 3 |
+| **3. RE4 em co-op** (v0.10.0) | Tudo da lista sincronizado, nas quatro combinações | 1 e 2 |
+| **4. RE4 em VR** (v0.10.1) | A campanha inteira jogável em VR | 3 e 7: vem depois da v0.10.0 |
 | **5. Medir** | Registro de quadros lentos, tela Desempenho e as metas conferidas | 3 e 4 para o resultado final |
 | **6. Jogos fora do programa** | Manifesto; RE4 e Dark Souls III sem o nome no programa (J1 e J2) | 2 |
 | **7. Repositório dos conectores** | Baixar por jogo, os outros jogos no padrão e o segundo repositório, numa entrega só (J3 a J6) | 6 |
@@ -116,7 +126,7 @@ Um item só fecha com dois jogos de verdade. A amiga simulada repete os números
 | 4.10 | Mods e IA (R8), guia e instalação pelo Studio (R9) |
 | 4.11 | Caminhos Distintos e Mercenários (R10), em entrega separada |
 
-**Pedido de 30/12: a campanha inteira em VR, sem ir ao monitor em nenhum trecho. Segura a v0.10.0.** Método: ler do jogo a lista completa (câmeras, ações, veículos, chefes,
+**Pedido de 30/12: a campanha inteira em VR, sem ir ao monitor em nenhum trecho. É a v0.10.1, e já não segura a v0.10.0** (mudado pelo usuário no mesmo dia). Método: ler do jogo a lista completa (câmeras, ações, veículos, chefes,
 quebra-cabeças, cenas), uma regra por família, e um passeio automático por saltos entre capítulos com foto dos dois olhos.
 
 ## Fase 5. Medir
@@ -145,7 +155,7 @@ quebra-cabeças, cenas), uma regra por família, e um passeio automático por sa
 
 ## Fase 7. Repositório dos conectores (J3 a J6, uma entrega)
 
-**Mudou em 30/12, a pedido do usuário:** a próxima versão é a **v0.10.0**, oficial, e já sai sem conectores dentro. Esta fase vem antes dela; o que faltar das fases 4 e 5 fica para depois.
+**Mudou em 30/12, a pedido do usuário:** a próxima versão é a **v0.10.0**, oficial, e já sai sem conectores dentro. Esta fase vem antes dela; a fase 4 é a v0.10.1, e o que faltar da 5 fica para depois.
 Terminadas as implementações, o usuário autorizou, só para este caso: PR, entrada na `main` e a versão v0.10.0, com os conectores. A ordem, para nada ficar pela metade:
 PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse ponto da `main` → versões dos conectores e catálogo no ar → baixar e instalar de verdade → tag `v0.10.0`.
 
@@ -177,13 +187,13 @@ PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse 
 
    **Pronto quando:** uma mudança no compartilhado é testada num conector sem publicar nada, e, sem o vizinho, tudo compila como antes. O `motor-llm` foi baixado ao lado em 30/12.
 
-## v0.10.1: Dark Souls III (pedido do usuário em 30/12)
+## v0.10.2: Dark Souls III (pedido do usuário em 30/12)
 
-> **ANTES DE COMEÇAR QUALQUER ITEM DA v0.10.1: lembrar o usuário de revisar com você o plano inteiro, principalmente a geração de quadros** (pedido dele em 30/12).
-> Inclui tudo o que está marcado "v0.10.1" neste arquivo: Dark Souls III, a seção do quadro gerado com a imagem anterior e a nova, o rastro da Reprojeção,
+> **ANTES DE COMEÇAR QUALQUER ITEM DA v0.10.2: lembrar o usuário de revisar com você o plano inteiro, principalmente a geração de quadros** (pedido dele em 30/12).
+> Inclui tudo o que está marcado "v0.10.2" neste arquivo: Dark Souls III, a seção do quadro gerado com a imagem anterior e a nova, o rastro da Reprojeção,
 > o medidor da Steam em DirectX 11 e 9 e os arquivos do DLSS pela NVIDIA. Nada começa antes dessa revisão.
 
-Depois da v0.10.0 no ar, com os conectores no repositório novo e conferidos. O jogo foi pedido à Steam neste PC; todo teste é offline, com saves de prova. A lógica fica no compartilhado.
+Depois da v0.10.1 no ar. O jogo foi pedido à Steam neste PC; todo teste é offline, com saves de prova. A lógica fica no compartilhado.
 As causas abaixo são o que falta descobrir, e não o que já se sabe.
 
 | # | Relato | O que fazer | Pronto quando |
@@ -209,8 +219,10 @@ A Parte 6 do plano geral, de ideias guardadas, fica fora: cada uma só começa c
 - Pacote de teste e tabela **provado no jogo / só testado / falta**.
 - **Só o usuário testa:** headset de verdade, dois computadores em casas diferentes, campanha inteira. Vai com um roteiro curto.
 
-**Só dá para provar com os PCs do usuário (entra no roteiro da v0.10.0):** quadros gerados da NVIDIA no RE4, monitor e VR, na RTX 5090 (o PC de testes tem RTX 30);
-convite e avisos da Steam com ela online; teclado de verdade no F8; 20 minutos de VR com o headset; os dois jogando pela internet.
+**Só dá para provar com os PCs do usuário:**
+
+- **v0.10.0:** quadros gerados da NVIDIA no RE4, no monitor, na RTX 5090 (o PC de testes tem RTX 30); convite e avisos da Steam com ela online; teclado de verdade no F8; os dois jogando pela internet.
+- **v0.10.1:** 20 minutos de VR com o headset; quadros gerados da NVIDIA em VR.
 
 ## Decisões do usuário que faltam
 
@@ -218,7 +230,7 @@ convite e avisos da Steam com ela online; teclado de verdade no F8; 20 minutos d
 | --- | --- | --- |
 | Nenhuma em aberto | O repositório dos conectores será público, com a mesma licença (decidido em 30/12) | – |
 
-## Arquivos do DLSS pela NVIDIA e quadros gerados nas RTX 20 e 30 (pedido de 30/12, depois da v0.10.0)
+## Arquivos do DLSS pela NVIDIA e quadros gerados nas RTX 20 e 30 (pedido de 30/12, v0.10.2)
 
 - **Baixar da NVIDIA, com o clique da pessoa.** O repositório oficial `NVIDIA/DLSS` traz `nvngx_dlss.dll` (56 MB) e `nvngx_dlssg.dll` (7 MB) em `lib/Windows_x86_64/rel`
   (310.9.16, de 16/10/2026). O ModBridge não guarda nem repassa os arquivos: baixa direto de lá, numa versão fixa já testada, mostra a licença antes, confere o SHA-256 e a assinatura da
@@ -231,10 +243,10 @@ convite e avisos da Steam com ela online; teclado de verdade no F8; 20 minutos d
 ## Medidor e avisos da Steam com quadros gerados (30/12)
 
 - **DirectX 12:** feito e testado sem o jogo (`mb-vr-d3d12/src/guest.rs`). Falta ver no RE4 e medir o custo na placa.
-- **DirectX 11 (Dark Souls III) e DirectX 9 (RE4 de 2005):** falta fazer. Fica para a v0.10.1, com a mesma regra.
+- **DirectX 11 (Dark Souls III) e DirectX 9 (RE4 de 2005):** falta fazer. Fica para a v0.10.2, com a mesma regra.
 - O medidor conta os quadros do jogo, e não os gerados.
 
-## v0.10.1: quadro gerado com a imagem anterior e a nova (pedido do usuário em 30/12)
+## v0.10.2: quadro gerado com a imagem anterior e a nova (pedido do usuário em 30/12)
 
 A Reprojeção de hoje usa só a última imagem e prevê meio passo adiante: não atrasa, mas inventa o fundo que o corpo descobre. A da NVIDIA
 usa a anterior e a nova, e por isso atrasa a imagem em meio intervalo (8,3 ms a 60 por segundo).
@@ -243,5 +255,13 @@ usa a anterior e a nova, e por isso atrasa a imagem em meio intervalo (8,3 ms a 
 - **Opção nova, com as duas imagens:** o que falta numa costuma estar na outra. Primeira medida, na cena de teste a 30 por segundo: fundo errado em 4,9%, contra 8,1% da Reprojeção com o conserto e 13,2% sem ele. Serve a qualquer placa.
 - **FSR: fora, por decisão do usuário (30/12).** Os PCs dele são NVIDIA. Conferido nas páginas da AMD: o FSR 4.1 e a geração de quadros 4.0.2 só rodam
   em placas AMD; nas outras, a biblioteca usa a 3.1.6, sem IA. Reabrir se alguém com Radeon for usar, ou se a AMD liberar para NVIDIA.
+- **Quadros gerados da Intel (XeSS-FG): entra na v0.10.2, por pedido do usuário (30/12).** Conferido no repositório e no guia da Intel (SDK 3.0.2):
+  - **Placas:** qualquer uma com Shader Model 6.4, sem exigir chip de IA. Fora da Intel gera um quadro por vez; 3x e 4x, só nas Arc.
+  - **Licença:** não é de código aberto. Vem só a biblioteca pronta, que pode ser repassada sem mudanças, com o aviso de licença; proíbe engenharia reversa e alterar o funcionamento.
+  - **Jogos:** ela só existe em DirectX 12, mas serve também aos outros: o `mb-d3d11` já leva a imagem do Dark Souls III para lá, para a geração da NVIDIA, e o RE4 de 2005 usa o `mb-image-host`.
+    Entra pelo mesmo caminho, no compartilhado, e não em cada jogo (lembrado pelo usuário em 30/12).
+  - **Baixa latência, sozinha:** ligar a da Intel liga a latência dela (XeLL, obrigatória em qualquer placa) e desliga a nossa ou o Reflex; desligar devolve. A pessoa não escolhe nada, como já é com a da NVIDIA.
+  - **Limites:** troca a swapchain, onde já entramos. Usa a imagem anterior e a nova, e por isso atrasa. A Intel pede pelo menos 40 quadros por segundo e recomenda 60. Nada sobre VR no guia: começa pelo monitor.
+  - **Primeiro passo:** comparar na RTX 3080 Ti com a Reprojeção e com a opção de duas imagens nossa: imagem, custo na placa e atraso. Se ganhar da nossa, ela pode ocupar esse lugar.
 - A opção nova serve às placas sem a geração da NVIDIA (RTX 20 e 30). Nas RTX 40 e 50 a da NVIDIA já existe no ModBridge.
 - Provar no RE4 e no Dark Souls III a 60: imagem lado a lado, custo na placa e atraso do comando. Em VR a opção sem atraso continua o padrão.
