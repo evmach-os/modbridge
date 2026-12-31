@@ -7,6 +7,15 @@ use std::time::Instant;
 use mb_re_types::blend::{Kind, Named, Numbers};
 use mb_re_types::db::Db;
 use mb_re_types::engine::Object;
+/// Quem leva este corpo agora. Quem já o largou continua a apontar para ele, e por isso não basta olhar o alvo.
+fn taker(
+    body: Object,
+    mut all: impl Iterator<Item = Object>,
+    takes: impl Fn(Object) -> Option<Object>,
+) -> Option<Object> {
+    all.find(|f| takes(*f) == Some(body))
+}
+
 #[cfg(test)]
 pub use mb_re_types::layers::write;
 pub use mb_re_types::layers::{
@@ -17,6 +26,7 @@ use mb_re_types::object::{Family, Slot, function, some};
 type Get = extern "system-unwind" fn(Object, Object) -> Object;
 type Do = extern "system-unwind" fn(Object, Object);
 type Switch = extern "system-unwind" fn(Object, Object, bool);
+type Ask = extern "system-unwind" fn(Object, Object) -> bool;
 type Number = extern "system-unwind" fn(Object, Object) -> u32;
 
 /// Parado de pé (`cha0_general`), o de quem ainda não disse nada.
@@ -81,6 +91,10 @@ pub struct Calls {
     root: Number,
     lends: Get,
     file: Get,
+    /// De quem é o corpo que esta máquina de movimentos leva, e se o leva agora.
+    takes: Get,
+    taking: Ask,
+    object: Get,
     people: Family,
     lent: Slot,
 }
@@ -126,6 +140,24 @@ impl Calls {
                     "get_MotionBankAsset",
                     &[],
                 )?,
+                takes: function(
+                    types,
+                    "via.motion.MotionJackFsm2",
+                    "get_TargetGameObject",
+                    &[],
+                )?,
+                taking: function(
+                    types,
+                    "via.motion.MotionJackFsm2",
+                    "get_AnyLayerJacked",
+                    &[],
+                )?,
+                object: function(
+                    types,
+                    "chainsaw.CharacterContext",
+                    "get_BodyGameObject",
+                    &[],
+                )?,
                 people: Family::of(types, "chainsaw.PlayerBodyUpdater")?,
                 lent: Slot::of(
                     types,
@@ -142,8 +174,22 @@ impl Calls {
 
     /// De que arquivo são os movimentos que outra coisa empresta agora a quem joga aqui: o inimigo que ele chuta, derruba, esfaqueia no chão ou
     /// que o agarra, ou a peça do cenário que ele usa. O jogo os põe todos sob o mesmo número de banco.
-    pub fn lent(&self, c: Object, me: Object) -> Option<u32> {
-        self.layers.file_of(c, self.lent_bank(c, me)?)
+    ///
+    /// O banco só fica no corpo dele com as peças. No golpe com um inimigo quem guarda o arquivo é o inimigo, e ele diz que corpo leva.
+    pub fn lent(&self, c: Object, me: Object, others: impl Iterator<Item = Object>) -> Option<u32> {
+        let own = self
+            .lent_bank(c, me)
+            .and_then(|b| self.layers.file_of(c, b));
+        own.or_else(|| {
+            let body = some((self.object)(c, me))?;
+            let all = others.filter_map(|o| some((self.lends)(c, some((self.updater)(c, o))?)));
+            let takes = |f| some((self.takes)(c, f)).filter(|_| (self.taking)(c, f));
+            let fsm = taker(body, all, takes)?;
+            let file = self.file(c, some((self.file)(c, fsm))?)?;
+            static TOLD: std::sync::Once = std::sync::Once::new();
+            TOLD.call_once(|| super::tell("golpe com um inimigo: o movimento vem do arquivo dele"));
+            Some(file)
+        })
     }
 
     pub fn lent_bank(&self, c: Object, me: Object) -> Option<Object> {
@@ -294,6 +340,22 @@ mod tests {
             // Com o mesmo número nos dois, o jogo toca o do último.
             assert_eq!(all, [common, weapon]);
         }
+    }
+
+    /// No chute e no golpe final o movimento é do inimigo, e o corpo do amigo ficava parado: ninguém dizia de que arquivo ele era.
+    #[test]
+    fn the_foe_that_takes_the_body_now_is_the_one_that_lends() {
+        let mut at = [0u8; 5];
+        let [leon, other, past, elsewhere, now] =
+            std::array::from_fn(|i| (&raw mut at[i]).cast::<std::ffi::c_void>());
+        let takes = |f: Object| match f {
+            f if f == now => Some(leon),
+            f if f == elsewhere => Some(other),
+            _ => None,
+        };
+        let all = [past, elsewhere, now];
+        assert_eq!(taker(leon, all.into_iter(), takes), Some(now));
+        assert_eq!(taker(leon, [past, elsewhere].into_iter(), takes), None);
     }
 
     /// As de número de `Accessor_Ch0CommonMFsmUserVariables`, lidas do jogo. Faltava a do golpe, e a facada do amigo era outra.

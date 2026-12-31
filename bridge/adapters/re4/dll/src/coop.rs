@@ -628,7 +628,9 @@ impl Club {
                     if let Some(uses) = self.friends.seats.text() {
                         one.asks = format!("{} {uses}", one.asks);
                     }
-                    if let Some(file) = moves.lent(c, b.who) {
+                    let foes = game.everyone().into_iter();
+                    let foes = foes.filter(|o| o.is == Is::Foe).map(|o| o.who);
+                    if let Some(file) = moves.lent(c, b.who, foes) {
                         one.asks = format!("{} {}", one.asks, mb_re_types::layers::lent(file));
                     }
                     one.asks = format!("{} {}", one.asks, area::write(game.area(b)));

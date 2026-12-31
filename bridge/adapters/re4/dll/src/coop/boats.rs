@@ -3,6 +3,8 @@
 //!
 //! O vagonete é a mesma coisa num trilho: o jogo o faz andar sozinho, e o lugar dele é a distância percorrida (`RailDistance`). Quem subiu
 //! primeiro marca o ritmo; o do outro o alcança aos poucos ([`mb_coop::ride::catch_up`]).
+//!
+//! O jet ski é como o barco, só que o lugar dele é o do corpo físico (`_CurrRigid`): o jogo tira dele, em cada quadro, o trecho do percurso.
 
 use std::time::{Duration, Instant};
 
@@ -27,12 +29,61 @@ const LOOK: Duration = Duration::from_millis(200);
 /// Quanto à frente do leme fica o primeiro amigo, e cada outro atrás dele.
 const BOW_M: f32 = 1.7;
 const APART_M: f32 = 0.7;
+/// No jet ski a Ashley vai atrás do Leon, e o amigo atrás dela.
+const STERN_M: f32 = -1.2;
 
 /// O que leva gente dentro.
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Boat,
     Rail,
+    Ski,
+}
+
+/// O jet ski da fuga.
+struct Ski {
+    manager: GetStatic,
+    /// O da pessoa daqui.
+    mine: Get,
+    runs: Is,
+    body: Slot,
+    place: GetFour,
+    turn: GetFour,
+    put: SetFour,
+    face: SetFour,
+}
+
+impl Ski {
+    fn find(types: &Db) -> Result<Self, String> {
+        const ALL: &str = "chainsaw.JetSkiManager";
+        const BODY: &str = "chainsaw.JetSkiRigidBody";
+        // SAFETY: as assinaturas são as que o banco diz, no formato do motor.
+        unsafe {
+            Ok(Self {
+                manager: function(types, ALL, "get_Instance", &[])?,
+                mine: function(types, ALL, "get_MainJetSki", &[])?,
+                runs: function(types, ALL, "get_IsRunning", &[])?,
+                body: Slot::of(types, "chainsaw.GmJetSki", "_CurrRigid")?,
+                place: function(types, BODY, "get_Position", &[])?,
+                turn: function(types, BODY, "get_Rotation", &[])?,
+                put: function(types, BODY, "set_Position", &["via.vec3"])?,
+                face: function(types, BODY, "set_Rotation", &["via.Quaternion"])?,
+            })
+        }
+    }
+
+    fn aboard(&self, c: Object, ski: Object) -> bool {
+        some((self.manager)(c))
+            .is_some_and(|m| (self.runs)(c, m) && some((self.mine)(c, m)) == Some(ski))
+    }
+
+    fn take(&self, c: Object, ski: Object, to: Place) {
+        if let Some(body) = self.body.get(ski) {
+            let [x, y, z] = to.at;
+            (self.put)(c, body, &Four([x, y, z, 0.0]));
+            (self.face)(c, body, &Four(to.turn));
+        }
+    }
 }
 
 /// O vagonete. Sem isto, cada um anda no seu.
@@ -108,6 +159,7 @@ const APART: f32 = 1_000.0;
 pub struct Calls {
     kinds: Kinds<Kind>,
     rail: Result<Rail, String>,
+    ski: Result<Ski, String>,
     aboard: Is,
     place: GetFour,
     turn: GetFour,
@@ -138,9 +190,11 @@ impl Calls {
                     [
                         (BOAT.to_string(), Kind::Boat),
                         ("chainsaw.GmRailCar".to_string(), Kind::Rail),
+                        ("chainsaw.GmJetSki".to_string(), Kind::Ski),
                     ],
                 )?,
                 rail: Rail::find(types),
+                ski: Ski::find(types),
                 aboard: function(types, BOAT, "get_IsGetOn", &[])?,
                 place: function(types, SPOT, "get_Position", &[])?,
                 turn: function(types, SPOT, "get_Rotation", &[])?,
@@ -163,6 +217,7 @@ impl Calls {
         match self.kinds.find(part) {
             Some(Kind::Boat) => (self.aboard)(c, part),
             Some(Kind::Rail) => (self.rail.as_ref()).is_ok_and(|r| r.aboard(c, part)),
+            Some(Kind::Ski) => (self.ski.as_ref()).is_ok_and(|s| s.aboard(c, part)),
             None => false,
         }
     }
@@ -171,10 +226,20 @@ impl Calls {
         (self.rail.as_ref().ok()).filter(|_| self.kinds.find(part) == Some(Kind::Rail))
     }
 
-    fn at(&self, c: Object, spot: Object) -> Place {
+    fn ski(&self, part: Object) -> Option<&Ski> {
+        (self.ski.as_ref().ok()).filter(|_| self.kinds.find(part) == Some(Kind::Ski))
+    }
+
+    fn at(&self, c: Object, boat: &Boat) -> Place {
         let (mut at, mut turn) = (Four([0.0; 4]), Four([0.0; 4]));
-        (self.place)(&mut at, c, spot);
-        (self.turn)(&mut turn, c, spot);
+        let ski = self.ski(boat.part);
+        if let Some((ski, body)) = ski.and_then(|s| Some((s, s.body.get(boat.part)?))) {
+            (ski.place)(&mut at, c, body);
+            (ski.turn)(&mut turn, c, body);
+        } else {
+            (self.place)(&mut at, c, boat.spot);
+            (self.turn)(&mut turn, c, boat.spot);
+        }
         let [x, y, z, _] = at.0;
         Place {
             at: [x, y, z],
@@ -183,6 +248,9 @@ impl Calls {
     }
 
     fn take(&self, c: Object, boat: &Boat, from: Place, to: Place) {
+        if let Some(ski) = self.ski(boat.part) {
+            return ski.take(c, boat.part, to);
+        }
         let [x, y, z] = to.at;
         (self.put)(c, boat.spot, &Four([x, y, z, 0.0]));
         (self.face)(c, boat.spot, &Four(to.turn));
@@ -241,6 +309,7 @@ pub struct Boats {
     /// O barco em que a pessoa está, e o lugar dela nele.
     mine: Option<(u32, Place, [f32; 3])>,
     duty: Option<Duty>,
+    is_ski: bool,
     /// Como o jogo daqui tinha deixado o arpão, antes de ele passar ao amigo.
     before: Option<bool>,
 }
@@ -276,7 +345,7 @@ impl Boats {
         }
         let alive = |b: &&Boat| calls.is_aboard(c, b.part);
         let boat = self.near.iter().find(alive).copied();
-        let here = boat.map(|b| (b.code, calls.at(c, b.spot)));
+        let here = boat.map(|b| (b.code, calls.at(c, &b)));
         let rail = boat.and_then(|b| calls.rail(b.part).map(|r| (r, b.part)));
         let on_rail = rail.and_then(|(r, part)| r.at(part));
         // Com o jogo em pausa a velocidade continua escrita, e só o lugar diz que ele parou.
@@ -307,12 +376,14 @@ impl Boats {
             }
         }
         // Com alguém para atirar, quem dirige só dirige. Sozinho, volta a ser como o jogo deixou.
-        if rail.is_none() && duty == (Duty::Drives { alone: false }) {
+        let is_boat = calls.kinds.find(boat.part) == Some(Kind::Boat);
+        if is_boat && duty == (Duty::Drives { alone: false }) {
             let was = calls.disarm(c, &boat, true);
             self.before = self.before.or(was);
         } else if let Some(was) = self.before.take() {
             calls.disarm(c, &boat, was);
         }
+        self.is_ski = calls.ski(boat.part).is_some();
         self.mine = Some((code, place, seat));
         let rider = self.trip.rider(place, place.outside(seat, 0.0).0, me.1);
         let told = matches!(duty, Duty::Drives { .. }).then_some(Told {
@@ -332,7 +403,10 @@ impl Boats {
     /// Onde fica aqui o corpo do amigo número `n` a bordo do mesmo barco: à frente de quem joga, olhando para onde ele olha.
     pub fn seat(&self, rider: &Rider, n: usize, pose: &Pose) -> Option<Pose> {
         let (code, place, tiller) = self.mine?;
-        let at = bow(tiller, n);
+        let at = match self.is_ski {
+            true => stern(tiller, n),
+            false => bow(tiller, n),
+        };
         let (at, yaw) = place.outside(at, rider.yaw);
         (code == rider.vehicle).then_some(Pose {
             at,
@@ -362,6 +436,10 @@ fn bow([x, y, z]: [f32; 3], n: usize) -> [f32; 3] {
     [x, y, z + BOW_M - APART_M * n as f32]
 }
 
+fn stern([x, y, z]: [f32; 3], n: usize) -> [f32; 3] {
+    [x, y, z + STERN_M - APART_M * n as f32]
+}
+
 /// Para onde aponta quem tem este giro, no plano da água. `None` = para cima ou para baixo.
 fn ahead([x, y, z, w]: [f32; 4]) -> Option<[f32; 3]> {
     let (side, front) = (2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y));
@@ -387,6 +465,9 @@ mod tests {
         let me = [0.1, 0.4, -1.2];
         let far = |n| bow(me, n)[2] - me[2];
         assert!(far(0) > 1.0 && far(1) > 0.5 && far(0) - far(1) > 0.5);
+        // No jet ski, atrás da Ashley.
+        let back = |n| stern(me, n)[2] - me[2];
+        assert!(back(0) < -1.0 && back(0) - back(1) > 0.5);
     }
 
     #[test]

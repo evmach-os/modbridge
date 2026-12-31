@@ -1,35 +1,29 @@
 # O estado de cada item
 
-Feito por `tools/abertura.py documento` em 30/12/2026 23:44. Não edite à mão: mude na ferramenta.
+Feito por `tools/abertura.py documento` em 31/12/2026 00:32. Não edite à mão: mude na ferramenta.
 
-- **trava:** 1 corrigido, falta testar; 21 feito, falta testar; 4 falta fazer; 30 não se sabe; 1 provado
-- **visivel:** 2 recusado; 3 corrigido, falta testar; 138 feito, falta testar; 1 falta fazer; 6 não se sabe; 21 provado
+- **trava:** 1 corrigido, falta testar; 23 feito, falta testar; 3 falta fazer; 30 não se sabe
+- **visivel:** 1 recusado; 4 corrigido, falta testar; 138 feito, falta testar; 6 não se sabe; 23 provado
 - **acabamento:** 26 feito, falta testar; 1 provado
 
 ## Co-op
 
-### Recusado (1)
+### Corrigido, falta testar (4)
 
 | Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
 | --- | --- | --- | --- | --- | --- |
-| telhado | os aldeões fazem com o amigo no telhado o mesmo que fazem com o Leon lá |  | visivel | recusado 4 vezes; 3 consertos não resolveram; 1 abertura perdida; 1 só para medir | erro do roteiro: chega() move a amiga junto; ela vai ao telhado por ultimo e o roteiro para se a sala nao confirmar (../modbridge-testes/trancas/r3g.py:7) |
-
-### Corrigido, falta testar (3)
-
-| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
-| --- | --- | --- | --- | --- | --- |
+| golpes | o chute do Leon no corpo do amigo | Co-op: golpes | visivel | recusado 1 vez; 3 aberturas perdidas; 1 só para medir | durante o golpe o jogo aproxima a camera do Leon, e o amigo sai da foto; e o alvo do tipo 576 da a facada pelas costas, e nao o chute (../modbridge-testes/gifs/e23.py:1) |
 | co-parado | corpo do amigo parado longe da câmera segue em até 2 s | Co-op: corpo do amigo | visivel | recusado 1 vez | bridge/adapters/re4/dll/src/coop/body.rs:228 |
 | co-agua | o amigo anda perto da água sem ser levado de volta (D13) | Co-op: portas e peças | trava | recusado 1 vez | bridge/crates/mb-coop/src/room.rs:269 |
-| co-longe | o inimigo que nasce longe vai para onde o outro jogador o tem | Co-op: inimigos | visivel | recusado 1 vez | rodada/TABELA.md:35 diz que há conserto; o lugar no código não foi conferido |
+| co-longe | o inimigo que nasce longe vai para onde o outro jogador o tem | Co-op: inimigos | visivel | recusado 1 vez | bridge/crates/mb-coop/src/foe.rs:146 |
 
-### Feito, falta testar (17)
+### Feito, falta testar (19)
 
 | Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
 | --- | --- | --- | --- | --- | --- |
 | janela | o Leon e o amigo pulam a janela |  | visivel | já foi provado, e o código mudou depois | v-r3d/junta.png: de dentro para o telhado; a amiga chega ao mesmo lugar |
 | adiante | quem tem save adiante volta ao capítulo do amigo |  | visivel | recusado 1 vez; 3 aberturas perdidas; 2 só para medir; já foi provado, e o código mudou depois | rodada/provas/adiante-2251.txt e .png: do 2_1 ao 1_1, anda 2,3 m e a tela fica clara por 25 s |
-| golpes | chute, golpe no chão, golpe final e esquiva no corpo do amigo |  | visivel |  | bridge/adapters/re4/dll/src/coop/body.rs:420 |
-| co-agarrada | o amigo é agarrado, se solta, e o outro ajuda | Co-op: corpo do amigo | visivel |  | bridge/adapters/re4/dll/src/coop/grips.rs:45 |
+| co-agarrada | o amigo e agarrado, se solta, e o outro ajuda | Co-op: corpo do amigo | visivel |  | bridge/adapters/re4/dll/src/coop/grips.rs:45 |
 | co-pega | o amigo pega item e chave do chão e aperta botões | Co-op: corpo do amigo | visivel |  | bridge/adapters/re4/dll/src/coop/things.rs:384 |
 | co-frente | atirar, recarregar, trocar de arma e faca, vistos de frente | Co-op: corpo do amigo | visivel |  | bridge/adapters/re4/dll/src/coop/weapon.rs:270 |
 | co-porta-solta | portas 537658099 e 537658119 soltas por 15 s | Co-op: portas e peças | visivel |  | bridge/crates/mb-coop/src/doors.rs:92 |
@@ -38,20 +32,16 @@ Feito por `tools/abertura.py documento` em 30/12/2026 23:44. Não edite à mão:
 | co-dupla | a peça que o Leon faz em dupla com a Ashley (GmDoubleInteract) fica feita nos dois jogos | Co-op: portas e peças | trava |  | bridge/adapters/re4/dll/src/coop/things.rs:88 |
 | co-sino | quem hospeda volta depois do sino, com os inimigos certos | Co-op: história | trava |  | bridge/adapters/re4/dll/src/coop/story.rs:229 |
 | co-barco | os dois no barco: um dirige, o outro atira o arpão (D17) | Co-op: veículos e armas fixas | trava |  | bridge/adapters/re4/dll/src/coop/boats.rs:150 |
+| co-jetski | jet ski com os dois | Co-op: veículos e armas fixas | trava |  | bridge/adapters/re4/dll/src/coop/boats.rs:40 |
+| co-vagonete | no vagonete em movimento, os dois andam juntos no mesmo ritmo | Co-op: veículos e armas fixas | trava | 5 aberturas perdidas; já foi provado, e o código mudou depois | D:/Repositorios/EvMach-Vertentes/modbridge-testes/rodada/provas/vagonete-2344.txt: de 8 m a frente para 3,0 m, e de 7,5 m atras para 2,8 m, em 5,5 s, sem salto; foto dos dois em vagonete-dois.png |
 | co-fixas | o canhão ocupado por um só | Co-op: veículos e armas fixas | visivel | 6 aberturas perdidas | o roteiro punha o Leon ao lado do cano, fora do alcance do botao, durante a chamada de radio (../modbridge-testes/trancas/r4a.py:1) |
 | co-ashley | a Ashley levada, carregada e socorrida igual nos dois jogos | Co-op: companheiros | trava |  | bridge/adapters/re4/dll/src/coop/ally.rs:42 |
 | co-luis | o Luis igual nos dois jogos | Co-op: companheiros | visivel |  | bridge/adapters/re4/dll/src/link.rs:401 |
 | co-dois-pcs | duas pessoas de verdade, em dois computadores | Co-op: só a pessoa testa | trava |  | bridge/adapters/re4/dll/src/link.rs:1 |
 | vr-em-obras | a tela Jogar mostra o VR do RE4 como em desenvolvimento, desligado no começo | Lançamento | visivel |  | host/src/ModBridge.Studio/wwwroot/js/games.js:422 |
+| co-chao | o golpe no inimigo caido, no corpo do amigo | Co-op: golpes | visivel | 2 aberturas perdidas | o inimigo morria no golpe anterior e nao ficava caido (../modbridge-testes/gifs/e23.py:1) |
 
-### Falta fazer (2)
-
-| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
-| --- | --- | --- | --- | --- | --- |
-| co-escada | escada ocupada por um só de cada vez | Co-op: portas e peças | visivel |  | procurei OccupiedMediator e GmLadderBase em adapters/re4/dll/src, 30/12 |
-| co-jetski | jet ski com os dois | Co-op: veículos e armas fixas | trava |  | procurei jet, moto de água (só o barco, GmBoat, em boats.rs) em adapters/re4/dll/src e mb-coop/src, 30/12 |
-
-### Provado (5)
+### Provado (6)
 
 | Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
 | --- | --- | --- | --- | --- | --- |
@@ -59,7 +49,8 @@ Feito por `tools/abertura.py documento` em 30/12/2026 23:44. Não edite à mão:
 | sobra | o inimigo que sobra sai do mundo e volta com a mesma vida |  | visivel |  | trancas/v-r3a/roteiro.txt e sob-1..3 |
 | morte | a morte sem golpe registrado chega ao outro jogo |  | visivel |  | trancas/v-r3a/roteiro.txt, 0,9 s, 0 diferenças |
 | co-mercador | os pedidos do mercador valem para os dois | Co-op: história | visivel | 1 abertura perdida | D:/Repositorios/EvMach-Vertentes/modbridge-testes/rodada/provas/vagonete-2339.txt: nos dois sentidos, de novo com o codigo final |
-| co-vagonete | no vagonete em movimento, os dois andam juntos no mesmo ritmo | Co-op: veículos e armas fixas | trava | 5 aberturas perdidas | D:/Repositorios/EvMach-Vertentes/modbridge-testes/rodada/provas/vagonete-2344.txt: de 8 m a frente para 3,0 m, e de 7,5 m atras para 2,8 m, em 5,5 s, sem salto; foto dos dois em vagonete-dois.png |
+| co-final | o golpe final com a faca, no corpo do amigo | Co-op: golpes | visivel | recusado 1 vez; 1 abertura perdida | D:/Repositorios/EvMach-Vertentes/modbridge-testes/rodada/provas/golpes-assiste.png e .txt: o amigo faz a facada e o golpe final, vistos pelo Leon; junto com o Leon fica a 1 a 11 cm (v-e23-0027) |
+| co-esquiva | a esquiva no corpo do amigo | Co-op: golpes | visivel | 1 abertura perdida | D:/Repositorios/EvMach-Vertentes/modbridge-testes/rodada/provas/golpes-assiste.png e .txt: o amigo desvia, visto pelo Leon |
 
 ## Monitor
 

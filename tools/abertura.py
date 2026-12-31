@@ -35,6 +35,8 @@ O caminho de um erro (duas tentativas, e depois só assim ele volta ao jogo):
     suspeita ID "a ideia" --descarta "o que medir, e a resposta que a derruba"  vale uma abertura só para medir, e não zera nada
     revisao ID ARQ                                                        depois de 4 falhas: a revisão de quem não tentou
 
+    tirar ID --motivo "por quê"                                           sai da lista por decisão da pessoa; a história dele fica em fora.json
+
     --conferir                                                            os testes desta ferramenta
 
 No roteiro, cada item tem a sua linha "PREMISSA ID": ele confere que a situação existe mesmo antes de julgar o resultado.
@@ -410,6 +412,18 @@ class Mesa:
         self.anota(item, "revisao", str(arquivo))
         self.grava("itens.json", itens)
 
+    def tirar(self, id, motivo):
+        """Quem decide é a pessoa. Nada se perde: o item vai inteiro para o arquivo dos que saíram."""
+        if not (motivo or "").strip():
+            raise Nao("diga em --motivo por que ele sai")
+        itens, item = self.um(id)
+        self.anota(item, "tirado", motivo)
+        fora = self.le("fora.json", {})
+        fora[id] = item
+        self.grava("fora.json", fora)
+        del itens[id]
+        self.grava("itens.json", itens)
+
     @staticmethod
     def conta(item, qual):
         item[qual] = item.get(qual, 0) + 1
@@ -572,6 +586,10 @@ def conferir():
         mesa.pedir("a", ["porta"], roteiro, bom)
         # A lista inteira, a família inteira.
         tabela = "### Veículos\n| Nº | O quê | Onde | Em VR | Regra |\n| 1 | Barco | lago | sem prova | R1 + R5 |\n| 2 | Trem | mina | **errado** | R7 |\n"
+        mesa.novo("sai", "o que a pessoa dispensou", [])
+        nega("--motivo", mesa.tirar, "sai", " ")
+        mesa.tirar("sai", "o jogo já faz")
+        assert "sai" not in mesa.itens() and mesa.le("fora.json", {})["sai"]["historico"][-1]["texto"] == "o jogo já faz"
         assert mesa.importar(tabela, "vr", {"R5": "trava", "R7": "acabamento"}) == 2 and mesa.importar(tabela, "vr", {}) == 0
         assert mesa.placar()["trava"] == {"não se sabe": 1} and mesa.placar()["acabamento"] == {"recusado": 1}
         nega("diga um lugar", mesa.codigo, "vr-1", True)
@@ -630,6 +648,7 @@ def main():
     a = s.add_parser("causa"); a.add_argument("id"); a.add_argument("texto"); a.add_argument("--onde", required=True); a.add_argument("--teste"); a.add_argument("--erro"); a.add_argument("--medida"); a.add_argument("--sem-teste")
     a = s.add_parser("conserto"); a.add_argument("id"); a.add_argument("--codigo", nargs="+")
     a = s.add_parser("suspeita"); a.add_argument("id"); a.add_argument("texto"); a.add_argument("--descarta", required=True)
+    a = s.add_parser("tirar"); a.add_argument("id"); a.add_argument("--motivo", required=True)
     a = s.add_parser("revisao"); a.add_argument("id"); a.add_argument("arquivo", type=Path)
     o = p.parse_args()
     mesa = Mesa(Path(os.environ.get("MODBRIDGE_ABERTURA") or RAIZ.parent / "modbridge-testes/abertura"))
@@ -688,6 +707,9 @@ def main():
         elif o.faz == "suspeita":
             mesa.suspeita(o.id, o.texto, o.descarta)
             print("vale uma abertura, só para medir")
+        elif o.faz == "tirar":
+            mesa.tirar(o.id, o.motivo)
+            print("fora da lista")
         else:
             mesa.revisao(o.id, o.arquivo)
     except Nao as e:

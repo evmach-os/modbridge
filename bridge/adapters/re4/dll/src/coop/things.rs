@@ -344,7 +344,8 @@ impl Calls {
                 doors: Kinds::of(types, [(DOOR.to_string(), ())])?,
                 boats: Kinds::of(
                     types,
-                    ["chainsaw.GmBoat", "chainsaw.GmRailCar"].map(|n| (n.to_string(), ())),
+                    ["chainsaw.GmBoat", "chainsaw.GmRailCar", "chainsaw.GmJetSki"]
+                        .map(|n| (n.to_string(), ())),
                 )?,
                 seats: super::seats::Calls::find(types),
                 lairs: lairs::Calls::find(types)
