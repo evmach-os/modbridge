@@ -13,7 +13,7 @@ internal sealed class DllManifest
     /// <summary>Nome do manifesto, ao lado das DLLs.</summary>
     public const string FileName = "modbridge-install.json";
 
-    /// <summary>Manifesto do <c>games/cyberpunk/scripts/deploy-dev.ps1</c>: <c>{ "arquivo.dll": "HASH" }</c>.</summary>
+    /// <summary>Manifesto do <c>modbridge-conectores/conectores/cyberpunk2077/scripts/deploy-dev.ps1</c>: <c>{ "arquivo.dll": "HASH" }</c>.</summary>
     public const string DevFileName = "modbridge-dev.json";
 
     /// <summary>Final das cópias temporárias.</summary>

@@ -11,6 +11,7 @@ if (ModBridge.Mcp.McpProgram.IsMcpCommand(args))
     return await ModBridge.Mcp.McpProgram.RunAsync(args);
 }
 
+ModBridge.Runtime.ConnectorKnowledge.Use();
 HostOptions options;
 try
 {

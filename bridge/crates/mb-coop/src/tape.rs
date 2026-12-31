@@ -25,6 +25,7 @@ macro_rules! every {
         $with! {
             see make(make: &Make) -> Result<(), String> = Ok(());
             see made() -> Option<u32> = None;
+            see unmade() -> Option<String> = None;
             act befriend(id: u32);
             act remove(id: u32);
             flow steer(id: u32, way: Way);
@@ -59,6 +60,14 @@ macro_rules! every {
             act place(id: u32, at: [f32; 3], yaw: f32);
             flow nudge(id: u32, by: [f32; 3], at: [f32; 3], yaw: f32);
             act strike(id: u32);
+            peek may_bind(id: u32) -> Result<(), String> = Ok(());
+            see guard(id: u32, on: bool) -> Result<bool, String> = Ok(false);
+            peek striker(id: u32) -> Option<u32> = None;
+            peek shares_loot() -> bool = false;
+            see loot(id: u32) -> Result<Option<Vec<Item>>, String> = Ok(Some(Vec::new()));
+            see trade(body: Option<u32>, give: &[Item], remove: &[Item]) -> Result<(), String> = Ok(());
+            see offer(id: u32, on: bool) -> Result<(), String> = Ok(());
+            see reaches() -> Vec<Option<[f32; 3]>> = Vec::new();
             act set_health(id: u32, health: i32);
             act add_health(id: u32, by: i32);
             act uncounted(id: u32);
@@ -91,7 +100,9 @@ macro_rules! every {
 }
 
 /// Os que respondem e também mudam o jogo.
-const CHANGES: [&str; 6] = ["make", "dress", "summon", "raise", "write", "switch"];
+const CHANGES: [&str; 8] = [
+    "make", "dress", "summon", "raise", "write", "switch", "trade", "offer",
+];
 
 // ------------------------------------------------------------ gravar
 
@@ -208,6 +219,7 @@ impl Tape {
             "o": "start", "game": rules.game, "guided": rules.guided, "mirrored": rules.mirrored,
             // O JSON não tem infinito.
             "around": rules.around.is_finite().then_some(rules.around),
+            "fastest": rules.fastest,
         });
         self.line(line);
     }
@@ -411,6 +423,7 @@ pub fn play(tape: &str) -> Result<Played, String> {
         guided: start["guided"] == true,
         mirrored: start["mirrored"] == true,
         around: start["around"].as_f64().map_or(f32::INFINITY, |m| m as f32),
+        fastest: start["fastest"].as_f64().unwrap_or(0.0) as f32,
     });
     let (mut game, mut out) = (Replay::default(), Played::default());
     let (mut all, mut last): (Vec<Someone>, i64) = (Vec::new(), 0);

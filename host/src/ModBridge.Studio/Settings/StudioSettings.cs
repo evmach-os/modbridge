@@ -75,15 +75,6 @@ public sealed class StudioSettings
     /// <summary>IA local (motor-llm) ligada: status na bandeja/Studio. Desligada = monitor parado, nenhuma consulta ao motor.</summary>
     public bool AiEnabled { get; set; } = true;
 
-    /// <summary>
-    /// Skyrim: abrir também numa sessão de Área de Trabalho Remota (<c>[game] allow_remote_desktop</c> no ModBridge.toml do
-    /// jogo). Nulo = nunca escolhido no Studio (vale o que estiver no arquivo). Reaplicado ao instalar/atualizar o mod.
-    /// </summary>
-    public bool? SkyrimAllowRemoteDesktop { get; set; }
-
-    /// <summary>Pasta do Cyberpunk 2077 escolhida à mão (vazia = procurar na Steam).</summary>
-    public string CyberpunkDirectory { get; set; } = string.Empty;
-
     /// <summary>Pastas escolhidas à mão dos jogos que entram por DLL, pelo id (sem o jogo = procurar na Steam).</summary>
     public Dictionary<string, string> GameDirectories { get; set; } = [];
 
@@ -121,6 +112,17 @@ public sealed class StudioSettings
 
     private string? OldFieldOf(string gameId) =>
         Others?.Keys.FirstOrDefault(k => string.Equals(k, gameId + "Directory", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Abrir o jogo também pela Área de Trabalho Remota (<c>[game] allow_remote_desktop</c> no ModBridge.toml dele). Nulo = nunca escolhido no
+    /// Studio (vale o que estiver no arquivo). Reaplicado ao instalar ou atualizar o mod. Guardado em <c>&lt;jogo&gt;AllowRemoteDesktop</c>.
+    /// </summary>
+    public bool? GetAllowRemoteDesktop(string gameId) =>
+        Others?.GetValueOrDefault(gameId + "AllowRemoteDesktop").ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null };
+
+    /// <summary>Guarda a escolha.</summary>
+    public void SetAllowRemoteDesktop(string gameId, bool allow) =>
+        (Others ??= [])[gameId + "AllowRemoteDesktop"] = JsonSerializer.SerializeToElement(allow);
 
     /// <summary>Guarda a pasta escolhida; nulo = esquecer.</summary>
     public void SetGameDirectory(string gameId, string? directory)
@@ -319,7 +321,6 @@ internal sealed class SettingsStore
         s.FontSize = Math.Clamp(s.FontSize <= 0 ? 14 : s.FontSize, 10, 32);
         s.ControlAddress = (s.ControlAddress ?? string.Empty).Trim();
         s.ActiveProject = (s.ActiveProject ?? string.Empty).Trim();
-        s.CyberpunkDirectory = (s.CyberpunkDirectory ?? string.Empty).Trim();
         s.GameDirectories ??= [];
         s.BringOldDirectories(ModBridge.Installers.Connectors.All.Select(c => c.Game));
         s.MotorLlmPath = (s.MotorLlmPath ?? string.Empty).Trim().Trim('"');

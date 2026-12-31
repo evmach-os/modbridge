@@ -17,46 +17,9 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 use std::time::{Duration, Instant};
 
 use mb_gesture::wheel::{Kind, Wheel};
+pub use mb_loader::pad::{Gamepad, State, button, merge};
 use mb_vr::InputState;
 use mb_vr::math::{Pose, Quat, Vec3};
-
-/// `XINPUT_GAMEPAD`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Gamepad {
-    pub buttons: u16,
-    pub left_trigger: u8,
-    pub right_trigger: u8,
-    pub left: [i16; 2],
-    pub right: [i16; 2],
-}
-
-/// `XINPUT_STATE`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct State {
-    pub packet: u32,
-    pub pad: Gamepad,
-}
-
-const _: () = assert!(size_of::<State>() == 16);
-
-pub mod button {
-    pub const UP: u16 = 0x0001;
-    pub const DOWN: u16 = 0x0002;
-    pub const LEFT: u16 = 0x0004;
-    pub const RIGHT: u16 = 0x0008;
-    pub const START: u16 = 0x0010;
-    pub const BACK: u16 = 0x0020;
-    pub const L3: u16 = 0x0040;
-    pub const R3: u16 = 0x0080;
-    pub const LB: u16 = 0x0100;
-    pub const RB: u16 = 0x0200;
-    pub const A: u16 = 0x1000;
-    pub const B: u16 = 0x2000;
-    pub const X: u16 = 0x4000;
-    pub const Y: u16 = 0x8000;
-}
 
 /// Os botões com um papel em cada jogo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -822,19 +785,6 @@ impl Mapper {
     }
 }
 
-/// Junta o controle de verdade com o do headset: botões dos dois, e o eixo que estiver mais longe do centro.
-pub fn merge(real: Gamepad, vr: Gamepad) -> Gamepad {
-    let far = |s: [i16; 2]| s.map(|v| i64::from(v).pow(2)).iter().sum::<i64>();
-    let stick = |a, b| if far(b) > far(a) { b } else { a };
-    Gamepad {
-        buttons: real.buttons | vr.buttons,
-        left_trigger: real.left_trigger.max(vr.left_trigger),
-        right_trigger: real.right_trigger.max(vr.right_trigger),
-        left: stick(real.left, vr.left),
-        right: stick(real.right, vr.right),
-    }
-}
-
 fn finite(v: f32) -> f32 {
     if v.is_finite() {
         v.clamp(-1.0, 1.0)
@@ -1418,28 +1368,6 @@ mod tests {
         // Com um já valendo, o segundo não vira o implante.
         h.input.hands[1].stick_click = true;
         assert_eq!(h.run(300).0, button::L3 | button::R3);
-    }
-
-    #[test]
-    fn a_real_pad_keeps_working() {
-        let real = Gamepad {
-            buttons: button::A,
-            left_trigger: 200,
-            left: [i16::MIN, 0],
-            ..Default::default()
-        };
-        assert_eq!(merge(real, Gamepad::default()), real);
-        let vr = Gamepad {
-            buttons: button::B,
-            left_trigger: 10,
-            right_trigger: 90,
-            left: [100, 100],
-            right: [5, 5],
-        };
-        let both = merge(real, vr);
-        assert_eq!(both.buttons, button::A | button::B);
-        assert_eq!((both.left_trigger, both.right_trigger), (200, 90));
-        assert_eq!((both.left, both.right), (real.left, vr.right));
     }
 
     #[test]

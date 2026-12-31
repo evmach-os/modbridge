@@ -10,9 +10,12 @@ Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md). Antes d
 
 | Repositório | O que mora nele |
 | --- | --- |
-| `modbridge` (este) | O programa, o bridge, o Studio e **tudo o que serve a mais de um jogo** (`bridge/crates`, `proto`, `docs`) |
+| `modbridge` (este) | O programa, o bridge, o Studio e o **Kit**, que é tudo o que serve a mais de um jogo (`bridge/crates`, `proto`, `docs`) |
 | `modbridge-conectores` | Um conector por jogo: endereços, ganchos, nomes, botões, manifesto e o que ele aprendeu do jogo |
 | `motor-llm` | A IA local: modelos, voz, transcrição, imagem e 3D |
+
+**Os três nomes:** **ModBridge** é o programa que a pessoa abre. **Kit** são as peças que servem a mais de um jogo (`bridge/crates`), e cada conector leva dentro dele as que usa.
+**Conector** é o que é só de um jogo. O Kit mora neste repositório.
 
 Os três ficam lado a lado, na mesma pasta.
 
@@ -22,13 +25,15 @@ Os três ficam lado a lado, na mesma pasta.
 - Não desfaça nem misture o que estiver lá sem commit. Se o vizinho não estiver baixado, diga qual falta e como baixar ao lado; não baixe sem a pessoa pedir.
 - **Nenhum mod de jogo entra no pacote do ModBridge**, e o nome de um jogo não entra no código dele.
 
-## 1. No compartilhado primeiro
+## 1. Kit primeiro
 
-- Lógica nova nasce em `bridge/crates/`, com teste e sem citar nenhum jogo. No conector do jogo (`../modbridge-conectores/conectores/<id>`; o que ainda não mudou de casa está em `bridge/adapters/<jogo>`) fica só o que lê ou muda
+- Lógica nova nasce em `bridge/crates/`, com teste e sem citar nenhum jogo. No conector do jogo (`../modbridge-conectores/conectores/<id>`) fica só o que lê ou muda
   aquele jogo: endereços, ganchos, nomes e botões.
-- Antes de criar, procure em [docs/COMPARTILHADO.md](docs/COMPARTILHADO.md) se já existe. Existe quase pronto? Amplie, não copie.
+- Antes de criar, procure em [docs/KIT.md](docs/KIT.md) se já existe. Existe quase pronto? Amplie, não copie.
 - No host vale o mesmo: um jogo que entra por DLL usa o `DllGameInstaller` e a tela comum.
-- Criou ou mudou algo comum: atualize o COMPARTILHADO.md na mesma entrega.
+- Criou ou mudou algo do Kit: atualize o KIT.md na mesma entrega.
+- **Achou algo do lado errado?** Código de um jogo que serviria a outro vai para o Kit; o que é de um jogo só sai do Kit e do programa. Muda **na mesma entrega**, com teste, e
+  o que já estava provado no jogo é reconferido. Não deixe para a próxima versão.
 
 ### A lista inteira antes do código
 
@@ -64,7 +69,7 @@ Desde a primeira imagem nos dois olhos:
 - Desempenho medido só nessa resolução, na versão final.
 - **Do começo ao fim no headset:** todo trecho em que a pessoa controla o personagem é jogável em VR, com a vista nos olhos dele, inclusive em
   veículo, chefe e arma fixa. Mandar a pessoa passar um trecho no monitor não é solução: é defeito.
-- O resto da lista "Se o jogo tiver VR" do [COMPARTILHADO.md](docs/COMPARTILHADO.md). Uma etapa de VR só fecha com essa lista conferida item por item.
+- O resto da lista "Se o jogo tiver VR" do [KIT.md](docs/KIT.md). Uma etapa de VR só fecha com essa lista conferida item por item.
 
 ## 4. Antes de dizer que está pronto
 

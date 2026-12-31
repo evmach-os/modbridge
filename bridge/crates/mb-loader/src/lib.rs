@@ -24,6 +24,7 @@
 //! - [`saves`]: com o mod, os saves ficam numa pasta nossa;
 //! - [`steam_saves`]: o mesmo, para o jogo que grava pela nuvem da Steam;
 //! - [`steam_saves_16`]: o mesmo, para a versão da nuvem dos jogos mais novos, que não esperam a gravação;
+//! - [`pad`]: o controle que o jogo lê pelo Windows, com o nosso por cima;
 //! - [`reloc`]: cópia do começo de uma função para outro endereço;
 //! - [`pe`]: exports, imports e versão de um executável ou DLL;
 //! - [`proxy`]: dados da proxy DLL e aviso de proxies de outros mods;
@@ -58,6 +59,7 @@ pub mod memory;
 pub mod mouse;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
 pub mod offline;
+pub mod pad;
 pub mod pattern_scan;
 pub mod pe;
 pub mod proxy;

@@ -15,7 +15,7 @@ namespace ModBridge.Runtime.Tests;
 /// </summary>
 public sealed class CyberpunkInstallerTests : IDisposable
 {
-    private const string Known = CyberpunkInstaller.SupportedFileVersion;
+    private const string Known = "3.0.88.65183";
 
     private readonly string _root = TestUtil.NewTempDirectory("cyberpunk");
     private readonly string _steam;
@@ -68,28 +68,30 @@ public sealed class CyberpunkInstallerTests : IDisposable
         TestUtil.TryDelete(_root);
     }
 
-    private CyberpunkInstaller New() => new(new CyberpunkInstallerOptions
+    private static ConnectorManifest Connector => ((IConnectorGame)GameInstallers.Find("cyberpunk")!).Manifest;
+
+    private ConnectorInstaller New() => new(Connector, new DllGameInstallerOptions
     {
         SteamDirectoryLocator = () => _steam,
         FileVersionReader = f => File.Exists(f) ? File.ReadAllText(f) : null,
         FileDescriptionReader = File.ReadAllText,
         BundledPayloadLocator = () => _payload,
-        LocalAppDataDirectory = _data,
+        HomeDirectory = Path.Combine(_data, "ModBridge"),
         OpenXrManifestReader = () => _openXr,
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
         FileMover = _mover,
-        PeopleBuilder = Build,
+        FileBuilder = Build,
     });
 
     private string? _buildError;
     private int _built;
 
-    private string? Build(string tool, string game, string who, string model, string output)
+    private string? Build(string tool, IReadOnlyList<string> arguments)
     {
         _built++;
-        Assert.Equal(_game, game);
-        File.WriteAllText(output, who + " de " + File.ReadAllText(model));
+        Assert.Equal(["--game", _game, "person"], arguments.Take(3));
+        File.WriteAllText(arguments[5], arguments[3] + " de " + File.ReadAllText(arguments[4]));
         return _buildError;
     }
 
@@ -243,7 +245,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         await Installed();
 
         Same("iris de modelo v1", Iris);
-        Assert.Equal(["iris", "kael"], New().Inspect().People);
+        Assert.Equal(["iris", "kael"], New().Inspect().Built);
         Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
 
         PackPeople("v22");
@@ -268,7 +270,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
 
         Assert.True(result.Success);
         Assert.Contains("faltou espaço", result.Message);
-        Assert.Empty(New().Inspect().People);
+        Assert.Empty(New().Inspect().Built);
         Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
         Assert.Empty(Directory.EnumerateFiles(ModFolder));
     }
@@ -303,7 +305,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.True(result.Success, result.Message);
         Same("proxy v2", Proxy);
         Same("mod v2", Mod);
-        AssertClean("hid.dll", "modbridge_cyberpunk.dll", "modbridge-install.json");
+        AssertClean("hid.dll", "modbridge_cyberpunk.dll", "modbridge-dados.txt", "modbridge-install.json");
         Assert.Equal(InstallState.Installed, New().Detect().State);
     }
 
@@ -391,7 +393,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
 
         Assert.True((await Install()).Success);
         Assert.Equal(ModFilesState.Complete, New().Inspect().Files);
-        AssertClean("hid.dll", "modbridge_cyberpunk.dll", "modbridge-install.json");
+        AssertClean("hid.dll", "modbridge_cyberpunk.dll", "modbridge-dados.txt", "modbridge-install.json");
 
         Assert.True((await Uninstall()).Success);
         await CrashAfter(movedBefore);
@@ -589,7 +591,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.True(New().Inspect().GameUpdated);
         Assert.Equal(InstallState.UnsupportedVersion, status.State);
         Assert.Contains("O jogo foi atualizado", status.Message);
-        Assert.Contains("O VR e o ModBridge não ligam", status.Message);
+        Assert.Contains("O mod não liga, e o jogo abre normalmente", status.Message);
         Assert.True((await Uninstall()).Success);
         AssertClean();
     }
@@ -602,17 +604,17 @@ public sealed class CyberpunkInstallerTests : IDisposable
         await Installed();
         var before = File.GetLastWriteTimeUtc(Mod);
 
-        Assert.Null(New().Inspect().VrEnabled);
+        Assert.False(New().VrEnabled);
         Assert.Contains("modo monitor", New().Detect().Message);
         Assert.True((await New().SetVrAsync(true, TestUtil.Ct)).Success);
-        Assert.True(New().Inspect().VrEnabled);
+        Assert.True(New().VrEnabled);
         Assert.Contains("modo VR", New().Detect().Message);
         Assert.Equal(before, File.GetLastWriteTimeUtc(Mod));
 
         await Uninstall();
-        Assert.True(New().Inspect().VrEnabled);
+        Assert.True(New().VrEnabled);
         await New().SetVrAsync(false, TestUtil.Ct);
-        Assert.False(New().Inspect().VrEnabled);
+        Assert.False(New().VrEnabled);
     }
 
     [Theory]
@@ -627,11 +629,11 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
         File.WriteAllBytes(VrToml, Encoding.UTF8.GetBytes(before));
 
-        Assert.NotEqual(true, CyberpunkVrConfig.Get(VrToml));
-        CyberpunkVrConfig.Set(VrToml, true);
+        Assert.NotEqual(true, VrConfig.Get(VrToml));
+        VrConfig.Set(VrToml, true);
 
         Assert.Equal(after, Encoding.UTF8.GetString(File.ReadAllBytes(VrToml)));
-        Assert.True(CyberpunkVrConfig.Get(VrToml));
+        Assert.True(VrConfig.Get(VrToml));
     }
 
     [Theory]
@@ -642,14 +644,14 @@ public sealed class CyberpunkInstallerTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
         File.WriteAllText(VrToml, before);
-        Assert.Equal(new CyberpunkVrStart(true, false, 0), CyberpunkVrConfig.GetStart(VrToml));
+        Assert.Equal(new VrStart(true, false, 0), VrConfig.GetStart(VrToml));
 
-        var start = new CyberpunkVrStart(false, true, 3);
-        CyberpunkVrConfig.SetStart(VrToml, start);
+        var start = new VrStart(false, true, 3);
+        VrConfig.SetStart(VrToml, start);
 
         Same(after, VrToml);
-        Assert.Equal(start, CyberpunkVrConfig.GetStart(VrToml));
-        Assert.True(CyberpunkVrConfig.Get(VrToml));
+        Assert.Equal(start, VrConfig.GetStart(VrToml));
+        Assert.True(VrConfig.Get(VrToml));
     }
 
     [Fact]
@@ -657,31 +659,31 @@ public sealed class CyberpunkInstallerTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(VrToml)!);
         File.WriteAllText(VrToml, "enabled = true\n[comfort] # corpo\nvignette = 0.5\n[stereo]\nmode = \"full\" # meu\n[start]\nenter = 4\n");
-        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
 
         Assert.True((await New().SetVrPlayAsync(true, null, null, ct: TestUtil.Ct)).Success);
-        Assert.Equal(new CyberpunkVrPlay(true, false, "wrist", "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(true, false, "wrist", "off", "game", true, "on"), New().VrPlay);
         Assert.True((await New().SetVrPlayAsync(null, true, null, ct: TestUtil.Ct)).Success);
 
-        Assert.Equal(new CyberpunkVrPlay(true, true, "wrist", "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(true, true, "wrist", "off", "game", true, "on"), New().VrPlay);
         Same("enabled = true\n[comfort] # corpo\nwalk = \"hand\"\nvignette = 0.5\n[stereo]\nmode = \"depth\" # meu\n[start]\nenter = 4\n", VrToml);
         await New().SetVrPlayAsync(false, false, "screen", ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, "screen", "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(false, false, "screen", "off", "game", true, "on"), New().VrPlay);
         await New().SetVrPlayAsync(null, null, "wrist", ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(false, false, "wrist", "off", "game", true, "on"), New().VrPlay);
         Assert.Contains("hud = \"wrist\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
 
         await New().SetVrPlayAsync(null, null, null, "2:3", "quality", false, ct: TestUtil.Ct);
-        Assert.Equal(new CyberpunkVrPlay(false, false, "wrist", "2:3", "quality", false, "on"), New().VrPlay);
+        Assert.Equal(new VrPlay(false, false, "wrist", "2:3", "quality", false, "on"), New().VrPlay);
         Assert.Contains("[frames]\nratio = \"2:3\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
         Assert.Contains("[dlss]\nfrom = \"game\"\nmode = \"quality\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, "9:1"));
-        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, "game"));
+        Assert.Throws<ArgumentException>(() => VrConfig.SetPlay(VrToml, null, null, null, "9:1"));
+        Assert.Throws<ArgumentException>(() => VrConfig.SetPlay(VrToml, null, null, null, "game"));
         File.WriteAllText(VrToml, "[dlss]\nmode = \"outro\"\n");
         Assert.Equal("game", New().VrPlay.Dlss);
         Assert.Equal("on", New().VrPlay.Latency);
         Assert.True(New().VrPlay.FollowBody);
-        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, followBody: false);
+        VrConfig.SetPlay(VrToml, null, null, null, followBody: false);
         Assert.False(New().VrPlay.FollowBody);
         Assert.Contains("[comfort]\nbody_tracking = false", File.ReadAllText(VrToml), StringComparison.Ordinal);
         Assert.True(New().VrPlay.ManualReload);
@@ -694,10 +696,10 @@ public sealed class CyberpunkInstallerTests : IDisposable
         await New().SetVrPlayAsync(null, null, null, bodyItems: !shown, ct: TestUtil.Ct);
         Assert.Equal(!shown, New().VrPlay.BodyItems);
         Assert.Contains($"body_items = {(shown ? "false" : "true")}", File.ReadAllText(VrToml), StringComparison.Ordinal);
-        CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "game");
+        VrConfig.SetPlay(VrToml, null, null, null, latency: "game");
         Assert.Equal("game", New().VrPlay.Latency);
         Assert.Contains("[latency]\nmode = \"game\"", File.ReadAllText(VrToml), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetPlay(VrToml, null, null, null, latency: "outro"));
+        Assert.Throws<ArgumentException>(() => VrConfig.SetPlay(VrToml, null, null, null, latency: "outro"));
     }
 
     [Fact]
@@ -717,7 +719,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Assert.True((await New().SetMonitorPlayAsync(sharpness: 0.3, ct: TestUtil.Ct)).Success);
         Assert.True((await New().SetVrPlayAsync(null, null, null, sharpness: 0.45, ct: TestUtil.Ct)).Success);
         Assert.Equal((0.3, 0.45), (New().MonitorPlay.Sharpness, New().VrPlay.Sharpness));
-        Assert.Throws<ArgumentException>(() => CyberpunkVrConfig.SetMonitor(VrToml, frames: "1:1"));
+        Assert.Throws<ArgumentException>(() => VrConfig.SetMonitor(VrToml, frames: "1:1"));
     }
 
     [Fact]
@@ -730,7 +732,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         _running = DateTime.Now;
         Assert.True((await New().EnterVrAsync(TestUtil.Ct)).Success);
         Assert.True((await New().EnterVrAsync(TestUtil.Ct)).Success);
-        Assert.Equal((2, true), (New().VrStart.Enter, CyberpunkVrConfig.Get(VrToml)));
+        Assert.Equal((2, true), (New().VrStart.Enter, VrConfig.Get(VrToml)));
     }
 
     [Fact]
@@ -745,7 +747,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
 
         Write(Path.Combine(_game, "mods", "outro", "info.json"), "{}");
         Assert.True(New().Launch().Success);
-        Assert.Equal(CyberpunkInstaller.SteamLaunchUrl, _started[1].FileName);
+        Assert.Equal("steam://rungameid/1091500", _started[1].FileName);
     }
 
     [Fact]
@@ -780,6 +782,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
     [InlineData("outro.json", "Runtime X")]
     public void OpenXr_ShowsTheActiveRuntime(string file, string name)
     {
+        Game();
         _openXr = Path.Combine(_root, "xr", file);
         Write(_openXr, "{ \"runtime\": { \"name\": \"Runtime X\", \"library_path\": \"x.dll\" } }");
         Assert.Equal((name, true), (New().Inspect().OpenXr!.Name, New().Inspect().OpenXr!.Exists));
@@ -807,7 +810,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
         Write(Path.Combine(BinDir, "d3d11.dll"), "Microsoft Corporation"); // cópia da original não conta
         var found = New().Inspect().Conflicts;
 
-        Assert.Equal(["RED4ext", "Cyber Engine Tweaks", "ReShade", "Vortex", "dinput8.dll"], found.Select(c => c.Name));
+        Assert.Equal(["RED4ext", "Cyber Engine Tweaks", "Vortex", "ReShade", "dinput8.dll"], found.Select(c => c.Name));
         Assert.Contains(@"bin\x64\winmm.dll", found[0].Files);
         Assert.True((await Install()).Success);
         Assert.True((await Uninstall()).Success);
@@ -917,12 +920,12 @@ public sealed class CyberpunkInstallerTests : IDisposable
             @"2026-12-26 05:05:52.480 [cyberpunk] leitura ligada; detalhes em C:\Users\x\AppData\Local\ModBridge\cyberpunk",
             "2026-12-26 05:05:52.480 [proxy] modbridge_cyberpunk.dll ligada",
         ];
-        var start = CyberpunkLogs.ParseProxy(proxy, "modbridge.log")!;
+        var start = ModLogs.ParseProxy(proxy, "modbridge.log", "Cyberpunk2077.exe", "modbridge_cyberpunk.dll")!;
         Assert.True(start.On);
         Assert.Null(start.Reason);
 
         var utc = start.At.ToUniversalTime().AddSeconds(1).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", System.Globalization.CultureInfo.InvariantCulture);
-        start = CyberpunkLogs.WithGameLog(start, [$"{utc} ERROR modbridge-leitura mb_cyberpunk_rtti::session: leitura desligada: entEntity: descritor ilegível"]);
+        start = ModLogs.WithGameLog(start, [$"{utc} ERROR modbridge-leitura mb_cyberpunk_rtti::session: leitura desligada: entEntity: descritor ilegível"]);
         Assert.Equal("A leitura do jogo parou (entEntity: descritor ilegível).", start.Reason);
     }
 
@@ -938,7 +941,7 @@ public sealed class CyberpunkInstallerTests : IDisposable
     {
         string[] log = ["[proxy] proxy carregada em C:\\x\\Cyberpunk2077.exe (repassa para System32\\hid.dll)", "[proxy] modbridge_cyberpunk.dll ligada", .. lines.Select(l => "[cyberpunk] " + l)];
 
-        var start = CyberpunkLogs.ParseProxy([.. log.Select(l => "2026-12-26 05:05:52.413 " + l)], "x")!;
+        var start = ModLogs.ParseProxy([.. log.Select(l => "2026-12-26 05:05:52.413 " + l)], "x", "Cyberpunk2077.exe", "modbridge_cyberpunk.dll")!;
 
         Assert.Equal((true, null, on, reason), (start.On, start.Reason, start.VrOn, start.VrReason));
     }
@@ -991,10 +994,10 @@ public sealed class CyberpunkInstallerTests : IDisposable
     {
         var mods = Path.Combine(_root, "mod");
         Write(Path.Combine(mods, "bin", "x64", "hid.dll"), "x");
-        Assert.Null(new CyberpunkInstaller().FindPayload(mods));
+        Assert.Null(new ConnectorInstaller(Connector).FindPayload(mods));
 
         Write(Path.Combine(mods, "bin", "x64", "modbridge_cyberpunk.dll"), "x");
-        Assert.Equal(mods, new CyberpunkInstaller().FindPayload(mods));
+        Assert.Equal(mods, new ConnectorInstaller(Connector).FindPayload(mods));
     }
 
     [Fact]

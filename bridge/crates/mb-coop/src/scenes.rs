@@ -1,0 +1,328 @@
+//! Uma cena da história começa para a sala inteira: quem chega primeiro a segura, ainda livre para andar, até os amigos por perto chegarem.
+//! Aqui está quando ela espera, até quando, e quando se desiste de esperar. O adaptador diz que cena o jogo pediu ([`Scenes::ask`]), pergunta a
+//! cada quadro se já é a hora ([`Scenes::pass`]), e só ele sabe segurar e soltar a cena no jogo.
+
+use std::collections::{BTreeMap, HashSet};
+use std::time::{Duration, Instant};
+
+use crate::{Line, Now, To, Topic, Write};
+
+/// Até onde um amigo ainda chega a tempo. Por quem está mais longe não se espera: ele vê a cena quando passar por lá.
+const NEAR_M: f32 = 60.0;
+/// A sala espera um minuto. Passou disto, ninguém vai responder.
+const LONGEST: Duration = Duration::from_secs(65);
+/// A sala lê a história duas vezes por segundo. Calada há mais do que isto, não há quem solte.
+const SILENCE: Duration = Duration::from_secs(3);
+/// Uma cena logo depois de outra é a continuação dela.
+const NEXT: Duration = Duration::from_millis(1500);
+/// A espera mais curta do que isto não precisa de aviso.
+const WORTH_SAYING: Duration = Duration::from_millis(2500);
+
+/// O tipo e o número da cena, os mesmos em todos os computadores.
+pub type SceneId = (i32, i32);
+
+pub fn scene_key((kind, id): SceneId) -> String {
+    format!("scene:{kind}:{id}")
+}
+
+/// Uma cena pedida e ainda não começada.
+struct Held {
+    /// O endereço do trabalho do jogo, só para comparar.
+    work: usize,
+    which: SceneId,
+    since: Instant,
+    /// A última vez que o jogo passou por ela.
+    alive: Instant,
+    /// Pode começar.
+    go: bool,
+    said: bool,
+}
+
+/// As cenas daqui, para a sala.
+#[derive(Default)]
+pub struct Scenes {
+    /// Há um amigo perto, e a pessoa daqui está de pé.
+    company: bool,
+    /// A última leitura da sala.
+    heard: Option<Instant>,
+    /// A sala não respondeu uma vez: não se espera mais por ela.
+    mute: bool,
+    held: Option<Held>,
+    /// As pedidas aqui, e se a sala já soube que elas ainda não tinham começado.
+    asked: BTreeMap<SceneId, bool>,
+    begun: HashSet<SceneId>,
+    /// As que um amigo já viu: aqui elas começam na hora.
+    theirs: HashSet<SceneId>,
+    ended: Option<Instant>,
+}
+
+impl Scenes {
+    /// A cena foi pedida aqui.
+    pub fn note(&mut self, which: SceneId) {
+        self.asked.entry(which).or_default();
+    }
+
+    /// O jogo pede uma cena. Verdadeiro = ela espera.
+    pub fn ask(&mut self, work: usize, which: SceneId, now: Instant) -> bool {
+        self.note(which);
+        let since = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at));
+        let answers = since(self.heard).is_some_and(|t| t < SILENCE);
+        let follows = since(self.ended).is_some_and(|t| t < NEXT);
+        // Uma cena que o jogo abandonou sem avisar não segura as outras.
+        let busy = (self.held.as_ref())
+            .is_some_and(|h| h.work != work && now.saturating_duration_since(h.alive) < SILENCE);
+        let known = self.begun.contains(&which) || self.theirs.contains(&which);
+        if !self.company || self.mute || !answers || follows || busy || known {
+            return false;
+        }
+        self.held = Some(Held {
+            work,
+            which,
+            since: now,
+            alive: now,
+            go: false,
+            said: false,
+        });
+        true
+    }
+
+    pub fn waits(&self) -> bool {
+        self.held.as_ref().is_some_and(|h| !h.go)
+    }
+
+    /// Ela começou de verdade.
+    pub fn began(&mut self, which: SceneId) {
+        self.begun.insert(which);
+    }
+
+    /// O jogo passa pela cena, uma vez por quadro. `None` = não é uma das que esperam; verdadeiro = é agora.
+    pub fn pass(&mut self, work: usize, now: Instant) -> Option<bool> {
+        let held = self.held.as_mut().filter(|h| h.work == work)?;
+        held.alive = now;
+        if held.go {
+            self.held = None;
+            return Some(true);
+        }
+        Some(false)
+    }
+
+    /// Verdadeiro = ela acabou antes de começar.
+    pub fn end(&mut self, work: usize, now: Instant) -> bool {
+        if self.held.as_ref().is_some_and(|h| h.work == work) {
+            self.held = None;
+            return true;
+        }
+        self.ended = Some(now);
+        false
+    }
+
+    /// Uma vez por quadro. Devolve o que dizer à pessoa, e o que anotar.
+    pub fn step(&mut self, company: bool, now: Instant) -> (bool, Option<&'static str>) {
+        self.company = company;
+        let silent = self
+            .heard
+            .is_none_or(|at| now.saturating_duration_since(at) >= SILENCE);
+        let Some(held) = self.held.as_mut().filter(|h| !h.go) else {
+            return (false, None);
+        };
+        let waited = now.saturating_duration_since(held.since);
+        let why = if !company {
+            Some("não há mais ninguém por perto")
+        } else if silent {
+            Some("a sala parou de ouvir")
+        } else if waited >= LONGEST {
+            self.mute = true;
+            Some("a sala não respondeu")
+        } else {
+            None
+        };
+        held.go = why.is_some();
+        let say = why.is_none() && waited >= WORTH_SAYING && !held.said;
+        held.said |= say;
+        (say, why)
+    }
+
+    /// As cenas para a sala. `done`: as que o save desta pessoa já tem.
+    pub fn lines(&mut self, done: &HashSet<SceneId>, first: SceneId, now: Instant) -> Vec<Line> {
+        self.heard = Some(now);
+        let waits = self.held.as_ref().filter(|h| !h.go).map(|h| h.which);
+        // Sempre há uma linha: é por ela que os amigos sabem que o jogo daqui espera.
+        let mut all: BTreeMap<SceneId, bool> = [(first, done.contains(&first))].into();
+        all.extend(
+            done.iter()
+                .chain(&self.begun)
+                .chain(&self.theirs)
+                .map(|w| (*w, true)),
+        );
+        for (which, told) in &mut self.asked {
+            // A sala precisa vê-la por começar uma vez: só assim o começo é novidade.
+            if !std::mem::replace(told, true) || waits == Some(*which) {
+                all.insert(*which, false);
+            }
+        }
+        let one = |(which, on)| Line {
+            together: Some(waits == Some(which)),
+            ..Line::new(scene_key(which), Topic::World, "", Now::Mark(on))
+        };
+        all.into_iter().map(one).collect()
+    }
+
+    pub fn write(&mut self, write: &Write) {
+        match &write.to {
+            To::Begin => {
+                if let Some(held) = self
+                    .held
+                    .as_mut()
+                    .filter(|h| scene_key(h.which) == write.key)
+                {
+                    held.go = true;
+                }
+            }
+            // O que ela muda na história vem pelas marcas. A cena mesma, esta pessoa vê quando chegar lá.
+            To::Done => {
+                let mut parts = write.key.split(':').skip(1).map(str::parse);
+                if let (Some(Ok(kind)), Some(Ok(id))) = (parts.next(), parts.next()) {
+                    self.theirs.insert((kind, id));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Fim da sala, ou outra partida: o que estiver esperando começa.
+    pub fn forget(&mut self) {
+        let held = self.held.take().map(|h| Held { go: true, ..h });
+        *self = Self {
+            held,
+            ended: self.ended,
+            ..Self::default()
+        };
+    }
+}
+
+/// Há um amigo perto o bastante para chegar a tempo?
+pub fn in_company(me: [f32; 3], friends: &[[f32; 3]]) -> bool {
+    let far = |f: &[f32; 3]| (0..3).map(|k| (f[k] - me[k]).powi(2)).sum::<f32>();
+    friends.iter().any(|f| far(f) < NEAR_M * NEAR_M)
+}
+
+/// O que dizer à pessoa. Só vale enquanto se espera: some da tela quando a cena começa, ou quando não se espera mais.
+pub const SCENE_WAITS: &str =
+    "Uma cena da história começa quando os amigos chegarem aqui, ou em um minuto.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CART: SceneId = (1, 10_017);
+    const FIRST: SceneId = (1, 10_000);
+
+    fn after(from: Instant, ms: u64) -> Instant {
+        from + Duration::from_millis(ms)
+    }
+
+    /// Com um amigo por perto, e a sala ouvindo.
+    fn together(at: Instant) -> Scenes {
+        let mut s = Scenes::default();
+        s.step(true, at);
+        assert_eq!(s.lines(&HashSet::new(), FIRST, at).len(), 1);
+        s
+    }
+
+    fn line(s: &mut Scenes, at: Instant) -> (Now, Option<bool>) {
+        let all = s.lines(&HashSet::new(), FIRST, at);
+        let one = all.into_iter().find(|l| l.key == "scene:1:10017");
+        one.map(|l| (l.now, l.together)).expect("a cena pedida")
+    }
+
+    fn begin(what: SceneId) -> Write {
+        Write {
+            key: scene_key(what),
+            to: To::Begin,
+            old: false,
+        }
+    }
+
+    #[test]
+    fn a_scene_waits_for_the_room_and_then_is_news() {
+        let t = Instant::now();
+        let mut s = together(t);
+        assert!(s.ask(7, CART, t) && s.waits());
+        assert_eq!(line(&mut s, t), (Now::Mark(false), Some(true)));
+        assert_eq!(s.pass(7, t), Some(false));
+        s.write(&begin(FIRST));
+        assert!(s.waits(), "era para outra cena");
+        s.write(&begin(CART));
+        assert_eq!((s.waits(), s.pass(7, t)), (false, Some(true)));
+        assert_eq!(s.pass(7, t), None, "agora ela é do jogo");
+        s.begun.insert(CART);
+        assert_eq!(line(&mut s, t), (Now::Mark(true), Some(false)));
+    }
+
+    #[test]
+    fn nobody_is_kept_waiting() {
+        let t = Instant::now();
+        // Sozinho, ou com a sala calada, ela nem espera.
+        let mut alone = Scenes::default();
+        assert!(!alone.ask(7, CART, t));
+        assert!(!together(t).ask(7, CART, after(t, 4_000)));
+        // O amigo foi embora ou caiu; a sala se calou; a sala não respondeu.
+        let mut left = together(t);
+        assert!(left.ask(7, CART, t));
+        assert!(left.step(false, t).1.is_some() && !left.waits());
+        let mut silent = together(t);
+        assert!(silent.ask(7, CART, t));
+        assert!(silent.step(true, after(t, 3_000)).1.is_some() && !silent.waits());
+        let mut unanswered = together(t);
+        assert!(unanswered.ask(7, CART, t));
+        let late = after(t, 65_000);
+        assert!(line(&mut unanswered, late).1 == Some(true));
+        assert!(unanswered.step(true, late).1.is_some() && !unanswered.waits());
+        assert_eq!(unanswered.pass(7, late), Some(true));
+        assert!(!unanswered.ask(8, FIRST, after(late, 10)), "uma vez basta");
+        // Fim da sala.
+        let mut over = together(t);
+        assert!(over.ask(7, CART, t));
+        over.forget();
+        assert_eq!(over.pass(7, t), Some(true));
+    }
+
+    #[test]
+    fn what_follows_or_was_seen_by_a_friend_starts_at_once() {
+        let t = Instant::now();
+        let mut s = together(t);
+        assert!(!s.end(3, t));
+        assert!(!s.ask(7, CART, after(t, 200)), "é a continuação da outra");
+        // Mesmo assim a sala a vê por começar uma vez, para o começo ser novidade.
+        s.begun.insert(CART);
+        assert_eq!(line(&mut s, t).0, Now::Mark(false));
+        assert_eq!(line(&mut s, t).0, Now::Mark(true));
+        let mut seen = together(t);
+        seen.write(&Write {
+            to: To::Done,
+            ..begin(CART)
+        });
+        assert!(!seen.ask(7, CART, t));
+        // Cancelada antes de começar, não deixa nada.
+        let mut gone = together(t);
+        assert!(gone.ask(7, CART, t) && gone.end(7, t) && !gone.waits());
+    }
+
+    #[test]
+    fn the_person_is_told_once_and_only_if_it_takes_long() {
+        let t = Instant::now();
+        let mut s = together(t);
+        s.ask(7, CART, t);
+        assert!(!s.step(true, after(t, 1_000)).0);
+        assert!(s.step(true, after(t, 2_600)).0);
+        assert!(!s.step(true, after(t, 2_700)).0);
+    }
+
+    #[test]
+    fn only_a_friend_who_can_arrive_in_time_is_waited_for() {
+        let me = [10.0, 0.0, 0.0];
+        assert!(in_company(me, &[[500.0, 0.0, 0.0], [60.0, 0.0, 0.0]]));
+        assert!(!in_company(me, &[[75.0, 0.0, 0.0]]));
+        assert!(!in_company(me, &[]));
+    }
+}

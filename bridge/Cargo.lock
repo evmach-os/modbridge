@@ -1066,35 +1066,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "59dbb09ed53f8e4f314e353dc6c1853ae5b4c480a668a422657804a544ea9f65"
 
 [[package]]
-name = "mb-adapter-bg3"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
-]
-
-[[package]]
-name = "mb-adapter-cyberpunk"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
-]
-
-[[package]]
-name = "mb-adapter-minecraft"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "mb-adapter-mock"
 version = "0.0.0"
 dependencies = [
@@ -1107,26 +1078,6 @@ dependencies = [
  "prost",
  "tokio",
  "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "mb-adapter-re4-2005"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
-]
-
-[[package]]
-name = "mb-adapter-skyrim"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
- "tokio",
  "tracing",
 ]
 
@@ -1145,15 +1096,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "windows",
-]
-
-[[package]]
-name = "mb-adapter-witcher3"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "mb-core",
- "mb-proto",
 ]
 
 [[package]]
@@ -1184,151 +1126,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mb-cyberpunk-act"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-call",
- "mb-cyberpunk-rtti",
- "mb-shim",
- "tracing",
-]
-
-[[package]]
-name = "mb-cyberpunk-archive"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "png",
- "serde_json",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "mb-cyberpunk-call"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-rtti",
- "mb-loader",
-]
-
-[[package]]
-name = "mb-cyberpunk-camera"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-rtti",
- "mb-loader",
- "mb-vr",
-]
-
-[[package]]
-name = "mb-cyberpunk-coop"
-version = "0.0.0"
-dependencies = [
- "mb-coop-pose",
- "mb-cyberpunk-call",
- "mb-cyberpunk-rtti",
- "mb-shim",
- "toml",
- "tracing",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "mb-cyberpunk-dll"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-act",
- "mb-cyberpunk-call",
- "mb-cyberpunk-camera",
- "mb-cyberpunk-coop",
- "mb-cyberpunk-hands",
- "mb-cyberpunk-hud",
- "mb-cyberpunk-reach",
- "mb-cyberpunk-rtti",
- "mb-cyberpunk-stereo",
- "mb-cyberpunk-touch",
- "mb-dlss",
- "mb-framegen",
- "mb-latency",
- "mb-loader",
- "mb-menu",
- "mb-shim",
- "mb-steam",
- "mb-vr",
- "mb-vr-api",
- "mb-vr-d3d12",
- "mb-vr-rules",
- "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "mb-cyberpunk-hands"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-call",
- "mb-cyberpunk-rtti",
- "mb-gesture",
- "mb-loader",
- "mb-vr",
- "mb-vr-hands",
- "mb-vr-rules",
-]
-
-[[package]]
-name = "mb-cyberpunk-hud"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-rtti",
- "mb-cyberpunk-stereo",
- "mb-loader",
- "mb-vr",
-]
-
-[[package]]
-name = "mb-cyberpunk-reach"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-call",
- "mb-cyberpunk-hands",
- "mb-cyberpunk-rtti",
- "mb-gesture",
- "mb-loader",
- "mb-vr",
- "mb-vr-hands",
-]
-
-[[package]]
-name = "mb-cyberpunk-rtti"
-version = "0.0.0"
-dependencies = [
- "mb-loader",
- "mb-shim",
- "mb-vr-rules",
- "sha2",
- "tracing",
-]
-
-[[package]]
-name = "mb-cyberpunk-stereo"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-rtti",
- "mb-loader",
- "mb-vr",
-]
-
-[[package]]
-name = "mb-cyberpunk-touch"
-version = "0.0.0"
-dependencies = [
- "mb-cyberpunk-call",
- "mb-cyberpunk-rtti",
- "mb-vr",
- "mb-vr-hands",
-]
-
-[[package]]
 name = "mb-d3d11"
 version = "0.0.0"
 dependencies = [
@@ -1348,32 +1145,6 @@ dependencies = [
  "mb-loader",
  "mb-menu",
  "windows",
-]
-
-[[package]]
-name = "mb-darksouls3-coop"
-version = "0.0.0"
-dependencies = [
- "mb-coop",
- "mb-shim",
-]
-
-[[package]]
-name = "mb-darksouls3-dll"
-version = "0.0.0"
-dependencies = [
- "mb-d3d11",
- "mb-darksouls3-coop",
- "mb-dlss",
- "mb-latency",
- "mb-loader",
- "mb-menu",
- "mb-shim",
- "mb-steam",
- "mb-vr",
- "mb-vr-d3d12",
- "tracing",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1538,40 +1309,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mb-re4-2005-dll"
-version = "0.0.0"
-dependencies = [
- "mb-coop",
- "mb-d3d9",
- "mb-dinput",
- "mb-loader",
- "mb-menu",
- "mb-shim",
- "mb-third-person",
- "windows",
-]
-
-[[package]]
-name = "mb-re4-dll"
-version = "0.0.0"
-dependencies = [
- "mb-coop",
- "mb-dlss",
- "mb-fsr2",
- "mb-latency",
- "mb-loader",
- "mb-menu",
- "mb-re-types",
- "mb-shim",
- "mb-steam",
- "mb-vr",
- "mb-vr-d3d12",
- "mb-vr-hands",
- "windows",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "mb-script"
 version = "0.0.0"
 dependencies = [
@@ -1678,7 +1415,9 @@ dependencies = [
 name = "mb-vr-hands"
 version = "0.0.0"
 dependencies = [
+ "mb-coop-pose",
  "mb-gesture",
+ "mb-loader",
  "mb-third-person",
  "mb-vr",
  "mb-vr-rules",
@@ -1807,18 +1546,10 @@ dependencies = [
  "clap",
  "futures",
  "hyper-util",
- "mb-adapter-bg3",
- "mb-adapter-cyberpunk",
- "mb-adapter-minecraft",
  "mb-adapter-mock",
- "mb-adapter-re4-2005",
- "mb-adapter-skyrim",
  "mb-adapter-vrchat",
- "mb-adapter-witcher3",
+ "mb-coop",
  "mb-core",
- "mb-cyberpunk-coop",
- "mb-cyberpunk-rtti",
- "mb-darksouls3-coop",
  "mb-gamelink",
  "mb-measure",
  "mb-media",

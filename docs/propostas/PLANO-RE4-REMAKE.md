@@ -43,7 +43,7 @@
 1. **Ler o sistema de tipos da RE Engine** (`re-types`): achar classes, campos e funções pelo nome e chamá-las na thread do jogo. Fica no
    compartilhado, porque o mesmo motor serve a RE2, RE3, RE7, Village, Requiem, Devil May Cry 5 e Dragon's Dogma 2 (já na fila de VR).
 2. **DLSS num jogo DirectX 12 que não o traz.** Hoje, no DirectX 12, os dados chegam pelo Streamline do Cyberpunk. Aqui os tiramos da entrada do
-   FSR 2 do jogo. Também fica no compartilhado: serve a todo jogo que tenha FSR 2.
+   FSR 2 do jogo. Também fica no Kit: serve a todo jogo que tenha FSR 2.
 3. **Reload manual por tipo de arma**, que o Cyberpunk não tem (lá é um gesto só).
 4. O adaptador do jogo e a tela dele no Studio.
 
@@ -141,7 +141,7 @@ Cada uma termina com algo que dá para ver. A seguinte só começa com a anterio
 | **R9** | Guia do jogo, instalação e remoção pelo Studio | Instalar, jogar e remover sem sobrar arquivo |
 | **R10** | Extras, em entrega separada: Caminhos Distintos (com o gancho da Ada) e Mercenários | Os dois jogados em VR do começo ao fim |
 
-**R2 e R4 só fecham com a lista de VR do [COMPARTILHADO](../COMPARTILHADO.md) cumprida**, a mesma do Cyberpunk: cada olho desenhado na resolução
+**R2 e R4 só fecham com a lista de VR do [KIT](../KIT.md) cumprida**, a mesma do Cyberpunk: cada olho desenhado na resolução
 do headset, e não na do monitor; a distância entre os olhos vinda do headset; vista centralizada ao entrar no mundo; menus em tela grande; painel
 e saída pelo controle; opções da pessoa sem mudança. Quadros por segundo só valem medidos nessa resolução.
 

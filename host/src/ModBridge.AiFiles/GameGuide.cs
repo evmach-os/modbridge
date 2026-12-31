@@ -9,24 +9,24 @@ namespace ModBridge.AiFiles;
 /// <summary>
 /// <c>.modbridge/ai/JOGO.md</c>: o guia do jogo do projeto (<c>docs/jogos/&lt;jogo&gt;/README.md</c>, embutido) + o catálogo de
 /// eventos (<see cref="EventCatalog"/>) + as capacidades (<see cref="CapabilityNames"/>, <c>MediaCapabilities</c>) +
-/// <see cref="ItemKinds"/>/<see cref="MobKinds"/> quando o jogo é o Minecraft. Também escolhe o jogo de um projeto.
+/// <see cref="ItemKinds"/>/<see cref="MobKinds"/> quando se conhecem as criaturas do jogo. Também escolhe o jogo de um projeto.
 /// </summary>
 public static class GameGuide
 {
     /// <summary>Id usado quando o projeto não é de um jogo específico.</summary>
     public const string Generic = "geral";
 
-    /// <summary>Id do Minecraft (recebe <c>ItemKinds</c>/<c>MobKinds</c> no JOGO.md).</summary>
-    public const string Minecraft = "minecraft";
-
     // Palavras que, no código (.cs), indicam o jogo (além do próprio id).
     private static IEnumerable<KeyValuePair<string, IReadOnlyList<string>>> Keywords =>
         Connectors.All.Where(c => c.Words.Count > 0).Select(c => KeyValuePair.Create(c.Game, c.Words))
-            .Append(KeyValuePair.Create<string, IReadOnlyList<string>>("bg3", ["bg3", "Baldur"])).Append(KeyValuePair.Create<string, IReadOnlyList<string>>("witcher3", ["witcher"]));
+            .Concat(KnownGames.Where(g => Connectors.Find(g) is null).Select(g => KeyValuePair.Create<string, IReadOnlyList<string>>(g, [g, DisplayName(g)])));
+
+    // Jogo de que o ModBridge conhece as criaturas: o JOGO.md ganha as categorias.
+    private static bool KnowsCreatures(string gameId) => GameKnowledge.For(gameId) is { Creatures.Hostile.Count: > 0 };
 
     private static readonly string[] s_skipDirectories = ["bin", "obj", ".state", ".studio", ".modbridge", ".git", ".vs", ".vscode", ".claude", ".cursor", ".grok", ".github", "node_modules"];
 
-    /// <summary>Jogos com guia embutido (ids, ex.: <c>bg3</c>, <c>minecraft</c>, <c>vrchat</c>).</summary>
+    /// <summary>Jogos com guia embutido (o nome curto de cada um).</summary>
     public static IReadOnlyList<string> KnownGames => AiResources.GameIds();
 
     /// <summary>Id normalizado de um jogo conhecido (ou <see cref="Generic"/>); nulo se não reconhece.</summary>
@@ -92,6 +92,7 @@ public static class GameGuide
 
         var scores = new Dictionary<string, int>(StringComparer.Ordinal);
         var known = KnownGames;
+        var keywords = Keywords.ToList();
         var files = 0;
         foreach (var file in EnumerateCode(directory))
         {
@@ -116,7 +117,7 @@ public static class GameGuide
                 continue;
             }
 
-            foreach (var (game, words) in Keywords)
+            foreach (var (game, words) in keywords)
             {
                 if (known.Contains(game, StringComparer.Ordinal)
                     && words.Any(w => text.Contains(w, w.Any(char.IsUpper) ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase)))
@@ -186,9 +187,9 @@ public static class GameGuide
             .Append(") e reabra o projeto no Studio (ou use \"Atualizar arquivos de IA\").\n\n");
         sb.Append("Conteúdo: [1. Guia do jogo](#1-guia-do-jogo) · [2. Catálogo de eventos](#2-catálogo-de-eventos) · ")
             .Append("[3. Capacidades](#3-capacidades)");
-        if (gameId == Minecraft)
+        if (KnowsCreatures(gameId))
         {
-            sb.Append(" · [4. Categorias de item](#4-categorias-de-item-itemkinds) · [5. Categorias de criatura](#5-categorias-de-criatura-mobkinds-minecraft)");
+            sb.Append(" · [4. Categorias de item](#4-categorias-de-item-itemkinds) · [5. Categorias de criatura](#5-categorias-de-criatura-mobkinds)");
         }
 
         sb.Append("\n\n");
@@ -247,17 +248,17 @@ public static class GameGuide
 
         sb.Append('\n');
 
-        if (gameId == Minecraft)
+        if (KnowsCreatures(gameId))
         {
             sb.Append("## 4. Categorias de item (ItemKinds)\n\n");
-            sb.Append("Categorias genéricas de item (`InventoryItem.kinds`); no Minecraft o jogo marca todas as que souber. Use com\n");
+            sb.Append("Categorias genéricas de item (`InventoryItem.kinds`); o jogo marca todas as que souber. Use com\n");
             sb.Append("`InventoryItem.Is`, `InventoryState.FindInHotbar`, `Has` e `CountOf`.\n\n");
             sb.Append("| Constante | Valor | Descrição |\n|---|---|---|\n");
             AppendConstants(sb, typeof(ItemKinds), docs);
             sb.Append('\n');
 
-            sb.Append("## 5. Categorias de criatura (MobKinds, Minecraft)\n\n");
-            sb.Append("`MobKinds.Category(\"minecraft:zombie\")` diz o que uma criatura é para quem precisa reagir (métodos e detalhes na\n");
+            sb.Append("## 5. Categorias de criatura (MobKinds)\n\n");
+            sb.Append("`MobKinds.Category(\"").Append(GameKnowledge.For(gameId)!.Id(GameKnowledge.For(gameId)!.Creatures.Hostile[0])).Append("\")` diz o que uma criatura é para quem precisa reagir (métodos e detalhes na\n");
             sb.Append("`REFERENCIA-API.md`).\n\n");
             sb.Append("| Constante | Valor | Descrição |\n|---|---|---|\n");
             AppendConstants(sb, typeof(MobKinds), docs);

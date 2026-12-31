@@ -144,9 +144,9 @@ public static class DiagnosticChecks
                 InstallState.NotDetected => new($"game:{id}", group, DiagnosticLevel.Info, name, status.Message),
                 InstallState.Outdated => new($"game:{id}", group, DiagnosticLevel.Warning, name,
                     status.Message + (connected ? " Feche o jogo antes de atualizar." : ""),
-                    one && !connected ? $"updateMod:{id}" : "open:games", one && !connected ? "Atualizar o mod" : "Abrir Jogos e mods"),
-                InstallState.GameFound => new($"game:{id}", group, DiagnosticLevel.Warning, name, status.Message, "open:games", "Abrir Jogos e mods"),
-                _ => new($"game:{id}", group, DiagnosticLevel.Error, name, status.Message, "open:games", "Abrir Jogos e mods"),
+                    one && !connected ? $"updateMod:{id}" : "open:games", one && !connected ? "Atualizar o mod" : "Abrir a tela Jogar"),
+                InstallState.GameFound => new($"game:{id}", group, DiagnosticLevel.Warning, name, status.Message, "open:games", "Abrir a tela Jogar"),
+                _ => new($"game:{id}", group, DiagnosticLevel.Error, name, status.Message, "open:games", "Abrir a tela Jogar"),
             });
             items.AddRange(status.Notes.Select(n => new DiagnosticItem(
                 $"game:{id}:{n.Id}", group, n.Warning ? DiagnosticLevel.Warning : DiagnosticLevel.Info, n.Title, n.Text)));
@@ -163,13 +163,13 @@ public static class DiagnosticChecks
             var name = GameStatusMonitor.DisplayNameFor(s.Game);
             var missing = s_essential.Where(c => !s.Capabilities.Contains(c)).ToList();
             var old = s.Major != 1 || s.Minor < ProtocolMinor;
-            var ours = s.Game is "skyrim" or "minecraft";
+            var ours = ModBridge.Installers.Connectors.Find(s.Game)?.Kind is "fabric" or "skse";
             items.Add(ours && s.Minor > ProtocolMinor
                 ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
                     $"O mod é mais novo que este ModBridge (protocolo {s.Major}.{s.Minor}). Atualize o ModBridge.")
                 : ours && old
                     ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
-                        $"O mod aberto é antigo (protocolo {s.Major}.{s.Minor}; o atual é 1.{ProtocolMinor}). Feche o jogo e atualize o mod.", "open:games", "Abrir Jogos e mods")
+                        $"O mod aberto é antigo (protocolo {s.Major}.{s.Minor}; o atual é 1.{ProtocolMinor}). Feche o jogo e atualize o mod.", "open:games", "Abrir a tela Jogar")
                     : ours && missing.Count > 0
                         ? new($"session:{s.Game}", group, DiagnosticLevel.Warning, $"{name} conectado",
                             $"Falta no jogo agora: {string.Join(", ", missing)}. Se você está no menu, entre num mundo.")

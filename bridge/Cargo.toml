@@ -33,29 +33,7 @@ members = [
     "crates/mb-coop",
     "crates/mb-shim",
     "crates/mb-script",
-    "crates/mb-cyberpunk-archive",
     "adapters/mock",
-    "adapters/minecraft",
-    "adapters/skyrim",
-    "adapters/bg3",
-    "adapters/witcher3",
-    "adapters/darksouls3/coop",
-    "adapters/darksouls3/dll",
-    "adapters/re4/dll",
-    "adapters/re4-2005",
-    "adapters/re4-2005/dll",
-    "adapters/cyberpunk",
-    "adapters/cyberpunk/dll",
-    "adapters/cyberpunk-rtti",
-    "adapters/cyberpunk-camera",
-    "adapters/cyberpunk-stereo",
-    "adapters/cyberpunk-hud",
-    "adapters/cyberpunk-call",
-    "adapters/cyberpunk-reach",
-    "adapters/cyberpunk-touch",
-    "adapters/cyberpunk-hands",
-    "adapters/cyberpunk-act",
-    "adapters/cyberpunk-coop",
     "adapters/vrchat",
     "bridge-app",
 ]
@@ -94,16 +72,6 @@ mb-latency = { path = "crates/mb-latency" }
 mb-measure = { path = "crates/mb-measure" }
 mb-menu = { path = "crates/mb-menu" }
 mb-steam = { path = "crates/mb-steam" }
-mb-cyberpunk-rtti = { path = "adapters/cyberpunk-rtti" }
-mb-cyberpunk-camera = { path = "adapters/cyberpunk-camera" }
-mb-cyberpunk-stereo = { path = "adapters/cyberpunk-stereo" }
-mb-cyberpunk-hud = { path = "adapters/cyberpunk-hud" }
-mb-cyberpunk-call = { path = "adapters/cyberpunk-call" }
-mb-cyberpunk-reach = { path = "adapters/cyberpunk-reach" }
-mb-cyberpunk-touch = { path = "adapters/cyberpunk-touch" }
-mb-cyberpunk-hands = { path = "adapters/cyberpunk-hands" }
-mb-cyberpunk-act = { path = "adapters/cyberpunk-act" }
-mb-cyberpunk-coop = { path = "adapters/cyberpunk-coop" }
 mb-gesture = { path = "crates/mb-gesture" }
 mb-vr-rules = { path = "crates/mb-vr-rules" }
 mb-vr-hands = { path = "crates/mb-vr-hands" }
@@ -112,13 +80,6 @@ mb-coop = { path = "crates/mb-coop" }
 mb-shim = { path = "crates/mb-shim" }
 mb-script = { path = "crates/mb-script" }
 mb-adapter-mock = { path = "adapters/mock" }
-mb-adapter-minecraft = { path = "adapters/minecraft" }
-mb-adapter-skyrim = { path = "adapters/skyrim" }
-mb-adapter-bg3 = { path = "adapters/bg3" }
-mb-adapter-witcher3 = { path = "adapters/witcher3" }
-mb-adapter-re4-2005 = { path = "adapters/re4-2005" }
-mb-darksouls3-coop = { path = "adapters/darksouls3/coop" }
-mb-adapter-cyberpunk = { path = "adapters/cyberpunk" }
 mb-adapter-vrchat = { path = "adapters/vrchat" }
 
 # --- protobuf / gRPC ---

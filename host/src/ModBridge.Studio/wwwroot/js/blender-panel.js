@@ -1,5 +1,5 @@
 // Painel "Blender": a IA modela no Blender aberto e o usuário acompanha. Achar/abrir o Blender, instalar o add-on, conversar
-// (com a IA em uso no projeto), passos em tempo real, viewport, pausar, parar, desfazer, salvar e "Enviar para o Skyrim".
+// (com a IA em uso no projeto), passos em tempo real, viewport, pausar, parar, desfazer, salvar e "Enviar ao jogo".
 // RPCs blender/* (README, Ponte JS ↔ .NET). Python livre: desligado por padrão; ligado, cada código é mostrado antes.
 
 import * as rpc from './rpc.js';
@@ -345,14 +345,14 @@ async function importMesh() {
   }
 }
 
-// ---------------------------------------------------------------- Skyrim
+// ---------------------------------------------------------------- enviar ao jogo
 
-async function sendToSkyrim() {
+async function sendToGame() {
   const scene = await operation('estado');
   if (!scene) return;
   const people = scene.personagens || [];
   if (!people.length) {
-    dialogs.errorDialog('Enviar para o Skyrim', 'Não há personagem na cena: peça à IA para criar um.');
+    dialogs.errorDialog(`Enviar para o ${current.game}`, 'Não há personagem na cena: peça à IA para criar um.');
     return;
   }
 
@@ -367,18 +367,18 @@ async function sendToSkyrim() {
   sync();
   const draft = h('input', { type: 'checkbox' });
   const ok = await dialogs.modal({
-    title: 'Enviar para o Skyrim',
+    title: `Enviar para o ${current.game}`,
     body: h('div', null, field('Personagem', who), field('Nome na lista de aparência', name),
       h('label', { class: 'ag-check' }, draft, 'Rascunho (texturas menores, mais rápido)'),
       neutral,
-      current.gameRunning ? h('p', { class: 'bl-warn', text: 'O Skyrim está aberto. O avatar será gerado e guardado, mas só entra no jogo depois de fechá-lo e clicar em "Copiar para o jogo".' }) : null,
+      current.gameRunning ? h('p', { class: 'bl-warn', text: 'O jogo está aberto. O avatar será gerado e guardado, mas só entra no jogo depois de fechá-lo e clicar em "Copiar para o jogo".' }) : null,
       h('p', { class: 'modal-detail', text: 'Gera o .nif e as texturas e acrescenta o avatar ao ModBridge.esp. Mandar de novo com o mesmo nome atualiza o avatar.' })),
     buttons: [{ label: 'Enviar', value: true, primary: true }, { label: 'Cancelar', value: false }],
     cancelValue: false,
     width: 480,
   });
   if (!ok) return;
-  await runSend('Enviar para o Skyrim', 'blender/send', { character: who.value, name: name.value, draft: draft.checked });
+  await runSend(`Enviar para o ${current.game}`, 'blender/send', { character: who.value, name: name.value, draft: draft.checked });
 }
 
 async function runSend(title, method, params) {
@@ -403,7 +403,7 @@ async function sendItem() {
   const items = scene.itens || [];
   const selected = scene.selecionados || [];
   if (!items.length) {
-    dialogs.errorDialog('Enviar objeto para o Skyrim', 'Não há objeto solto na cena: crie, importe ou gere um modelo primeiro.');
+    dialogs.errorDialog(`Enviar objeto para o ${current.game}`, 'Não há objeto solto na cena: crie, importe ou gere um modelo primeiro.');
     return;
   }
 
@@ -417,17 +417,17 @@ async function sendItem() {
   const weight = h('input', { type: 'number', class: 'input', min: 0, max: 1000, step: 0.1, value: 1 });
   const material = h('select', { class: 'input' }, ['madeira', 'metal', 'pedra', 'tecido', 'vidro'].map((m) => h('option', { value: m, text: m })));
   const ok = await dialogs.modal({
-    title: 'Enviar objeto para o Skyrim',
+    title: `Enviar objeto para o ${current.game}`,
     body: h('div', null, field('Objeto (os filhos vão junto)', which), field('Nome no jogo', title), field('Peso', weight),
       field('Material (som e brilho)', material),
-      current.gameRunning ? h('p', { class: 'bl-warn', text: 'O Skyrim está aberto. O objeto será gerado e guardado, mas só entra no jogo depois de fechá-lo e clicar em "Copiar para o jogo".' }) : null,
+      current.gameRunning ? h('p', { class: 'bl-warn', text: 'O jogo está aberto. O objeto será gerado e guardado, mas só entra no jogo depois de fechá-lo e clicar em "Copiar para o jogo".' }) : null,
       h('p', { class: 'modal-detail', text: 'Vira um item que se pega, larga e empurra, do tamanho que tem no Blender (1 unidade = 1 metro). Mandar de novo com o mesmo nome atualiza o item.' })),
     buttons: [{ label: 'Enviar', value: true, primary: true }, { label: 'Cancelar', value: false }],
     cancelValue: false,
     width: 480,
   });
   if (!ok) return;
-  await runSend('Enviar objeto para o Skyrim', 'blender/sendItem', {
+  await runSend(`Enviar objeto para o ${current.game}`, 'blender/sendItem', {
     objects: which.value === '*' ? selected : [which.value], title: title.value, weight: Number(weight.value) || 0, material: material.value,
   });
 }
@@ -470,7 +470,7 @@ async function avatarAction(method, params) {
   try {
     finishSend(await rpc.request(method, params));
   } catch (error) {
-    dialogs.errorDialog('Avatares do Skyrim', errorMessage(error));
+    dialogs.errorDialog('Avatares', errorMessage(error));
   }
 }
 
@@ -552,14 +552,14 @@ function renderActions() {
 
   if (sending) {
     ui.actions.append(
-      h('progress', { max: sending.total, value: sending.step, attrs: { 'aria-label': 'Enviando para o Skyrim' } }),
+      h('progress', { max: sending.total, value: sending.step, attrs: { 'aria-label': 'Enviando para o jogo' } }),
       h('span', { class: 'bl-progress', text: sending.text, title: sending.text }),
       button('Cancelar', stop));
     return;
   }
 
   const disabled = !s || !s.connected || s.busy;
-  ui.actions.append(
+  ui.actions.append(...[
     button('Salvar .blend…', saveBlend, { disabled }),
     button('Importar modelo…', importMesh, { disabled }),
     button('Gerar modelo 3D…', generateMesh, { disabled: !s || !!generating, title: 'Um objeto a partir de uma descrição ou imagem, pelo motor-llm' }),
@@ -567,24 +567,24 @@ function renderActions() {
     button('Animação de vídeo…', extractMotion, { disabled: !s || !!extracting, title: 'O movimento de uma pessoa num vídeo vai para o esqueleto do personagem, pelo motor-llm' }),
     button('Movimentos…', openMotions, { disabled: !s, title: 'Movimentos prontos: aplicar, tocar, apagar ou salvar em arquivo' }),
     h('span', { class: 'ag-spacer' }),
-    button('Enviar objeto para o Skyrim…', sendItem, { disabled, title: 'Um objeto solto vira um item do jogo' }),
-    button('Enviar para o Skyrim…', sendToSkyrim, { disabled, primary: true, title: 'O personagem vira uma aparência da companheira' }));
+    s && s.game ? button(`Enviar objeto para o ${s.game}…`, sendItem, { disabled, title: 'Um objeto solto vira um item do jogo' }) : null,
+    s && s.game ? button(`Enviar para o ${s.game}…`, sendToGame, { disabled, primary: true, title: 'O personagem vira uma aparência da companheira' }) : null].filter(Boolean));
 }
 
 function renderAvatars() {
   const s = current;
   clear(ui.avatars);
-  if (!s) return;
+  if (!s || !s.game) return;
   const mine = (s.avatars || []).filter((a) => !a.bundled);
   const items = s.items || [];
   ui.avatars.append(h('div', { class: 'bl-avatar' },
-    h('b', { text: 'Aparências no Skyrim' }),
+    h('b', { text: `Aparências no ${current.game}` }),
     s.gameRunning ? h('span', { class: 'bl-warn', text: 'jogo aberto' }) : null,
     h('span', { class: 'ag-spacer' }),
-    button('Usar a do jogo', () => live('Aparência', 'skyrim/appearance', 'default'), { title: 'Descarrega a skin: a companheira volta à aparência padrão do Skyrim' }),
+    button('Usar a do jogo', () => live('Aparência', 'avatar/appearance', 'default'), { title: 'Descarrega a skin: a companheira volta à aparência padrão do jogo' }),
     mine.length || items.length ? button('Copiar para o jogo', () => avatarAction('blender/installAvatars'), {
       disabled: s.gameRunning || s.busy,
-      title: s.gameRunning ? 'Feche o Skyrim primeiro' : 'Copia os seus avatares, os seus objetos e o ModBridge.esp',
+      title: s.gameRunning ? 'Feche o jogo primeiro' : 'Copia os seus avatares, os seus objetos e o ModBridge.esp',
     }) : null));
   for (const a of [...mine, ...(s.avatars || []).filter((x) => x.bundled)]) {
     const credits = a.avatar && a.avatar.credits;
@@ -595,12 +595,12 @@ function renderAvatars() {
       credits ? h('span', { class: 'muted ellipsis', text: (credits.authors || []).join(', ') || 'origem não informada', title: credits.text }) : null,
       h('span', { class: 'ag-spacer' }),
       editButton(a.name, false, a.editable, a.bundled ? 'Este exemplo veio de um modelo pronto, sem cena do Blender' : 'A cena não foi guardada: envie de novo com o mesmo nome'),
-      button('Usar', () => live('Aparência', 'skyrim/appearance', a.name), { title: 'Põe esta aparência na companheira, com o jogo aberto' }),
+      button('Usar', () => live('Aparência', 'avatar/appearance', a.name), { title: 'Põe esta aparência na companheira, com o jogo aberto' }),
       a.bundled ? null : h('button', { type: 'button', class: 'icon-btn small', title: 'Tirar da lista', html: icons.close, disabled: s.busy, onclick: () => removeAvatar(a.name) })));
   }
 
   if (!items.length) return;
-  ui.avatars.append(h('div', { class: 'bl-avatar' }, h('b', { text: 'Objetos no Skyrim' })));
+  ui.avatars.append(h('div', { class: 'bl-avatar' }, h('b', { text: `Objetos no ${current.game}` })));
   for (const item of items) {
     ui.avatars.append(h('div', { class: 'bl-avatar' },
       h('span', { text: item.title }),
@@ -608,7 +608,7 @@ function renderAvatars() {
       h('span', { class: 'muted', text: item.sizeM.map((m) => `${Math.round(m * 100)}`).join(' × ') + ' cm' }),
       h('span', { class: 'ag-spacer' }),
       editButton(item.name, true, item.editable, 'A cena não foi guardada: envie de novo com o mesmo nome'),
-      button('Dropar na minha frente', () => live('Dropar na minha frente', 'skyrim/drop', item.name), { title: 'Larga uma cópia na frente do jogador, com o jogo aberto' }),
+      button('Dropar na minha frente', () => live('Dropar na minha frente', 'avatar/drop', item.name), { title: 'Larga uma cópia na frente do jogador, com o jogo aberto' }),
       h('button', { type: 'button', class: 'icon-btn small', title: 'Tirar da lista', html: icons.close, disabled: s.busy, onclick: () => removeItem(item) })));
   }
 }

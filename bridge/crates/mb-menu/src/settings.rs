@@ -621,7 +621,8 @@ mod tests {
 
     #[test]
     fn every_connector_can_be_read() {
-        let all = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conectores");
+        let all =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../host/tests/conectores");
         let mut seen = 0;
         for dir in std::fs::read_dir(all).unwrap() {
             let text = std::fs::read_to_string(dir.unwrap().path().join("manifest.json"));

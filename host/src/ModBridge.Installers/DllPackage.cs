@@ -53,7 +53,7 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
     /// <summary>O que há em <paramref name="bin"/>, e os arquivos com o nome dos nossos que não são nossos.</summary>
     public (ModFilesState State, List<string> Foreign) Examine(string bin, DllManifest? manifest, string? package)
     {
-        var bundled = Plan(package).ToDictionary(p => p.Name, p => SkyrimFileOps.Sha256(p.Source), StringComparer.OrdinalIgnoreCase);
+        var bundled = Plan(package).ToDictionary(p => p.Name, p => GameFiles.Sha256(p.Source), StringComparer.OrdinalIgnoreCase);
         var foreign = new List<string>();
         int ours = 0, missing = 0, different = 0;
         var names = _required.Union(bundled.Keys, StringComparer.OrdinalIgnoreCase)
@@ -76,7 +76,7 @@ internal sealed class DllPackage(string proxy, string payload, string folder, Ac
                 continue;
             }
 
-            var hash = SkyrimFileOps.Sha256(path);
+            var hash = GameFiles.Sha256(path);
             var same = bundled.TryGetValue(name, out var wanted) && string.Equals(wanted, hash, StringComparison.OrdinalIgnoreCase);
             if (!same && manifest?.Find(name)?.Owns(hash) != true)
             {

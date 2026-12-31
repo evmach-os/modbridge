@@ -340,7 +340,7 @@ def _exit(p: V.Vec, u: V.Vec, radius: float, caps) -> V.Vec:
 def simulate_motion(doc: dict, rest: dict[str, V.Xf], frames: list[dict[str, V.Xf]],
                     dt: float = 1.0 / 60.0) -> tuple[list[dict[str, V.Xf]], dict]:
     """Física das cadeias de saia passo a passo, na MESMA ordem do solver do plugin
-    (games/skyrim/plugin/src/ClothSolver.h, passo de 1/60 s), sobre uma sequência de poses do corpo
+    (modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/plugin/src/ClothSolver.h, passo de 1/60 s), sobre uma sequência de poses do corpo
     (mundo de cada osso por quadro, já com deslocamento e giro):
 
     1. por cadeia, da raiz para a ponta (a partícula 0 segue o osso): inércia (Verlet, velocidade ×

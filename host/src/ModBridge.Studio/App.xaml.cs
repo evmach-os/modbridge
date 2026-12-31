@@ -87,6 +87,7 @@ public partial class App : Application, ITrayHost, IAppHost
             StudioDiagnostics.Write("tarefa com erro não observado", args.Exception);
             args.SetObserved();
         };
+        global::ModBridge.Runtime.ConnectorKnowledge.Use();
         base.OnStartup(e);
 
         // "ModBridge.exe mcp --project <pasta>": servidor MCP das ferramentas de IA por stdio — sem janela, sem bandeja,

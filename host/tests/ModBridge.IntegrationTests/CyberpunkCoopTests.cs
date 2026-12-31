@@ -30,8 +30,8 @@ public sealed class CyberpunkCoopTests
     public async Task TwoPlayers_ShareEnemiesAndLoot_ButNeverMissions()
     {
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
-        var fake = bridge is null ? "" : Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "jogo_falso.exe");
-        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o jogo_falso ao lado do bridge de MODBRIDGE_BRIDGE_EXE");
+        var fake = bridge is null ? "" : Path.Combine(FakeGames(bridge!), "jogo_falso.exe");
+        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o jogo_falso: compile-o no modbridge-conectores e diga a pasta em MODBRIDGE_FAKE_GAMES");
 
         await using var a = await Side.OpenAsync(bridge!, fake, "a", 0);
         await using var b = await Side.OpenAsync(bridge!, fake, "b", 1);
@@ -255,4 +255,8 @@ public sealed class CyberpunkCoopTests
             }
         }
     }
+
+    // Os jogos de mentira moram no repositório dos conectores.
+    private static string FakeGames(string bridge) =>
+        Environment.GetEnvironmentVariable("MODBRIDGE_FAKE_GAMES") is { Length: > 0 } folder ? folder : Path.Combine(Path.GetDirectoryName(bridge)!, "examples");
 }

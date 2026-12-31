@@ -17,6 +17,9 @@ public sealed partial class CoopPlay
     /// <summary>Convidado: os inimigos que o host anunciou.</summary>
     private readonly Dictionary<uint, EnemyInfo> _enemyInfo = [];
     private readonly Dictionary<uint, int> _bindTries = [];
+
+    // Os inimigos do host cujo original está vivo aqui e este jogo não deixa ligar, como o alvo de uma missão deste save: a cópia deles fica.
+    private readonly HashSet<uint> _ownHere = [];
     private DateTimeOffset _weatherAt;
     private bool _rulesKnown;
 
@@ -492,6 +495,8 @@ public sealed partial class CoopPlay
 
             if (!linked && IsUnloaded(e, here))
             {
+                // De longe ele não ganha cópia, mas o jogo que faz nascer pelo mapa é avisado: é ele quem sabe se a área já está pronta.
+                await CallAsync(e, ct).ConfigureAwait(false);
                 continue;
             }
 
@@ -503,6 +508,11 @@ public sealed partial class CoopPlay
             // O que devia existir aqui ganha alguns segundos para o jogo carregar. O morto no mundo do host não ganha corpo novo.
             if (!linked && !e.Dead && (e.Dynamic || (here.TryGetValue(e.Id, out var body) && !body.Alive) || (_bindTries[e.Key] = _bindTries.GetValueOrDefault(e.Key) + 1) > 8))
             {
+                if (local is { Alive: true })
+                {
+                    _ownHere.Add(e.Key);
+                }
+
                 Spawn(
                     $"criar {e.Name}", new CoopPuppetSpawn { Key = e.Key, Name = e.Name, Base = e.Base, Position = new Vec3(e.X, e.Y, e.Z) },
                     c => LinkedAsync(e.Key, c));
@@ -520,10 +530,10 @@ public sealed partial class CoopPlay
         _game.About.Support.WholeMap && !e.Dynamic && !here.ContainsKey(e.Id)
         && _where.GetValueOrDefault(Self) is { } me && new Vec3(me.X, me.Y, me.Z).DistanceTo(new Vec3(e.X, e.Y, e.Z)) > CopyM;
 
-    // A cópia nasceu antes de o jogo daqui carregar o original. Com os dois, cada pessoa lutaria com os seus: fica o original.
+    // A cópia nasceu antes de o jogo daqui carregar o original. Com os dois, cada pessoa lutaria com os seus: fica o original, se puder ser ligado.
     private async Task UnlinkCopiesAsync(CancellationToken ct)
     {
-        var copies = _enemyInfo.Values.Where(e => !e.Dynamic && !CoopKeys.IsAlly(e.Key) && _puppets.Contains(e.Key)
+        var copies = _enemyInfo.Values.Where(e => !e.Dynamic && !CoopKeys.IsAlly(e.Key) && _puppets.Contains(e.Key) && !_ownHere.Contains(e.Key)
             && _entities.TryGetValue(e.Key, out var id) && id != e.Id).ToList();
         if (copies.Count == 0 || !Due("cópias", 0.5))
         {
@@ -594,6 +604,7 @@ public sealed partial class CoopPlay
     private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
     {
         _bindTries.Remove(key);
+        _ownHere.Remove(key);
         Forgo(key);
         if (_entities.TryGetValue(key, out var entity) && _puppets.Contains(key))
         {

@@ -248,7 +248,7 @@ public sealed class ConnectorReaderTests : IDisposable
     [Fact]
     public void NoConnector_GoesInThePackage()
     {
-        var include = new Regex(@"(Include|Link|Source)=""[^""]*(conectores|games(?![\\/]skyrim[\\/]esp)|adapters|mods)[\\/]", RegexOptions.IgnoreCase);
+        var include = new Regex(@"(Include|Link|Source)=""[^""]*(conectores|games|adapters|mods)[\\/]", RegexOptions.IgnoreCase);
         Assert.Matches(include, "<None Include=\"..\\..\\..\\conectores\\**\\*\" />");
         var projects = Directory.GetFiles(Path.Combine(Repository, "host", "src"), "*.csproj", SearchOption.AllDirectories);
         Assert.True(projects.Length > 10);

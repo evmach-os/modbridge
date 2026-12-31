@@ -112,13 +112,14 @@ internal sealed record ModStateDto(
 /// <param name="Connected">Conectado a um Blender.</param>
 /// <param name="Waiting">Esperando o usuário clicar em "Conectar ao Studio" no Blender.</param>
 /// <param name="Version">Versão do Blender conectado.</param>
-/// <param name="Busy">Trabalhando num pedido ou enviando para o Skyrim.</param>
+/// <param name="Busy">Trabalhando num pedido ou enviando para o jogo.</param>
 /// <param name="Paused">Pausado.</param>
-/// <param name="GameRunning">O Skyrim está aberto (o envio guarda o avatar, mas não copia para o jogo).</param>
-/// <param name="Avatars">A lista de aparência do Skyrim.</param>
-/// <param name="Items">Os objetos do usuário no Skyrim.</param>
+/// <param name="GameRunning">O jogo está aberto (o envio guarda o avatar, mas não copia para o jogo).</param>
+/// <param name="Avatars">A lista de aparência do jogo.</param>
+/// <param name="Items">Os objetos do usuário no jogo.</param>
 /// <param name="Mesh">Geração 3D em andamento (nulo = nenhuma).</param>
 /// <param name="Motion">Extração de movimento em andamento (nulo = nenhuma).</param>
+/// <param name="Game">O jogo que recebe os avatares e objetos (nulo = nenhum preparado aqui aceita).</param>
 internal sealed record BlenderStateDto(
     IReadOnlyList<BlenderInstall> Installs,
     string? AddonVersion,
@@ -131,18 +132,19 @@ internal sealed record BlenderStateDto(
     IReadOnlyList<AvatarDto> Avatars,
     IReadOnlyList<ItemDto> Items,
     MeshProgress? Mesh,
-    MeshProgress? Motion);
+    MeshProgress? Motion,
+    string? Game);
 
-/// <summary><c>blender/sendItem</c>: "Enviar objeto para o Skyrim".</summary>
+/// <summary><c>blender/sendItem</c>: "Enviar objeto para o jogo".</summary>
 /// <param name="Objects">Objetos da cena (vazio = os selecionados no Blender).</param>
 /// <param name="Title">Nome no jogo.</param>
 /// <param name="Weight">Peso no inventário.</param>
 /// <param name="Material">madeira, metal, pedra, tecido ou vidro.</param>
 internal sealed record BlenderSendItemParams(IReadOnlyList<string>? Objects, string? Title, double Weight, string? Material);
 
-/// <summary><c>skyrim/drop</c> e <c>skyrim/appearance</c>.</summary>
+/// <summary><c>avatar/drop</c> e <c>avatar/appearance</c>.</summary>
 /// <param name="Message">O que dizer.</param>
-internal sealed record SkyrimLiveResultDto(string Message);
+internal sealed record AvatarLiveResultDto(string Message);
 
 /// <summary>Um nome da lista de aparência da companheira.</summary>
 /// <param name="Bundled">Vem com o ModBridge.</param>
@@ -150,7 +152,7 @@ internal sealed record SkyrimLiveResultDto(string Message);
 /// <param name="Editable">Dá para abrir no Blender: há a cena guardada, ou o Studio sabe montar o personagem.</param>
 internal sealed record AvatarDto(string Name, bool Bundled, UserAvatar? Avatar, bool Editable);
 
-/// <summary>Um objeto do usuário no Skyrim.</summary>
+/// <summary>Um objeto do usuário no jogo.</summary>
 internal sealed record ItemDto(string Name, string Title, IReadOnlyList<double> SizeM, bool Editable);
 
 /// <summary><c>blender/edit</c>: "Editar no Blender".</summary>
@@ -250,7 +252,7 @@ internal sealed record PythonAskDto(int Id, string Code);
 /// <summary><c>blender/pythonAnswer</c>: a decisão do usuário.</summary>
 internal sealed record PythonAnswerParams(int Id, bool Approved);
 
-/// <summary><c>blender/send</c>: "Enviar para o Skyrim".</summary>
+/// <summary><c>blender/send</c>: "Enviar para o jogo".</summary>
 /// <param name="Character">Personagem na cena (nulo = o último).</param>
 /// <param name="Name">Nome na lista de aparência.</param>
 /// <param name="Draft">Texturas na metade do tamanho.</param>

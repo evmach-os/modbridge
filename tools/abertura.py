@@ -58,6 +58,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 FONTES = ["bridge", "host", "proto"]
+# O que é só de um jogo mora no repositório ao lado: o código dele conta igual, com o nome "../modbridge-conectores/conectores/...".
+VIZINHO = "../modbridge-conectores"
 TENTATIVAS = 2
 # Falhas ao todo, com qualquer causa: daí em diante, só depois da revisão de quem não tentou.
 REVISAR = 4
@@ -124,10 +126,21 @@ class Mesa:
 
     def fontes(self, partes=None):
         """Cada arquivo de código e a marca do que há nele, com o que ainda não tem commit."""
-        dito = subprocess.run(["git", "-C", str(self.raiz), "ls-files", "-co", "--exclude-standard", "-z", "--", *(partes or FONTES)],
-                              capture_output=True, check=True).stdout.decode("utf8")
-        nomes = sorted(n for n in dito.split("\0") if n and (self.raiz / n).is_file())
-        return {n: hashlib.sha256((self.raiz / n).read_bytes()).hexdigest() for n in nomes}
+        partes, marcas = partes or [*FONTES, f"{VIZINHO}/conectores"], {}
+        for prefixo in ("", f"{VIZINHO}/"):
+            dela = [p.removeprefix(prefixo) for p in map(self.como_o_git, partes) if p.startswith(f"{VIZINHO}/") == bool(prefixo)]
+            pasta = self.raiz / prefixo
+            if not dela or not (pasta / ".git").exists():
+                continue
+            dito = subprocess.run(["git", "-C", str(pasta), "ls-files", "-co", "--exclude-standard", "-z", "--", *dela],
+                                  capture_output=True, check=True).stdout.decode("utf8")
+            for n in sorted(set(dito.split("\0"))):
+                if n and (pasta / n).is_file():
+                    marcas[prefixo + n] = hashlib.sha256((pasta / n).read_bytes()).hexdigest()
+        return marcas
+
+    def como_o_git(self, caminho):
+        return self.dentro(caminho) or str(caminho)
 
     def itens(self):
         return self.le("itens.json", {})
@@ -139,11 +152,14 @@ class Mesa:
         return itens, itens[id]
 
     def dentro(self, caminho):
-        """O caminho como o git o diz, ou nada se for de fora do repositório (um roteiro)."""
-        try:
-            return (self.raiz / caminho).resolve().relative_to(self.raiz.resolve()).as_posix()
-        except ValueError:
-            return None
+        """O caminho como o git o diz, daqui ou do repositório ao lado, ou nada se for de fora dos dois (um roteiro)."""
+        lugar = (self.raiz / caminho).resolve()
+        for prefixo in ("", f"{VIZINHO}/"):
+            try:
+                return prefixo + lugar.relative_to((self.raiz / prefixo).resolve()).as_posix()
+            except ValueError:
+                pass
+        return None
 
     def de(self, item):
         """As fontes do item. Sem arquivo ligado, nenhuma: vazio não quer dizer todas."""
@@ -659,6 +675,20 @@ def conferir():
         mesa.versao([dll], bom)
         mesa.resultado("porta", "provado", "foto.png")
         assert em() == ("provado", "recusado 2 vezes; 1 conserto não resolveu; 2 aberturas perdidas; 1 só para medir")
+        # O código do jogo, no repositório ao lado, conta igual.
+        ao_lado = casa / "modbridge-conectores/conectores/jogo/chefe.rs"
+        ao_lado.parent.mkdir(parents=True)
+        ao_lado.write_text("um\n")
+        subprocess.run(["git", "init", "-q", str(casa / "modbridge-conectores")], check=True)
+        nome = f"{VIZINHO}/conectores/jogo/chefe.rs"
+        assert mesa.dentro(ao_lado) == nome and mesa.dentro(casa / "roteiro.py") is None
+        mesa.novo("chefe", "o chefe cai", [nome])
+        mesa.pronto(["chefe"], None, bom)
+        mesa.versao([dll], bom)
+        mesa.resultado("chefe", "provado", "foto.png")
+        assert em("chefe")[0] == "provado"
+        ao_lado.write_text("dois\n")
+        assert em("chefe") == ("feito, falta testar", "já foi provado, e o código mudou depois")
     finally:
         shutil.rmtree(casa, ignore_errors=True)
     print("ok")

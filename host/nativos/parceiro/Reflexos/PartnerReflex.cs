@@ -20,10 +20,9 @@
 // Opções (painel "Opções"): "reflexos" (liga/desliga este reflexo, padrão sim) e "treinoReflexos" (modo treino:
 // experimenta mais para aprender mais rápido, nunca em perigo crítico; padrão não).
 
-using ModBridge.Scripting.Minecraft;
 
 [Reflex(Partner.ReflexName)]
-public sealed class PartnerReflex : MinecraftCompanionReflex
+public sealed class PartnerReflex : CompanionReflex
 {
     /// <summary>
     /// Quem é o parceiro: o que este nativo chamou (Partner.CompanionId). Desligado (vida em 0) ou ainda sem parceiro,

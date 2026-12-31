@@ -295,7 +295,8 @@ mod tests {
         use crate::menu::{Catalog, Key, Menu, Order, Page::*};
         use crate::settings::{self, Image};
         use std::time::Instant;
-        let all = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conectores");
+        let all =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../host/tests/conectores");
         let mut games: Vec<_> = std::fs::read_dir(all)
             .unwrap()
             .filter_map(|d| std::fs::read_to_string(d.unwrap().path().join("manifest.json")).ok())

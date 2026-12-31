@@ -37,13 +37,13 @@ const DIR = 'C:\\Projetos\\MeusMods\\Parceiro';
 const files = [['Principal', 'PartnerBrain.cs', 'main'], ['Cerebros', 'PartnerMind.cs', 'brains'], ['Compartilhado', 'PartnerAutonomy.cs', 'shared'], ['Compartilhado', 'PartnerSkills.cs', 'shared']]
   .map(([folder, name, group]) => ({ path: `${DIR}\\${folder}\\${name}`, relativePath: `${folder}/${name}`, name, group, eventType: null, eventFolder: null, native: false }));
 const project = {
-  directory: DIR, name: 'Meu parceiro', description: 'Um parceiro que conversa e ajuda.', sdkVersion: '0.1', tickMs: 50, session: '', manifestPath: `${DIR}\\modbridge.project.json`,
+  hasCharacter: true, directory: DIR, name: 'Meu parceiro', description: 'Um parceiro que conversa e ajuda.', sdkVersion: '0.1', tickMs: 50, session: '', manifestPath: `${DIR}\\modbridge.project.json`,
   folders: [['Principal', 'main'], ['Cerebros', 'brains'], ['Compartilhado', 'shared']].map(([name, kind]) => ({ relativePath: name, kind, displayName: name, description: '', exists: true })), files, eventFolders: [], native: null, nativeOrigin: { id: 'parceiro-ia', version: '0.2.0' }, optionCount: 18, isEmpty: false, newerOrigin: '0.4.0', stateDirectory: `${DIR}\\.state`, language: 'csharp',
 };
 
 /** O que o .NET lê do manifesto de um conector, para a tela. */
 function connectorScreen(host, id) {
-  const folder = path.join(host, '../conectores', id);
+  const folder = path.join(host, 'tests/conectores', id);
   const { screen } = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
   return { play: 'Jogar', installAndPlay: 'Instalar e jogar', fill: false, latency: true, ...screen, art: `data:image/svg+xml;base64,${fs.readFileSync(path.join(folder, screen.art)).toString('base64')}` };
 }
@@ -52,7 +52,7 @@ export function studioData({ host, mode, theme }) {
   const natives = ['parceiro', 'parceiro-ia'].map((id) => {
     const folder = path.join(host, 'nativos', id);
     const manifest = readManifest(folder);
-    return { ...manifest.native, directory: folder, fileCount: 40, optionCount: manifest.options.length, options: manifest.options };
+    return { ...manifest.native, directory: folder, fileCount: 40, optionCount: manifest.options.length, options: manifest.options, character: manifest.character };
   });
   const steam = 'D:\\SteamLibrary\\steamapps\\common\\';
   const live = (gameId, displayName, state) => ({ gameId, displayName, state, connected: false, summary: '', sides: [] });
@@ -72,7 +72,7 @@ export function studioData({ host, mode, theme }) {
     'fs/read': { text: '// O parceiro espera você antes de sair\npublic override async Task OnTick(Context ctx)\n{\n}\n' },
     'lang/types': { typeScript: '', lua: '' }, 'lang/diagnostics': [], 'lang/projectDiagnostics': [], 'lang/semanticTokens': { data: [] }, 'catalog/events': { events: [] }, 'catalog/templates': [],
     'project/ai': { model: '', source: 'none', option: null, choices: [] },
-    'project/options': { source: 'native', nativeTitle: 'Parceiro com IA', running: false, values: {},
+    'project/options': { source: 'native', nativeTitle: 'Parceiro com IA', running: false, values: {}, character: natives[1].character && { speech: null, switches: [], ...natives[1].character },
       options: natives[1].options.map((o) => (o.choices ? { ...o, choices: o.choices.map((c) => ({ value: c, label: c })) } : o)) },
     'runtime/log': [], 'examples/list': examples(host), 'natives/list': natives,
     'mods/list': [
@@ -96,16 +96,17 @@ export function studioData({ host, mode, theme }) {
       { path: 'Cerebros/PartnerMind.cs', change: 'both', inMine: true, inOriginal: true }, { path: 'Principal/PartnerBrain.cs', change: 'mine', inMine: true, inOriginal: true }] },
     'natives/compareFile': { mine: '// o seu\nint a = 1;\n', original: '// o original\nint a = 2;\n' },
     'learning/list': [{ name: 'combate', task: 'lutar ao lado do jogador', decisions: 340, enabled: true, running: false, training: false }],
-    'cyberpunk/headset': { state: 'connected', name: 'Meta Quest 3' },
+    'vr/headset': { state: 'connected', name: 'Meta Quest 3' },
     'games/status': { bridgeState: 'running', games: [
-      { gameId: 'cyberpunk', art: connectorScreen(host, 'cyberpunk2077').art, displayName: 'Cyberpunk 2077', status: games[0], install: { state: 'installed', installedVersion: '0.8.0', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'g', displayName: 'Cyberpunk', modsDirectory: `${steam}Cyberpunk 2077\\bin\\x64`, installedModFile: 'x', installedModVersion: '0.8.0' }] },
-        cyberpunk: { gameDirectory: `${steam}Cyberpunk 2077`, gameVersion: '2.51', gameSupported: true, files: 'complete', vrEnabled: true, openXr: 'Virtual Desktop', openXrExists: true, conflicts: [], foreign: [], running: false, people: ['iris', 'kael'], continueLast: true, menuOnMonitor: false, performance: false, walkByHand: false, lastStart: { atMs: now - 9e6, on: true, vrOn: true } } },
+      { gameId: 'cyberpunk', coop: true, art: connectorScreen(host, 'cyberpunk2077').art, displayName: 'Cyberpunk 2077', status: games[0], install: { state: 'installed', installedVersion: '0.8.0', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'g', displayName: 'Cyberpunk', modsDirectory: `${steam}Cyberpunk 2077\\bin\\x64`, installedModFile: 'x', installedModVersion: '0.8.0' }] },
+        dllGame: { screen: connectorScreen(host, 'cyberpunk2077'), gameDirectory: `${steam}Cyberpunk 2077`, chosen: false, choices: [], choiceValues: {}, gameVersion: '2.51', gameSupported: true, supportedGameVersion: '2.51', files: 'complete', foreign: [], running: false, notLoaded: false, missingNvidia: [], conflicts: [], asksBeforeInstall: false, notice: 'Com o mod, você joga em VR ou no monitor.', gameDlss: true, built: ['iris', 'kael'], monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', sharpness: 0 }, lastStart: { atMs: now - 9e6, on: true, vrOn: true },
+          vr: { enabled: true, inProgress: false, openXr: 'Virtual Desktop', openXrExists: true, oneEye: true, start: { continueLast: true, menuOnMonitor: false }, play: { performance: false, walkByHand: false, hud: 'wrist', frames: 'off', dlss: 'game', ownDlss: true, latency: 'on', followBody: true, sharpness: 0, manualReload: true } } } },
       { gameId: 'minecraft', art: connectorScreen(host, 'minecraftjavaedition').art, displayName: 'Minecraft', status: games[1], install: { state: 'outdated', installedVersion: '0.7.0', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'a', displayName: 'Fabric 26.4.1', modsDirectory: 'C:\\Users\\Jogador\\AppData\\Roaming\\.minecraft\\mods', gameVersion: '26.4.1', loaderVersion: '0.18', installedModFile: 'x', installedModVersion: '0.7.0' }] } },
       { gameId: 'skyrim', art: connectorScreen(host, 'theelderscrolls5skyrimspecialedition').art, displayName: 'Skyrim Special Edition', status: games[2], install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 's', displayName: 'Skyrim SE', modsDirectory: `${steam}Skyrim Special Edition\\Data`, gameVersion: '1.7.104' }] },
-        skyrim: { gameDirectory: `${steam}Skyrim Special Edition`, skse: 'missing', gameVersion: '1.7.104', gameSupported: true, supportedGameVersion: '1.7.104', supportedSkseVersion: '2.3.0', canLaunch: false, alwaysActive: false, skseArchives: [], skseArchiveName: 'skse64.7z' } },
-      { gameId: 'darksouls3', art: connectorScreen(host, 'darksouls3').art, displayName: 'Dark Souls III', status: null, install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Dark Souls III 1.15.2.0', modsDirectory: `${steam}DARK SOULS III\\Game` }] },
+        skse: { gameDirectory: `${steam}Skyrim Special Edition`, skse: 'missing', gameVersion: '1.7.104', gameSupported: true, supportedGameVersion: '1.7.104', supportedSkseVersion: '2.3.0', canLaunch: false, alwaysActive: false, skseArchives: [], skseArchiveName: 'skse64.7z' } },
+      { gameId: 'darksouls3', coop: true, art: connectorScreen(host, 'darksouls3').art, displayName: 'Dark Souls III', status: null, install: { state: 'gameFound', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Dark Souls III 1.15.2.0', modsDirectory: `${steam}DARK SOULS III\\Game` }] },
         dllGame: { screen: connectorScreen(host, 'darksouls3'), gameDirectory: `${steam}DARK SOULS III`, chosen: false, choices: [], choiceValues: {}, gameVersion: '1.15.2.0', gameSupported: true, supportedGameVersion: '1.15.2', files: 'none', foreign: [], running: false, lastStart: null, missingNvidia: ['nvngx_dlssg.dll'], conflicts: [], asksBeforeInstall: true, notice: 'Com o mod instalado, o Dark Souls III joga só offline.', monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', fill: false }, savesDirectory: 'C:\\Users\\Ana\\AppData\\Local\\ModBridge\\saves\\darksouls3' } },
-      { gameId: 're4', art: connectorScreen(host, 'residentevil4remake').art, displayName: 'Resident Evil 4 (remake)', status: null, install: { state: 'installed', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Resident Evil 4 (remake) 22377325', modsDirectory: `${steam}RESIDENT EVIL 4  BIOHAZARD RE4` }] },
+      { gameId: 're4', coop: true, art: connectorScreen(host, 'residentevil4remake').art, displayName: 'Resident Evil 4 (remake)', status: null, install: { state: 'installed', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Resident Evil 4 (remake) 22377325', modsDirectory: `${steam}RESIDENT EVIL 4  BIOHAZARD RE4` }] },
         dllGame: { screen: connectorScreen(host, 'residentevil4remake'), gameDirectory: `${steam}RESIDENT EVIL 4  BIOHAZARD RE4`, chosen: false, choices: [{ key: 'scenes', label: 'Cenas do jogo em VR', hint: 'Escolha entre estar dentro da cena e assistir numa tela. Precisa reabrir o jogo', options: [{ value: '3d', label: 'Em volta de você' }, { value: 'screen', label: 'Numa tela parada' }] }], choiceValues: { scenes: '3d' }, gameVersion: '22377325', gameSupported: true, supportedGameVersion: '22377325', files: 'complete', foreign: [], running: false, lastStart: null, missingNvidia: [], conflicts: [], asksBeforeInstall: false, notice: 'Com o mod, você joga em VR ou no monitor.', monitor: { frames: 'game', dlss: 'game', ownDlss: false, latency: 'game', fill: false },
           vr: { enabled: true, inProgress: true, openXr: 'Virtual Desktop', openXrExists: true, play: { performance: false, walkByHand: false, hud: 'wrist', frames: 'off', dlss: 'quality', ownDlss: true, latency: 'on', followBody: true, sharpness: 0.3, manualReload: true } } } },
       { gameId: 're4-2005', art: connectorScreen(host, 'residentevil4').art, displayName: 'Resident Evil 4 (2005)', status: null, install: { state: 'installed', bundledVersion: '0.8.0', bundledModFile: 'x', targets: [{ id: 'game', displayName: 'Resident Evil 4 (2005) 1.1.0', modsDirectory: `${steam}Resident Evil 4\\Bin32` }] },

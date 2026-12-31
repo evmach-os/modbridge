@@ -6,11 +6,11 @@ namespace ModBridge.Voxels;
 /// <summary>
 /// Casa ids de bloco ou de item com uma lista de padrões, separados por <c>|</c> ou vírgula:
 /// <list type="bullet">
-/// <item><c>minecraft:stone</c> — o id exato;</item>
-/// <item><c>stone</c> — o id sem o prefixo do jogo (casa <c>minecraft:stone</c> e <c>mock:stone</c>);</item>
-/// <item><c>*_ore</c>, <c>minecraft:*_log</c> — curinga <c>*</c>;</item>
-/// <item><c>#logs</c>, <c>#minecraft:iron_ores</c> — tag do jogo (só para blocos: vem do <see cref="BlockProps"/>);</item>
-/// <item><c>!minecraft:diorite</c> — exclui.</item>
+/// <item><c>jogo:stone</c> — o id exato;</item>
+/// <item><c>stone</c> — o id sem o prefixo do jogo (casa <c>jogo:stone</c> e <c>mock:stone</c>);</item>
+/// <item><c>*_ore</c>, <c>jogo:*_log</c> — curinga <c>*</c>;</item>
+/// <item><c>#logs</c>, <c>#jogo:iron_ores</c> — tag do jogo (só para blocos: vem do <see cref="BlockProps"/>);</item>
+/// <item><c>!jogo:diorite</c> — exclui.</item>
 /// </list>
 /// </summary>
 public sealed class BlockMatcher
@@ -165,7 +165,7 @@ public sealed class VoxelVocabulary
     /// <summary>
     /// Define (ou troca) um recurso e as palavras que o chamam.
     /// <code>
-    /// vocab.Define("pedra", "pedra", blocks: "minecraft:stone|minecraft:cobblestone", items: "minecraft:cobblestone", aliases: ["pedregulho", "stone"]);
+    /// vocab.Define("pedra", "pedra", blocks: "jogo:stone|jogo:cobblestone", items: "jogo:cobblestone", aliases: ["pedregulho", "stone"]);
     /// </code>
     /// </summary>
     public ResourceSpec Define(
@@ -194,7 +194,7 @@ public sealed class VoxelVocabulary
 
     /// <summary>
     /// Acha o recurso de um texto: uma palavra conhecida (sem ligar para acento, maiúscula e plural), ou um id/tag cru
-    /// (<c>minecraft:iron_ore</c>, <c>#minecraft:logs</c>). Nulo = não sei o que é.
+    /// (<c>jogo:iron_ore</c>, <c>#jogo:logs</c>). Nulo = não sei o que é.
     /// </summary>
     public ResourceSpec? Resolve(string? text)
     {

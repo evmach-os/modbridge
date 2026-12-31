@@ -114,7 +114,7 @@ As DLLs da NVIDIA são de 64 bits, e um processo de 32 não as carrega. O kit p�
 
 - Nada passa pelo processador: o DirectX 9Ex compartilha texturas com o DirectX 11, e daí para o DirectX 12 já fazemos isso no `mb-d3d11`.
 - O DirectX 9Ex não tem fila de espera nas texturas compartilhadas: a ordem entre os dois programas é nossa responsabilidade.
-- O programa ao lado fica no compartilhado e serve a qualquer jogo de 32 bits, como Borderlands 2, que já está na fila.
+- O programa ao lado fica no Kit e serve a qualquer jogo de 32 bits, como Borderlands 2, que já está na fila.
 - **Se ele falhar, o jogo volta a mostrar a própria imagem**, sem fechar.
 - **Descartado:** converter o jogo para Vulkan (DXVK) dentro dele. Continua de 32 bits, então não resolve o DLSS.
 

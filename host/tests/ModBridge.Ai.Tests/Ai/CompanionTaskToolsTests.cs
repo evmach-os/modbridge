@@ -194,7 +194,7 @@ public sealed class CompanionTaskToolsTests
         game.Vocabulary.Define("granito", "granito", "granite", "granite", aliases: ["pedra rosa"]);
         Assert.Equal("granito", ModBridge.Voxels.VoxelGame.For(session).Vocabulary.Resolve("pedra rosa")?.Key);
 
-        var custom = new ModBridge.Voxels.MockVoxelGame();
+        var custom = new ModBridge.Voxels.BlockWorldGame(GameKnowledge.Model);
         ModBridge.Voxels.VoxelGame.Use(session, custom);
         Assert.Same(custom, ModBridge.Voxels.VoxelGame.For(session));
     }
@@ -239,7 +239,7 @@ public sealed class CompanionTaskToolsTests
     [InlineData("", null)]
     [InlineData(null, null)]
     public void NormalizeCraftItem_MapsPortugueseNames(string? input, string? expected) =>
-        Assert.Equal(expected, GameToolset.NormalizeCraftItem(input));
+        Assert.Equal(expected, GameToolset.NormalizeCraftItem(input, GameKnowledge.For("minecraft")));
 
     [Theory]
     [InlineData("picareta", "picareta")]

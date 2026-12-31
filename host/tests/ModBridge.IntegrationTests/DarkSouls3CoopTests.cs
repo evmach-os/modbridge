@@ -37,8 +37,8 @@ public sealed class DarkSouls3CoopTests
     public async Task TwoPlayers_ShareEnemiesBossesAndDoors_EachInTheirOwnSave()
     {
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
-        var fake = bridge is null ? "" : Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "almas_falsas.exe");
-        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o almas_falsas ao lado do bridge de MODBRIDGE_BRIDGE_EXE");
+        var fake = bridge is null ? "" : Path.Combine(FakeGames(bridge!), "almas_falsas.exe");
+        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o almas_falsas: compile-o no modbridge-conectores e diga a pasta em MODBRIDGE_FAKE_GAMES");
 
         await using var a = await Side.OpenAsync(bridge!, fake, "Ana", 0);
         await using var b = await Side.OpenAsync(bridge!, fake, "Bia", 1);
@@ -130,8 +130,8 @@ public sealed class DarkSouls3CoopTests
     public async Task EnemiesOfTheMap_AreBornInTheOtherGame_WhereTheFirstOnePutThem()
     {
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
-        var fake = bridge is null ? "" : Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "almas_falsas.exe");
-        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o almas_falsas ao lado do bridge de MODBRIDGE_BRIDGE_EXE");
+        var fake = bridge is null ? "" : Path.Combine(FakeGames(bridge!), "almas_falsas.exe");
+        Assert.SkipUnless(File.Exists(bridge) && File.Exists(fake), "falta o almas_falsas: compile-o no modbridge-conectores e diga a pasta em MODBRIDGE_FAKE_GAMES");
 
         await using var a = await Side.OpenAsync(bridge!, fake, "Ana", 0, game: "re4:1");
         await using var b = await Side.OpenAsync(bridge!, fake, "Bia", 1, game: "re4:1");
@@ -212,7 +212,7 @@ public sealed class DarkSouls3CoopTests
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
         var notes = Environment.GetEnvironmentVariable("MODBRIDGE_DS3_AO_VIVO");
         Assert.SkipUnless(File.Exists(bridge) && Directory.Exists(notes), "só com o jogo aberto");
-        var fake = Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "almas_falsas.exe");
+        var fake = Path.Combine(FakeGames(bridge!), "almas_falsas.exe");
         await using var b = await Side.OpenAsync(bridge!, null, "Teste", 0);
         await using var a = await Side.OpenAsync(bridge!, fake, "Ana", 0);
         var real = new Real(b.Session, notes!);
@@ -316,7 +316,7 @@ public sealed class DarkSouls3CoopTests
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
         var notes = Environment.GetEnvironmentVariable("MODBRIDGE_DS3_AO_VIVO");
         Assert.SkipUnless(File.Exists(bridge) && Directory.Exists(notes), "só com o jogo aberto");
-        var fake = Path.Combine(Path.GetDirectoryName(bridge)!, "examples", "almas_falsas.exe");
+        var fake = Path.Combine(FakeGames(bridge!), "almas_falsas.exe");
         await using var b = await Side.OpenAsync(bridge!, null, "Teste", 0);
         await using var a = await Side.OpenAsync(bridge!, fake, "Ana", 0);
         var real = new Real(b.Session, notes!);
@@ -389,7 +389,7 @@ public sealed class DarkSouls3CoopTests
     {
         var bridge = Environment.GetEnvironmentVariable("MODBRIDGE_BRIDGE_EXE");
         var notes = Environment.GetEnvironmentVariable("MODBRIDGE_DS3_AO_VIVO");
-        var examples = bridge is null ? "" : Path.Combine(Path.GetDirectoryName(bridge)!, "examples");
+        var examples = bridge is null ? "" : Path.Combine(FakeGames(bridge!));
         Assert.SkipUnless(File.Exists(Path.Combine(notes ?? "", "rede-de-verdade")), "só com quem testa mandando as ordens");
         await using var a = await Side.OpenAsync(bridge!, Path.Combine(examples, "almas_falsas.exe"), "Ana", 0);
         await using var b = await Side.OpenAsync(bridge!, null, "Teste", 0, wait: false);
@@ -872,4 +872,8 @@ public sealed class DarkSouls3CoopTests
             }
         }
     }
+
+    // Os jogos de mentira moram no repositório dos conectores.
+    private static string FakeGames(string bridge) =>
+        Environment.GetEnvironmentVariable("MODBRIDGE_FAKE_GAMES") is { Length: > 0 } folder ? folder : Path.Combine(Path.GetDirectoryName(bridge)!, "examples");
 }

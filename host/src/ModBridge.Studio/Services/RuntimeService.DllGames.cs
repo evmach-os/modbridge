@@ -1,4 +1,5 @@
 using ModBridge.Installers;
+using ModBridge.Scripting;
 using ModBridge.Studio.Rpc;
 
 namespace ModBridge.Studio.Services;
@@ -9,6 +10,13 @@ internal sealed partial class RuntimeService
 {
     private static DllGameInstaller DllGame(string gameId) =>
         GameInstallers.Find(gameId) as DllGameInstaller ?? throw new StudioException($"Instalador de {gameId} não encontrado.");
+
+    private async Task<InstallResultDto> LoggedAsync(InstallResult result)
+    {
+        WriteLog(result.Success ? ScriptLogLevel.Info : ScriptLogLevel.Error, "jogos", result.Message);
+        await RefreshMonitorQuietlyAsync();
+        return new InstallResultDto(result.Success, result.Message, result.InstalledPath);
+    }
 
     /// <summary><c>dllGame/setMonitorPlay</c>.</summary>
     public async Task<InstallResultDto> SetDllGameMonitorPlayAsync(DllGameMonitorParams p, CancellationToken ct) =>
@@ -22,6 +30,10 @@ internal sealed partial class RuntimeService
     public async Task<InstallResultDto> SetDllGameVrPlayAsync(DllGameVrPlayParams p, CancellationToken ct) =>
         await LoggedAsync(await DllGame(p.GameId).SetVrPlayAsync(p.Performance, p.WalkByHand, p.Hud, p.Frames, p.Dlss, p.OwnDlss, p.Latency, p.FollowBody, p.Sharpness, p.ManualReload, p.BodyItems, p.PalmByLook, p.KeepWeapon, ct));
 
+    /// <summary><c>dllGame/setVrStart</c>.</summary>
+    public async Task<InstallResultDto> SetDllGameVrStartAsync(DllGameVrStartParams p, CancellationToken ct) =>
+        await LoggedAsync(await DllGame(p.GameId).SetVrStartAsync(p.ContinueLast, p.MenuOnMonitor, ct));
+
     /// <summary><c>dllGame/enterVr</c>.</summary>
     public async Task<InstallResultDto> EnterDllGameVrAsync(DllGameParams p, CancellationToken ct) => await LoggedAsync(await DllGame(p.GameId).EnterVrAsync(ct));
 
@@ -33,7 +45,8 @@ internal sealed partial class RuntimeService
         }
 
         var openXr = OpenXrRuntimes.Active();
-        return new DllGameVrDto(installer.VrEnabled, openXr?.Name, openXr?.Exists ?? false, installer.VrPlay, installer.VrInProgress);
+        return new DllGameVrDto(installer.VrEnabled, openXr?.Name, openXr?.Exists ?? false, installer.VrPlay, installer.VrInProgress, installer.VrOneEye,
+            installer.HasVrStart ? installer.VrStart : null);
     }
 
     /// <summary><c>dllGame/setChoice</c>.</summary>
@@ -75,10 +88,10 @@ internal sealed partial class RuntimeService
                 d.Foreign,
                 d.Running,
                 d.LastStart is { } s
-                    ? new CyberpunkStartDto(new DateTimeOffset(s.At).ToUnixTimeMilliseconds(), s.On, s.Reason, s.VrOn, s.VrReason, s.LogFile)
+                    ? new ModStartDto(new DateTimeOffset(s.At).ToUnixTimeMilliseconds(), s.On, s.Reason, s.VrOn, s.VrReason, s.LogFile)
                     : null,
                 d.MissingNvidia,
-                d.Conflicts,
+                d.Conflicts.Select(c => new ModConflictDto(c.Name, c.Text, c.Files)).ToList(),
                 installer.Notice,
                 installer.AsksBeforeInstall,
                 installer.MonitorPlay,
@@ -86,7 +99,10 @@ internal sealed partial class RuntimeService
                 installer.Choices,
                 installer.Chosen,
                 installer.Screen,
-                VrOf(installer));
+                VrOf(installer),
+                d.NotLoaded,
+                installer.GameDlss,
+                d.Built);
         }
         catch (Exception ex)
         {

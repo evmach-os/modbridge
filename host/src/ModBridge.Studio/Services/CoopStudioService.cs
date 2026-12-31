@@ -689,7 +689,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
     }
 
     private static bool Plays(GameSession session) =>
-        session.Game != "minecraft" && (session.Capabilities.Has(CapabilityNames.CoopPuppet) || session.Capabilities.Has(CapabilityNames.CoopProgress));
+        GameInstallers.Find(session.Game) is not { HasCoop: false } && (session.Capabilities.Has(CapabilityNames.CoopPuppet) || session.Capabilities.Has(CapabilityNames.CoopProgress));
 
     private IReadOnlyList<CoopGameDto> Games()
     {
@@ -752,7 +752,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
     {
         { Client: null } => "O ModBridge ainda está ligando.",
         { Session: { } s } when GameInstallers.Find(s.Game)?.HasCoop == true && !Plays(s) =>
-            $"O mod instalado em {GameInstallers.Find(s.Game)!.DisplayName} não tem co-op: atualize em \"Jogos e mods\".",
+            $"O mod instalado em {GameInstallers.Find(s.Game)!.DisplayName} não tem co-op: atualize na tela Jogar.",
         _ => null,
     };
 
@@ -1012,7 +1012,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
 
     private async Task CopySavesAsync(string game)
     {
-        if (!_settings.CopySaves || GameInstallers.Find(game) is not SkyrimInstaller skyrim)
+        if (!_settings.CopySaves || GameInstallers.Find(game) is not SkseInstaller skse)
         {
             return;
         }
@@ -1020,7 +1020,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         try
         {
             var folder = await Task.Run(() => SaveCopies.Copy(
-                Path.Combine(skyrim.IniDirectory, "Saves"), ".ess", ModBridgeHome.PathOf(Path.Combine("coop", "saves")), DateTime.Now));
+                Path.Combine(skse.IniDirectory, "Saves"), ".ess", ModBridgeHome.PathOf(Path.Combine("coop", "saves")), DateTime.Now));
             if (folder is not null)
             {
                 _console.Write(ScriptLogLevel.Info, "co-op", $"Saves copiados para {folder}");

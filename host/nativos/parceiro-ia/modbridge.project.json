@@ -14,6 +14,21 @@
     "requiresAi": true,
     "version": "0.4.1"
   },
+  "character": {
+    "game": "cyberpunk",
+    "title": "Personagem no Cyberpunk 2077",
+    "hint": "Aparência, jeito de falar e o que fazer na história",
+    "look": "cyberpunkAparencia",
+    "speech": "cyberpunkFala",
+    "switches": ["cyberpunkCenas", "cyberpunkSurpresas", "cyberpunkCombate"],
+    "note": "Neste jogo ainda não dá para coletar itens nem mudar a hora ou o clima.",
+    "people": {
+      "iris": {"name": "Íris", "coat": "#1c1f27", "hair": "#dfe3ea", "path": "M64 104c-10-66 82-66 72 0l-8 4c0-14-2-22-6-30-14 6-30 6-44 0-4 8-6 16-6 30zM88 44c0-16 24-16 24 0l14-6c14 20 14 44 8 62-4-22-10-38-22-46z", "ours": true},
+      "kael": {"name": "Kael", "coat": "#15171c", "hair": "#d9bd86", "path": "M70 80c0-36 60-36 60 0-4-8-8-12-12-14-12 8-30 4-38 0-4 4-8 8-10 14z", "ours": true},
+      "moradora": {"name": "Moradora da cidade", "coat": "#7a2f45", "hair": "#2f7fd6", "path": "M66 92c-4-46 72-46 68 0l-8-18c-18 4-34 4-52 0zM56 52a14 14 0 1 0 28 0 14 14 0 1 0-28 0zM116 52a14 14 0 1 0 28 0 14 14 0 1 0-28 0z"},
+      "mercenario": {"name": "Mercenário", "coat": "#22252b", "hair": "#15171b", "path": "M68 128V88c0-44 64-44 64 0v40c-20 8-44 8-64 0zM78 84v12h44V84z"}
+    }
+  },
   "options": [
     {
       "key": "nome",

@@ -1,7 +1,7 @@
 # Exemplos — Cyberpunk 2077
 
 O mod lê o jogador e os NPCs, e os scripts já criam e comandam personagens. O que cada capacidade faz:
-[games/cyberpunk/README.md](../../../games/cyberpunk/README.md#capacidades).
+[modbridge-conectores/conectores/cyberpunk2077/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md#capacidades).
 
 | Exemplo | O que mostra |
 | --- | --- |

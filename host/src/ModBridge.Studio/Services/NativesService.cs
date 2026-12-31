@@ -83,7 +83,8 @@ internal sealed class NativesService
             native?.Info.Title,
             definitions.Select(ToOptionDto).ToList(),
             project.OptionValues,
-            running);
+            running,
+            project.Character);
     }
 
     private static NativeDto ToNativeDto(NativeProject native) => new(

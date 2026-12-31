@@ -671,7 +671,7 @@ public sealed class CombatReflex : ReflexBrain<MeuSentido>
 }
 ```
 
-No Minecraft há o pacote pronto (`MinecraftCompanionReflex`, `MinecraftLearning`: percepção de combate, ações do
+Para um companheiro há o pacote pronto (`CompanionReflex`, `CompanionLearning`: percepção de combate, ações do
 companheiro e a tabela de impactos).
 
 **Percepção.** Características categóricas (`ameaca_tipo=creeper`), sim/não (`na_agua=sim`/`nao`), números em

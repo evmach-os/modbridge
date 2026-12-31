@@ -37,7 +37,7 @@ internal sealed partial class RuntimeService
     {
         foreach (var game in GameInstallers.All.OfType<IConnectorGame>())
         {
-            game.ChosenDirectory = game is CyberpunkInstaller ? _settings.Current.CyberpunkDirectory : _settings.Current.GetGameDirectory(game.GameId);
+            game.ChosenDirectory = _settings.Current.GetGameDirectory(game.GameId);
         }
     }
 
@@ -45,8 +45,7 @@ internal sealed partial class RuntimeService
         Games.Any(g => g.Connected && string.Equals(g.GameId, installer.GameId, StringComparison.OrdinalIgnoreCase))
         || installer switch
         {
-            SkyrimInstaller skyrim => skyrim.IsGameRunning(),
-            CyberpunkInstaller cyberpunk => SafeCyberpunkCard(cyberpunk)?.Running == true,
+            SkseInstaller skse => skse.IsGameRunning(),
             DllGameInstaller dll => SafeDllGameCard(dll)?.Running == true,
             _ => false,
         };
@@ -101,15 +100,15 @@ internal sealed partial class RuntimeService
     private bool WaitsConnector(GameCardDto game) =>
         game.Install?.Targets.Any(t => t.InstalledModFile is not null) == true && ConnectorOf?.Invoke(game.GameId)?.Offer is not null;
 
-    private static IReadOnlyList<GameTargetDto> StaleTargets(GameCardDto game)
+    private IReadOnlyList<GameTargetDto> StaleTargets(GameCardDto game)
     {
         if (game.Install is not { BundledModFile: not null } install)
         {
             return [];
         }
 
-        // O Minecraft só chama de antigo o que é mais velho; depois de voltar de versão, o do jogo é mais novo.
-        var many = game.GameId == MinecraftInstaller.Id;
+        // O Fabric só chama de antigo o que é mais velho; depois de voltar de versão, o do jogo é mais novo.
+        var many = FindInstaller(game.GameId) is FabricInstaller;
         return [.. install.Targets.Where(t => t.InstalledModFile is not null && (many ? t.InstalledModVersion != install.BundledVersion : install.State == "outdated"))];
     }
 }

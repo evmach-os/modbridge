@@ -1,13 +1,14 @@
 // Tela Jogar: escolher o jogo, conferir o que falta e abrir com um botão só (instala ou atualiza o mod antes, se precisar).
-// Também o consentimento do SKSE64 (Skyrim) e do ViGEmBus (controle virtual), pedidos antes de instalar.
+// Também o consentimento do SKSE64 e do ViGEmBus (controle virtual), pedidos antes de instalar.
 
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
 import { h, clear, errorMessage, formatTime, basename, samePath, storageGet, storageSet } from './util.js';
 import * as dialogs from './dialogs.js';
-import { setRow, toggleRow, select, tabs, checkLine, section, keyName, keyPicker } from './ui.js';
+import { setRow, toggleRow, select, tabs, checkLine, section, shape, keyName, keyPicker } from './ui.js';
 import { gameArt } from './game-art.js';
 import { go } from './pages.js';
+import { openMod, modPicker } from './mods-page.js';
 import { connectorOf, connectorNote, connectorDetails, loadConnectors, onConnectors, prepareBody, unknownGames } from './connectors.js';
 import { connectorState, mustPrepare } from './connector-rules.js';
 
@@ -45,13 +46,45 @@ function compareVersions(a, b) {
 }
 
 const SELECTED_KEY = 'mb.playGame';
+const FAVORITES_KEY = 'mb.favoriteGames';
+const TABS = [['config', 'Configurações'], ['mods', 'Mods'], ['amigos', 'Amigos'], ['checks', 'Verificações'], ['log', 'Registro']];
 let playPage = null;
 
-/** Tela Jogar: os jogos à esquerda; à direita, o que falta e um botão só, que resolve o que faltar e abre o jogo. */
+/** O estado do jogo em poucas palavras: [texto, tipo]. */
+export function shortState(card) {
+  const s = card.status;
+  const inst = card.install;
+  if (s && s.state === 'scriptsRunning') return ['Mod ligado', 'ok'];
+  if (s && s.connected) return ['Conectado', 'ok'];
+  if (!inst) return ['', ''];
+  if (inst.state === 'needsModBridge') return ['Atualize o ModBridge', 'warn'];
+  const con = connectorState(connectorOf(card.gameId), inst);
+  if (con) return { preparing: ['Preparando…', ''], prepare: ['Preparar', ''], missing: ['Sem mod para baixar', ''], update: ['Atualizar o mod', 'warn'] }[con];
+  if (inst.state === 'notRequired') return ['Sem instalação', 'ok'];
+  if (inst.state === 'notDetected') return ['Não encontrado', ''];
+  if (card.skse && card.skse.gameDirectory && card.skse.skse !== 'installed') return ['Falta o SKSE', 'warn'];
+  if (card.dllGame && card.dllGame.files === 'incomplete') return ['Mod incompleto', 'warn'];
+  if (inst.state === 'installed') return ['Pronto', 'ok'];
+  if (inst.state === 'outdated') return ['Atualizar o mod', 'warn'];
+  if (inst.state === 'unsupportedVersion') return ['Versão não suportada', 'warn'];
+  return ['Instalar o mod', ''];
+}
+
+/** O jogo está neste computador (ou conectado agora)? */
+export const isHere = (card) => !!((card.status && card.status.connected) || !(card.install && ['notDetected', 'needsModBridge', 'notSupportedYet'].includes(card.install.state)));
+
+/** Tela Jogar: os jogos à esquerda; à direita, as partes do escolhido e um botão só, que resolve o que faltar e abre o jogo. */
 export async function openPlayPage(page) {
   const list = h('div', { class: 'play-list', attrs: { role: 'group', 'aria-label': 'Jogos' } });
   const detail = h('div', { class: 'play-detail' });
-  const root = h('div', { class: 'play' }, list, detail);
+  const root = h('div', { class: 'play' });
+  let find = '';
+  let filter = 0;
+  let part = 'config';
+  let findOption = '';
+  let favorites = storageGet(FAVORITES_KEY, []) || [];
+  const findGame = h('input', { type: 'text', class: 'input', placeholder: 'Procurar', attrs: { 'aria-label': 'Procurar jogo' }, oninput: () => { find = findGame.value.trim().toLowerCase(); renderList(); } });
+  const optionInput = h('input', { type: 'text', class: 'input play-find', placeholder: 'Procurar opção deste jogo', dataset: { focus: 'find-option' }, attrs: { 'aria-label': 'Procurar opção' }, oninput: () => { findOption = optionInput.value.trim().toLowerCase(); applyFind(); } });
   const busy = new Set();
   let data = null;
   let mods = [];
@@ -62,11 +95,6 @@ export async function openPlayPage(page) {
   let headset = { state: 'unknown' };
   let headsetAsked = 0;
   let selected = storageGet(SELECTED_KEY, '');
-  /** Partes recolhidas que a pessoa abriu: a tela se refaz quando o status muda. */
-  const opened = new Set();
-  const more = (key, title, children, open = false) => h('details', {
-    class: 'more', open: open || opened.has(key), ontoggle: (event) => (event.target.open ? opened.add(key) : opened.delete(key)),
-  }, h('summary', { text: title }), children);
   const button = (text, onClick, options = {}) => h('button', {
     type: 'button', class: `btn${options.primary ? ' primary' : ''}${options.danger ? ' danger' : ''}`, text, disabled: !!options.disabled, title: options.title || '', onclick: onClick,
   });
@@ -83,70 +111,161 @@ export async function openPlayPage(page) {
       else all.push({ gameId: live.gameId, displayName: live.displayName, status: live, install: null });
     }
 
-    // Os que estão neste computador vêm antes; em cada parte, por nome.
-    const here = (c) => (c.status && c.status.connected) || !(c.install && ['notDetected', 'needsModBridge'].includes(c.install.state));
+    // Os favoritos vêm antes, depois os que estão neste computador; em cada parte, por nome.
+    const fav = (c) => favorites.includes(c.gameId);
     return [...all, ...unknownGames(all.map((c) => c.gameId))].filter((c) => !(c.install && c.install.state === 'notSupportedYet'))
-      .sort((a, b) => here(b) - here(a) || a.displayName.localeCompare(b.displayName, 'pt-BR'));
+      .sort((a, b) => fav(b) - fav(a) || isHere(b) - isHere(a) || a.displayName.localeCompare(b.displayName, 'pt-BR'));
   };
 
-  /** O estado do jogo em poucas palavras (lista). */
-  const shortState = (card) => {
-    const s = card.status;
-    const inst = card.install;
-    if (s && s.state === 'scriptsRunning') return ['mod ligado', 'ok'];
-    if (s && s.connected) return ['conectado', 'ok'];
-    if (!inst) return ['', ''];
-    if (inst.state === 'needsModBridge') return ['atualize o ModBridge', 'warn'];
-    const con = connectorState(connectorOf(card.gameId), inst);
-    if (con) return { preparing: ['preparando…', ''], prepare: ['preparar', ''], missing: ['sem mod para baixar', ''], update: ['atualizar o mod', 'warn'] }[con];
-    if (inst.state === 'notRequired') return ['sem instalação', ''];
-    if (inst.state === 'notDetected') return ['não encontrado', ''];
-    if (card.skyrim && card.skyrim.gameDirectory && card.skyrim.skse !== 'installed') return ['falta o SKSE', 'warn'];
-    if ([card.cyberpunk, card.dllGame].some((c) => c && c.files === 'incomplete')) return ['mod incompleto', 'warn'];
-    if (inst.state === 'installed') return ['pronto', 'ok'];
-    if (inst.state === 'outdated') return ['atualizar o mod', 'warn'];
-    if (inst.state === 'unsupportedVersion') return ['versão não suportada', 'warn'];
-    return ['instalar o mod', ''];
+  const FILTERS = [['Todos os jogos', () => true], ['Só os prontos', (c) => shortState(c)[1] === 'ok'], ['Com amigos', (c) => c.coop], ['Com VR', (c) => !!(c.dllGame && c.dllGame.vr)], ['Favoritos', (c) => favorites.includes(c.gameId)]];
+  const filterName = h('div', { class: 'play-filter-name', attrs: { 'aria-live': 'polite' } });
+
+  const choose = (id) => {
+    selected = id;
+    storageSet(SELECTED_KEY, selected);
+    findOption = '';
+    optionInput.value = '';
+    render();
+    detail.querySelector('.play-scroll')?.scrollTo(0, 0);
+    void loadHeadset();
   };
 
-  const render = () => {
+  const renderList = () => {
     const all = cards();
     if (!all.some((c) => c.gameId === selected)) {
       const best = all.find((c) => c.status && c.status.connected) || all.find((c) => c.install && ['installed', 'outdated'].includes(c.install.state)) || all[0];
       if (best) selected = best.gameId;
     }
 
-    const focused = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
     clear(list);
-    for (const card of all) {
+    filterName.textContent = FILTERS[filter][0];
+    const shown = all.filter((c) => c.displayName.toLowerCase().includes(find) && FILTERS[filter][1](c));
+    if (all.length && !shown.length) list.appendChild(h('p', { class: 'muted small', text: 'Nenhum jogo assim.' }));
+    for (const card of shown) {
       const [text, kind] = shortState(card);
-      list.appendChild(h('button', {
-        type: 'button', dataset: { focus: `game-${card.gameId}` }, attrs: { 'aria-current': card.gameId === selected ? 'true' : null },
-        onclick: () => {
-          selected = card.gameId;
-          storageSet(SELECTED_KEY, selected);
-          render();
-          void loadHeadset();
-        },
-      }, h('span', { text: card.displayName }), text ? h('span', { class: `tag ${kind}`, text }) : null));
+      const fav = favorites.includes(card.gameId);
+      list.appendChild(h('div', { class: `play-item${card.gameId === selected ? ' on' : ''}` },
+        h('button', { type: 'button', class: 'play-pick', dataset: { focus: `game-${card.gameId}` }, attrs: { 'aria-current': card.gameId === selected ? 'true' : null }, onclick: () => choose(card.gameId) },
+          h('span', { class: 'play-thumb', html: gameArt(card.art) }),
+          h('span', { class: 'play-label' }, h('span', { class: 'play-title', text: card.displayName }), text ? h('span', { class: 'play-state' }, h('i', { class: `dot ${kind}` }), text) : null)),
+        h('button', { type: 'button', class: `play-star${fav ? ' on' : ''}`, dataset: { focus: `star-${card.gameId}` }, html: shape('fav'), attrs: { 'aria-pressed': String(fav), 'aria-label': `Favorito: ${card.displayName}` },
+          onclick: () => {
+            favorites = fav ? favorites.filter((id) => id !== card.gameId) : [...favorites, card.gameId];
+            storageSet(FAVORITES_KEY, favorites);
+            render();
+          } })));
     }
 
+    return all;
+  };
+
+  const render = () => {
+    const focused = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.focus : null;
+    const scrolled = detail.querySelector('.play-scroll')?.scrollTop || 0;
+    const all = renderList();
     clear(detail);
     const card = all.find((c) => c.gameId === selected);
-    if (loadError) detail.appendChild(h('p', { class: 'error-text play-body', text: loadError }));
+    if (loadError) detail.appendChild(h('p', { class: 'error-text play-alone', text: loadError }));
     if (!card) {
-      if (!loadError) detail.appendChild(h('p', { class: 'muted play-body', text: 'Procurando os jogos…' }));
+      if (!loadError) detail.appendChild(h('p', { class: 'muted play-alone', text: 'Procurando os jogos…' }));
       return;
     }
 
-    detail.append(
-      h('div', { class: 'play-art' }, h('div', { html: gameArt(card.art) }), h('div', { class: 'play-name' }, h('h1', { text: card.displayName }), h('span', { text: subtitle(card) }))),
-      h('div', { class: 'play-body' }, gameBody(card)));
+    const parts = gameParts(card);
+    const version = subtitle(card);
+    const names = TABS.filter(([id]) => parts.play && (id !== 'amigos' || card.coop) && (id !== 'config' || parts.config));
+    const tab = names.some(([id]) => id === part) ? part : (names[0] || ['config'])[0];
+    detail.append(...[
+      h('div', { class: 'play-art' }, h('div', { html: gameArt(card.art) }), h('div', { class: 'play-name' }, h('h2', { text: card.displayName }), version ? h('span', { text: version }) : null)),
+      names.length ? h('nav', { class: 'page-tabs', attrs: { 'aria-label': 'Partes do jogo' } }, names.map(([id, label]) => h('button', {
+        type: 'button', text: id === 'mods' ? `Mods (${modsFor(card).length})` : label, dataset: { focus: `tab-${id}` }, attrs: { 'aria-current': id === tab ? 'page' : null }, onclick: () => show(id),
+      }))) : null,
+      parts.play ? launchBar(card, parts) : null,
+      h('div', { class: 'play-scroll' }, h('div', { class: 'play-body' }, parts.top, parts.play ? [stateCard(parts), tabBody(card, parts, tab)] : parts.body)),
+    ].filter(Boolean));
+    applyFind();
+    detail.querySelector('.play-scroll').scrollTop = scrolled;
     if (focused) root.querySelector(`[data-focus="${focused}"]`)?.focus();
   };
 
+  const show = (id) => {
+    part = id;
+    render();
+    detail.querySelector('.play-scroll').scrollTop = 0;
+  };
+
+  /** Some com as opções que não têm o texto procurado, e com a parte que ficou vazia. */
+  const applyFind = () => {
+    for (const fold of detail.querySelectorAll('.play-config > .fold')) {
+      const title = fold.querySelector('h2').textContent.toLowerCase();
+      const rows = [...fold.querySelectorAll('.set')];
+      let left = 0;
+      for (const row of rows) {
+        row.hidden = !!findOption && !`${title} ${row.textContent.toLowerCase()}`.includes(findOption);
+        if (!row.hidden) left += 1;
+      }
+
+      fold.hidden = !!findOption && !left;
+      if (findOption && left) fold.open = true;
+    }
+  };
+
+  /** Tudo certo, ou o que falta, com o caminho para resolver. */
+  const stateCard = (parts) => {
+    const lines = parts.checks.filter(Boolean);
+    const bad = lines.filter((line) => line.classList.contains('missing'));
+    const name = (line) => line.querySelector('.chk-title').textContent;
+    const detailOf = (line) => line.querySelector('.chk-detail').textContent;
+    return h('button', { type: 'button', class: 'play-check', dataset: { focus: 'checks' }, onclick: () => show('checks') },
+      h('i', { class: `dot ${bad.length ? 'warn' : 'ok'}` }),
+      h('span', { class: 'play-check-text' }, h('b', { text: !bad.length ? 'Tudo pronto para jogar' : bad.length === 1 ? `${name(bad[0])}: ${detailOf(bad[0])}` : `${bad.length} pontos para conferir` }),
+        h('span', { text: bad.length > 1 ? bad.map(name).join(', ') : bad.length ? parts.hint || '' : `Conferido: ${lines.map(name).map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(', ')}` })),
+      h('span', { class: 'play-check-more', text: 'Ver tudo' }));
+  };
+
+  const tabBody = (card, parts, tab) => {
+    if (tab === 'config') return [parts.config.length > 1 ? optionInput : null, h('div', { class: 'play-config' }, parts.config), parts.note ? h('p', { class: 'muted small', text: parts.note }) : null];
+    if (tab === 'mods') {
+      const mod = chosenMod(card);
+      return section('Mod ao jogar', modRow(card),
+        mod ? setRow('Opções do mod', 'Nome, voz, personagem e memória', button('Ajustar', () => adjust(mod))) : null,
+        setRow('Quer outro?', 'Os prontos e os seus', button('Ver todos os mods', () => go('mods'))));
+    }
+
+    if (tab === 'amigos') {
+      return section('Jogar com amigos', setRow('Sala', 'Cada pessoa com o próprio jogo, no monitor ou em VR, pela internet ou na mesma rede', [
+        button('Abrir uma sala', () => go('amigos'), { primary: true }), button('Entrar com um convite', () => go('amigos'))]));
+    }
+
+    if (tab === 'checks') return [section('Verificação do ambiente', parts.checks), parts.version ? section('Versão do mod', parts.version) : null, parts.care ? section('Pasta e manutenção', parts.care) : null, gamepadPart()];
+    return [section('Última abertura', lastStart(card)), section('Desempenho', setRow('Medir', 'Quadros por segundo, tempo de resposta e o que cada parte gasta', button('Ver em Desempenho', () => go('desempenho'))))];
+  };
+
+  /** O que o registro diz da última vez que o jogo abriu com o mod. */
+  const lastStart = (card) => {
+    const s = card.dllGame && card.dllGame.lastStart;
+    const report = setRow('Relatório', 'Junta os registros, sem conversas nem dados pessoais', button('Abrir o Diagnóstico', () => go('diagnostico')));
+    if (!s) return [h('p', { class: 'muted', text: 'Ainda não há registro de uma abertura com o mod.' }), report];
+    const failed = startLine(card.dllGame);
+    const when = new Date(s.atMs).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+    return [failed || checkLine(true, when, `O ModBridge ligou${s.vrOn ? ', e a imagem chegou ao headset' : ''}`),
+      s.logFile ? setRow('Registro completo', 'Do mod e da entrada no jogo', button('Abrir a pasta', () => rpc.request('app/revealInExplorer', { path: s.logFile }))) : null, report];
+  };
+
+  const modsFor = (card) => mods.filter((m) => !m.games.length || m.games.includes(card.gameId));
+  /** O mod que liga neste jogo, ou nulo. */
+  const chosenMod = (card) => {
+    const rt = state.runtime || {};
+    const chosen = (rt.gameMods || {})[card.gameId];
+    const directory = chosen === undefined ? rt.activeProject || '' : chosen;
+    return directory ? mods.find((m) => samePath(m.directory, directory)) || { name: basename(directory), directory } : null;
+  };
+  const adjust = async (mod) => {
+    if (await openMod(mod.directory)) go('opcoes');
+  };
+
   const subtitle = (card) => {
-    const version = card.cyberpunk ? card.cyberpunk.gameVersion : card.dllGame ? card.dllGame.gameVersion : card.skyrim ? card.skyrim.gameVersion : ((card.install && card.install.targets) || []).length === 1 ? card.install.targets[0].displayName : '';
+    const version = card.dllGame ? card.dllGame.gameVersion : card.skse ? card.skse.gameVersion : ((card.install && card.install.targets) || []).length === 1 ? card.install.targets[0].displayName : '';
     return version ? (/^\d/.test(version) ? `Versão ${version}` : version) : '';
   };
 
@@ -188,7 +307,7 @@ export async function openPlayPage(page) {
     headsetAsked = Date.now();
     let fresh = { state: 'unknown' };
     try {
-      fresh = await rpc.request('cyberpunk/headset');
+      fresh = await rpc.request('vr/headset');
     } catch {
       // sem resposta, a tela não diz nada sobre o headset
     }
@@ -229,67 +348,64 @@ export async function openPlayPage(page) {
 
   // ---------------------------------------------------------------- o jogo escolhido
 
-  const gameBody = (card) => {
+  /**
+   * As partes do jogo na tela: `play` (o botão), `checks` (o que foi conferido), `config` (as opções, em grupos), `care` (pasta e manutenção),
+   * `version` (a do mod) e `mode` (monitor ou VR). Sem `play`, o jogo ainda não dá para abrir por aqui, e `body` diz por quê.
+   */
+  const gameParts = (card) => {
     const inst = card.install;
-    if (!inst) return h('p', { class: 'muted', text: 'Este jogo conectou direto: não há nada para instalar aqui.' });
-    if (inst.state === 'notDetected' && !(card.cyberpunk || card.dllGame || (card.status && card.status.connected))) {
-      return [
+    if (!inst) return { body: h('p', { class: 'muted', text: 'Este jogo conectou direto: não há nada para instalar aqui.' }) };
+    if (inst.state === 'notDetected' && !(card.dllGame || (card.status && card.status.connected))) {
+      return { body: [
         h('p', { text: inst.message || 'O jogo não foi encontrado neste computador.' }),
         h('div', { class: 'acts' }, button('Procurar de novo', () => load(true), { primary: true }),
           inst.helpUrl ? button('Como instalar', () => openLink(inst.helpUrl)) : null),
-      ];
+      ] };
     }
 
-    if (inst.state === 'needsModBridge') return h('p', { text: inst.message });
+    if (inst.state === 'needsModBridge') return { body: h('p', { text: inst.message }) };
     const con = connectorOf(card.gameId);
     const open = isRunning(card);
     const again = () => load(false);
-    if (mustPrepare(con, inst)) return prepareBody(con, inst, again, open);
-    const body = card.cyberpunk ? cyberpunkBody(card, card.cyberpunk, inst) : card.dllGame ? dllGameBody(card, card.dllGame, inst)
-      : card.skyrim ? skyrimBody(card, card.skyrim, inst) : inst.state === 'notRequired' ? noModBody(card, inst) : modBody(card, inst);
-    const details = connectorDetails(con, again, open);
-    return [connectorNote(con, inst, again, open), body, details ? more(`${card.gameId}-versao`, 'Versão do mod', details) : null];
+    if (mustPrepare(con, inst)) return { body: prepareBody(con, inst, again, open) };
+    const parts = card.dllGame ? dllGameParts(card, card.dllGame, inst)
+      : card.skse ? skseParts(card, card.skse, inst) : inst.state === 'notRequired' ? noModParts(card, inst) : modParts(card, inst);
+    return { ...parts, top: connectorNote(con, inst, again, open), version: connectorDetails(con, again, open) };
   };
 
-  const isRunning = (card) => !!((card.status && card.status.connected) || (card.dllGame && card.dllGame.running) || (card.cyberpunk && card.cyberpunk.running));
+  const isRunning = (card) => !!((card.status && card.status.connected) || (card.dllGame && card.dllGame.running));
 
   const connection = (card) => {
     const s = card.status;
     return s && s.connected ? checkLine(true, 'Jogo', `aberto e conectado${s.connectedSinceMs ? ` desde ${formatTime(s.connectedSinceMs).slice(0, 5)}` : ''}`) : null;
   };
 
-  /** Qual mod liga neste jogo. "" = nenhum; a escolha vale só para ele. */
+  /** Qual mod liga neste jogo. */
   const modRow = (card) => {
-    // Um pronto diz em que jogos serve; nos da pessoa o jogo é um palpite pelo código, então ficam na lista, por último.
-    const serves = (m) => !m.games.length || m.games.includes(card.gameId);
-    const fit = [...mods.filter(serves), ...mods.filter((m) => !serves(m) && !m.ready)];
-    const rt = state.runtime || {};
-    const chosen = (rt.gameMods || {})[card.gameId];
-    const value = chosen === undefined ? (rt.activeProject || '') : chosen;
-    const options = [['', 'Nenhum'], ...fit.map((m) => [m.directory, m.name])];
-    if (value && !options.some(([id]) => samePath(id, value))) options.push([value, (mods.find((m) => samePath(m.directory, value)) || { name: basename(value) }).name]);
-    const current = (options.find(([id]) => samePath(id, value)) || options[0])[0];
-    const picker = select({
-      options, value: current, label: 'Mod ao jogar',
-      onChange: async (directory) => {
-        try {
-          state.runtime = await rpc.request('games/setMod', { gameId: card.gameId, directory });
-          emit('runtime', state.runtime);
-        } catch (error) {
-          dialogs.toast(errorMessage(error), 'error');
-          render();
-        }
-      },
-    });
+    const picker = modPicker(card.gameId, mods, 'Mod ao jogar', render);
     picker.dataset.focus = 'mod';
-    return setRow('Mod ao jogar', fit.length ? 'Liga sozinho quando o jogo abre'
+    return setRow('Mod ao jogar', modsFor(card).length ? 'Liga sozinho quando o jogo abre'
       : h('span', null, 'Nenhum mod para este jogo ainda. ', h('button', { type: 'button', class: 'link-btn inline', text: 'Ver os prontos', onclick: () => go('prontos') })), picker);
   };
 
-  const launchBar = (card, ...buttons) => h('div', { class: 'play-launch' }, buttons, h('button', {
-    type: 'button', class: 'btn', text: 'Criar atalho', disabled: working(), title: 'Põe na área de trabalho um atalho que abre o jogo com estas escolhas',
-    onclick: () => act('shortcut', 'games/shortcut', { gameId: card.gameId }),
-  }));
+  /** O botão de jogar, o que mais dá para fazer com ele, o mod do jogo e onde se joga. */
+  const launchBar = (card, parts) => {
+    const mod = chosenMod(card);
+    const menu = h('button', { type: 'button', class: 'btn primary play-more', html: shape('down1'), attrs: { 'aria-label': 'Mais jeitos de abrir', 'aria-haspopup': 'menu' }, onclick: () => {
+      const rect = menu.parentElement.getBoundingClientRect();
+      dialogs.showContextMenu(rect.left, rect.bottom + 6, [
+        { label: 'Criar atalho com estas escolhas', disabled: working(), onClick: () => act('shortcut', 'games/shortcut', { gameId: card.gameId }) },
+        card.coop ? { label: 'Jogar com amigos', onClick: () => go('amigos') } : null,
+        parts.again ? { label: 'Ligar o VR de novo', disabled: working(), onClick: parts.again } : null,
+        { label: 'Medir o desempenho', onClick: () => go('desempenho') },
+        mod ? { label: 'Ajustar o mod', onClick: () => adjust(mod) } : null,
+      ].filter(Boolean));
+    } });
+    const { text, run, disabled } = parts.play;
+    return h('div', { class: 'play-launch' },
+      h('div', { class: 'play-split' }, h('button', { type: 'button', class: 'btn primary play-go', dataset: { focus: 'play' }, disabled: !!disabled, onclick: run }, h('span', { class: 'btn-icon', html: shape('play') }), h('span', { text })), menu),
+      h('span', { class: 'play-mod', text: mod ? `Mod: ${mod.name}` : 'Sem mod de história' }), parts.mode || null);
+  };
 
   const openLink = (url) => rpc.request('app/openExternal', { url }).catch(() => {});
 
@@ -305,11 +421,11 @@ export async function openPlayPage(page) {
   const folder = (path) => h('p', { class: 'muted small mono play-path', text: path });
   const missingPackage = (inst) => (inst.bundledModFile ? null : h('p', { class: 'muted small', text: 'Para reparar ou instalar de novo, o mod precisa ser baixado antes.' }));
 
-  // ---------------------------------------------------------------- jogos com mod comum (Minecraft)
+  // ---------------------------------------------------------------- jogos com mod comum
 
   const isOutdated = (inst, target) => !!(target.installedModFile && inst.bundledVersion && target.installedModVersion && compareVersions(target.installedModVersion, inst.bundledVersion) < 0);
 
-  const modBody = (card, inst) => {
+  const modParts = (card, inst) => {
     const targets = inst.targets || [];
     const outdated = targets.filter((t) => isOutdated(inst, t));
     const without = targets.filter((t) => !t.installedModFile);
@@ -320,42 +436,42 @@ export async function openPlayPage(page) {
     else if (targets.length) lines.push(checkLine(true, 'Carregador de mods', targets.length === 1 && targets[0].loaderVersion ? targets[0].loaderVersion : 'instalado'));
     lines.push(checkLine(installedSome && !outdated.length, 'Mod do jogo', outdated.length ? 'há uma versão nova' : installedSome ? 'atualizado' : 'não instalado'));
 
-    let main;
-    if (loaderMissing) main = button('Baixar o carregador de mods', () => openLink(inst.helpUrl), { primary: true, disabled: !inst.helpUrl });
+    let play;
+    if (loaderMissing) play = { text: 'Baixar o carregador de mods', run: () => openLink(inst.helpUrl), disabled: !inst.helpUrl };
     else if (outdated.length) {
-      main = button(busy.has('install') ? 'Atualizando…' : 'Atualizar e jogar', async () => {
+      play = { text: busy.has('install') ? 'Atualizando…' : 'Atualizar e jogar', disabled: working() || !inst.bundledModFile, run: async () => {
         for (const t of outdated) if (!(await install(card, t, true))) return;
         await launch(card);
-      }, { primary: true, disabled: working() || !inst.bundledModFile });
+      } };
     } else if (!installedSome && without.length === 1) {
-      main = button(busy.has('install') ? 'Instalando…' : 'Instalar e jogar', async () => {
+      play = { text: busy.has('install') ? 'Instalando…' : 'Instalar e jogar', disabled: working() || !inst.bundledModFile, run: async () => {
         if (await install(card, without[0], true)) await launch(card);
-      }, { primary: true, disabled: working() || !inst.bundledModFile });
-    } else if (!installedSome && without.length) main = null;
-    else main = button(busy.has('launch') ? 'Abrindo…' : `Abrir o ${card.displayName}`, () => launch(card), { primary: true, disabled: working() || !!(card.status && card.status.connected) });
+      } };
+    } else if (!installedSome && without.length) play = { text: 'Escolha onde instalar', disabled: true };
+    else play = { text: busy.has('launch') ? 'Abrindo…' : 'Jogar', run: () => launch(card), disabled: working() || !!(card.status && card.status.connected) };
 
     const rows = targets.map((t) => setRow(t.displayName, [t.modsDirectory, t.installedModVersion ? `mod ${t.installedModVersion}` : 'sem o mod'].join(', '), [
       !t.installedModFile || isOutdated(inst, t) ? button(t.installedModFile ? 'Atualizar' : 'Instalar', () => install(card, t), { disabled: working() || !inst.bundledModFile }) : button('Reparar', () => install(card, t), { disabled: working() || !inst.bundledModFile }),
       t.installedModFile ? button('Remover', () => removeMod(card, t), { danger: true, disabled: working() }) : null,
     ]));
-    return [
-      lines, inst.message && !installedSome ? h('p', { class: 'muted', text: inst.message }) : null, modRow(card), missingPackage(inst),
-      !installedSome && without.length > 1 ? section('Onde instalar', ...rows) : null,
-      launchBar(card, main),
-      more('targets', 'Detalhes e manutenção', [installedSome || without.length <= 1 ? rows : null, h('div', { class: 'acts' }, button('Procurar de novo', () => load(true), { disabled: working() }))]),
-    ];
+    return {
+      play, checks: lines, hint: installedSome ? '' : inst.message || '',
+      config: [section('Onde instalar', rows, missingPackage(inst))],
+      care: h('div', { class: 'acts' }, button('Procurar de novo', () => load(true), { disabled: working() })),
+    };
   };
 
   const launch = (card) => act('launch', 'games/launch', { gameId: card.gameId }, true);
 
-  const noModBody = (card, inst) => [
-    connection(card), checkLine(true, 'Mod do jogo', 'não precisa'), inst.message ? h('p', { text: inst.message }) : null, modRow(card),
-    launchBar(card, button(busy.has('launch') ? 'Abrindo…' : `Abrir o ${card.displayName}`, () => launch(card), { primary: true, disabled: working() })),
-  ];
+  const noModParts = (card, inst) => ({
+    play: { text: busy.has('launch') ? 'Abrindo…' : 'Jogar', run: () => launch(card), disabled: working() },
+    checks: [connection(card), checkLine(true, 'Mod do jogo', 'não precisa')],
+    config: inst.message ? [section('Antes de jogar', h('p', { text: inst.message }))] : null,
+  });
 
-  // ---------------------------------------------------------------- Skyrim
+  // ---------------------------------------------------------------- jogos do SKSE
 
-  const skyrimBody = (card, sk, inst) => {
+  const skseParts = (card, sk, inst) => {
     const target = (inst.targets || [])[0];
     const skse = sk.skse === 'installed';
     const installed = !!(target && target.installedModFile);
@@ -364,8 +480,8 @@ export async function openPlayPage(page) {
     const text = !skse ? 'Instalar tudo e jogar' : !installed ? 'Instalar e jogar' : outdated ? 'Atualizar e jogar' : 'Jogar';
     const play = async () => {
       if (!skse) {
-        const choice = await confirmSkseInstall(sk);
-        if (!choice || !(await act('install', 'skyrim/installSkse', choice, true))) return;
+        const choice = await confirmSkseInstall(sk, card.displayName);
+        if (!choice || !(await act('install', 'skse/install', { gameId: card.gameId, ...choice }, true))) return;
       }
 
       if (!installed || outdated) {
@@ -373,28 +489,30 @@ export async function openPlayPage(page) {
         if (!fresh || !(await install(card, fresh, true))) return;
       }
 
-      await act('launch', 'skyrim/launch', {}, true);
+      await act('launch', 'games/launch', { gameId: card.gameId }, true);
     };
-    return [
-      connection(card),
-      sk.gameSupported ? null : checkLine(false, 'Versão do jogo', `${sk.gameVersion || 'desconhecida'}; o mod precisa da ${sk.supportedGameVersion}`),
-      checkLine(skse, 'SKSE', skse ? sk.skseVersion || 'instalado' : sk.skse === 'otherRuntime' ? 'é de outra versão do jogo' : 'não instalado'),
-      checkLine(installed && !outdated, 'Mod do jogo', outdated ? 'há uma versão nova' : installed ? 'atualizado' : 'não instalado'),
-      sk.remoteSession && !sk.allowRemoteDesktop ? checkLine(false, 'Área de Trabalho Remota', 'o Skyrim recusa abrir assim; libere em Detalhes e manutenção') : null,
-      modRow(card),
-      sk.gameSupported ? toggleRow('Não pausar ao trocar de janela', 'Recomendado para usar com o ModBridge', !!sk.alwaysActive, (enabled) => act('ini', 'skyrim/setAlwaysActive', { enabled }), { disabled: working() }) : null,
-      missingPackage(inst),
-      launchBar(card, button(working() ? 'Aguarde…' : running ? 'Jogo aberto' : text, play, { primary: true, disabled: working() || running || !sk.gameSupported || !target || (!installed && !inst.bundledModFile) })),
-      more('skyrim', 'Detalhes e manutenção', [
+    return {
+      play: { text: working() ? 'Aguarde…' : running ? 'Jogo aberto' : text, run: play, disabled: working() || running || !sk.gameSupported || !target || (!installed && !inst.bundledModFile) },
+      checks: [
+        connection(card),
+        sk.gameSupported ? null : checkLine(false, 'Versão do jogo', `${sk.gameVersion || 'desconhecida'}; o mod precisa da ${sk.supportedGameVersion}`),
+        checkLine(skse, 'SKSE', skse ? sk.skseVersion || 'instalado' : sk.skse === 'otherRuntime' ? 'é de outra versão do jogo' : 'não instalado'),
+        checkLine(installed && !outdated, 'Mod do jogo', outdated ? 'há uma versão nova' : installed ? 'atualizado' : 'não instalado'),
+        sk.remoteSession && !sk.allowRemoteDesktop ? checkLine(false, 'Área de Trabalho Remota', 'o jogo recusa abrir assim; libere em Configurações') : null,
+      ],
+      config: [section('Janela',
+        sk.gameSupported ? toggleRow('Não pausar ao trocar de janela', 'Recomendado para usar com o ModBridge', !!sk.alwaysActive, (enabled) => act('ini', 'skse/setAlwaysActive', { gameId: card.gameId, enabled }), { disabled: working() }) : null,
+        toggleRow('Permitir pela Área de Trabalho Remota', 'Para jogar de outro computador ou celular', !!sk.allowRemoteDesktop, (enabled) => act('rdp', 'skse/setAllowRemoteDesktop', { gameId: card.gameId, enabled }), { disabled: working() }))],
+      note: 'Abra sempre por aqui: pelo botão da Steam, o ModBridge não carrega.',
+      care: [
+        missingPackage(inst),
         folder(sk.gameDirectory || ''),
-        toggleRow('Permitir pela Área de Trabalho Remota', 'Para jogar de outro computador ou celular', !!sk.allowRemoteDesktop, (enabled) => act('rdp', 'skyrim/setAllowRemoteDesktop', { enabled }), { disabled: working() }),
-        h('p', { class: 'muted small', text: 'Abra sempre por aqui: pelo botão da Steam, o ModBridge não carrega.' }),
         h('div', { class: 'acts' },
           target ? button('Reparar o mod', () => install(card, target), { disabled: working() || running || !inst.bundledModFile }) : null,
           button('Página do SKSE', () => openLink(inst.helpUrl || sk.skseNexusUrl)),
           installed ? button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || running }) : null),
-      ]),
-    ];
+      ],
+    };
   };
 
   const DLSS_MODES = [['dlaa', 'DLAA, o mais nítido'], ['quality', 'Qualidade'], ['balanced', 'Equilibrado'], ['performance', 'Desempenho'], ['ultra', 'Ultradesempenho']];
@@ -405,20 +523,19 @@ export async function openPlayPage(page) {
     onChange: (value) => change(Number(value) / 100),
   }));
   // O jogo tem a dele, que soma com a nossa. Com o DLSS do jogo, só a dele vale.
-  const cyberpunkSharpness = (own, now, change) => (own
+  const ownSharpness = (own, now, change) => (own
     ? sharpnessRow(now, 'Só a do menu do jogo', 'Realça os detalhes depois do DLSS do ModBridge. O jogo tem a dele no menu de vídeo; use uma das duas', change)
     : setRow('Nitidez', 'Com o DLSS do jogo, ela fica no menu de vídeo dele', h('span', { class: 'muted small', text: 'No menu do jogo' })));
 
   // ---------------------------------------------------------------- VR, igual em todos os jogos que têm
 
   /** O VR do cartão, ou nulo se o jogo não tem. */
-  const vrOf = (card) => (card.cyberpunk ? { enabled: !!card.cyberpunk.vrEnabled, openXr: card.cyberpunk.openXr, openXrExists: card.cyberpunk.openXrExists, running: card.cyberpunk.running }
-    : card.dllGame && card.dllGame.vr ? { ...card.dllGame.vr, running: card.dllGame.running } : null);
+  const vrOf = (card) => (card.dllGame && card.dllGame.vr ? { ...card.dllGame.vr, running: card.dllGame.running } : null);
 
   const vrProgramReady = (vr) => !!(vr.openXr && vr.openXrExists);
   const waitsHeadset = (vr) => vr.enabled && vrProgramReady(vr) && !vr.running && headset.state === 'missing';
 
-  const playModeRow = (vr, set) => h('div', { class: 'page-head play-mode' }, h('h2', { text: 'Jogar em' }),
+  const playMode = (vr, set) => h('div', { class: 'play-mode' }, h('span', { class: 'play-mode-label', text: 'Jogar em' }),
     tabs({ options: [['monitor', 'Monitor'], ['vr', vr.inProgress ? 'VR (em desenvolvimento)' : 'VR']], value: vr.enabled ? 'vr' : 'monitor', label: 'Jogar em', onChange: (id) => set(id === 'vr') }));
 
   const vrLines = (vr) => (!vr.enabled ? [] : [
@@ -427,11 +544,11 @@ export async function openPlayPage(page) {
     vrProgramReady(vr) && headset.state !== 'unknown' ? checkLine(headset.state === 'connected', 'Headset', headset.state === 'connected' ? headset.name || 'conectado' : `não conectado; entre no ${vr.openXr} por ele`) : null,
   ]);
 
-  const vrHelp = () => h('p', { class: 'muted small', text: 'No headset: segure Menu e aperte o analógico esquerdo para abrir o painel; segure os dois por 2 segundos para sair do VR.' });
+  const vrHelp = () => section('Atalhos no headset', setRow('Abrir o painel', 'Segure Menu e aperte o analógico esquerdo'), setRow('Sair do VR', 'Segure os dois por 2 segundos'));
 
   /** Como se joga em VR. `gameDlss`: o jogo traz DLSS e Reflex próprios, que continuam como opção. `oneEye`: aceita desenhar um olho e refazer o outro. */
-  const vrRows = (v, setPlay, { gameDlss, oneEye }) => [
-    !oneEye ? null : setRow('Imagem em VR', 'Qualidade: o jogo desenha os dois olhos. Desempenho: desenha um e o outro é refeito, com mais quadros por segundo', select({
+  const vrParts = (v, setPlay, { gameDlss, oneEye }) => [
+    section('Imagem e desempenho', [    !oneEye ? null : setRow('Imagem em VR', 'Qualidade: o jogo desenha os dois olhos. Desempenho: desenha um e o outro é refeito, com mais quadros por segundo', select({
       options: [['quality', 'Qualidade'], ['performance', 'Desempenho']], value: v.performance ? 'performance' : 'quality', label: 'Imagem em VR',
       onChange: (value) => setPlay({ performance: value === 'performance' }),
     })),
@@ -447,7 +564,7 @@ export async function openPlayPage(page) {
       setRow('Modo do DLSS', 'Vale só em VR; ao sair, volta o do menu do jogo', select({
         options: [['game', 'O do menu do jogo'], ...DLSS_MODES], value: v.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
       })),
-      cyberpunkSharpness(v.ownDlss !== false, v.sharpness ?? 0, (sharpness) => setPlay({ sharpness })),
+      ownSharpness(v.ownDlss !== false, v.sharpness ?? 0, (sharpness) => setPlay({ sharpness })),
     ] : [
       setRow('DLSS', 'Cuida de cada olho separado. O jogo não tem DLSS: desligado, vale o FSR do menu dele. Pede uma placa RTX', select({
         options: [['off', 'Desligado'], ...DLSS_MODES], value: v.ownDlss !== false && v.dlss !== 'game' ? v.dlss : 'off', label: 'DLSS',
@@ -458,34 +575,80 @@ export async function openPlayPage(page) {
     setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
       options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada'], gameDlss ? ['game', 'Do jogo (Reflex)'] : null].filter(Boolean), value: v.latency || 'on', label: 'Baixa latência',
       onChange: (value) => setPlay({ latency: value }),
-    })),
-    setRow('Direção ao andar', 'O que vale como "em frente" no analógico', select({
+    }))]),
+    section('Movimento e corpo', [setRow('Direção ao andar', 'O que vale como "em frente" no analógico', select({
       options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: v.walkByHand ? 'hand' : 'head', label: 'Direção ao andar',
       onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
     })),
-    setRow('Recarga das armas', 'Manual: cada arma pelos passos dela, como tirar o carregador, encaixar outro e puxar o ferrolho. Gesto simples: pegue a munição no corpo e leve à arma', select({
+    toggleRow('Mostrar equipamentos no corpo', 'Armas, faca, granadas e munição à vista. Desligado, nada aparece, e a mão pega tudo nos mesmos lugares, guiada pela vibração', v.bodyItems === true, (value) => setPlay({ bodyItems: value }), { disabled: working() }),
+    toggleRow('Acompanhar seu corpo', 'Usa o tronco, os cotovelos e as pernas vistos pelo headset ou por rastreadores. O que faltar, o ModBridge calcula', v.followBody !== false, (value) => setPlay({ followBody: value }), { disabled: working() })]),
+    section('Mãos e armas', [setRow('Recarga das armas', 'Manual: cada arma pelos passos dela, como tirar o carregador, encaixar outro e puxar o ferrolho. Gesto simples: pegue a munição no corpo e leve à arma', select({
       options: [['manual', 'Manual'], ['simple', 'Gesto simples']], value: v.manualReload === false ? 'simple' : 'manual', label: 'Recarga das armas',
       onChange: (value) => setPlay({ manualReload: value === 'manual' }),
     })),
     setRow('Segurar a arma', 'Enquanto aperto: ao soltar o botão lateral, a arma volta para o lugar dela no corpo. Até eu guardar: um aperto pega, e ela fica na mão até você levar ao lugar dela. Nos dois, a arma nunca cai, e a mão de apoio solta à vontade', select({
       options: [['grip', 'Enquanto aperto'], ['keep', 'Até eu guardar']], value: v.keepWeapon ? 'keep' : 'grip', label: 'Segurar a arma',
       onChange: (value) => setPlay({ keepWeapon: value === 'keep' }),
-    })),
-    toggleRow('Mostrar equipamentos no corpo', 'Armas, faca, granadas e munição à vista. Desligado, nada aparece, e a mão pega tudo nos mesmos lugares, guiada pela vibração', v.bodyItems === true, (value) => setPlay({ bodyItems: value }), { disabled: working() }),
-    toggleRow('Acompanhar seu corpo', 'Usa o tronco, os cotovelos e as pernas vistos pelo headset ou por rastreadores. O que faltar, o ModBridge calcula', v.followBody !== false, (value) => setPlay({ followBody: value }), { disabled: working() }),
-    setRow('Vida, munição e mapa', 'Na mão sem arma, os itens aceitam o toque do dedo. Holograma: vire a palma para você. Relógio: vire as costas da mão', select({
+    }))]),
+    section('Painéis em VR', [    setRow('Vida, munição e mapa', 'Na mão sem arma, os itens aceitam o toque do dedo. Holograma: vire a palma para você. Relógio: vire as costas da mão', select({
       options: [['hologram', 'Na mão, em holograma'], ['watch', 'Na mão, como relógio'], ['screen', 'Sempre à vista']], value: !v.hud || v.hud === 'wrist' ? 'hologram' : v.hud, label: 'Vida, munição e mapa',
       onChange: (value) => setPlay({ hud: value }),
     })),
     v.hud === 'watch' || v.hud === 'screen' ? null : setRow('Abrir o painel da palma', 'Com o botão: vire a palma, olhe para ela e segure o botão de cima da mesma mão (Y na esquerda, B na direita); ao soltar, fecha. Só olhar: a mão fica parada perto do rosto por um instante', select({
       options: [['button', 'Segurando o botão'], ['look', 'Só olhar']], value: v.palmByLook ? 'look' : 'button', label: 'Abrir o painel da palma',
       onChange: (value) => setPlay({ palmByLook: value === 'look' }),
+    }))]),
+  ];
+
+  /** Como o VR começa, nos jogos que têm essas escolhas. */
+  const vrStartRows = (start, set) => (!start ? null : [
+    toggleRow('Continuar do último save', start.menuOnMonitor ? 'Só com o menu no headset' : 'Cinco segundos para escolher outro', start.continueLast && !start.menuOnMonitor, (value) => set({ continueLast: value }), { disabled: working() || start.menuOnMonitor }),
+    setRow('No menu do jogo', 'O 3D entra só dentro da fase', select({
+      options: [['headset', 'Tela grande no headset'], ['monitor', 'Só no monitor']], value: start.menuOnMonitor ? 'monitor' : 'headset', label: 'No menu do jogo',
+      onChange: (value) => set({ menuOnMonitor: value === 'monitor' }),
     })),
+  ]);
+
+  // ---------------------------------------------------------------- a imagem no monitor
+
+  const framesRow = (image, about, off, set) => setRow('Quadros gerados', about.frames, select({
+    options: [['game', off], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: image.frames || 'game', label: 'Quadros gerados',
+    onChange: (value) => set({ frames: value }),
+  }));
+
+  /** O jogo traz DLSS e Reflex próprios: cada linha oferece os dele e os do ModBridge. */
+  const ownDlssRows = (image, about, set) => [
+    framesRow(image, about, 'Como no menu do jogo', set),
+    setRow('DLSS usado', 'Escolha entre o do jogo e o do ModBridge', select({
+      options: [['game', 'Do jogo'], ['mod', 'Do ModBridge']], value: image.ownDlss ? 'mod' : 'game', label: 'DLSS usado',
+      onChange: (value) => set({ ownDlss: value === 'mod' }),
+    })),
+    setRow('Modo do DLSS', about.dlss, select({
+      options: [['game', 'O do menu do jogo'], ...DLSS_MODES], value: image.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => set({ dlss: value }),
+    })),
+    ownSharpness(Boolean(image.ownDlss), image.sharpness ?? 0, (sharpness) => set({ sharpness })),
+    setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
+      options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
+      onChange: (value) => set({ latency: value }),
+    })),
+  ];
+
+  const modDlssRows = (image, about, set) => [
+    setRow('DLSS', (image.fill && about.dlssFill) || about.dlss, select({
+      options: [['off', 'Desligado'], ...DLSS_MODES], value: image.ownDlss && image.dlss !== 'game' ? image.dlss : 'off', label: 'DLSS',
+      onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
+    })),
+    image.ownDlss && image.dlss !== 'game' ? sharpnessRow(image.sharpness ?? 0.3, 'Desligada', 'Realça os detalhes depois do DLSS, sem mexer no HUD', (sharpness) => set({ sharpness })) : null,
+    framesRow(image, about, 'Desligados', set),
+    about.latency ? setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. Automática: liga junto com os quadros gerados', select({
+      options: [['game', 'Automática'], ['on', 'Ligada'], ['boost', 'Ligada, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
+      onChange: (value) => set({ latency: value }),
+    })) : null,
   ];
 
   // ---------------------------------------------------------------- jogos que entram por DLL
 
-  const dllGameBody = (card, ds, inst) => {
+  const dllGameParts = (card, ds, inst) => {
     const about = ds.screen;
     const vr = vrOf(card);
     const inVr = !!(vr && vr.enabled);
@@ -495,8 +658,8 @@ export async function openPlayPage(page) {
       if (directory) await act('dir', 'dllGame/setDirectory', { gameId: card.gameId, directory });
     };
     if (!ds.gameDirectory) {
-      return [h('p', { text: 'O jogo não foi encontrado na Steam. Escolha a pasta dele.' }),
-        h('div', { class: 'acts' }, button('Escolher a pasta do jogo', pick, { primary: true, disabled: working() }), button('Procurar de novo', () => load(true), { disabled: working() }))];
+      return { body: [h('p', { text: 'O jogo não foi encontrado na Steam. Escolha a pasta dele.' }),
+        h('div', { class: 'acts' }, button('Escolher a pasta do jogo', pick, { primary: true, disabled: working() }), button('Procurar de novo', () => load(true), { disabled: working() }))] };
     }
 
     const target = (inst.targets || [])[0];
@@ -532,132 +695,46 @@ export async function openPlayPage(page) {
       ? keyPicker({ value: ds.choiceValues[c.key], label: c.label, onChange: (value) => changeKey(c, value) })
       : select({ options: c.options.map((o) => [o.value, o.label]), value: ds.choiceValues[c.key], label: c.label, onChange: (value) => setChoice(c, value) }));
     const groups = [...new Set((ds.choices || []).map((c) => c.group).filter(Boolean))];
-    return [
-      vr ? playModeRow(vr, (enabled) => act('vr', 'dllGame/setVr', { gameId: card.gameId, enabled }, true)) : null,
-      connection(card),
-      ds.gameSupported ? null : checkLine(false, 'Versão do jogo', `${ds.gameVersion || 'desconhecida'}; o mod precisa da ${ds.supportedGameVersion}`),
-      ds.foreign.length ? checkLine(false, 'Outro mod', inst.message) : null,
-      checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[ds.files]),
-      vr ? vrLines(vr) : null,
-      ds.conflicts.length ? checkLine(false, 'Outro mod de imagem', `${ds.conflicts.join(' e ')} na pasta do jogo; se a imagem falhar, teste sem ele`) : null,
-      h('p', { class: 'muted small', text: ds.files === 'none' ? ds.notice : about.note }),
-      modRow(card),
-      (ds.choices || []).filter((c) => !c.group).map(choiceRow),
-      about.fill ? setRow('Tela', 'Sem bordas, o jogo abre na resolução do monitor, e a do Windows não muda. Vale por completo ao abrir o jogo de novo', select({
-        options: [['game', 'Como no menu do jogo'], ['fill', 'Cheia, sem bordas']], value: image.fill ? 'fill' : 'game', label: 'Tela',
-        onChange: (value) => set({ fill: value === 'fill' }),
-      })) : null,
-      inVr ? [vrRows(vr.play, (params) => act('vr', 'dllGame/setVrPlay', { gameId: card.gameId, ...params }, true), { gameDlss: false, oneEye: false }), vrHelp()] : [
-        setRow('DLSS', (image.fill && about.dlssFill) || about.dlss, select({
-          options: [['off', 'Desligado'], ...DLSS_MODES], value: image.ownDlss && image.dlss !== 'game' ? image.dlss : 'off', label: 'DLSS',
-          onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
-        })),
-        image.ownDlss && image.dlss !== 'game' ? sharpnessRow(image.sharpness ?? 0.3, 'Desligada', 'Realça os detalhes depois do DLSS, sem mexer no HUD', (sharpness) => set({ sharpness })) : null,
-        setRow('Quadros gerados', about.frames, select({
-          options: [['game', 'Desligados'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: image.frames || 'game', label: 'Quadros gerados',
-          onChange: (value) => set({ frames: value }),
-        })),
-        about.latency ? setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. Automática: liga junto com os quadros gerados', select({
-          options: [['game', 'Automática'], ['on', 'Ligada'], ['boost', 'Ligada, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
-          onChange: (value) => set({ latency: value }),
-        })) : null,
+    const free = (ds.choices || []).filter((c) => !c.group).map(choiceRow);
+    const fill = about.fill ? setRow('Tela', 'Sem bordas, o jogo abre na resolução do monitor, e a do Windows não muda. Vale por completo ao abrir o jogo de novo', select({
+      options: [['game', 'Como no menu do jogo'], ['fill', 'Cheia, sem bordas']], value: image.fill ? 'fill' : 'game', label: 'Tela',
+      onChange: (value) => set({ fill: value === 'fill' }),
+    })) : null;
+    const start = inVr ? vrStartRows(vr.start, (params) => act('vr', 'dllGame/setVrStart', { gameId: card.gameId, ...params }, true)) : null;
+    return {
+      play: { text, run: play, disabled: working() || ds.running || (!complete && (!usable || !inst.bundledModFile)) },
+      mode: vr ? playMode(vr, (enabled) => act('vr', 'dllGame/setVr', { gameId: card.gameId, enabled }, true)) : null,
+      again: inVr && ds.running ? () => act('launch', 'dllGame/enterVr', { gameId: card.gameId }) : null,
+      checks: [
+        connection(card),
+        checkLine(ds.gameSupported, 'Versão do jogo', ds.gameSupported ? ds.gameVersion : `${ds.gameVersion || 'desconhecida'}; o mod precisa da ${ds.supportedGameVersion}`),
+        ds.foreign.length ? checkLine(false, 'Outro mod', inst.message) : null,
+        checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[ds.files]),
+        vr ? vrLines(vr) : null,
+        missing.length ? checkLine(false, 'Arquivos do DLSS', `falta ${missing.join(' e ')}`) : null,
+        ds.conflicts.map((c) => checkLine(false, c.name, c.text)),
+        startLine(ds),
+      ].flat(),
+      note: ds.files === 'none' ? ds.notice : about.note,
+      config: [
+        ...(inVr ? vrParts(vr.play, (params) => act('vr', 'dllGame/setVrPlay', { gameId: card.gameId, ...params }, true), { gameDlss: ds.gameDlss, oneEye: vr.oneEye })
+          : [section('Imagem e desempenho', ds.gameDlss ? ownDlssRows(image, about, set) : modDlssRows(image, about, set), fill)]),
+        start ? section('Ao abrir', start) : null,
+        free.length || (inVr && fill) ? section('Do jogo', free, inVr ? fill : null) : null,
+        ...groups.map((group) => section(group, ds.choices.filter((c) => c.group === group).map(choiceRow))),
+        inVr ? vrHelp() : null,
+      ].filter(Boolean),
+      care: [
+        missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA e vêm com outros jogos: o ModBridge copia de um deles`, [
+          button('Procurar nos meus jogos', () => nvidia({}), { disabled: working() }), button('Escolher a pasta', pickNvidia, { disabled: working() })]) : null,
+        missingPackage(inst),
+        setRow('Pasta do jogo', ds.gameDirectory, [button('Trocar a pasta', pick, { disabled: working() }), ds.chosen ? button('Usar a da Steam', () => act('dir', 'dllGame/setDirectory', { gameId: card.gameId }), { disabled: working() }) : null]),
+        ds.savesDirectory ? setRow('Saves de jogar com o mod', ds.savesDirectory, button('Abrir a pasta dos saves', () => rpc.request('app/revealInExplorer', { path: ds.savesDirectory }))) : null,
+        target && ds.files !== 'none' ? setRow('Mod do jogo', 'Repara o que faltar, sem mexer nas suas escolhas', [
+          usable ? button('Reparar o mod', () => install(card, target), { disabled: working() || ds.running || !inst.bundledModFile }) : null,
+          button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || ds.running })]) : null,
       ],
-      groups.map((group) => more(`${card.gameId}-${group}`, group, ds.choices.filter((c) => c.group === group).map(choiceRow))),
-      missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA e vêm com outros jogos: o ModBridge copia de um deles`, [
-        button('Procurar nos meus jogos', () => nvidia({}), { disabled: working() }), button('Escolher a pasta', pickNvidia, { disabled: working() })]) : null,
-      missingPackage(inst),
-      startLine(ds),
-      launchBar(card, inVr && ds.running ? button('Ligar o VR de novo', () => act('launch', 'dllGame/enterVr', { gameId: card.gameId }), { disabled: working(), title: 'Para quem saiu do VR com o jogo aberto' }) : null, button(text, play, { primary: true, disabled: working() || ds.running || (!complete && (!usable || !inst.bundledModFile)) })),
-      more(card.gameId, 'Detalhes e manutenção', [
-        folder(ds.gameDirectory),
-        ds.savesDirectory ? h('p', { class: 'muted small', text: 'Saves de jogar com o mod:' }) : null,
-        ds.savesDirectory ? folder(ds.savesDirectory) : null,
-        h('div', { class: 'acts' },
-          button('Trocar a pasta', pick, { disabled: working() }),
-          ds.savesDirectory ? button('Abrir a pasta dos saves', () => rpc.request('app/revealInExplorer', { path: ds.savesDirectory })) : null,
-          ds.chosen ? button('Usar a da Steam', () => act('dir', 'dllGame/setDirectory', { gameId: card.gameId }), { disabled: working() }) : null,
-          usable && ds.files !== 'none' ? button('Reparar o mod', () => install(card, target), { disabled: working() || ds.running || !inst.bundledModFile }) : null,
-          target && ds.files !== 'none' ? button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || ds.running }) : null),
-      ]),
-    ];
-  };
-
-  // ---------------------------------------------------------------- Cyberpunk
-
-  const cyberpunkBody = (card, cp, inst) => {
-    const pick = async () => {
-      const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta do Cyberpunk 2077' });
-      if (directory) await act('dir', 'cyberpunk/setDirectory', { directory });
     };
-    if (!cp.gameDirectory) {
-      return [h('p', { text: 'O jogo não foi encontrado na Steam. Escolha a pasta dele.' }),
-        h('div', { class: 'acts' }, button('Escolher a pasta do jogo', pick, { primary: true, disabled: working() }), button('Procurar de novo', () => load(true), { disabled: working() }))];
-    }
-
-    const target = (inst.targets || [])[0];
-    const complete = cp.files === 'complete';
-    const vrCard = vrOf(card);
-    const vr = vrCard.enabled;
-    const place = vr ? 'em VR' : 'no monitor';
-    const waits = waitsHeadset(vrCard);
-    const setStart = (params) => act('vr', 'cyberpunk/setVrStart', params, true);
-    const setPlay = (params) => act('vr', 'cyberpunk/setVrPlay', params, true);
-    const flat = cp.monitor || {};
-    const setFlat = (params) => act('vr', 'cyberpunk/setMonitorPlay', params, true);
-    const dlssModes = [['game', 'O do menu do jogo'], ...DLSS_MODES];
-    const text = cp.running ? 'Jogo aberto' : busy.has('install') ? 'Instalando o mod…' : busy.has('launch') ? 'Abrindo…'
-      : complete ? (waits ? 'Abrir e esperar o headset' : `Jogar ${place}`) : `${{ none: 'Instalar', incomplete: 'Reparar', outdated: 'Atualizar' }[cp.files]} e jogar`;
-    const play = async () => {
-      if (!complete && !(await install(card, target, true))) return;
-      await act('launch', 'cyberpunk/launch', {}, true);
-    };
-    const usable = cp.gameSupported && !cp.foreign.length && target;
-    return [
-      playModeRow(vrCard, (enabled) => act('vr', 'cyberpunk/setVr', { enabled }, true)),
-      connection(card),
-      cp.gameSupported ? null : checkLine(false, 'Versão do jogo', inst.message || 'ainda não funciona com o mod'),
-      checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[cp.files]),
-      vrLines(vrCard),
-      cp.conflicts.map((c) => checkLine(false, c.name, c.text)),
-      modRow(card),
-      vr ? [
-        vrRows(cp, setPlay, { gameDlss: true, oneEye: true }),
-        toggleRow('Continuar do último save', cp.menuOnMonitor ? 'Só com o menu no headset' : 'Cinco segundos para escolher outro', cp.continueLast && !cp.menuOnMonitor, (value) => setStart({ continueLast: value }), { disabled: working() || cp.menuOnMonitor }),
-        setRow('No menu do jogo', 'O 3D entra só dentro da fase', select({
-          options: [['headset', 'Tela grande no headset'], ['monitor', 'Só no monitor']], value: cp.menuOnMonitor ? 'monitor' : 'headset', label: 'No menu do jogo',
-          onChange: (value) => setStart({ menuOnMonitor: value === 'monitor' }),
-        })),
-        vrHelp(),
-      ] : [
-        setRow('Quadros gerados', 'Uma imagem a mais para cada uma do jogo. A da NVIDIA pede uma RTX 40 ou mais nova. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. Use o jogo em janela ou sem bordas', select({
-          options: [['game', 'Como no menu do jogo'], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: flat.frames || 'game', label: 'Quadros gerados',
-          onChange: (value) => setFlat({ frames: value }),
-        })),
-        setRow('DLSS usado', 'Escolha entre o do jogo e o do ModBridge', select({
-          options: [['game', 'Do jogo'], ['mod', 'Do ModBridge']], value: flat.ownDlss ? 'mod' : 'game', label: 'DLSS usado',
-          onChange: (value) => setFlat({ ownDlss: value === 'mod' }),
-        })),
-        setRow('Modo do DLSS', 'O menu do jogo fica como está', select({
-          options: dlssModes, value: flat.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setFlat({ dlss: value }),
-        })),
-        cyberpunkSharpness(Boolean(flat.ownDlss), flat.sharpness ?? 0, (sharpness) => setFlat({ sharpness })),
-        setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
-          options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: flat.latency || 'game', label: 'Baixa latência',
-          onChange: (value) => setFlat({ latency: value }),
-        })),
-      ],
-      missingPackage(inst),
-      startLine(cp),
-      launchBar(card, vr && cp.running ? button('Ligar o VR de novo', () => act('launch', 'cyberpunk/enterVr', {}), { disabled: working(), title: 'Para quem saiu do VR com o jogo aberto' }) : null, button(text, play, { primary: true, disabled: working() || cp.running || (!complete && (!usable || !inst.bundledModFile)) })),
-      more('cyberpunk', 'Detalhes e manutenção', [
-        folder(cp.gameDirectory),
-        h('div', { class: 'acts' },
-          button('Trocar a pasta', pick, { disabled: working() }),
-          cp.chosen ? button('Usar a da Steam', () => act('dir', 'cyberpunk/setDirectory', { directory: null }), { disabled: working() }) : null,
-          usable && cp.files !== 'none' ? button('Reparar o mod', () => install(card, target), { disabled: working() || cp.running || !inst.bundledModFile }) : null,
-          target && cp.files !== 'none' ? button('Remover o mod', () => removeMod(card, target), { danger: true, disabled: working() || cp.running }) : null),
-      ]),
-    ];
   };
 
   /** A última abertura, só quando algo não ligou. */
@@ -665,7 +742,7 @@ export async function openPlayPage(page) {
     if (cp.notLoaded) return checkLine(false, 'O mod não ligou', 'O jogo está aberto sem o ModBridge. Feche-o e veja se outro mod atrapalha.');
     const s = cp.lastStart;
     if (!s) return null;
-    const vrFailed = s.on && (cp.vrEnabled || (cp.vr && cp.vr.enabled)) && s.vrOn === false;
+    const vrFailed = s.on && cp.vr && cp.vr.enabled && s.vrOn === false;
     if (s.on && !s.reason && !vrFailed) return null;
     const when = new Date(s.atMs).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
     return checkLine(false, !s.on ? 'Na última vez o mod não ligou' : vrFailed ? 'Na última vez o VR não ligou' : 'Na última vez houve uma falha', `${when}. ${s.reason || (vrFailed ? s.vrReason : '') || 'O registro não diz o motivo.'}`);
@@ -673,23 +750,31 @@ export async function openPlayPage(page) {
 
   // ---------------------------------------------------------------- controle virtual e jogos em estudo
 
-  const extras = h('div', { class: 'play-extras' });
-  const renderExtras = () => {
-    clear(extras);
+  const gamepadPart = () => {
     const g = gamepad;
     const installing = gamepadBusy || !!(state.runtime && state.runtime.gamepadInstalling);
     const text = !g ? 'verificando' : !g.bridgeReachable ? 'sem resposta do ModBridge' : g.gamepad ? `instalado${g.driverVersion ? `, ${g.driverVersion}` : ''}` : 'não instalado';
-    extras.append(more('extras', 'Controle virtual e outros jogos', [
-      setRow('Controle virtual', `Só para mods que apertam botões por você: ${text}`, g && g.gamepad ? h('span', { class: 'tag ok', text: 'pronto' })
-        : button(installing ? 'Instalando…' : 'Instalar', installGamepad, { disabled: installing || (g && g.cliAvailable === false) })),
-      h('p', { class: 'muted small', text: "Baldur's Gate 3 e The Witcher 3 estão em estudo." }),
-    ]));
+    return section('Controle virtual', setRow('ViGEmBus', `Só para mods que apertam botões por você. Vale para todos os jogos: ${text}`, g && g.gamepad ? h('span', { class: 'tag ok', text: 'pronto' })
+      : button(installing ? 'Instalando…' : 'Instalar', installGamepad, { disabled: installing || !!(g && g.cliAvailable === false) })));
+  };
+
+  /** Os jogos que o ModBridge conhece e não achou aqui. */
+  const addGame = () => {
+    const away = cards().filter((c) => !isHere(c));
+    const close = () => document.querySelector('.modal-header .icon-btn')?.click();
+    return dialogs.modal({
+      title: 'Adicionar jogo', width: 620, cancelValue: false, buttons: [{ label: 'Fechar', value: false }],
+      body: h('div', null, h('p', { text: 'Os jogos que o ModBridge conhece. O mod de cada um só é baixado quando você escolhe.' }),
+        away.map((c) => setRow(c.displayName, c.install.message || 'Não encontrado neste computador', button('Abrir', () => { close(); choose(c.gameId); }))),
+        away.length ? null : h('p', { class: 'muted', text: 'Todos os que ele conhece já estão na lista.' }),
+        setRow('Acabou de instalar um?', 'Procura de novo na Steam e nas pastas escolhidas', button('Procurar de novo', () => { close(); load(true); }, { primary: true }))),
+    });
   };
 
   const installGamepad = async () => {
     if (!(await confirmGamepadInstall())) return;
     gamepadBusy = true;
-    renderExtras();
+    render();
     try {
       const result = await rpc.request('gamepad/install');
       dialogs.toast(result.message, result.success ? 'success' : 'error', 8000);
@@ -698,19 +783,20 @@ export async function openPlayPage(page) {
     } finally {
       gamepadBusy = false;
       await loadGamepad();
-      renderExtras();
     }
   };
-  root.insertBefore(h('div', { class: 'play-side' }, list, extras), detail);
+  root.append(h('div', { class: 'play-side' },
+    h('div', { class: 'play-search' }, findGame, h('button', { type: 'button', class: 'btn', html: shape('filter'), title: 'Filtrar os jogos', attrs: { 'aria-label': 'Filtrar os jogos' }, onclick: () => { filter = (filter + 1) % FILTERS.length; renderList(); } })),
+    filterName, list), detail);
 
   const off = [onConnectors(() => { if (page.active && data) render(); }), on('games', render), on('runtime', () => { if (!working()) render(); })];
   render();
-  renderExtras();
   load(false);
-  loadGamepad().then(renderExtras);
+  loadGamepad();
   const timer = setInterval(poll, 5000);
   playPage = { select: (id) => { selected = id; render(); } };
-  await page.show({ body: root, className: 'full' });
+  await page.show({ title: 'Jogar', intro: 'Escolha um jogo, ajuste do seu jeito e inicie.', className: 'full',
+    actions: h('button', { type: 'button', class: 'btn inverse', onclick: addGame }, h('span', { class: 'btn-icon', html: shape('plus') }), 'Adicionar jogo'), body: root });
   clearInterval(timer);
   off.forEach((stop) => stop());
   playPage = null;
@@ -727,7 +813,7 @@ export function selectGame(gameId) {
  * origem: o arquivo oficial (achado em Downloads ou escolhido) ou o build do código-fonte oficial que vem no pacote.
  * Devolve { source, archivePath } ou null (cancelado).
  */
-async function confirmSkseInstall(sk) {
+async function confirmSkseInstall(sk, name) {
   const options = [];
   for (const path of sk.skseArchives || []) {
     options.push({ source: 'archive', archivePath: path, label: `Arquivo oficial: ${path}` });
@@ -747,17 +833,17 @@ async function confirmSkseInstall(sk) {
     h('span', { text: option.label })));
 
   const body = h('div', { class: 'consent' },
-    h('p', { class: 'modal-message', text: `O SKSE64 (Skyrim Script Extender) é o carregador de mods do Skyrim, gratuito, feito por Ian Patterson, Stephen Abel e equipe (skse.silverlock.org). O ModBridge é um plugin do SKSE: sem ele, o mod não carrega.` }),
+    h('p', { class: 'modal-message', text: `O SKSE64 é o carregador de mods do ${name}, gratuito, feito por Ian Patterson, Stephen Abel e equipe (skse.silverlock.org). O ModBridge é um plugin do SKSE: sem ele, o mod não carrega.` }),
     h('ul', { class: 'consent-list' },
-      h('li', { text: `O ModBridge copia o SKSE ${sk.supportedSkseVersion} (skse64_loader.exe, skse64_1_7_104.dll e os scripts em Data\\Scripts) para a pasta do jogo: ${sk.gameDirectory}. Arquivos que já estavam lá são guardados e voltam ao desinstalar.` }),
-      h('li', { text: 'Não precisa de permissão de administrador nem muda nada fora da pasta do jogo. O executável do Skyrim não é alterado: o SKSE só age quando o jogo é aberto pelo skse64_loader.exe.' }),
+      h('li', { text: `O ModBridge copia o SKSE ${sk.supportedSkseVersion} (skse64_loader.exe, a DLL da versão do jogo e os scripts em Data\\Scripts) para a pasta do jogo: ${sk.gameDirectory}. Arquivos que já estavam lá são guardados e voltam ao desinstalar.` }),
+      h('li', { text: 'Não precisa de permissão de administrador nem muda nada fora da pasta do jogo. O executável do jogo não é alterado: o SKSE só age quando o jogo é aberto pelo skse64_loader.exe.' }),
       h('li', { text: `O binário oficial só está no Nexus (exige conta): baixe ${sk.skseArchiveName} em ${sk.skseNexusUrl}. Sem ele, use o build do código-fonte oficial que vem no ModBridge.` }),
-      h('li', { text: 'Para remover: "Remover" no cartão do Skyrim tira o ModBridge e o SKSE que ele instalou (o SKSE fica se outros mods o usarem).' })),
+      h('li', { text: 'Para remover: "Remover" no cartão do jogo tira o ModBridge e o SKSE que ele instalou (o SKSE fica se outros mods o usarem).' })),
     h('div', { class: 'field-label', text: 'De onde instalar' }),
     ...radios);
 
   const ok = await dialogs.modal({
-    title: 'Instalar o SKSE64 (loader de mods do Skyrim)',
+    title: `Instalar o SKSE64 (carregador de mods do ${name})`,
     body,
     width: 640,
     cancelValue: false,

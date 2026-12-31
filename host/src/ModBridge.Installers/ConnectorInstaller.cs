@@ -64,7 +64,7 @@ public sealed class ConnectorInstaller(ConnectorManifest manifest, DllGameInstal
     public override bool AsksBeforeInstall => Manifest.AsksBeforeInstall;
 
     /// <inheritdoc />
-    protected override string NoticeTitle => Manifest.NoticeTitle ?? base.NoticeTitle;
+    protected override string? NoticeTitle => Manifest.NoticeTitle;
 
     /// <inheritdoc />
     protected override string InstalledText => Manifest.InstalledText ?? base.InstalledText;
@@ -73,7 +73,31 @@ public sealed class ConnectorInstaller(ConnectorManifest manifest, DllGameInstal
     protected override string RemovedText => Manifest.RemovedText ?? base.RemovedText;
 
     /// <inheritdoc />
-    protected override string KeptText => Manifest.KeptText ?? base.KeptText;
+    protected override string? KeptText => Manifest.KeptText;
+
+    /// <inheritdoc />
+    protected override bool ShowsBodyItems => Manifest.ShowsBodyItems;
+
+    /// <inheritdoc />
+    public override bool VrOneEye => Manifest.VrOneEye;
+
+    /// <inheritdoc />
+    public override bool HasVrStart => Manifest.VrStart;
+
+    /// <inheritdoc />
+    public override bool GameDlss => Manifest.GameDlss;
+
+    /// <inheritdoc />
+    protected override bool OnlySteam => Manifest.OnlySteam;
+
+    /// <inheritdoc />
+    protected override ConnectorLaunch? VrLaunch => Manifest.Launch;
+
+    /// <inheritdoc />
+    protected override ConnectorBuild? Build => Manifest.Build;
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<KnownMod> KnownMods => Manifest.Mods;
 
     /// <inheritdoc />
     public override GameScreen Screen => Manifest.Screen;
@@ -96,5 +120,5 @@ public sealed class ConnectorInstaller(ConnectorManifest manifest, DllGameInstal
 
     /// <inheritdoc />
     public override string? KnownAs(string? version) => version is null ? null
-        : Manifest.Versions.FirstOrDefault(v => v.Stamp is null ? VersionText.Compare(version, v.Label) == 0 : version == v.Label)?.Label;
+        : Manifest.Versions.FirstOrDefault(v => v.Stamp is null ? VersionText.Compare(version, v.File ?? v.Label) == 0 : version == v.Label)?.Label;
 }

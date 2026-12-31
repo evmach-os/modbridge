@@ -306,6 +306,18 @@ public sealed partial class PlayTests
     }
 
     [Fact]
+    public async Task EnemyOfAQuestHere_KeepsItsCopy_BesideTheOriginal()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party[2].OfAQuest = "lobo";
+        party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)), "a cópia do que não se liga");
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(0)), "a cópia fica");
+        Assert.Equal(1, party[2].Requests.Count(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)));
+    }
+
+    [Fact]
     public async Task EnemySeenWhileTheHostLoads_IsLinkedWhenItsMapIsKnown()
     {
         await using var party = await Party.OpenAsync(new());
@@ -599,6 +611,9 @@ public sealed partial class PlayTests
         /// <summary>Já não está na lista.</summary>
         public string Away { get; set; } = "";
 
+        /// <summary>Um personagem de missão deste save: está vivo aqui e não aceita ser ligado.</summary>
+        public string OfAQuest { get; set; } = "";
+
         public ConcurrentBag<EntityState> Npcs { get; } = [];
 
         public ConcurrentBag<WorldObject> Objects { get; } = [];
@@ -640,6 +655,11 @@ public sealed partial class PlayTests
             if (request.Share is { EntityId.Length: > 0 } share && share.EntityId == Gone)
             {
                 throw new ModBridgeNotFoundException("essa entidade não está por perto");
+            }
+
+            if (request.PuppetBind is { EntityId.Length: > 0 } bind && bind.EntityId == OfAQuest)
+            {
+                throw new ModBridgeException("é de uma missão");
             }
 
             var reply = new CommandReply();

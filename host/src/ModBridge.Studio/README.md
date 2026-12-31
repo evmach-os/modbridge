@@ -122,7 +122,7 @@ do bridge (`ListSessions` a cada 2 s + eventos `session.opened/closed`):
 | `scriptsRunning` | conectado e há scripts rodando nessa sessão (projeto ativo no agente ou execução pelo Studio) |
 
 Jogos sem instalador que conectam (ex.: `mock`) também aparecem. No Studio: segmento na **barra de status** com o
-jogo conectado (clique abre o painel) e o diálogo **Jogos e mods** (botão na barra de ferramentas):
+jogo conectado (clique abre o painel) e a tela **Jogar**:
 um cartão por jogo com o estado, a detecção (perfis/destinos, versão do loader, versão do mod instalado e a do pacote),
 **Instalar / Atualizar / Remover** por destino e o link de ajuda quando falta o loader (Fabric); e o cartão **Controle
 virtual** (ViGEmBus pelo `Input.GetInputStatus` do bridge) com **Instalar driver**, que antes pede um consentimento

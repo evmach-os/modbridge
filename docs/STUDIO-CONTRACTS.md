@@ -705,53 +705,40 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
   `ProjectAgent` começa a esperar jogo.
 - Bandeja (`NotifyIcon`): Abrir Studio · Projeto ativo: <nome> · Executar/Parar · Iniciar com o
   Windows (✓) · Sair. Fechar a janela esconde na bandeja (opção); Sair encerra agente e bridge.
-- Painel/diálogo **Jogos e mods**: status por jogo (`Detect`), botão Instalar/Atualizar/Remover;
+- Tela **Jogar**: status por jogo (`Detect`), botão Instalar/Atualizar/Remover;
   **Controle virtual**: status do ViGEmBus e botão Instalar (`GamepadDriver.RunSetupAsync`, com
   o consentimento na GUI).
-- **Skyrim** no mesmo painel (`SkyrimInstaller`, fase 8): o cartão traz `skyrim` (`SkyrimCardDto`: pasta, versão,
-  loja, SKSE, `Plugins.txt`, `bAlwaysActive`, arquivos do SKSE achados em Downloads, build do SKSE no pacote).
-  Estados: `notDetected`, `unsupportedVersion` ("Skyrim X ainda não suportado (ModBridge suporta 1.7.104)"; GOG, Epic
-  e Microsoft Store também), `loaderMissing` (sem SKSE ou SKSE de outra versão), `gameFound`, `installed`, `outdated`
-  (arquivos instalados ≠ pacote, por SHA-256). Métodos: `skyrim/installSkse { source: "archive"|"bundled",
-  archivePath? }` (consentimento na GUI antes, como o ViGEmBus), `skyrim/setAlwaysActive { enabled }`
-  (`SkyrimCustom.ini`, `[General]`), `skyrim/launch` (`skse64_loader.exe` na pasta do jogo). Instalar/remover o
-  ModBridge usa `games/install` / `games/uninstall` com o alvo `game`; o "arquivo do mod" é a pasta
-  `mods/skyrim/` do pacote (dev: `games/skyrim/dist/`). Tudo o que é copiado vai para o manifesto
-  `Data\SKSE\ModBridge\install.json`; remover apaga só o que está nele (e devolve os arquivos substituídos).
-- **Cyberpunk** no mesmo painel (`CyberpunkInstaller`): o cartão traz `cyberpunk` (`CyberpunkCardDto`: pasta, versão, modo, runtime
-  OpenXR ativo, outros mods, última abertura). O alvo é `game`; o "arquivo do mod" é a pasta `mods/cyberpunk/` do pacote (dev:
-  `games/cyberpunk/dist/`).
-  - **Busca:** pasta escolhida (`cyberpunkDirectory` no `studio.json`), depois todas as bibliotecas da Steam. `MB_CYBERPUNK_DIR` vale
-    mais que as duas (testes). Só a 2.51 da Steam (arquivo 3.0.88.65183); outra versão ou loja → `unsupportedVersion`, e só dá para remover.
-  - **Arquivos:** `bin\x64\modbridge-install.json` guarda o SHA-256 de cada DLL e é gravado **antes** da cópia, com `pending`. As DLLs
-    são copiadas com nome temporário, conferidas e só então trocadas, a `hid.dll` por último: se parar no meio, o jogo abre sem o
-    ModBridge e o cartão mostra **Reparar**. Um arquivo com o nosso nome e hash desconhecido nunca é trocado nem apagado. O
-    `modbridge-dev.json` do `deploy-dev.ps1` é reconhecido e absorvido. Com o jogo aberto, nada muda.
-  - **Modo:** `%LOCALAPPDATA%\ModBridge\cyberpunk\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem o menu do F8, o F8 segurado por 3 s (troca entre monitor e VR) e o painel do controle; nenhum deles grava `enabled`. O Studio só mexe nessa linha e em `[start]`
-    (continuar do último save, menu no headset ou no monitor, voltar ao VR); as outras chaves são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não apaga o arquivo. Aqui
-    `%LOCALAPPDATA%` é literal, mesmo no modo portátil: é onde a DLL lê.
-  - **Última abertura:** vem do `modbridge.log` mais novo (`bin\x64` ou `%LOCALAPPDATA%\ModBridge`) e de
-    `cyberpunk\modbridge-cyberpunk.log`. O leitor (`CyberpunkLogs`) depende do texto destas linhas; quem mudar uma muda a outra:
-    `proxy carregada em`, `… .dll ligada`, `o jogo segue sem o ModBridge: `, `desligado: `, `leitura desligada: `, `VR ligado`,
-    `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`, `VR desligado: `.
-  - **Métodos:** `games/install`, `games/uninstall`, `cyberpunk/setVr { enabled }`, `cyberpunk/setDirectory { directory }` (nulo volta à
-    Steam), `cyberpunk/setVrStart { continueLast?, menuOnMonitor? }`,
-    `cyberpunk/setVrPlay { performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody?, sharpness?, manualReload? }`, `cyberpunk/setMonitorPlay { frames?, dlss?, ownDlss?, latency?, sharpness? }` (o jogo no monitor, `[monitor]`), `cyberpunk/enterVr` (com o jogo aberto), `cyberpunk/headset` →
-    `{ state: connected | missing | unknown, name }` e `cyberpunk/launch` (`steam://rungameid/1091500`; fora da Steam, o executável).
-    Em VR e sem mods do próprio jogo, abre por `steam.exe -applaunch` com `--launcher-skip -skipStartScreen`.
-  - **Headset:** `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três linhas (situação, runtime,
-    headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
+- **Jogos do SKSE** no mesmo painel (`SkseInstaller`; `install.kind` = `skse`): o cartão traz `skse` (`SkseCardDto`: pasta, versão, loja, SKSE, `Plugins.txt`,
+  `bAlwaysActive`, arquivos do SKSE achados em Downloads, build do SKSE de quem compila).
+  Estados: `notDetected`, `unsupportedVersion` (também GOG, Epic e Microsoft Store), `loaderMissing` (sem SKSE, ou o de outra versão), `gameFound`, `installed` e
+  `outdated` (arquivos instalados ≠ os do conector, por SHA-256). Métodos: `skse/install { gameId, source: "archive"|"bundled", archivePath? }` (consentimento na
+  GUI antes, como o ViGEmBus), `skse/setAlwaysActive` e `skse/setAllowRemoteDesktop { gameId, enabled }`. Abrir é `games/launch`. Tudo o que é copiado vai para o
+  manifesto `Data\SKSE\ModBridge\install.json`; remover apaga só o que está nele (e devolve os arquivos substituídos).
 - **Baixar o mod** (`ConnectorStudioService`; tela em `js/connectors.js`, regras em `js/connector-rules.js`): `connectors/state` e `connectors/check` → `ConnectorsStateDto`;
   `connectors/prepare { gameId }` baixa, confere e deixa pronto, ou atualiza → `ConnectorResultDto`; `connectors/cancel` e `connectors/back { gameId }`; evento `connectors/changed` com o
   estado inteiro, também durante o download. A procura é a cada 6 horas e ao abrir. Com o jogo aberto, nada é trocado. O cartão do jogo traz `art` (o desenho, em `data:`) e `removing`.
-- **Jogos que entram por DLL** (`DllGameInstaller`): os de `conectores/`, todos pelo `ConnectorInstaller` (CONTRACTS §28). O cartão traz `dllGame` (`DllGameCardDto`), com os textos e o desenho em `screen`; o `app/init` traz `connectors` (`{ id, name, gallery }`), para os nomes e filtros. As DLLs seguem as mesmas regras do Cyberpunk
-  (`DllPackage` e `DllManifest`), na pasta do executável, com a `dinput8.dll` por último. Só nas versões conhecidas.
-  - **Offline (Dark Souls III):** a tela mostra o aviso antes da primeira instalação, e o atalho `--play` nunca instala sozinho pela primeira vez. Se um arquivo
-    nosso mudou e ficou na pasta, remover responde erro, para ninguém voltar ao online achando que a pasta está limpa.
-  - **Métodos:** `dllGame/setMonitorPlay { gameId, frames?, dlss?, ownDlss?, latency?, fill?, sharpness? }` (`[monitor]` do `%LOCALAPPDATA%\ModBridge\<jogo>\vr.toml`),
-    `dllGame/setVr { gameId, enabled }`, `dllGame/setVrPlay { gameId, … }` (os campos do `cyberpunk/setVrPlay`) e `dllGame/enterVr { gameId }`, só nos jogos com `HasVr` (nos outros o cartão traz `vr` nulo),
-    `dllGame/setChoice { gameId, key, value }` (`[game]` do mesmo arquivo; `choices` e `choiceValues` do cartão), `dllGame/setDirectory { gameId, directory }` (`gameDirectories` no `studio.json`) e `dllGame/findNvidia { gameId, directory }`: copia `nvngx_dlss.dll` e
-    `nvngx_dlssg.dll` do jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). Abrir é `games/launch`.
+- O cartão de cada jogo traz também `art` (a faixa, em `data:`), `removing` (o que muda ao remover o mod) e `coop` (dá para jogar com amigos).
+- **Jogos que entram por DLL** (`ConnectorInstaller`, sobre o `DllGameInstaller`; CONTRACTS §28). O cartão traz `dllGame` (`DllGameCardDto`), com os textos e o desenho em `screen`; o
+  `app/init` traz `connectors` (`{ id, name, gallery }`), para os nomes e filtros. Só nas versões conhecidas; em outra, só dá para remover.
+  - **Busca:** pasta escolhida (`gameDirectories` no `studio.json`), depois todas as bibliotecas da Steam.
+  - **Arquivos** (`DllPackage` e `DllManifest`): o `modbridge-install.json`, ao lado do executável, guarda o SHA-256 de cada DLL e é gravado **antes** da cópia, com `pending`. As
+    DLLs são copiadas com nome temporário, conferidas e só então trocadas, a proxy por último: se parar no meio, o jogo abre sem o ModBridge e o cartão mostra **Reparar**. Um
+    arquivo com o nosso nome e soma desconhecida nunca é trocado nem apagado. O `modbridge-dev.json` de quem desenvolve é reconhecido e absorvido. Com o jogo aberto, nada muda.
+  - **Aviso (`install.asks`):** a tela mostra o aviso antes da primeira instalação, e o atalho `--play` nunca instala sozinho pela primeira vez. Se um arquivo nosso mudou e ficou
+    na pasta, remover responde erro, para ninguém voltar ao online achando que a pasta está limpa.
+  - **Modo:** `%LOCALAPPDATA%\ModBridge\<jogo>\vr.toml`, chave `enabled` no topo (falta = monitor): é só como o jogo **começa**; dentro dele valem o menu do F8, o F8 segurado por
+    3 s e o painel do controle, e nenhum deles a grava. O Studio só mexe nas linhas dele; as outras são do [mb-vr-d3d12](../bridge/crates/mb-vr-d3d12/README.md). Remover o mod não
+    apaga o arquivo. Aqui `%LOCALAPPDATA%` é literal, mesmo no modo portátil: é onde a DLL lê.
+  - **Última abertura** (`ModLogs`): vem do `modbridge.log` e do registro do jogo. Depende do texto destas linhas; quem mudar uma muda a outra: `proxy carregada em`,
+    `… .dll ligada`, `o jogo segue sem o ModBridge: `, `desligado: `, `leitura desligada: `, `VR ligado`, `a imagem do jogo está no headset`, `… . Tentando de novo sozinho`,
+    `VR desligado: `.
+  - **Métodos:** `dllGame/setMonitorPlay { gameId, frames?, dlss?, ownDlss?, latency?, fill?, sharpness? }` (`[monitor]` do `vr.toml`), `dllGame/setVr { gameId, enabled }`,
+    `dllGame/setVrStart { gameId, continueLast?, menuOnMonitor? }`, `dllGame/setVrPlay { gameId, performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody?,
+    sharpness?, manualReload? }` e `dllGame/enterVr { gameId }`, só nos jogos com VR (nos outros o cartão traz `vr` nulo); `dllGame/setChoice { gameId, key, value }` (`[game]` do
+    mesmo arquivo), `dllGame/setDirectory { gameId, directory }` (nulo volta à Steam) e `dllGame/findNvidia { gameId, directory }`: copia `nvngx_dlss.dll` e `nvngx_dlssg.dll` do
+    jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). Abrir é `games/launch`.
+  - **Headset:** `vr/headset` → `{ state: connected | missing | unknown, name }`. `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três
+    linhas (situação, runtime, headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão
   ligado), fechar para a bandeja (padrão ligado), iniciar com o Windows (padrão desligado).
 
@@ -803,7 +790,7 @@ public sealed class GameStatusMonitor : IAsyncDisposable
 Na bandeja: o ícone muda conforme o melhor estado (cinza = bridge parado; azul = bridge ok,
 nenhum jogo; verde = jogo conectado; verde com ponto = scripts rodando; vermelho = erro do bridge),
 a dica mostra uma linha por jogo (`Summary`), e há notificação (opção, padrão ligado) quando um jogo
-conecta/desconecta. No Studio: barra de status com o jogo conectado e o painel **Jogos e mods**
+conecta/desconecta. No Studio: barra de status com o jogo conectado e a tela **Jogar**
 com o estado de cada jogo.
 
 ## 9. Nativos e opções sem código
@@ -915,7 +902,7 @@ nunca `native`), tira `nativeRef` e grava `"nativeOrigin": {"id", "version"}`. O
 | `project/options` | — | `{source:"native"\|"project"\|"none", nativeId, nativeTitle, options:[{key, label, type, default, choices:[{value, label}], help, min, max}], values:{chave: valor}, running}` — `type`: `string`\|`int`\|`double`\|`bool`\|`choice`\|`ai-model`\|`ai-voice` |
 | `project/saveOptions` | `{values:{chave: valor\|null}}` | o mesmo de `project/options`, atualizado; inválido = erro com o motivo (nada gravado) |
 
-`ProjectInfo` ganha `native` (`{id, title, description, version, requiresAi, directory, error}` ou `null`),
+`ProjectInfo` ganha `hasCharacter` (o mod tem a aba Personagem) e `native` (`{id, title, description, version, requiresAi, directory, error}` ou `null`),
 `nativeOrigin` (`{id, version}` ou `null`), `optionCount` e `isEmpty`; `files[]` ganha `native` (arquivo do nativo, só
 leitura; `relativePath` relativo à pasta do nativo).
 
@@ -1063,12 +1050,12 @@ Lógica em `ModBridge.Authoring` (net10.0, sem WPF): `Coding/` (cerca, propostas
   `blender/pythonAsk`.
 - **Form ids**: os do pacote (0x800–0x82E e 0x830) não mudam; os do usuário vão de 0x840 a 0xFFF, 3 por avatar e 1 por objeto, e nunca são
   reaproveitados. Avatar feminino leva `male_model` e `female_model`; masculino, só `male_model`.
-- **Instalação** (`SkyrimInstaller.InstallAvatarsAsync`): seção `avatars` do manifesto, separada da do mod; recusa com o jogo aberto;
-  mantém `<nome>.physics.json`. Reinstalar o mod chama `RuntimeService.ReapplySkyrimAvatars`.
+- **Instalação** (`SkseInstaller.InstallAvatarsAsync`, no jogo com `install.avatars`): seção `avatars` do manifesto, separada da do mod; recusa com o jogo aberto;
+  mantém `<nome>.physics.json`. Reinstalar o mod chama `RuntimeService.ReapplyAvatars`.
 - **Objetos** (`blender/sendItem`, `blender/removeItem`): `exportar_objeto` no add-on → `mb_avatar objeto` → `AvatarStore.SaveItem` →
   registro `MISC` com o modelo em `modbridge\objeto\<nome>\`. O plugin acha o objeto por essa pasta, não pelo título.
 - **`blender/edit {name, item}`**: abre a cena guardada por `guardar` na exportação (`AvatarStore.BlendFile`) ou monta a receita do pacote.
-- **`skyrim/drop {name}` e `skyrim/appearance {name}`** (`SkyrimLiveService`): agem na sessão escolhida, só se ela for do Skyrim. A
+- **`avatar/drop {name}` e `avatar/appearance {name}`** (`AvatarLiveService`): agem na sessão escolhida, só se o jogo dela aceita avatares. A
   aparência também é gravada na memória global "Parceiro" (fato `aparencia`); `default` = a do jogo.
 - **Malha de fora**: `importar_malha {caminho, osso, altura_m, autor, licenca, redistribuir}`; os créditos seguem até o avatar.
 - **Geração 3D** (`MeshGenerator`, RPCs `blender/mesh*`): as portas ficam no .NET, não na tela. Gerador por API exige o aceite da versão

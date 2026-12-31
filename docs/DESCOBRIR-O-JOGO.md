@@ -27,7 +27,7 @@ Uma lista só se justifica quando o caso é mesmo único, como uma cena da hist�
 Do mais barato ao mais caro. As três primeiras não precisam do jogo aberto nem da pessoa.
 
 1. **Dados que o jogo já descreve:** arquivos de texto, tabelas, e o registro de tipos do motor, quando ele tem um. Com ele, classes e campos
-   saem pelo nome, e não por endereço (Cyberpunk: [rtti-notes.md](../games/cyberpunk/docs/rtti-notes.md); RE Engine: `mb-re-types`).
+   saem pelo nome, e não por endereço (Cyberpunk: [rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md); RE Engine: `mb-re-types`).
 2. **O executável no disco:** nomes de classe, textos de depuração e o código das funções. Veja o passo 4.
 3. **Os roteiros do jogo:** quem abre porta, acorda inimigo, começa luta e liga marcas.
 4. **A memória, só lendo, com o jogo aberto:** para confirmar o que já se leu, e não para descobrir do zero.
@@ -90,7 +90,7 @@ python tools/ler-jogo.py JOGO.exe chamam  5fb0c0   # quem a chama
   uma função que recebe quem agarra, quem é agarrado e o número da linha, e prende os dois.
 - **A regra que saiu:** o jogo de quem está envolvido decide, e o outro prende os mesmos dois. Vale para o golpe pelas costas, o contra-ataque e o
   inimigo que agarra, com qualquer arma, sem nenhuma lista.
-- **No código:** a parte comum em `mb-coop` (`Grab`), e os endereços em `adapters/darksouls3/dll/src/grab.rs`.
+- **No código:** a parte comum em `mb-coop` (`Grab`), e os endereços em `modbridge-conectores/conectores/darksouls3/rust/dll/src/grab.rs`.
 - **O que falta:** ver no jogo, com duas pessoas. Até lá, é código lido e teste de unidade.
 
 ## 5. Ligar isso ao ModBridge

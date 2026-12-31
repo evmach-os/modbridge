@@ -106,7 +106,8 @@ Os comandos `dotnet run --project ...` das seções seguintes compilam sozinhos 
 ### Mod do jogo
 
 Depende do jogo: veja a página dele em [docs/jogos/](jogos/README.md) (no Minecraft:
-`gradlew build` em `games/minecraft`).
+`python ferramentas/pacote.py minecraftjavaedition`, no repositório
+[modbridge-conectores](https://github.com/evmach-os/modbridge-conectores), ao lado deste).
 
 ## 4. Rodar o bridge
 
@@ -408,7 +409,7 @@ máquina), faça isso só em rede confiável.
 | Falha nativa do bridge | stderr: `FALHA FATAL do modbridge-bridge: exceção 0x... no endereço 0x...` + backtrace | Guarde essa saída num relato de problema |
 | Host | console do `ModBridge.Host` | `--verbose`; erros de compilação aparecem como `Arquivo.cs(linha,coluna): error CS...` |
 | Studio | painel **Console** (scripts e compilação) e painel **Problemas** | — |
-| Shim do Minecraft | log do jogo, linhas com o prefixo `[ModBridge]` (em dev: `games/minecraft/run/logs/latest.log`) | ver [jogos/minecraft](jogos/minecraft/README.md) |
+| Shim do Minecraft | log do jogo, linhas com o prefixo `[ModBridge]` (em dev: `modbridge-conectores/conectores/minecraftjavaedition/fabric/run/logs/latest.log`) | ver [jogos/minecraft](jogos/minecraft/README.md) |
 
 ## 15. Jogos sem shim: input e captura
 

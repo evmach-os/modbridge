@@ -99,7 +99,7 @@ fn proxy_dll() -> PathBuf {
         .1
 }
 
-const PAYLOAD: &str = "modbridge_cyberpunk.dll";
+const PAYLOAD: &str = "modbridge_jogo.dll";
 /// GUID da classe HID, igual em todo Windows.
 const HID_GUID: &str = "b2551e4d6ff1cf1188cb001111000030";
 
@@ -132,7 +132,7 @@ fn forwards_everything_and_starts_the_payload() {
     let (values, log) = folder.run(&[]);
     assert_forwards(&values, &folder);
     assert!(folder.started());
-    assert!(log.contains("modbridge_cyberpunk.dll ligada"), "{log}");
+    assert!(log.contains("modbridge_jogo.dll ligada"), "{log}");
 }
 
 #[test]

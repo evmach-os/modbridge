@@ -28,6 +28,7 @@ export function browserPath() {
 const nav = (label) => `[...document.querySelectorAll('#sidenav button')].find((b) => b.querySelector('.nav-label').textContent === ${JSON.stringify(label)})?.click()`;
 const button = (text, root = '.page') => `[...document.querySelectorAll(${JSON.stringify(root + ' button')})].find((b) => b.offsetParent && b.textContent.trim().startsWith(${JSON.stringify(text)}))?.click()`;
 const game = (id) => `document.querySelector('[data-focus="game-${id}"]')?.click()`;
+const tab = (id) => `document.querySelector('[data-focus="tab-${id}"]')?.click()`;
 const panel = (id) => `document.querySelector('.panel-tab[data-panel="${id}"]')?.click()`;
 
 const closeDialog = "[...document.querySelectorAll('.modal')].at(-1)?.querySelector('.modal-header .icon-btn')?.click()";
@@ -44,7 +45,7 @@ const connector = (moment) => `testNotify('connectors/changed', 'connectors/stat
 /** O mod de um jogo: preparar, baixar, sem internet, versão nova, voltar e o que pede um ModBridge mais novo. */
 const CONNECTORS = [
   ['preparar', nav('Jogar'), game('darksouls3')], ['preparar-baixando', connector('baixando')], ['preparar-pondo', connector('pondo')], ['preparar-sem-internet', connector('sem internet')],
-  ['mod-versao', connector(), game('re4'), "[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Versão do mod')).open = true"],
+  ['mod-versao', connector(), game('re4'), tab('checks')],
   ['mod-mudancas', button('O que mudou', '.play-body')], ['mod-pede-mais', closeDialog, game('jogonovo')],
 ];
 
@@ -56,25 +57,28 @@ const SCREENS = {
   studio: [
     ...UPDATE,
     ...CONNECTORS,
-    ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Projetos prontos')],
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-re4-2005-teclas', `[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Comandos')).open = true`, button('F'), `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', keyCode: 86, cancelable: true }))`], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
+    ['inicio', nav('Início')], ['exemplos', nav('Exemplos')], ['exemplos-lua', nav('Exemplos'), button('Lua')], ['prontos', nav('Prontos')],
+    ['jogar-cyberpunk', nav('Jogar'), tab('config'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-re4-2005-teclas', `[...document.querySelectorAll('.page details')].find((d) => d.textContent.startsWith('Comandos')).open = true`, button('F'), `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', keyCode: 86, cancelable: true }))`], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['jogar-vrchat', nav('Jogar'), game('vrchat')],
     ['amigos', nav('Amigos')], ['amigos-entrar', nav('Amigos'), button('Entrar')],
     ['amigos-sala', nav('Amigos'), "testNotify('coop/changed', 'coop/state (sala)')"], ['ia', nav('IA')],
-    ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')], ['desempenho', nav('Ajustes'), button('Medir'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
-    ['editor', nav('Início'), button('Abrir')],
-    ['memoria', nav('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')],
+    ['audio', nav('Áudio')], ['audio-jogo', nav('Áudio'), button('Som do jogo')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['atualizacoes', button('Atualizações')], ['diagnostico', button('Diagnóstico')], ['desempenho', button('Desempenho'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
+    ['ajustes-editor', nav('Ajustes'), button('Editor')], ['mods', nav('Mods')], ['criar', nav('Criar com IA')], ['programar', button('Programar')], ['blender', nav('Blender')],
+    ['editor', nav('Início'), button('Abrir', '.page-body')],
+    ['memoria', nav('Projeto'), button('Opções', '#toolbar'), button('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')],
     ['atualizar', closeDialog, nav('Projeto'), button('Ver o que mudou', '#copy-banner')], ['comparar', button('Comparar', '.modal')],
-    ['substituir', closeDialog, closeDialog, nav('Projetos prontos'), button('Substituir o atual')],
+    ['substituir', closeDialog, closeDialog, nav('Prontos'), button('Substituir o atual')],
     ['opcoes', closeDialog, nav('Projeto'), button('Opções', '#toolbar')],
-    ...['console', 'problems', 'events', 'mod', 'coding', 'blender', 'ai', 'plans', 'learning'].map((id) => [`painel-${id}`, nav('Projeto'), panel(id)]),
+    ...['console', 'problems', 'events', 'ai', 'plans', 'learning'].map((id) => [`painel-${id}`, nav('Projeto'), panel(id)]),
   ],
   jogar: [
     ...UPDATE,
     ...CONNECTORS,
-    ['jogar-cyberpunk', nav('Jogar'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')], ['jogar-re4-2005', nav('Jogar'), game('re4-2005')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
-    ['prontos', nav('Mods'), button('Ver os prontos')], ['opcoes', nav('Mods'), button('Ajustar')], ['personagem', nav('Mods'), button('Personagem')],
+    ['inicio', nav('Início')], ['jogar-cyberpunk', nav('Jogar'), tab('config'), game('cyberpunk')], ['jogar-darksouls3', nav('Jogar'), game('darksouls3')], ['jogar-re4', nav('Jogar'), game('re4')],
+    ['jogar-mods', tab('mods')], ['jogar-amigos', tab('amigos')], ['jogar-verificacoes', tab('checks')], ['jogar-registro', tab('log')], ['jogar-menu', "document.querySelector('.play-more').click()"],
+    ['jogar-adicionar', "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))", button('Adicionar jogo')], ['jogar-re4-2005', closeDialog, tab('config'), game('re4-2005')], ['jogar-minecraft', nav('Jogar'), game('minecraft')], ['jogar-skyrim', nav('Jogar'), game('skyrim')], ['mods', nav('Mods')],
+    ['prontos', nav('Mods'), button('Mods prontos')], ['opcoes', nav('Mods'), button('Ajustar')], ['personagem', nav('Mods'), button('Personagem')],
     ['memoria', nav('Mods'), button('Memória')], ['exportar', button('Exportar')], ['importar', closeDialog, button('Importar')], ['fechar', closeDialog],
-    ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['diagnostico', nav('Ajustes'), button('Conferir')], ['desempenho', nav('Ajustes'), button('Medir'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
+    ['amigos', nav('Amigos')], ['ia', nav('IA')], ['audio', nav('Áudio')], ['audio-voz', nav('Áudio'), button('Voz')], ['ajustes', nav('Ajustes')], ['atualizacoes', button('Atualizações')], ['diagnostico', button('Diagnóstico')], ['desempenho', button('Desempenho'), ...PERFORMANCE], ['desempenho-resultado', "testNotify('performance/ended', 'performance/ended')"], ['desempenho-comparar', button('Comparar')],
   ],
 };
 
@@ -138,7 +142,7 @@ const withChange = (data, { 'app/init': init = {}, ...rest }) => ({ ...data, ...
 
 export async function runScreens({ width = 1280, height = 820, theme = 'dark', mode = 'studio', photos = null, only = null, change = {}, list = SCREENS[mode], read = null } = {}) {
   const built = builtRoot();
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf', '.json': 'application/json' };
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.json': 'application/json' };
   const server = http.createServer((request, response) => {
     const file = [SOURCE, built].filter(Boolean).map((root) => path.join(root, decodeURIComponent(new URL(request.url, 'http://x').pathname))).find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
     response.writeHead(file ? 200 : 404, { 'content-type': types[path.extname(file || '')] || 'application/octet-stream' });
@@ -200,10 +204,10 @@ export async function runScreens({ width = 1280, height = 820, theme = 'dark', m
         fs.writeFileSync(path.join(photos, `${name}.png`), Buffer.from(shot.data, 'base64'));
       }
 
-      await run("document.querySelectorAll('.page details').forEach((d) => { d.open = true; })");
+      await run("document.querySelectorAll('.page details').forEach((d) => { d.dataset.was = d.open; d.open = true; })");
       await wait(60);
       report[name] = { page: await run("document.querySelector('.page h1')?.textContent || (document.querySelector('#page-host').hidden ? 'editor' : '')"), issues: await run(`(${measure})()`), read: read && await run(read) };
-      await run("document.querySelectorAll('.page details').forEach((d) => { d.open = false; })");
+      await run("document.querySelectorAll('.page details').forEach((d) => { d.open = d.dataset.was === 'true'; })");
     }
 
     const errors = await run('window.testErrors');

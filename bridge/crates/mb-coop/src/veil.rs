@@ -924,6 +924,7 @@ mod tests {
                 guided: true,
                 mirrored: true,
                 around: f32::INFINITY,
+                fastest: 0.0,
             };
             let mut play = Self {
                 coop: crate::Coop::new(rules),

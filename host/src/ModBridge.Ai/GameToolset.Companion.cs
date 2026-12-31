@@ -103,7 +103,7 @@ public sealed partial class GameToolset
         Define<EquipArgs>(
             "equipar",
             CapabilityNames.CompanionInventory,
-            "Equipa um item que você carrega (veja em inventario_parceiro). item: o id (ex.: \"minecraft:iron_sword\") ou o nome; "
+            "Equipa um item que você carrega (veja em inventario_parceiro). item: o id (ex.: \"" + Example(s, "iron_sword") + "\") ou o nome; "
             + "vazio = escolhe sozinho a melhor arma, a melhor armadura e o escudo. slot (opcional): \"main\" (mão principal), "
             + "\"off\" (mão secundária), \"head\", \"chest\", \"legs\" ou \"feet\"; vazio = o lugar certo para o item.",
             async (a, ct) =>

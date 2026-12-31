@@ -3,7 +3,7 @@ using Xunit;
 namespace ModBridge.Esp.Tests;
 
 /// <summary>
-/// A descrição versionada (games/skyrim/esp) contra o desenho do games/skyrim/README.md: form ids fixos, aliases,
+/// A descrição versionada (conectores/theelderscrolls5skyrimspecialedition/esp) contra o desenho do modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md: form ids fixos, aliases,
 /// scripts, e o <c>ModBridge.esp</c> versionado igual ao gerado. Lê o <c>Skyrim.esm</c> só se o jogo estiver instalado.
 /// </summary>
 public sealed class RepoEspTests
@@ -15,7 +15,7 @@ public sealed class RepoEspTests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var candidate = Path.Combine(dir.FullName, "games", "skyrim", "esp");
+            var candidate = Path.Combine(dir.FullName, "host", "tests", "conectores", "theelderscrolls5skyrimspecialedition", "esp");
             if (File.Exists(Path.Combine(candidate, "ModBridge.esp.toml")))
             {
                 return candidate;
@@ -24,7 +24,7 @@ public sealed class RepoEspTests
             dir = dir.Parent;
         }
 
-        throw new InvalidOperationException("games/skyrim/esp não encontrado acima da pasta do teste");
+        throw new InvalidOperationException("conectores/theelderscrolls5skyrimspecialedition/esp não encontrado acima da pasta do teste");
     }
 
     private static string Desc => Path.Combine(EspDir, "ModBridge.esp.toml");
@@ -38,7 +38,7 @@ public sealed class RepoEspTests
     {
         var expected = Program.Generate(Desc, LockPath);
         var actual = File.ReadAllBytes(Path.Combine(EspDir, "ModBridge.esp"));
-        Assert.True(expected.AsSpan().SequenceEqual(actual), "ModBridge.esp desatualizado: rode `mb-esp build games/skyrim/esp/ModBridge.esp.toml`");
+        Assert.True(expected.AsSpan().SequenceEqual(actual), "ModBridge.esp desatualizado: rode `mb-esp build conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml`");
     }
 
     [Theory]

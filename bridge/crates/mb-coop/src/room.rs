@@ -1,6 +1,6 @@
 //! O estado da sala neste jogo: o que vai para os outros, quem segue as poses de quem, e os golpes. Não toca no jogo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mb_coop_pose::{Beat, Clock, PERIOD_MS, Pose, Track};
 use mb_shim::v1::{CoopPose, CoopPoseFrame, CoopPuppetSpawn, Value, Vec3};
@@ -61,7 +61,7 @@ const APART_M: f32 = 6.0;
 const LOST_M: f32 = 15.0;
 /// Lutando com a pessoa daqui: a inteligência do jogo decide.
 const FIGHT_M: f32 = 6.0;
-/// Além disto o jogo não mantém o corpo.
+/// Além disto o jogo não mantém o corpo, a não ser o que move tudo o que está carregado ([`Rules::around`] infinito).
 const FAR_M: f32 = 90.0;
 /// Um corpo que não é lido por este tempo foi apagado pelo jogo.
 const GONE_MS: i64 = 2_000;
@@ -81,6 +81,9 @@ const LONELY_M: f32 = 40.0;
 const BESIDE_M: f32 = 3.0;
 /// Quem caiu com um golpe daqui e segue de pé lá: quantas vezes o golpe final é contado de novo.
 const AGAIN_TRIES: u32 = 3;
+/// De quem o jogo não deixa morrer: a parte da vida que sempre aparece, e aquela em que ele já teria caído.
+const SHOWN: i32 = 20;
+const LETHAL: i32 = 50;
 /// Por onde quem hospeda andou: um ponto a cada tanto, e quantos.
 const TRAIL_M: f32 = 0.4;
 const TRAIL: usize = 64;
@@ -211,6 +214,8 @@ fn due(blows: &mut Vec<(i64, u32)>, at: f64) -> Option<u32> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
     pub id: u32,
+    /// Quem o deu; zero = ninguém que se conheça.
+    pub by: Option<u32>,
     /// Vida a devolver aqui.
     pub back: i32,
     /// O golpe, na escala de quem hospeda; zero = não conta.
@@ -315,6 +320,10 @@ struct Guard {
     most: i32,
     /// Caiu aqui com um golpe daqui: a vida que tinha lá, e quantas vezes o golpe já foi contado.
     fell: Option<(i32, u32)>,
+    /// O jogo não deixa os golpes daqui o matarem ([`crate::Engine::guard`]).
+    held: bool,
+    /// Quem hospeda já disse a vida dele: `scale` é a de lá, e não a daqui.
+    told: bool,
 }
 
 #[derive(Default)]
@@ -347,6 +356,7 @@ struct Pose3 {
 
 #[derive(Default)]
 pub struct Room {
+    fastest: f32,
     place: String,
     /// O amigo que a pessoa caída assiste.
     pub watched: Option<u32>,
@@ -431,7 +441,8 @@ fn length(v: [f32; 3]) -> f32 {
 }
 
 impl Path {
-    fn see(&mut self, s: &Someone, now: i64) {
+    /// `fastest` = [`crate::Rules::fastest`].
+    fn see(&mut self, s: &Someone, now: i64, fastest: f32) {
         let blow = (s.striking && !s.player).then(|| s.blow.parse().unwrap_or(0));
         if let Some(new) = blow.filter(|_| self.striking != blow) {
             self.blow = new;
@@ -444,9 +455,9 @@ impl Path {
             self.blend_ms = now;
         }
         self.tempo = self.meter.see(self.blows, s.phase, now);
-        let leap = self.past.last().is_some_and(|(_, at)| {
+        let leap = self.past.last().is_some_and(|(then, at)| {
             let apart: [f32; 3] = std::array::from_fn(|i| s.at[i] - at[i]);
-            length(apart) > LEAP_M
+            length(apart) > LEAP_M.max(fastest * (now - then) as f32 / 1000.0)
         });
         if leap {
             self.past.clear();
@@ -660,7 +671,10 @@ impl Room {
             let speaks = |f: &Following| f.fight != 0 && f.id == s.id;
             let told = || self.shares.values().any(shared) || self.following.values().any(speaks);
             if self.streaming.is_some() && told() {
-                self.paths.entry(s.id).or_default().see(s, now);
+                self.paths
+                    .entry(s.id)
+                    .or_default()
+                    .see(s, now, self.fastest);
             } else {
                 self.paths.remove(&s.id);
             }
@@ -899,6 +913,7 @@ impl Room {
         let late = std::mem::take(&mut self.late);
         let old = std::mem::take(self);
         (self.place, self.late, self.player) = (place, late, old.player);
+        self.fastest = old.fastest;
         let made = old
             .following
             .into_values()
@@ -1035,9 +1050,37 @@ impl Room {
                 changed: None,
                 most: who.health[1],
                 fell: None,
+                held: false,
+                told: false,
             };
             self.guards.entry(id).or_insert_with(fresh);
         }
+    }
+
+    /// `fastest` = [`crate::Rules::fastest`].
+    pub fn new(fastest: f32) -> Room {
+        Room {
+            fastest,
+            ..Room::default()
+        }
+    }
+
+    /// O jogo segura a morte dele?
+    pub fn holds(&mut self, id: u32, on: bool) {
+        if let Some(g) = self.guards.get_mut(&id) {
+            g.held = on;
+        }
+    }
+
+    pub fn guarded(&self) -> Vec<u32> {
+        self.guards.keys().copied().collect()
+    }
+
+    /// Os inimigos que a sala divide, dos dois lados.
+    pub fn divided(&self) -> HashSet<u32> {
+        let theirs = self.following.values().filter(|f| f.kind != Kind::Friend);
+        let ours = self.shares.values().filter_map(|s| s.who);
+        ours.chain(theirs.map(|f| f.id)).collect()
     }
 
     /// Os inimigos que seguem os de quem hospeda, e o que se guarda da vida de cada um.
@@ -1084,7 +1127,13 @@ impl Room {
         let dead = dead && !self.is_ally(who.id);
         let right = Self::right_here(health, max, who.health[1], dead);
         if let Some(g) = self.guards.get_mut(&who.id) {
-            (g.truth, g.scale) = (right, max / local);
+            (g.truth, g.scale, g.told) = (right, max / local, true);
+            // Com menos que isto à vista, o próximo golpe não teria o que tirar.
+            let right = if g.held && !dead {
+                right.max(who.health[1] / SHOWN)
+            } else {
+                right
+            };
             if !dead && now - g.hit_ms < FLIGHT_MS && right > g.right {
                 return None;
             }
@@ -1128,9 +1177,37 @@ impl Room {
         g.most = most;
     }
 
+    /// Há jogo que só mostra a vida de um inimigo depois do primeiro golpe: até lá ela vem cheia, noutra escala.
+    fn fit(&mut self, all: &[Someone]) {
+        let new: Vec<_> = (all.iter())
+            .filter_map(|s| {
+                let g = self.guards.get(&s.id).filter(|g| g.held)?;
+                let (old, most) = (g.most, s.health[1]);
+                (most > 0 && old > 0 && most != old).then_some((s.id, old, most))
+            })
+            .collect();
+        for (id, old, most) in new {
+            self.resized(&Resized {
+                id,
+                before: [old, old],
+                after: [most, most],
+            });
+            if let Some(g) = self.guards.get_mut(&id).filter(|g| !g.told) {
+                g.scale = 1.0;
+            }
+        }
+    }
+
     /// Os golpes desde a última leitura.
-    pub fn hits(&mut self, all: &[Someone], now: i64) -> Vec<Hit> {
+    pub fn hits(
+        &mut self,
+        all: &[Someone],
+        now: i64,
+        striker: impl Fn(u32) -> Option<u32>,
+    ) -> Vec<Hit> {
         let mut hits = Vec::new();
+        let me = all.iter().find(|s| s.player).map(|s| s.id);
+        self.fit(all);
         if all.iter().any(|s| s.player && (s.striking || s.attacking)) {
             self.attack_ms = Some(now);
         }
@@ -1155,6 +1232,7 @@ impl Room {
                 (g.fell, g.hit_ms) = (Some((g.truth, tries + 1)), now);
                 hits.push(Hit {
                     id: *id,
+                    by: me,
                     back: 0,
                     amount: (f64::from(g.truth) + 1.0) * g.scale,
                 });
@@ -1180,6 +1258,7 @@ impl Room {
                         g.right = g.truth;
                         hits.push(Hit {
                             id: s.id,
+                            by: me,
                             back,
                             amount: 0.0,
                         });
@@ -1191,16 +1270,27 @@ impl Room {
             // E o que um recém-surgido perde sozinho também não.
             // Num aliado do jogo, só o golpe de um inimigo que o jogo daqui move: os dos outros já contaram no jogo que os move.
             let stray = ally && !ours.iter().any(|at| flat(*at, s.at) <= BESIDE_M);
-            let free = friends.contains(&s.id) || stray || !ally && new && !attacked;
-            let back = if free && s.alive() { lost } else { 0 };
+            // O jogo que diz quem bateu não deixa dúvida: o golpe da pessoa daqui num amigo também é dela, e quem decide se vale é a sala.
+            let by = striker(s.id);
+            let mine = by.is_some() && by == me;
+            let friend = friends.contains(&s.id);
+            let free = friend && !mine || stray || !ally && new && !attacked && by.is_none();
+            let back = if (free || friend) && s.alive() {
+                lost
+            } else {
+                0
+            };
             if back == 0 {
                 (g.right, g.hit_ms) = (s.health[0], now);
             }
+            // O jogo segurou a morte: na conta de quem hospeda, ele levou tudo o que tinha.
+            let last = g.held && s.health[0] <= (s.health[1] / LETHAL).max(1);
+            let lost = if last { lost + s.health[0] } else { lost };
             if !s.alive() && !free && !ally {
                 g.fell = Some((g.truth, 0));
             }
             // Caiu com um golpe daqui: a vida daqui é arredondada, e na conta exata sobraria lá um restinho de quem já morreu aqui.
-            let round = f64::from(u8::from(!s.alive()));
+            let round = f64::from(u8::from(!s.alive() || last));
             let amount = if free {
                 0.0
             } else {
@@ -1208,6 +1298,7 @@ impl Room {
             };
             hits.push(Hit {
                 id: s.id,
+                by: by.or(me),
                 back,
                 amount,
             });
@@ -1282,7 +1373,9 @@ impl Room {
                 f.speak(far && flat(goal.at, me.at) <= LONELY_M, peer, now);
             }
             let ours = f.fight == LEADS;
-            if flat(goal.at, center) > FAR_M {
+            // O jogo que move tudo o que está carregado mantém o corpo de qualquer distância.
+            let stays = mirrored && rules.guided && rules.around.is_infinite();
+            if !stays && flat(goal.at, center) > FAR_M {
                 continue;
             }
             if rules.guided && f.kind == Kind::Friend {
@@ -1695,6 +1788,7 @@ mod tests {
             guided,
             mirrored: false,
             around: 0.0,
+            fastest: 0.0,
         }
     }
 
@@ -2283,37 +2377,102 @@ mod tests {
         r.guard(5, true, Some(&who));
         assert_eq!(r.impose(&who, 200.0, 400.0, false, 0), Some(50));
         // A leitura é de antes da vida nova: não é cura, nem golpe na próxima.
-        assert!(r.hits(&[who.clone()], 10).is_empty());
+        assert!(r.hits(&[who.clone()], 10, |_| None).is_empty());
         who.health[0] = 50;
-        assert!(r.hits(&[who.clone()], 20).is_empty());
+        assert!(r.hits(&[who.clone()], 20, |_| None).is_empty());
         who.health[0] = 40;
         let hit = Hit {
             id: 5,
+            by: None,
             back: 0,
             amount: 40.0,
         };
-        assert_eq!(r.hits(&[who.clone()], 1_000), [hit]);
-        assert!(r.hits(&[who.clone()], 1_010).is_empty(), "uma vez só");
+        assert_eq!(r.hits(&[who.clone()], 1_000, |_| None), [hit]);
+        assert!(
+            r.hits(&[who.clone()], 1_010, |_| None).is_empty(),
+            "uma vez só"
+        );
         // A vida de quem hospeda ainda sem este golpe não o desfaz; com ele, bate.
         assert_eq!(r.impose(&who, 200.0, 400.0, false, 1_100), None);
         assert_eq!(r.impose(&who, 160.0, 400.0, false, 1_200), Some(40));
-        assert!(r.hits(&[who.clone()], 1_210).is_empty());
-        assert!(r.hits(&[who.clone()], 4_000).is_empty());
+        assert!(r.hits(&[who.clone()], 1_210, |_| None).is_empty());
+        assert!(r.hits(&[who.clone()], 4_000, |_| None).is_empty());
         // Quem hospeda também bateu, junto com outro golpe daqui ainda não contado.
         who.health[0] = 35;
         assert_eq!(r.impose(&who, 120.0, 400.0, false, 5_000), Some(25));
         who.health[0] = 25;
-        assert!(r.hits(&[who.clone()], 5_010).is_empty());
-        assert_eq!(r.hits(&[who.clone()], 5_020)[0].amount, 20.0);
+        assert!(r.hits(&[who.clone()], 5_010, |_| None).is_empty());
+        assert_eq!(r.hits(&[who.clone()], 5_020, |_| None)[0].amount, 20.0);
         // Um golpe que mata: a cópia daqui já caiu.
         who.health[0] = 0;
-        let hits = r.hits(&[who.clone()], 5_100);
+        let hits = r.hits(&[who.clone()], 5_100, |_| None);
         assert_eq!((hits[0].back, hits[0].amount), (0, 104.0));
-        assert!(r.hits(&[who.clone()], 5_110).is_empty());
+        assert!(r.hits(&[who.clone()], 5_110, |_| None).is_empty());
         assert_eq!(r.impose(&who, 160.0, 400.0, false, 5_200), None);
         who.health[0] = 9;
         r.guard(5, false, None);
         assert_eq!(r.impose(&who, 0.0, 400.0, true, 5_300), Some(0));
+    }
+
+    #[test]
+    fn the_game_that_holds_the_death_tells_the_last_blow_whole() {
+        let mut r = open();
+        let me = someone(1, 0.0, 100);
+        let mut who = someone(5, 1.0, 100);
+        r.guard(5, true, Some(&who));
+        r.holds(5, true);
+        assert_eq!(r.impose(&who, 400.0, 400.0, false, 0), Some(100));
+        assert!(
+            r.hits(&[me.clone(), who.clone()], 10, |_| Some(1))
+                .is_empty()
+        );
+        // O golpe tirava mais do que ele tinha; o jogo deixou 1.
+        who.health[0] = 1;
+        let all = [me, who.clone()];
+        let hits = r.hits(&all, 1_000, |_| Some(1));
+        assert!(hits[0].amount >= 400.0, "{hits:?}");
+        assert_eq!((hits[0].by, hits[0].back), (Some(1), 0));
+        assert!(r.hits(&all, 1_010, |_| Some(1)).is_empty(), "uma vez só");
+        // Quase morto na conta de quem hospeda: aqui ainda sobra o que o próximo golpe tira.
+        assert_eq!(r.impose(&who, 2.0, 400.0, false, 5_000), Some(5));
+        // Morrer, só quando a sala diz.
+        assert_eq!(r.impose(&who, 0.0, 400.0, true, 5_100), Some(0));
+    }
+
+    #[test]
+    fn who_struck_decides_whose_blow_it_is() {
+        let blow = |by: u32| {
+            let mut r = open();
+            r.follow(9, 5, Kind::Friend, None);
+            let mut all = [someone(1, 0.0, 100), someone(5, 1.0, 100)];
+            r.guard(5, true, Some(&all[1]));
+            assert!(r.hits(&all, 10, |_| Some(by)).is_empty());
+            all[1].health[0] = 80;
+            r.hits(&all, 1_000, |_| Some(by))
+        };
+        // Nos dois casos a vida do corpo do amigo volta; só o golpe daqui vai à sala.
+        let mine = &blow(1)[0];
+        assert_eq!((mine.back, mine.amount, mine.by), (20, 20.0, Some(1)));
+        let theirs = &blow(7)[0];
+        assert_eq!((theirs.back, theirs.amount), (20, 0.0));
+    }
+
+    #[test]
+    fn a_fast_car_is_not_a_leap() {
+        for (fastest, leaps) in [(0.0, true), (120.0, false)] {
+            let mut r = open();
+            r.fastest = fastest;
+            r.share(7, None, 1);
+            let mut leapt = false;
+            for i in 0..20 {
+                let now = 1000 + i * 100;
+                r.see(&[someone(1, i as f32 * 8.0, 100)], "m40_00", now);
+                let frame = r.outgoing(now);
+                let mut poses = frame.iter().flat_map(|f| &f.poses);
+                leapt |= i > 2 && poses.any(|p| p.flags & TELEPORTED != 0);
+            }
+            assert_eq!(leapt, leaps, "{fastest}");
+        }
     }
 
     #[test]
@@ -2325,10 +2484,10 @@ mod tests {
             let mut who = someone(5, 0.0, 326);
             r.guard(5, true, Some(&who));
             who.health[0] = r.impose(&who, health, 26_000.0, false, 0).unwrap_or(326);
-            assert!(r.hits(&[who.clone()], 10).is_empty());
-            assert!(r.hits(&[who.clone()], 20).is_empty());
+            assert!(r.hits(&[who.clone()], 10, |_| None).is_empty());
+            assert!(r.hits(&[who.clone()], 20, |_| None).is_empty());
             who.health[0] = 0;
-            let blow = r.hits(&[who.clone()], 1_000)[0].amount;
+            let blow = r.hits(&[who.clone()], 1_000, |_| None)[0].amount;
             assert!(blow >= health, "{blow} de {health}");
         }
     }
@@ -2339,15 +2498,18 @@ mod tests {
             let mut r = open();
             let (mut me, mut who) = (someone(1, 0.0, 100), someone(5, 3.0, 88));
             r.guard(5, true, Some(&who));
-            assert!(r.hits(&[me.clone(), who.clone()], 1_000).is_empty());
+            assert!(
+                r.hits(&[me.clone(), who.clone()], 1_000, |_| None)
+                    .is_empty()
+            );
             who.health[0] = 84;
             me.attacking = attacks;
-            let hits = r.hits(&[me.clone(), who.clone()], 1_200);
+            let hits = r.hits(&[me.clone(), who.clone()], 1_200, |_| None);
             let expected = if attacks { (0, 4.0) } else { (4, 0.0) };
             assert_eq!((hits[0].back, hits[0].amount), expected);
             // Já assentado, vale tudo: veneno também mata.
             (who.health[0], me.attacking) = (50, false);
-            let hits = r.hits(&[me, who], 1_200 + ATTACK_MS);
+            let hits = r.hits(&[me, who], 1_200 + ATTACK_MS, |_| None);
             assert_eq!(hits[0].back, 0);
         }
     }
@@ -2359,12 +2521,15 @@ mod tests {
         let mut who = someone(5, 0.0, 100);
         r.guard(5, true, Some(&who));
         who.health[0] = 70;
-        assert_eq!(r.hits(&[who.clone()], 1_000)[0].back, 0);
-        assert!(r.hits(&[who.clone()], 1_000 + DOUBT_MS - 1).is_empty());
-        let back = r.hits(&[who.clone()], 1_000 + DOUBT_MS);
+        assert_eq!(r.hits(&[who.clone()], 1_000, |_| None)[0].back, 0);
+        assert!(
+            r.hits(&[who.clone()], 1_000 + DOUBT_MS - 1, |_| None)
+                .is_empty()
+        );
+        let back = r.hits(&[who.clone()], 1_000 + DOUBT_MS, |_| None);
         assert_eq!((back[0].back, back[0].amount), (30, 0.0));
         who.health[0] = 100;
-        assert!(r.hits(&[who.clone()], 9_000).is_empty());
+        assert!(r.hits(&[who.clone()], 9_000, |_| None).is_empty());
     }
 
     #[test]
@@ -2458,12 +2623,47 @@ mod tests {
         assert!(blows(400.0, f32::INFINITY) > 0);
     }
 
+    /// O chefe do lago nada a mais de 100 m do barco: parado no último lugar, ele não estaria onde o de lá está.
+    #[test]
+    fn a_game_that_keeps_every_body_moves_an_enemy_from_any_distance() {
+        let moved = |x: f32, around: f32| {
+            let mirror = Rules {
+                mirrored: true,
+                around,
+                ..rules(true)
+            };
+            let mut guest = open();
+            guest.follow(9, 5, Kind::Bound, None);
+            guest.delay_ms = 0;
+            let all = [someone(1, 0.0, 100), someone(5, x, 100)];
+            guest.see(&all, "m40_00", 30);
+            let pose = CoopPose {
+                key: 9,
+                x,
+                ..CoopPose::default()
+            };
+            let frame = CoopPoseFrame {
+                peer: HOST,
+                seq: 1,
+                time_ms: 30,
+                world: "m40_00".into(),
+                poses: vec![pose],
+            };
+            guest.incoming(&frame, 60);
+            let steps = guest.steps(&all, 60, mirror, None);
+            steps.iter().any(|(_, s)| matches!(s, Step::Be(_)))
+        };
+        assert!(moved(80.0, f32::INFINITY));
+        assert!(moved(116.0, f32::INFINITY), "longe, ele parou");
+        assert!(!moved(116.0, 35.0), "o jogo daqui não mantém este corpo");
+    }
+
     #[test]
     fn who_hits_a_friend_here_does_not_count() {
         let mut r = open();
         r.follow(9, 5, Kind::Friend, None);
         r.guard(5, true, Some(&someone(5, 0.0, 100)));
-        let hits = r.hits(&[someone(5, 0.0, 70)], 10);
+        let hits = r.hits(&[someone(5, 0.0, 70)], 10, |_| None);
         assert_eq!((hits[0].back, hits[0].amount), (30, 0.0));
     }
 

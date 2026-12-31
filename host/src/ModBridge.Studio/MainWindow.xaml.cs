@@ -112,7 +112,7 @@ public partial class MainWindow : Window, IStudioShell
         _coding = new CodingService(_rpc, _projects, _aiStudio);
         _mods = new ModCreationService(_rpc, _settings, _projects, _examples, _coding, _run, _bridge, _runtime, _aiStudio);
         _blender = new BlenderService(_rpc, _settings, _aiStudio, _console) { VideoPreview = _videoPreview };
-        _ = new SkyrimLiveService(_rpc, _bridge, _memory);
+        _ = new AvatarLiveService(_rpc, _bridge, _memory);
         audio.Register(_rpc);
         _coop = new CoopStudioService(_rpc, _bridge, _console);
         _ = new DiagnosticsStudioService(_rpc, _runtime, _ai, audio, this, () => _coop.Friends);
@@ -127,7 +127,7 @@ public partial class MainWindow : Window, IStudioShell
                 }
             }));
         _run.HostChanged += audio.SetManualHost;
-        _runtime.ReapplySkyrimAvatars = _blender.ReapplyAvatarsAsync;
+        _runtime.ReapplyAvatars = _blender.ReapplyAvatarsAsync;
         _rpc.HandlerFailed += (method, ex) =>
         {
             StudioDiagnostics.Write("rpc " + method, ex);

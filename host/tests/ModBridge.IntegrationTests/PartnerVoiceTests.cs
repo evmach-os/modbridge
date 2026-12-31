@@ -78,7 +78,7 @@ public sealed class PartnerMoodTests
 
     [Theory]
     // o caso real: a fala, e depois as regras do pedido até o limite de tamanho
-    [InlineData("Lucy: Sou Lucy. E você é hiperpe, né?\n\nAgora o usuário está perguntando o nome. Não é um pedido de ação. Responda só com a fala, curto.\n\nRegras de fala:\n- Máximo duas frases curtas.\n- Não inventar.\n\nDado: Eu me chamo Lucy. O dono é hiperpe.\n\nVou falar algo como:\n\"Me", "Sou Lucy. E você é hiperpe, né?", true)]
+    [InlineData("Lucy: Sou Lucy. E você é Rafa, né?\n\nAgora o usuário está perguntando o nome. Não é um pedido de ação. Responda só com a fala, curto.\n\nRegras de fala:\n- Máximo duas frases curtas.\n- Não inventar.\n\nDado: Eu me chamo Lucy. O dono é Rafa.\n\nVou falar algo como:\n\"Me", "Sou Lucy. E você é Rafa, né?", true)]
     [InlineData("Sou Lucy. Agora o usuário está perguntando o nome.", "Sou Lucy.", true)]
     [InlineData("O usuário quer saber meu nome.\nRegras:\n- Sem emojis.\nVou falar algo como:\n\"Me chamo Lucy.\"", "\"Me chamo Lucy.\"", true)]
     [InlineData("O usuário quer saber meu nome.\nVou falar algo como:\n\"Me", "", true)] // cortado: não fala o pedaço

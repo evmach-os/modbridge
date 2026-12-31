@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\ModBridge.Ai\ModBridge.Ai.csproj" />
     <ProjectReference Include="..\..\src\ModBridge.Memory\ModBridge.Memory.csproj" />
     <ProjectReference Include="..\..\src\ModBridge.Scripting\ModBridge.Scripting.csproj" />
+    <ProjectReference Include="..\..\src\ModBridge.Runtime\ModBridge.Runtime.csproj" />
     <ProjectReference Include="..\ModBridge.Testing\ModBridge.Testing.csproj" />
   </ItemGroup>
 

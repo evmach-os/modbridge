@@ -64,7 +64,7 @@ Regra "só mods próprios": nenhum mod, extender ou biblioteca de modding de ter
 Bibliotecas gerais (protobuf, tonic, windows, vigem-client) e ferramentas oficiais dos estúdios
 são permitidas. Exceções: driver ViGEmBus (ver seção 9) e um loader de terceiros por jogo, instalável num
 passo e sem outras dependências, instalado pelo Studio só com o aceite do usuário — hoje o SKSE64 do Skyrim
-(`ModBridge.Installers.SkyrimInstaller`; [propostas/PLANO-SKYRIM.md](propostas/PLANO-SKYRIM.md) §3).
+(`ModBridge.Installers.SkseInstaller`; [propostas/PLANO-SKYRIM.md](propostas/PLANO-SKYRIM.md) §3).
 
 ## 2. Versões fixadas
 
@@ -147,8 +147,8 @@ modbridge medir [--segundos <n>] [--json] [--ao-vivo] [--guardar] [--sem-placa] 
 
 Identificadores:
 - Rust: crates `mb-proto` (módulo `mb_proto::v1` reexporta `modbridge.v1`), `mb-core`, `mb-gamelink`,
-  `mb-server`, `mb-media`, `mb-loader`, `mb-adapter-mock`, `mb-adapter-minecraft`, `mb-adapter-bg3`,
-  `mb-adapter-witcher3`, `mb-adapter-cyberpunk`, `modbridge-bridge-app` (um jogo que chega por conector, §28, usa o `GenericAdapter`); `mb-shim` (cliente Game Link dos shims
+  `mb-server`, `mb-media`, `mb-loader`, `mb-adapter-mock`,
+  `mb-adapter-vrchat`, `modbridge-bridge-app` (todo jogo que chega por conector, §28, usa o `GenericAdapter`); `mb-shim` (cliente Game Link dos shims
   nativos, staticlib com API C em `bridge/crates/mb-shim/include/mb_shim.h`; versão própria, 0.5.0).
 - Java: pacote `com.evmach.modbridge`, mod id `modbridge`, protos em `com.evmach.modbridge.protocol.v1`.
 - C#: namespaces `ModBridge.Protocol.V1` (gerado), `ModBridge.Sdk`, `ModBridge.Scripting`, `ModBridge.Host`,
@@ -225,9 +225,9 @@ cobre `sound.played`; `events.perception` cobre `perception.changed`; `events.co
 
 Capacidade exigida × sessão:
 - a sessão (união dos links conectados) declara a capacidade → o comando segue;
-- não declara, mas o adaptador do jogo a declara na sua constante → o lado que a implementa não
-  está conectado → `UNAVAILABLE` (temporário; ex.: lado cliente do Minecraft fora de um mundo);
-- nem a sessão nem o adaptador a declaram → `UNIMPLEMENTED`.
+- não declara agora, mas já declarou nesta sessão, ou o lado que a implementa não está conectado, ou o adaptador do jogo a declara →
+  `UNAVAILABLE` (temporário; ex.: lado cliente do Minecraft fora de um mundo);
+- nada disso → `UNIMPLEMENTED`.
 
 ## 5. Eventos
 
@@ -1721,12 +1721,12 @@ shim antigo (1.4–1.7) declare `companion.mine`/`companion.explore`: gRPC `UNIM
   20 s), `VoxelPathfinder` (A*: andar, subir 1, cair até 3, nadar, cavar, fazer ponte; `PathOptions` com custos),
   `BlockMatcher`/`ResourceSpec`/`VoxelVocabulary` (palavras → blocos e itens), `VoxelBodies` (`IVoxelBody` do
   companheiro e do jogador), `DigPatterns` (túnel L×A, escada para baixo/cima), `VoxelScanner` (blocos e lugares:
-  cavernas, ravinas, paredões), `VoxelGame` (`MinecraftVoxelGame`, `MockVoxelGame`: vocabulário, cadeia de
-  ferramentas, blocos de ponte), `VoxelWorker` (`GoToAsync`, `ComeToAsync`, `BreakAtAsync`, `TunnelAsync`,
+  cavernas, ravinas, paredões), `VoxelGame` (`BlockWorldGame`, com o vocabulário, a cadeia de
+  ferramentas e os blocos de ponte lidos do `conhecimento.json` do conector, §28), `VoxelWorker` (`GoToAsync`, `ComeToAsync`, `BreakAtAsync`, `TunnelAsync`,
   `StaircaseAsync`, `GatherAsync` com `GatherOptions`/`DigPattern` `Auto`|`Visible`|`Tunnel`|`Staircase`,
   `ObtainAsync`, `ExploreAsync`; resultado `WorkResult(Success, Message, Count, Reason)`) e `VoxelJobs` (um trabalho em
   segundo plano por corpo; o novo cancela o anterior). Como usar: [SCRIPTS.md §4](SCRIPTS.md#4-falando-com-o-jogo-sdk).
-- Vocabulário padrão (`MinecraftVoxelGame`): **`pedra` = `stone` e `cobblestone`** (conta o item `cobblestone`/`stone`;
+- Vocabulário do Minecraft (no `conhecimento.json` dele): **`pedra` = `stone` e `cobblestone`** (conta o item `cobblestone`/`stone`;
   diorito, andesito, granito e ardósia são palavras próprias), `madeira` = troncos (`#logs`, `*_log`, `*_stem`), `terra`,
   `areia`, `cascalho`, `carvão`, `ferro`, `cobre`, `ouro`, `diamante`, `redstone`, `lápis`, `esmeralda`, `minério`,
   `ardósia`, `granito`, `diorito`, `andesito`, `argila` (com apelidos em inglês); id/tag cru também vale.
@@ -2756,13 +2756,15 @@ desenvolvimento. O bridge atende o jogo pelo `GenericAdapter`: valem as capacida
 | `needs` | `protocol` e, se precisar, `modbridge`: o mínimo que serve |
 | `find` | `steam` (app id), `folder` (em `steamapps/common`) e `exe` |
 | `versions` | Lista de `{ label, stamp? }`. Com `stamp` (data da compilação e tamanho, em hexadecimal), a versão é reconhecida por ele; sem, pela versão do arquivo. A primeira é a recomendada |
-| `install` | `kind`: `dll`, `fabric`, `skse` ou `none` (o jogo não recebe arquivos). `asks`: só instala com o sim da pessoa. `noPackage`: a frase que diz por que o mod não pode ser baixado; a tela a mostra, e não oferece versão. No `dll`: `to` (pasta do executável, dentro da do jogo), `proxy` e `files` (a proxy, uma DLL nossa e, se houver, programas nossos) |
+| `install` | `kind`: `dll`, `fabric`, `skse` ou `none` (o jogo não recebe arquivos). `asks`: só instala com o sim da pessoa. `noPackage`: a frase que diz por que o mod não pode ser baixado; a tela a mostra, e não oferece versão. No `skse`: `version`, `archive`, `page`, `userFolder`, `ini` e `avatars` (a pasta do conector com a descrição do plugin que recebe os avatares do Blender). No `fabric`: `loader`, `line`. No `none`: `channel`, `storeApp`, `program`. No `dll`: `to` (pasta do executável, dentro da do jogo), `proxy` e `files` (a proxy, uma DLL nossa e, se houver, programas nossos) |
 | `saves.pattern` | Extensão dos saves: `*.sav` |
 | `supports` | `vr`, `vrInProgress` (só com `vr`: a tela diz que o VR ainda está em desenvolvimento, e a pessoa pode ligá-lo mesmo assim), `coop`, `progress` (0 a 4) e `abilities` (as capacidades, §4) |
 | `choices` | `{ key, name, hint?, values \| usualKey, group?, section? }`. `values`: `"3d"` ou `{ value, name }`, e o primeiro é o padrão. `usualKey`: uma tecla que a pessoa troca. `section`: `comfort`, quando o painel do VR muda a mesma escolha |
 | `notice` | O que saber antes de instalar |
 | `texts` | Opcionais: `noticeTitle`, `installed`, `removed`, `kept` (algo nosso mudou e ficou na pasta) |
 | `screen` | `note`, `dlss`, `frames` e os opcionais `play`, `installAndPlay`, `dlssFill`, `removing`, `fill` (a janela sem bordas é uma escolha), `latency` (padrão `true`) e `art` (um `.svg` ou `.png` da mesma pasta, até 128 KB, mostrado numa `<img>`) |
+| `knowledge` | Um `.json` da mesma pasta, até 256 KB, com o que o programa precisa saber das criaturas e dos blocos: `creatures` (`hostile`, `provocable`, `hostileAtNight`, `passive`, `explodes`, `instincts`) e `blocks` (`words`, `cheap`, `woods`, `groups`, `sources`, `recipes`, `woodRecipes`, `labels`, `names`). Lido pelo `GameKnowledge` do SDK; sem ele, valem só os nomes que o jogo manda |
+| `help` | Frases de ajuda que aparecem no diagnóstico daquele jogo |
 | `words`, `gallery` | Palavras que, no código de um projeto, indicam o jogo; e se ele aparece sempre nos filtros das galerias |
 
 ### 28.1 Catálogo, pacote e troca

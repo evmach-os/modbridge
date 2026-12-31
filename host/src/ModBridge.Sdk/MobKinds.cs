@@ -3,97 +3,70 @@ using ModBridge.Protocol.V1;
 namespace ModBridge.Sdk;
 
 /// <summary>
-/// Categoria de uma criatura do Minecraft pelo tipo (<c>EntityState.type</c>, ex.: <c>"minecraft:zombie"</c>) — o que
-/// um parceiro precisa saber para reagir: <see cref="Hostil"/> (ataca sozinho), <see cref="Provocavel"/> (só ataca se
-/// provocado: enderman, lobo, abelha, golem de ferro...), <see cref="Passivo"/>, <see cref="Jogador"/> e
-/// <see cref="Parceiro"/> (o companheiro do ModBridge). Usado pelo pacote de aprendizado do Minecraft (filtro
-/// <c>TargetCategory</c> dos impactos e a característica <c>ameaca_categoria</c>).
+/// Categoria de uma criatura pelo tipo (<c>EntityState.type</c>): o que um parceiro precisa saber para reagir. <see cref="Hostil"/> ataca
+/// sozinho, <see cref="Provocavel"/> só ataca se provocado, e há <see cref="Passivo"/>, <see cref="Jogador"/> e <see cref="Parceiro"/> (o
+/// companheiro do ModBridge). Que criatura é o quê vem do conector de cada jogo (<see cref="GameKnowledge.Creatures"/>). Usado pelo aprendizado do
+/// parceiro (o filtro <c>TargetCategory</c> dos impactos e a característica <c>ameaca_categoria</c>).
 /// <code>
-/// MobKinds.Category("minecraft:creeper")            // "hostil"
-/// MobKinds.Category("minecraft:enderman")           // "provocavel"
-/// MobKinds.Category("minecraft:spider", isNight: false) // "provocavel" (de dia a aranha só ataca se provocada)
-/// MobKinds.Category("minecraft:oak_boat")           // null (não é criatura)
+/// MobKinds.Category("jogo:zombie")                 // "hostil"
+/// MobKinds.Category("jogo:spider", isNight: false) // "provocavel" (de dia, essa aranha só ataca se provocada)
+/// MobKinds.Category("jogo:boat")                   // null (não é criatura)
 /// </code>
-/// Tipos conferidos no registro do Minecraft 26.4.1 (inclusive os novos: <c>breeze</c>, <c>bogged</c>,
-/// <c>creaking</c>, <c>parched</c>, <c>frostbite</c>, <c>zombie_nautilus</c>, <c>sulfur_cube</c>, <c>copper_golem</c>...).
-/// Tipo sem namespace vale como <c>minecraft:</c> (<c>"zombie"</c> = <c>"minecraft:zombie"</c>).
+/// Tipo sem prefixo vale pelo nome (<c>"zombie"</c> = <c>"jogo:zombie"</c>), se algum jogo conhecido o tiver.
 /// </summary>
 public static class MobKinds
 {
-    /// <summary>Ataca sozinho (zumbi, esqueleto, creeper, bruxa, slime, phantom, saqueadores, warden, breeze...).</summary>
+    /// <summary>Ataca sozinho.</summary>
     public const string Hostil = "hostil";
 
     /// <summary>
-    /// Neutro que revida ou fica bravo se provocado (enderman, piglin-zumbi, piglin, lobo, abelha, golem de ferro,
-    /// lhama, urso polar, panda, golfinho, cabra, náutilo; aranha de dia).
+    /// Neutro que revida ou fica bravo se provocado.
     /// </summary>
     public const string Provocavel = "provocavel";
 
-    /// <summary>Não ataca (vaca, porco, aldeão, peixe, morcego...).</summary>
+    /// <summary>Não ataca.</summary>
     public const string Passivo = "passivo";
 
-    /// <summary>Um jogador (<c>minecraft:player</c>).</summary>
+    /// <summary>Um jogador (<see cref="PlayerType"/>, com ou sem o prefixo do jogo).</summary>
     public const string Jogador = "jogador";
 
     /// <summary>O companheiro do ModBridge (<c>modbridge:companion</c>).</summary>
     public const string Parceiro = "parceiro";
 
-    /// <summary>Tipo do jogador no Minecraft.</summary>
-    public const string PlayerType = "minecraft:player";
+    /// <summary>Tipo do jogador, sem o prefixo do jogo.</summary>
+    public const string PlayerType = "player";
 
-    /// <summary>Tipo do companheiro do ModBridge no Minecraft.</summary>
+    /// <summary>Tipo do companheiro do ModBridge.</summary>
     public const string CompanionType = "modbridge:companion";
 
     /// <summary>As categorias, na ordem do "mais perigoso" para o "menos".</summary>
     public static IReadOnlyList<string> All { get; } = [Hostil, Provocavel, Passivo, Jogador, Parceiro];
 
-    /// <summary>
-    /// Hostis: atacam sozinhos. A aranha e a aranha da caverna NÃO estão aqui: dependem da luz (ver
-    /// <see cref="DaylightNeutral"/>).
-    /// </summary>
-    public static IReadOnlySet<string> HostileTypes { get; } = Set(
-        // mortos-vivos
-        "zombie", "husk", "drowned", "zombie_villager", "frostbite", "giant",
-        "skeleton", "stray", "bogged", "parched", "wither_skeleton", "phantom", "zombie_nautilus",
-        // clássicos
-        "creeper", "witch", "slime", "magma_cube", "silverfish", "endermite",
-        // saqueadores e companhia
-        "pillager", "vindicator", "evoker", "illusioner", "ravager", "vex",
-        // Nether
-        "blaze", "ghast", "hoglin", "zoglin", "piglin_brute",
-        // oceano, End e chefes
-        "guardian", "elder_guardian", "shulker", "ender_dragon", "wither",
-        // novos (1.19+ / 26.x)
-        "warden", "breeze", "creaking");
+    /// <summary>Hostis de todos os jogos conhecidos, sem prefixo. As que dependem da luz estão em <see cref="DaylightNeutral"/>.</summary>
+    public static IReadOnlySet<string> HostileTypes => Names(c => c.Hostile);
 
     /// <summary>Provocáveis: só atacam se provocados (ou em condições especiais).</summary>
-    public static IReadOnlySet<string> ProvocableTypes { get; } = Set(
-        "enderman", "zombified_piglin", "piglin", "wolf", "bee", "iron_golem", "llama", "trader_llama",
-        "polar_bear", "panda", "dolphin", "goat", "nautilus");
+    public static IReadOnlySet<string> ProvocableTypes => Names(c => c.Provocable);
 
-    /// <summary>Hostis à noite (e no escuro), provocáveis de dia: a aranha e a aranha da caverna.</summary>
-    public static IReadOnlySet<string> DaylightNeutral { get; } = Set("spider", "cave_spider");
+    /// <summary>Hostis à noite (e no escuro), provocáveis de dia.</summary>
+    public static IReadOnlySet<string> DaylightNeutral => Names(c => c.HostileAtNight);
 
     /// <summary>Criaturas passivas (as que não atacam). Tipos fora das listas e que não são criatura dão nulo.</summary>
-    public static IReadOnlySet<string> PassiveTypes { get; } = Set(
-        "allay", "armadillo", "axolotl", "bat", "camel", "camel_husk", "cat", "chicken", "cod", "copper_golem", "cow",
-        "donkey", "fox", "frog", "glow_squid", "happy_ghast", "horse", "mooshroom", "mule", "ocelot", "parrot", "pig",
-        "pufferfish", "rabbit", "salmon", "sheep", "skeleton_horse", "sniffer", "snow_golem", "squid", "strider",
-        "sulfur_cube", "tadpole", "tropical_fish", "turtle", "villager", "wandering_trader", "zombie_horse");
+    public static IReadOnlySet<string> PassiveTypes => Names(c => c.Passive);
 
     /// <summary>
     /// Categoria pelo tipo: <see cref="Hostil"/>, <see cref="Provocavel"/>, <see cref="Passivo"/>,
     /// <see cref="Jogador"/> ou <see cref="Parceiro"/>; nulo = tipo vazio, desconhecido (mod de terceiros) ou que não
-    /// é criatura (barco, item, flecha...). A aranha conta como hostil (sem saber se é dia).
+    /// é criatura (barco, item, flecha...). Quem só é hostil à noite conta como hostil (sem saber se é dia).
     /// </summary>
-    /// <param name="type">Tipo do Minecraft (<c>"minecraft:zombie"</c> ou <c>"zombie"</c>).</param>
+    /// <param name="type">O tipo, com ou sem o prefixo do jogo.</param>
     public static string? Category(string? type) => Category(type, isNight: null);
 
     /// <summary>
-    /// Categoria pelo tipo, sabendo se é noite: de dia (<paramref name="isNight"/> = falso) a aranha e a aranha da
-    /// caverna são <see cref="Provocavel"/>; à noite (ou sem saber, nulo), <see cref="Hostil"/>.
+    /// Categoria pelo tipo, sabendo se é noite: de dia (<paramref name="isNight"/> = falso) quem está em <see cref="DaylightNeutral"/> é
+    /// <see cref="Provocavel"/>; à noite (ou sem saber, nulo), <see cref="Hostil"/>.
     /// </summary>
-    /// <param name="type">Tipo do Minecraft (<c>"minecraft:spider"</c> ou <c>"spider"</c>).</param>
+    /// <param name="type">O tipo, com ou sem o prefixo do jogo.</param>
     /// <param name="isNight">É noite? Nulo = não sei (vale hostil).</param>
     public static string? Category(string? type, bool? isNight)
     {
@@ -102,39 +75,23 @@ public static class MobKinds
             return null;
         }
 
-        var full = Normalize(type);
-        if (full == PlayerType)
-        {
-            return Jogador;
-        }
-
-        if (full == CompanionType)
+        if (type.Trim().Equals(CompanionType, StringComparison.OrdinalIgnoreCase))
         {
             return Parceiro;
         }
 
-        if (!full.StartsWith("minecraft:", StringComparison.Ordinal))
+        var (creatures, name) = Find(type);
+        if (name == PlayerType)
         {
-            return null; // mod de terceiros: quem sabe é o estado (marcadores hostile/passive), ver Category(EntityState)
+            return Jogador;
         }
 
-        var name = full["minecraft:".Length..];
-        if (HostileTypes.Contains(name))
-        {
-            return Hostil;
-        }
-
-        if (DaylightNeutral.Contains(name))
-        {
-            return isNight == false ? Provocavel : Hostil;
-        }
-
-        if (ProvocableTypes.Contains(name))
-        {
-            return Provocavel;
-        }
-
-        return PassiveTypes.Contains(name) ? Passivo : null;
+        // De um mod de terceiros ou de um jogo sem lista: quem sabe é o estado (marcadores hostile/passive), ver Category(EntityState).
+        return creatures is null ? null
+            : creatures.Hostile.Contains(name) ? Hostil
+            : creatures.HostileAtNight.Contains(name) ? isNight == false ? Provocavel : Hostil
+            : creatures.Provocable.Contains(name) ? Provocavel
+            : creatures.Passive.Contains(name) ? Passivo : null;
     }
 
     /// <summary>
@@ -175,33 +132,45 @@ public static class MobKinds
         return entity.HasTag(EntityTags.Passive) ? Passivo : null;
     }
 
-    /// <summary>É hostil (<see cref="Hostil"/>)? A aranha conta como hostil quando não se sabe se é dia.</summary>
+    /// <summary>É hostil (<see cref="Hostil"/>)? Quem só é hostil à noite conta como hostil quando não se sabe se é dia.</summary>
     public static bool IsHostile(string? type, bool? isNight = null) => Category(type, isNight) == Hostil;
 
     /// <summary>É provocável (<see cref="Provocavel"/>)?</summary>
     public static bool IsProvocable(string? type, bool? isNight = null) => Category(type, isNight) == Provocavel;
 
+    /// <summary>Explode perto de quem ataca (e avisa antes)?</summary>
+    public static bool Explodes(string? type) => !string.IsNullOrWhiteSpace(type) && Find(type) is { Creatures: { } creatures, Name: var name } && creatures.Explodes.Contains(name);
+
     /// <summary>
-    /// Nome curto do tipo, sem o namespace do Minecraft: <c>"minecraft:creeper"</c> → <c>"creeper"</c>. Outros
-    /// namespaces ficam inteiros (<c>"modbridge:companion"</c>). Vazio → vazio.
+    /// Nome curto do tipo, sem o prefixo do jogo: <c>"jogo:creeper"</c> → <c>"creeper"</c>. O prefixo de um mod de terceiros fica
+    /// (<c>"modbridge:companion"</c>). Vazio → vazio.
     /// </summary>
-    public static string ShortName(string? type)
-    {
-        if (string.IsNullOrWhiteSpace(type))
-        {
-            return string.Empty;
-        }
+    public static string ShortName(string? type) => string.IsNullOrWhiteSpace(type) ? string.Empty : Find(type).Name;
 
-        var full = Normalize(type);
-        return full.StartsWith("minecraft:", StringComparison.Ordinal) ? full["minecraft:".Length..] : full;
-    }
-
-    /// <summary>Tipo completo e em minúsculas: <c>"Zombie"</c> → <c>"minecraft:zombie"</c>.</summary>
+    /// <summary>Tipo completo e em minúsculas: <c>"Zombie"</c> → <c>"jogo:zombie"</c>, se algum jogo conhecido o tiver.</summary>
     public static string Normalize(string type)
     {
         var text = type.Trim().ToLowerInvariant();
-        return text.Contains(':', StringComparison.Ordinal) ? text : "minecraft:" + text;
+        return !text.Contains(':', StringComparison.Ordinal) && Owner(text) is { } game ? game.Id(text) : text;
     }
 
-    private static IReadOnlySet<string> Set(params string[] names) => new HashSet<string>(names, StringComparer.Ordinal);
+    // As criaturas do jogo do tipo e o nome sem o prefixo dele. Prefixo de ninguém: sem criaturas, e o nome fica inteiro.
+    private static (CreatureKnowledge? Creatures, string Name) Find(string type)
+    {
+        var text = type.Trim().ToLowerInvariant();
+        var colon = text.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            return (Owner(text)?.Creatures, text);
+        }
+
+        return GameKnowledge.All.Values.FirstOrDefault(g => text.AsSpan(0, colon).SequenceEqual(g.Prefix)) is { } game
+            ? (game.Creatures, text[(colon + 1)..])
+            : (null, text);
+    }
+
+    private static GameKnowledge? Owner(string name) =>
+        GameKnowledge.All.Values.FirstOrDefault(g => new[] { g.Creatures.Hostile, g.Creatures.HostileAtNight, g.Creatures.Provocable, g.Creatures.Passive }.Any(l => l.Contains(name)));
+
+    private static HashSet<string> Names(Func<CreatureKnowledge, IReadOnlyList<string>> list) => new(GameKnowledge.All.Values.SelectMany(g => list(g.Creatures)), StringComparer.Ordinal);
 }

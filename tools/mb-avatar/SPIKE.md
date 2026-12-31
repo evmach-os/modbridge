@@ -112,8 +112,8 @@ Tudo abaixo está coberto por testes em `tests/` (rodam contra a instalação; p
 
 ## 7. Roteiro de verificação em jogo (para a frente de validação)
 
-Pré-requisito: `ModBridge.esp` com o trecho gerado (`games/skyrim/dist/avatar/mb-avatar/<nome>.esp.toml`) e a pasta
-`games/skyrim/dist/avatar/` (`meshes\…`, `textures\…`) copiada para `Data\` de uma instalação de teste.
+Pré-requisito: `ModBridge.esp` com o trecho gerado (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/mb-avatar/<nome>.esp.toml`) e a pasta
+`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/dist/avatar/` (`meshes\…`, `textures\…`) copiada para `Data\` de uma instalação de teste.
 
 | # | Passo | Esperado |
 | --- | --- | --- |

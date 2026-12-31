@@ -27,6 +27,7 @@ mod chase;
 mod club;
 mod defeats;
 pub mod doors;
+mod echo;
 mod fallen;
 mod fights;
 mod foe;
@@ -34,6 +35,7 @@ mod grab;
 mod loan;
 pub mod locks;
 mod looks;
+mod loot;
 mod mates;
 mod nest;
 mod progress;
@@ -43,6 +45,7 @@ pub mod ride;
 #[cfg(test)]
 mod rise;
 mod room;
+mod scenes;
 #[cfg(test)]
 mod shared;
 mod shots;
@@ -55,6 +58,7 @@ pub mod tape;
 mod tempo;
 mod terms;
 mod told;
+pub mod translate;
 pub mod turns;
 mod veil;
 mod wake;
@@ -82,12 +86,15 @@ pub use campaign::{Line, Member, Now, To, Topic, When, Write};
 pub use chapter::{Chapter, Go, at as chapter_at, split as chapter_split};
 pub use club::Club;
 use defeats::Defeats;
+pub use echo::Echo;
 use fallen::{Fallen, News};
 pub use fallen::{Gaze, View};
 pub use fights::{Fighter, Fights};
 pub use foe::{Back, Lead, Led, Twin, notices, prey};
 pub use grab::{Grab, Hold, Holding, nearest};
 pub use looks::{DEFAULT_LOOK, Look, choose, offered};
+pub use loot::Item;
+use loot::{Loot, Want};
 pub use mates::Mate;
 use mates::Mates;
 pub use mb_coop_pose::{Body, Ease, Eased, Hand, Limb, Pose};
@@ -97,6 +104,7 @@ pub use progress::{Act, Mark};
 use pulse::Pulse;
 pub use room::LOAD_MS;
 use room::{Kind as Role, Room, Step};
+pub use scenes::{SCENE_WAITS, SceneId, Scenes, in_company, scene_key};
 pub use shots::{Gun, Hurt};
 pub use spot::{Ground, loaded};
 pub use stand::{Moves as StandMoves, Stand};
@@ -126,6 +134,8 @@ pub struct Rules {
     /// Com [`Rules::mirrored`]: até onde, em volta do corpo de um amigo, o jogo de quem hospeda também move os inimigos, em metros. Zero = só em volta
     /// de quem hospeda. `f32::INFINITY` = o jogo move tudo o que está carregado: onde quem hospeda ainda conta de um inimigo, é ele quem manda.
     pub around: f32,
+    /// O mais depressa que alguém anda neste jogo, em m/s, com veículos: além disso é teleporte. Zero = o de quem anda a pé.
+    pub fastest: f32,
 }
 
 /// Alguém no mundo, na leitura de agora.
@@ -196,6 +206,9 @@ pub struct Make {
     pub body: String,
     pub at: [f32; 3],
     pub yaw: f32,
+    /// O nome do amigo, e o número dele na sala; zero = é um inimigo.
+    pub name: String,
+    pub peer: u32,
 }
 
 /// O que houve com quem se pediu em [`Engine::summon`].
@@ -225,6 +238,10 @@ pub trait Engine {
     fn make(&mut self, make: &Make) -> Result<(), String>;
     /// O personagem pedido, quando ficar pronto.
     fn made(&mut self) -> Option<u32>;
+    /// O pedido não deu certo, e por quê: a sala não espera o prazo dele acabar. Dito uma vez.
+    fn unmade(&mut self) -> Option<String> {
+        None
+    }
     /// Um amigo: ao lado da pessoa, e golpe nenhum o mata.
     fn befriend(&mut self, id: u32);
     fn remove(&mut self, id: u32);
@@ -329,6 +346,44 @@ pub trait Engine {
         self.place(id, std::array::from_fn(|i| at[i] + by[i]), yaw);
     }
     fn strike(&mut self, id: u32);
+    /// Este personagem pode seguir o de quem hospeda? Erro = o motivo, como ser de uma missão deste save.
+    fn may_bind(&self, _id: u32) -> Result<(), String> {
+        Ok(())
+    }
+    /// Este passa a ser protegido, ou deixa de ser. Verdadeiro = neste jogo os golpes daqui não o matam: sobra um restinho de vida até a sala
+    /// dizer que ele caiu.
+    fn guard(&mut self, _id: u32, _on: bool) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// Quem deu o último golpe nele. Só se pergunta quando ele perdeu vida. `None` = o jogo não diz; zero = ninguém que se conheça.
+    fn striker(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    /// A sala divide o saque dos corpos e baús deste jogo? Falso = cada um recebe o próprio.
+    fn shares_loot(&self) -> bool {
+        false
+    }
+    /// O que há neste corpo ou baú. `None` = o jogo ainda não sorteou.
+    fn loot(&mut self, _id: u32) -> Result<Option<Vec<Item>>, String> {
+        Ok(Some(Vec::new()))
+    }
+    /// Dá à pessoa e tira do corpo, de uma vez. `None` = não vem de corpo nenhum.
+    fn trade(
+        &mut self,
+        _body: Option<u32>,
+        _give: &[Item],
+        _remove: &[Item],
+    ) -> Result<(), String> {
+        Err("neste jogo cada um recebe o próprio saque".into())
+    }
+    /// O jogo oferece o saque deste corpo ou baú?
+    fn offer(&mut self, _id: u32, _on: bool) -> Result<(), String> {
+        Ok(())
+    }
+    /// A pessoa acaba de apertar o botão de pegar (`None`), ou de fechar a mão do VR neste lugar.
+    fn reaches(&mut self) -> Vec<Option<[f32; 3]>> {
+        Vec::new()
+    }
     /// Zero mata, pelo caminho do jogo.
     fn set_health(&mut self, id: u32, health: i32);
     /// Soma, sem desfazer o que o jogo tirou no mesmo instante.
@@ -523,6 +578,7 @@ pub struct Coop {
     terms: Terms,
     /// A vida que quem hospeda disse de quem não estava na leitura: vale quando ele aparecer.
     lives: HashMap<u32, CoopLife>,
+    loot: Loot,
     veil: Veil,
     wake: Wake,
     /// Só nas provas.
@@ -603,7 +659,7 @@ impl Coop {
     pub fn new(rules: Rules) -> Self {
         Self {
             rules,
-            room: Room::default(),
+            room: Room::new(rules.fastest),
             progress: Progress::new(rules.unlisted),
             campaign: Campaign::default(),
             bounty: Bounty::default(),
@@ -629,6 +685,7 @@ impl Coop {
             allies: Allies::default(),
             terms: Terms::default(),
             lives: HashMap::new(),
+            loot: Loot::default(),
             veil: Veil::default(),
             wake: Wake::default(),
             tape: None,
@@ -692,6 +749,16 @@ impl Coop {
 
     pub fn is_friend(&self, id: u32) -> bool {
         self.room.is_friend(id)
+    }
+
+    /// Segue alguém da sala: o corpo de um amigo, ou um inimigo ligado ao de quem hospeda.
+    pub fn is_puppet(&self, id: u32) -> bool {
+        self.room.is_puppet(id)
+    }
+
+    /// Onde está um baú, que não vem na leitura.
+    pub fn thing(&mut self, id: u32, at: [f32; 3]) {
+        self.loot.thing(id, at);
     }
 
     /// O jogo daqui quis dar isto à pessoa por derrotar `enemy`, e o adaptador segurou. O que for dela sai em [`Out::rewards`].
@@ -777,7 +844,45 @@ impl Coop {
             let done = self.conceive(game, id, p, all, now);
             return done.err().map(|e| answer(id, Err(e)));
         }
+        if game.shares_loot() {
+            let want = match &request.action {
+                Some(Action::LootRead(r)) => Some((&r.entity_id, Ok(Want::Read))),
+                Some(Action::LootTake(t)) => {
+                    let items = loot::read(&t.items);
+                    Some((&t.entity_id, items.map(|i| Want::Take(i, t.effect()))))
+                }
+                Some(Action::LootRemove(r)) => {
+                    Some((&r.entity_id, loot::read(&r.items).map(Want::Remove)))
+                }
+                _ => None,
+            };
+            if let Some((body, want)) = want {
+                let done = self.plunder(game, id, body, want, now);
+                return done.map(|done| answer(id, done));
+            }
+        }
         Some(answer(id, self.act(game, request, all, now)))
+    }
+
+    fn plunder(
+        &mut self,
+        game: &mut impl Engine,
+        request: u64,
+        body: &str,
+        want: Result<Want, Fault>,
+        now: i64,
+    ) -> Option<Result<Data, Fault>> {
+        let want = match want {
+            Ok(want) => want,
+            Err(e) => return Some(Err(e)),
+        };
+        let body = match (body, parse(body)) {
+            // Um item solto não tem corpo; ler e tirar, só de algum.
+            ("", _) if matches!(want, Want::Take(..)) => None,
+            (_, Some(id)) if id != 0 => Some(self.room.current(id)),
+            _ => return Some(Err(missing())),
+        };
+        self.loot.ask(game, request, body, want, now)
     }
 
     fn conceive(
@@ -844,6 +949,8 @@ impl Coop {
                     let why = "esse personagem não pode ser ligado: morreu ou é um jogador";
                     return Err((ResultCode::Unavailable, why.into()));
                 }
+                let may = game.may_bind(who.id);
+                may.map_err(|why| (ResultCode::Unavailable, why))?;
                 if self.veil.show(who.id, now) {
                     game.veil(who.id, false);
                 }
@@ -899,7 +1006,15 @@ impl Coop {
             Action::Guard(g) => {
                 let id = parse(&g.entity_id).ok_or_else(missing)?;
                 let id = self.room.current(id);
+                // A sala primeiro: ela anota a vida de antes do primeiro golpe já protegido.
                 self.room.guard(id, g.enabled, find(id));
+                match game.guard(id, g.enabled) {
+                    Ok(holds) => self.room.holds(id, holds),
+                    Err(why) => {
+                        self.room.guard(id, false, None);
+                        return Err((ResultCode::Unavailable, why));
+                    }
+                }
             }
             // Cada jogo entrega o seu saque: a sala não tem o que dividir nem o que fechar.
             Action::LootRead(_) => {
@@ -908,6 +1023,13 @@ impl Coop {
                     "items".into(),
                     Value { kind: Some(none) },
                 )]));
+            }
+            Action::LootLock(l) if game.shares_loot() => {
+                let id = parse(&l.entity_id).filter(|id| *id != 0);
+                let id = self.room.current(id.ok_or_else(missing)?);
+                let done = game.offer(id, !l.enabled);
+                done.map_err(|why| (ResultCode::Unavailable, why))?;
+                self.loot.lock(id, l.enabled);
             }
             Action::LootLock(_) => {}
             Action::ProgressWatch(w) => return self.watch(game, w.enabled, now),
@@ -1220,9 +1342,19 @@ impl Coop {
         for id in self.room.moved() {
             game.lead(id, Led::Back);
         }
-        for id in self.room.clear() {
-            game.remove(id);
+        let guarded = self.room.guarded();
+        let made = self.room.clear();
+        for id in &made {
+            game.remove(*id);
         }
+        for id in guarded.into_iter().filter(|id| !made.contains(id)) {
+            _ = game.guard(id, false);
+        }
+        let (shut, waited) = self.loot.clear();
+        for id in shut {
+            _ = game.offer(id, true);
+        }
+        self.room.late.extend(waited);
         self.mates.clear();
         self.allies.clear();
         self.terms.clear();
@@ -1296,6 +1428,9 @@ impl Coop {
         let late = std::mem::take(&mut self.room.late);
         out.results
             .extend(late.into_iter().map(|id| answer(id, refused())));
+        let done = self.loot.late(game, now);
+        out.results
+            .extend(done.into_iter().map(|(id, done)| answer(id, done)));
         let all = self.agree(game, all);
         let all = &*all;
         if self.room.is_open()
@@ -1367,7 +1502,7 @@ impl Coop {
                 _ = self.life(game, &life, all, now);
             }
         }
-        for hit in self.room.hits(all, now) {
+        for hit in self.room.hits(all, now, |id| game.striker(id)) {
             if hit.back > 0 {
                 game.add_health(hit.id, hit.back);
             }
@@ -1384,8 +1519,26 @@ impl Coop {
                     ("cause".into(), string_value("hit")),
                 ]);
                 let who = self.room.first(hit.id);
+                let by = hit.by.filter(|by| *by != 0);
                 out.events
-                    .push(event(named, "coop.hit", Some(who), Some(player.id), data));
+                    .push(event(named, "coop.hit", Some(who), by, data));
+            }
+        }
+        if self.room.is_open() && game.shares_loot() {
+            let doors = self.loot.doors(&self.room.divided(), all, now);
+            for (ids, on) in [(doors.close, false), (doors.open, true)] {
+                for id in ids {
+                    if let Err(why) = game.offer(id, on) {
+                        game.note(&format!("o saque de {id:#x}: {why}"));
+                    }
+                }
+            }
+            let tries = game.reaches().into_iter();
+            let wanted = |palm| self.loot.at_hand(palm, player.at, all);
+            if let Some(id) = tries.filter_map(wanted).next() {
+                let (who, what) = (Some(player.id), Some(self.room.first(id)));
+                let kind = "coop.loot_requested";
+                (out.events).push(event(named, kind, who, what, Data::new()));
             }
         }
         self.pulse.watch(all, &self.room.copies(), now);
@@ -1648,6 +1801,9 @@ impl Coop {
         } else if self.making {
             if let Some(id) = game.made() {
                 end = Some(Ok(id));
+            } else if let Some(why) = game.unmade() {
+                self.making = false;
+                end = Some(Err((ResultCode::Unavailable, why)));
             } else if now >= birth.until {
                 end = Some(Err((
                     ResultCode::Timeout,
@@ -1666,6 +1822,12 @@ impl Coop {
                 },
                 at: [p.x, p.y, p.z].map(|v| v as f32),
                 yaw: birth.spawn.rotation.unwrap_or_default().yaw,
+                name: birth.spawn.name.clone(),
+                peer: if birth.spawn.base.is_empty() {
+                    birth.spawn.key >> 24
+                } else {
+                    0
+                },
             };
             match game.make(&make) {
                 Ok(()) => self.making = true,
@@ -1881,6 +2043,7 @@ mod tests {
                 guided: false,
                 mirrored: false,
                 around: 0.0,
+                fastest: 0.0,
             }),
             game: Game::default(),
             now: 1_000,
@@ -1948,6 +2111,7 @@ mod tests {
             guided: false,
             mirrored: false,
             around: 0.0,
+            fastest: 0.0,
         };
         let mut s = Scene {
             coop: Coop::new(rules),

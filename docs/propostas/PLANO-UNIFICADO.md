@@ -8,7 +8,7 @@
 ## Valem em todas as fases
 
 - **VR e monitor sempre.** Cada parte do co-op é provada nas quatro combinações: quem hospeda e quem entra, em VR ou no monitor.
-- **Compartilhado primeiro.** No jogo fica só o que lê ou muda aquele jogo.
+- **Kit primeiro.** No jogo fica só o que lê ou muda aquele jogo.
 - **A lista inteira antes do código** ([DESCOBRIR-O-JOGO](../DESCOBRIR-O-JOGO.md)).
 - **Um jogo só decide cada coisa**, e o outro repete.
 - **Rede dos testes:** 75 ms de ping e 0,5% de perda (era 0,1% até 30/12).
@@ -20,7 +20,7 @@
 
 | Versão | O que entrega | Pronta quando |
 | --- | --- | --- |
-| **v0.10.0** | **RE4 em co-op completo**, e os conectores no repositório deles. O VR vai como "em desenvolvimento", desligado | Co-op: nenhum item que trava ou aparece fora de provado, no monitor e com alguém em VR; e a partida em dois computadores. **Conectores (também obrigatório):** os 7 no repositório deles, publicados com o catálogo, baixados e instalados de verdade, e o ModBridge sem nenhum dentro |
+| **v0.10.0** | **RE4 em co-op completo**, e os conectores no repositório deles. O VR vai como "em desenvolvimento", desligado | Co-op: nenhum item que trava ou aparece fora de provado, no monitor e com alguém em VR; e a partida em dois computadores. **Conectores (também obrigatório):** os 7 no repositório deles, publicados com o catálogo, baixados e instalados de verdade, e o ModBridge sem nenhum dentro. **Mudou em 31/12, a pedido do usuário:** provado o Del Lago, a versão segue para a publicação; o que ficou como "falta testar" é dito nas notas. **Desenho novo do programa (aceito em 31/12, como está no protótipo):** entra nesta versão, depois da mudança dos conectores, nos dois modos |
 | **v0.10.1** | **RE4 em VR**: a campanha inteira no headset, sem ir ao monitor em nenhum trecho | VR: nenhum item que trava ou aparece fora de provado; e o headset de verdade |
 | **v0.10.2** | O que era da v0.10.1: Dark Souls III, geração de quadros, medidor da Steam em DirectX 11 e 9, arquivos do DLSS pela NVIDIA | Depois da revisão do plano com o usuário |
 
@@ -60,7 +60,7 @@ O trabalho do VR para até a v0.10.0 sair. A situação de cada item está em [E
 | 2.6 | Dark Souls III, `console.rs`, `who_writes.rs`, `fake.rs` | Ferramentas de teste: medir quadros, quem grava num endereço, memória de mentira | testado; falta ver no jogo |
 | 2.7 | RE4 e Cyberpunk | Procurado em todos os arquivos. RE4: o que resta é ligação com o jogo. Cyberpunk: o co-op tem sala própria (`cyberpunk-coop`, `room.rs` e `lib.rs`), que passa para o `mb-coop` na fase 7 | procurado; o do Cyberpunk falta |
 
-**Pronto quando:** cada peça tem teste e está no [COMPARTILHADO](../COMPARTILHADO.md), o jogo usa a peça comum, e o Dark Souls III (offline) e o RE4 fazem o mesmo que antes.
+**Pronto quando:** cada peça tem teste e está no [KIT](../KIT.md), o jogo usa a peça comum, e o Dark Souls III (offline) e o RE4 fazem o mesmo que antes.
 
 ## Fase 3. RE4 em co-op
 
@@ -121,7 +121,7 @@ Um item só fecha com dois jogos de verdade. A amiga simulada repete os números
 | 4.5 | Mundo: escadas, saltos, portas, correr, maleta, mapa, mercador |
 | 4.6 | Ashley por gestos; barco, vagonete e jet ski; chefes |
 | 4.7 | Cenas em 3D e na tela; folhagem, cabelo e água iguais nos dois olhos |
-| 4.8 | A lista "Se o jogo tiver VR" do [COMPARTILHADO](../COMPARTILHADO.md), item por item, com foto dos dois olhos |
+| 4.8 | A lista "Se o jogo tiver VR" do [KIT](../KIT.md), item por item, com foto dos dois olhos |
 | 4.9 | Monitor: DLSS, quadros gerados, baixa latência e nitidez, com e sem, em três cenas |
 | 4.10 | Mods e IA (R8), guia e instalação pelo Studio (R9) |
 | 4.11 | Caminhos Distintos e Mercenários (R10), em entrega separada |
@@ -150,16 +150,18 @@ quebra-cabeças, cenas), uma regra por família, e um passeio automático por sa
 - **Toque no F8:** abre e fecha o menu, no monitor e em VR: opções do mod, da sala e de vídeo, e convidar amigo. Teclado, mouse e controle; o jogo não recebe o que vai para o menu.
 - **Segurar 3 s:** alterna entre monitor e VR, com contagem na tela; soltar antes cancela. Sem headset ou sem VR no jogo, diz o motivo e fica como está. A sala do co-op não cai.
 - Centralizar a vista, que era o toque, vira a primeira linha do menu em VR. F8 com uma letra continua igual.
-- Fica no compartilhado: um menu só, com as linhas vindas do manifesto, e um desenho para cada DirectX. Todo jogo que entra por DLL ganha. Minecraft e Skyrim entram na fase 7, com o
+- Fica no Kit: um menu só, com as linhas vindas do manifesto, e um desenho para cada DirectX. Todo jogo que entra por DLL ganha. Minecraft e Skyrim entram na fase 7, com o
   padrão deles; no VRChat não há como, porque nada nosso entra no jogo.
 
 ## Fase 7. Repositório dos conectores (J3 a J6, uma entrega)
 
 **Mudou em 30/12, a pedido do usuário:** a próxima versão é a **v0.10.0**, oficial, e já sai sem conectores dentro. Esta fase vem antes dela; a fase 4 é a v0.10.1, e o que faltar da 5 fica para depois.
 Terminadas as implementações, o usuário autorizou, só para este caso: PR, entrada na `main` e a versão v0.10.0, com os conectores. A ordem, para nada ficar pela metade:
+**Mudou em 31/12, a pedido do usuário:** o co-op do RE4 não vai sozinho para a `main`. Ele sobe junto com o repositório dos conectores, numa entrega só: nenhum PR é aberto antes de os dois lados
+estarem prontos e conferidos neste computador. Daí em diante, a ordem é:
 PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse ponto da `main` → versões dos conectores e catálogo no ar → baixar e instalar de verdade → tag `v0.10.0`.
 
-1. Montar o `modbridge-conectores` **neste computador**: conectores, CI, manifestos e catálogo já com os endereços dele. O compartilhado continua no ModBridge, numa versão fixa.
+1. Montar o `modbridge-conectores` **neste computador**: conectores, CI, manifestos e catálogo já com os endereços dele. O Kit continua no ModBridge, numa versão fixa.
 2. Jeitos de instalar `dll`, `fabric`, `skse` e `none`; RE4 de 2005, VRChat, Cyberpunk, Minecraft e Skyrim no padrão, sem mudar o que fazem no jogo.
    No Cyberpunk, a sala própria do co-op dá lugar ao `mb-coop`, e os vigias do controle por toque (`cyberpunk-touch`) são conferidos.
 3. Opção **Usar saves separados**, sempre marcada, provada em cada jogo.
@@ -173,7 +175,7 @@ PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse 
    - ler, alterar e testar no vizinho já é permitido, avisando a pessoa. Commit, push e publicação continuam só a pedido, em cada um;
    - não desfazer nem misturar o que estiver lá sem commit. Se ele não estiver baixado, dizer qual falta e como baixar ao lado, sem baixar sozinha.
 8. Pastas vizinhas liberadas na configuração do Claude Code de cada repositório, e a instalação lado a lado recomendada nos três `README.md`.
-9. Modo de desenvolvimento: com o ModBridge ao lado, os conectores usam o compartilhado dele em vez da versão fixa, sem que isso vá para o commit. A CI usa sempre a versão fixa.
+9. Modo de desenvolvimento: com o ModBridge ao lado, os conectores usam o Kit dele em vez da versão fixa, sem que isso vá para o commit. A CI usa sempre a versão fixa.
 
 10. **O repositório novo já nasce pronto para subir e lançar versão** (pedido do usuário em 30/12), com as mesmas regras dos outros: `AGENTS.md`, `CLAUDE.md`, licença, CLA, segurança,
     `AVISOS-DE-TERCEIROS.md`, testes no PR em até 5 minutos só do que mudou, e a `main` e as tags protegidas.
@@ -185,7 +187,38 @@ PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse 
     - Quem já usa uma versão com os conectores dentro não perde nada: o que está instalado continua, e o próximo vem do repositório.
     - Um teste impede que um conector volte para dentro do pacote.
 
-   **Pronto quando:** uma mudança no compartilhado é testada num conector sem publicar nada, e, sem o vizinho, tudo compila como antes. O `motor-llm` foi baixado ao lado em 30/12.
+   **Pronto quando:** uma mudança no Kit é testada num conector sem publicar nada, e, sem o vizinho, tudo compila como antes. O `motor-llm` foi baixado ao lado em 30/12.
+
+### O que ainda está do lado errado (revisão de 31/12, lida do código)
+
+**Decidido pelo usuário em 31/12: tudo desta lista muda de lugar agora, antes da v0.10.0.** O que tocar em código já provado no jogo volta a "feito, falta testar" até ser reconferido.
+
+**Estava no conector e serviria a outros jogos: mudou tudo de lugar em 31/12**, com os testes dos quatro jogos passando. **Falta conferir no jogo.**
+
+| Peça | Onde ficou |
+| --- | --- |
+| A cena que espera a sala | `mb-coop` (`scenes`) |
+| O co-op do Cyberpunk: saiu a sala própria (889 linhas), e ele usa a de todos | `mb-coop`, que ganhou o saque dividido (`loot`), a tradução (`translate`) e a leitura atrasada (`echo`) |
+| O que vai pela rede do corpo de um amigo em VR | `mb-vr-hands` (`sent`) |
+| Ler milhares de coisas aos poucos | `mb-coop` (`turns`) |
+| Entrar na leitura do controle: uma versão no lugar de três | `mb-loader` (`pad`) |
+| Controle apertado por um arquivo: um formato no lugar de três | `mb-loader` (`pad::script`) |
+
+**No Kit, e é de um jogo só.** O teste de `nomes-de-jogos.txt` já impede que cresça.
+
+| Peça | Situação |
+| --- | --- |
+| `mb-cyberpunk-archive` | Vai para o conector nesta mudança |
+| Os instaladores e as telas de Cyberpunk, Minecraft, Skyrim e VRChat, no host | Saíram em 31/12: quatro jeitos comuns de instalar (`dll`, `fabric`, `skse`, `none`), e o resto no manifesto de cada um |
+| O que o programa sabia do Minecraft (criaturas, blocos, receitas, instintos) | Saiu em 31/12: `conhecimento.json`, no conector |
+| A descrição do plugin do Skyrim | Saiu em 31/12: `esp/`, no conector |
+| A tela Personagem, que era só do Cyberpunk | Saiu em 31/12: a seção `character` do projeto diz o que ela mostra |
+| Os adaptadores de Minecraft, Skyrim, BG3, Witcher 3, Cyberpunk e RE4 de 2005, no bridge | Apagados em 31/12: todos usam o `GenericAdapter` |
+| O adaptador do VRChat, no bridge (4,5 mil linhas) | **Fica, e é a única exceção:** o VRChat não aceita mods, então não há DLL onde pôr esse código. Um conector é só dados, e nada dele roda no programa |
+| A ligação com o bridge em Java (`games/minecraft`, pasta `link`) | **A decidir:** não cita o jogo. O Kit é em Rust, e hoje nenhum outro jogo usa Java |
+| O cálculo de tecido (`ClothSolver.h`, no plugin do Skyrim) | **A decidir:** não cita o jogo. É C++, e hoje só o Skyrim usa |
+| O leitor de OSC (`osc.rs`, no adaptador do VRChat) | **A decidir:** é um protocolo comum. Já mora no bridge, e hoje só o VRChat usa |
+| `mb-re-types`, `mb-fsr2`, `mb-d3d9`, `mb-dinput`, `mb-third-person` | Certos onde estão: são de um motor ou de uma técnica, mesmo com um jogo só usando hoje |
 
 ## v0.10.2: Dark Souls III (pedido do usuário em 30/12)
 
@@ -193,7 +226,7 @@ PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse 
 > Inclui tudo o que está marcado "v0.10.2" neste arquivo: Dark Souls III, a seção do quadro gerado com a imagem anterior e a nova, o rastro da Reprojeção,
 > o medidor da Steam em DirectX 11 e 9 e os arquivos do DLSS pela NVIDIA. Nada começa antes dessa revisão.
 
-Depois da v0.10.1 no ar. O jogo foi pedido à Steam neste PC; todo teste é offline, com saves de prova. A lógica fica no compartilhado.
+Depois da v0.10.1 no ar. O jogo foi pedido à Steam neste PC; todo teste é offline, com saves de prova. A lógica fica no Kit.
 As causas abaixo são o que falta descobrir, e não o que já se sabe.
 
 | # | Relato | O que fazer | Pronto quando |
@@ -259,7 +292,7 @@ usa a anterior e a nova, e por isso atrasa a imagem em meio intervalo (8,3 ms a 
   - **Placas:** qualquer uma com Shader Model 6.4, sem exigir chip de IA. Fora da Intel gera um quadro por vez; 3x e 4x, só nas Arc.
   - **Licença:** não é de código aberto. Vem só a biblioteca pronta, que pode ser repassada sem mudanças, com o aviso de licença; proíbe engenharia reversa e alterar o funcionamento.
   - **Jogos:** ela só existe em DirectX 12, mas serve também aos outros: o `mb-d3d11` já leva a imagem do Dark Souls III para lá, para a geração da NVIDIA, e o RE4 de 2005 usa o `mb-image-host`.
-    Entra pelo mesmo caminho, no compartilhado, e não em cada jogo (lembrado pelo usuário em 30/12).
+    Entra pelo mesmo caminho, no Kit, e não em cada jogo (lembrado pelo usuário em 30/12).
   - **Baixa latência, sozinha:** ligar a da Intel liga a latência dela (XeLL, obrigatória em qualquer placa) e desliga a nossa ou o Reflex; desligar devolve. A pessoa não escolhe nada, como já é com a da NVIDIA.
   - **Limites:** troca a swapchain, onde já entramos. Usa a imagem anterior e a nova, e por isso atrasa. A Intel pede pelo menos 40 quadros por segundo e recomenda 60. Nada sobre VR no guia: começa pelo monitor.
   - **Primeiro passo:** comparar na RTX 3080 Ti com a Reprojeção e com a opção de duas imagens nossa: imagem, custo na placa e atraso. Se ganhar da nossa, ela pode ocupar esse lugar.

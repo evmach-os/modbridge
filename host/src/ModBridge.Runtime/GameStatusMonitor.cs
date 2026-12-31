@@ -720,10 +720,10 @@ public sealed class GameStatusMonitor : IAsyncDisposable
                     InstallState.NotSupportedYet => $"{displayName}: ainda não suportado (em breve)",
                     InstallState.NotDetected => $"{displayName}: jogo não encontrado",
                     InstallState.UnsupportedVersion => $"{displayName}: versão não suportada",
-                    InstallState.LoaderMissing => gameId.ToLowerInvariant() switch
+                    InstallState.LoaderMissing => ModBridge.Installers.Connectors.Find(gameId)?.Kind switch
                     {
-                        "minecraft" => $"{displayName}: mod não instalado (falta o Fabric Loader)",
-                        "skyrim" => $"{displayName}: mod não instalado (falta o SKSE64)",
+                        "fabric" => $"{displayName}: mod não instalado (falta o Fabric Loader)",
+                        "skse" => $"{displayName}: mod não instalado (falta o SKSE64)",
                         _ => $"{displayName}: mod não instalado (falta o loader de mods)",
                     },
                     _ => $"{displayName}: mod não instalado",
@@ -731,9 +731,9 @@ public sealed class GameStatusMonitor : IAsyncDisposable
         }
     }
 
-    /// <summary>Por onde o ModBridge fala com jogos que não usam mod (VRChat: OSC); nulo = mod/Game Link normal.</summary>
+    /// <summary>Por onde o ModBridge fala com jogos que não usam mod (OSC, por exemplo); nulo = mod/Game Link normal.</summary>
     private static string? ConnectionChannel(string gameId) =>
-        string.Equals(gameId, "vrchat", StringComparison.OrdinalIgnoreCase) ? "OSC" : null;
+        ModBridge.Installers.Connectors.Find(gameId)?.Channel;
 
     private static string SidesText(IReadOnlyList<string> sides)
     {

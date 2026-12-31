@@ -70,7 +70,7 @@ Eventos: `entity.parameters_changed` (source = o jogador; `data["changed"]` = ma
 ## Passo a passo (pelo `ModBridge.exe`)
 
 1. **ModBridge**: baixe o `.zip` da [release mais recente](https://github.com/evmach-os/modbridge/releases/latest),
-   extraia e abra o `ModBridge.exe`. O bridge sobe sozinho, já com o adaptador do VRChat. Em **Jogos e mods**, o VRChat aparece como
+   extraia e abra o `ModBridge.exe`. O bridge sobe sozinho, já com o adaptador do VRChat. Em **Jogar**, o VRChat aparece como
    "Pronto (sem mod)" quando está instalado — não há nada para instalar nele.
 2. **Steam + VRChat**: entre na Steam com a sua conta e instale o [VRChat](https://store.steampowered.com/app/438100/VRChat/)
    (gratuito). Abra em **modo desktop** (não precisa de headset): na Steam, "Jogar" → **Launch in Desktop Mode**.

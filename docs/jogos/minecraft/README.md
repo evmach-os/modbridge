@@ -11,7 +11,7 @@ Esta página cobre só o que é específico do Minecraft. Para o resto, veja os 
   benchmark, E2E, variáveis de ambiente, portas, logs e solução de problemas gerais.
 - [SCRIPTS.md](../../SCRIPTS.md): como escrever scripts e projetos.
 - [STUDIO.md](../../STUDIO.md): a IDE.
-- Detalhes internos do mod (threads, handlers, mixins, pacotes): [games/minecraft/README.md](../../../games/minecraft/README.md).
+- Detalhes internos do mod (threads, handlers, mixins, pacotes): [modbridge-conectores/conectores/minecraftjavaedition/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/minecraftjavaedition/README.md).
 
 ## Versões suportadas
 
@@ -34,7 +34,7 @@ Três terminais, na raiz do repositório:
 bridge\target\release\modbridge-bridge.exe
 
 # 2) Minecraft de desenvolvimento (baixa o jogo e o Fabric na primeira vez)
-cd games\minecraft
+cd ..\modbridge-conectores\conectores\minecraftjavaedition\fabric
 .\gradlew.bat runClient            # no Git Bash: ./gradlew runClient
 
 # 3) quando estiver dentro de um mundo: conferir e rodar os scripts
@@ -50,7 +50,7 @@ Compilar o bridge e o host: [COMO-RODAR.md §3](../../COMO-RODAR.md#3-compilar).
 
 ## Tarefas do Gradle
 
-Em `games/minecraft` (`gradlew.bat` no PowerShell/cmd, `./gradlew` no Git Bash). O Gradle 9.9.4
+Em `modbridge-conectores/conectores/minecraftjavaedition/fabric` (`gradlew.bat` no PowerShell/cmd, `./gradlew` no Git Bash). O Gradle 9.9.4
 vem pelo wrapper; ele precisa de um **JDK 25** (`JAVA_HOME`).
 
 | Comando | O que faz |
@@ -58,11 +58,11 @@ vem pelo wrapper; ele precisa de um **JDK 25** (`JAVA_HOME`).
 | `gradlew runClient` | Cliente de desenvolvimento. Em singleplayer, lado cliente + servidor integrado numa sessão só |
 | `gradlew runServer` | Servidor dedicado de desenvolvimento (só o lado servidor) |
 | `gradlew runClient -PwithFabricApi` | O mesmo, com o Fabric API no runtime de dev (testa `/modbridge status`). Vale também para `runServer` |
-| `gradlew runClient --args="--quickPlaySingleplayer <pasta-do-mundo>"` | Abre direto num mundo salvo em `games/minecraft/run/saves/<pasta-do-mundo>` |
+| `gradlew runClient --args="--quickPlaySingleplayer <pasta-do-mundo>"` | Abre direto num mundo salvo em `modbridge-conectores/conectores/minecraftjavaedition/fabric/run/saves/<pasta-do-mundo>` |
 | `gradlew runClient -Pmodbridge.gamelink=127.0.0.1:47801` | Bridge em outra porta (repassado ao jogo como `-Dmodbridge.gamelink`) |
-| `gradlew build` | Gera `games/minecraft/build/libs/modbridge-<versão>.jar` (hoje `modbridge-0.3.3.jar`) |
+| `gradlew build` | Gera `modbridge-conectores/conectores/minecraftjavaedition/fabric/build/libs/modbridge-<versão>.jar` (hoje `modbridge-0.3.3.jar`) |
 
-Os runs de desenvolvimento usam a pasta `games/minecraft/run/` (mundos em `run/saves/`, log em
+Os runs de desenvolvimento usam a pasta `modbridge-conectores/conectores/minecraftjavaedition/fabric/run/` (mundos em `run/saves/`, log em
 `run/logs/latest.log`, servidor em `run/server.properties` e `run/world/`).
 
 ## Configuração do mod
@@ -88,7 +88,7 @@ O jeito normal, sem compilar nada. O `.exe` já traz o mod.
 2. **Instale o Fabric Loader** no seu Minecraft: abra o instalador oficial ([fabricmc.net/use/installer](https://fabricmc.net/use/installer/)),
    escolha **Minecraft 26.4.1** e **Loader 0.20.1** (ou mais novo) e clique em **Instalar**. Ele cria o perfil
    `fabric-loader-…-26.4.1` no launcher. O Fabric API é **opcional** (só acrescenta o comando `/modbridge status`).
-3. **Instale o mod pelo ModBridge**: abra o `ModBridge.exe` → **Jogos e mods** → cartão **Minecraft**. Ele mostra os
+3. **Instale o mod pelo ModBridge**: abra o `ModBridge.exe` → **Jogar** → cartão **Minecraft**. Ele mostra os
    perfis Fabric encontrados (e a pasta `mods` de cada um); clique em **Instalar** no perfil. O ModBridge copia o
    `modbridge-<versão>.jar` do pacote e remove versões antigas. Sem Fabric, o cartão diz **"Falta o loader de mods"** e dá
    o link e a versão exata. Com o mod no lugar, ele mostra **"Mod instalado"** (ou **"Mod desatualizado"**, com o botão
@@ -100,11 +100,11 @@ O jeito normal, sem compilar nada. O `.exe` já traz o mod.
 5. **Rode scripts**: no Studio, **Exemplos** → grupo **Minecraft** (ou **IA local**) → **Abrir cópia** → **Executar**
    (F5). Para rodar sozinho sempre que o jogo abrir, marque o projeto como **ativo**.
 
-Para atualizar o mod depois de baixar um ModBridge novo: **Jogos e mods** → **Atualizar**. Para remover: **Remover**.
+Para atualizar o mod depois de baixar um ModBridge novo: **Jogar** → **Atualizar**. Para remover: **Remover**.
 
 ## Instalar à mão (compilando o mod)
 
-1. Gere o jar: `cd games\minecraft; .\gradlew.bat build` → `games\minecraft\build\libs\modbridge-<versão>.jar`.
+1. Gere o jar: `cd ..\modbridge-conectores\conectores\minecraftjavaedition\fabric; .\gradlew.bat build` → `modbridge-conectores\conectores\minecraftjavaedition\fabric\build\libs\modbridge-<versão>.jar`.
 2. Instale o **Fabric Loader 0.20.1** para o Minecraft **26.4.1** com o instalador oficial do
    Fabric (ele cria um perfil no launcher).
 3. Copie o jar para a pasta `mods` da instalação (no launcher oficial: `%APPDATA%\.minecraft\mods`).
@@ -147,7 +147,7 @@ O que isso significa na prática:
   disso, sem jogador perto os chunks não ficam carregados e as entidades não fazem tick. Comandos
   de movimento de NPC só têm efeito visível com um jogador por perto.
 - **Primeiro `runServer`**: se o servidor parar pedindo o EULA, aceite editando
-  `games/minecraft/run/eula.txt` (`eula=true`).
+  `modbridge-conectores/conectores/minecraftjavaedition/fabric/run/eula.txt` (`eula=true`).
 - **Conectar o `runClient` ao `runServer`**: Multijogador → `localhost`. O
   `run/server.properties` de desenvolvimento usa `online-mode=false`, porque a conta do cliente de
   desenvolvimento é offline.
@@ -196,7 +196,7 @@ Roteiros E2E: [COMO-RODAR.md §10](../../COMO-RODAR.md#10-roteiros-ponta-a-ponta
 
 ## Capacidades
 
-Declaradas pelo mod (`games/minecraft/src/main/java/com/evmach/modbridge/core/Capabilities.java`):
+Declaradas pelo mod (`modbridge-conectores/conectores/minecraftjavaedition/fabric/src/main/java/com/evmach/modbridge/core/Capabilities.java`):
 
 | Capacidade | Lado | No Minecraft |
 | --- | --- | --- |
@@ -507,17 +507,18 @@ O **reflexo** é o componente de aprendizado do ModBridge (`[Reflex]`, pasta `Re
 com ou sem IA, ele olha a situação, escolhe uma ação por **pesos que aprende** com o que acontece depois (impactos com
 crédito causal) e, com a IA ligada, o motor-llm escolhe a tática quando a situação muda de verdade (nível 2) — a
 proposta completa está em [APRENDIZADO-3-NIVEIS.md](../../propostas/APRENDIZADO-3-NIVEIS.md). Para o parceiro do
-Minecraft há um **pacote pronto** (`ModBridge.Scripting.Minecraft`, em
-`host/src/ModBridge.Scripting/Learning/Minecraft/`):
+Minecraft há um **pacote pronto** (`CompanionLearning`, em
+`host/src/ModBridge.Scripting/Learning/Companion/`; o que é do Minecraft, no
+`conhecimento.json` do conector):
 
 | Peça | O que é |
 | --- | --- |
 | `MobKinds` (SDK) | Categoria por tipo: `hostil` (zumbi, esqueleto, creeper, bruxa, slime, phantom, afogado, husk, stray, bogged, parched, frostbite, saqueadores, vindicador, evocador, devastador, vex, blaze, ghast, cubo de magma, hoglin, zoglin, piglin bruto, esqueleto wither, guardião, shulker, warden, breeze, creaking...), `provocavel` (enderman, piglin-zumbi, piglin, lobo, abelha, golem de ferro, lhama, urso polar, panda, golfinho, cabra, náutilo; a aranha de dia), `passivo`, `jogador`, `parceiro`. `MobKinds.Category("minecraft:enderman")` → `"provocavel"` |
-| `MinecraftLearning.CombatPerception` | O que o parceiro percebe (`CompanionSense`), lido pelas APIs do SDK com cache (listas 120 ms, inventário 1 s, hora 5 s): a ameaça mais urgente (quem bateu, creeper chiando, a mais perto) com tipo, categoria, distância, frente/atrás, quantas, em quem mira (estado + `entity.target_changed`), creeper chiando, provocável irritado; minha vida e se levei golpe; o dono (distância, vida, atacado há pouco); na água / água / queda / lava perto; noite; mão (espada/machado/arco/nada/outro), escudo, arco + flechas |
-| `MinecraftLearning.CompanionCombatActions` | `atacar`, `fugir`, `recuar`, `pular` (esquiva de lado), `ir_para_agua`, `bloquear`, `arco` — com condição, intervalo, duração, alvo e executor pelo `CompanionApi` (`attack`, `move_to`, `look_at`, `stop`, `equip`); `nada` vem do núcleo |
-| `MinecraftLearning.CompanionImpacts` | A tabela abaixo (editável no Studio, painel **Aprendizado**) |
-| `MinecraftLearning.UseDefaults(r)` | Bom senso inicial (creeper → recuar; provocável → não atacar; warden → fugir; vida < 30% → fugir...) e travas (nunca atacar o dono, um jogador ou outro parceiro; emergência: vida < 15% com ameaça perto → fugir) |
-| `MinecraftCompanionReflex` | Classe base com tudo isso já declarado: o projeto só ajusta (`Adjust`) |
+| `CompanionLearning.CombatPerception` | O que o parceiro percebe (`CompanionSense`), lido pelas APIs do SDK com cache (listas 120 ms, inventário 1 s, hora 5 s): a ameaça mais urgente (quem bateu, creeper chiando, a mais perto) com tipo, categoria, distância, frente/atrás, quantas, em quem mira (estado + `entity.target_changed`), creeper chiando, provocável irritado; minha vida e se levei golpe; o dono (distância, vida, atacado há pouco); na água / água / queda / lava perto; noite; mão (espada/machado/arco/nada/outro), escudo, arco + flechas |
+| `CompanionLearning.CompanionCombatActions` | `atacar`, `fugir`, `recuar`, `pular` (esquiva de lado), `ir_para_agua`, `bloquear`, `arco` — com condição, intervalo, duração, alvo e executor pelo `CompanionApi` (`attack`, `move_to`, `look_at`, `stop`, `equip`); `nada` vem do núcleo |
+| `CompanionLearning.CompanionImpacts` | A tabela abaixo (editável no Studio, painel **Aprendizado**) |
+| `CompanionLearning.UseDefaults(r)` | Bom senso inicial (creeper → recuar; provocável → não atacar; warden → fugir; vida < 30% → fugir...) e travas (nunca atacar o dono, um jogador ou outro parceiro; emergência: vida < 15% com ameaça perto → fugir) |
+| `CompanionReflex` | Classe base com tudo isso já declarado: o projeto só ajusta (`Adjust`) |
 
 **Características** (o nome é o que aparece no Studio e no bom senso `"caracteristica=valor"`): `ameaca_tipo`
 (`creeper`, `zombie`, `enderman`...), `ameaca_categoria`, `ameaca_distancia` (`0-2`, `2-4`, `4-8`, `8-16`, `16+`),
@@ -554,10 +555,10 @@ companheiro é corpo a corpo: `arco` só entra na lista quando o jogo declara o 
 
 ```csharp
 // Reflexos/PartnerReflex.cs — o reflexo de combate do parceiro, com o pacote pronto
-using ModBridge.Scripting.Minecraft;
+using ModBridge.Scripting;
 
 [Reflex("parceiro-combate")]
-public sealed class PartnerReflex : MinecraftCompanionReflex
+public sealed class PartnerReflex : CompanionReflex
 {
     // Quem é o parceiro (nulo = não age); sem isto, o companheiro do jogador local.
     protected override Func<ScriptContext, string?>? CompanionSelector => _ => Partner.CompanionId;

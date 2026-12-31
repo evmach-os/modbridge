@@ -329,6 +329,7 @@ impl Net {
             guided: true,
             mirrored: true,
             around: 0.0,
+            fastest: 0.0,
         };
         let pcs = (0..3).map(|i| {
             let body = |x: f32| Body {

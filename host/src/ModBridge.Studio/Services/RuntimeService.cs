@@ -977,7 +977,7 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         }
     }
 
-    /// <summary>Painel "Jogos e mods": um cartão por instalador (+ jogos sem instalador com sessão, ex.: mock).</summary>
+    /// <summary>Tela Jogar: um cartão por instalador (+ jogos sem instalador com sessão, ex.: mock).</summary>
     public async Task<GamesStatusDto> GetGamesAsync(bool refresh, CancellationToken ct)
     {
         var monitor = _monitor;
@@ -1009,11 +1009,11 @@ internal sealed partial class RuntimeService : IAsyncDisposable
                 installer.DisplayName,
                 current is null ? null : ToDto(current),
                 ToDto(status, bundled),
-                installer is SkyrimInstaller skyrim ? SafeSkyrimCard(skyrim) : null,
-                installer is CyberpunkInstaller cyberpunk ? SafeCyberpunkCard(cyberpunk) : null,
+                installer is SkseInstaller skse ? SafeSkseCard(skse) : null,
                 installer is DllGameInstaller dll ? SafeDllGameCard(dll) : null,
                 (installer as IConnectorGame)?.Manifest.Screen.Art,
-                (installer as IConnectorGame)?.Manifest.Screen.Removing));
+                (installer as IConnectorGame)?.Manifest.Screen.Removing,
+                (installer as IConnectorGame)?.Manifest.Coop == true));
         }
 
         foreach (var extra in live.Where(s => !installs.Any(i => string.Equals(i.Installer.GameId, s.GameId, StringComparison.OrdinalIgnoreCase))))
@@ -1056,10 +1056,14 @@ internal sealed partial class RuntimeService : IAsyncDisposable
         }
 
         WriteLog(result.Success ? ScriptLogLevel.Info : ScriptLogLevel.Error, "jogos", result.Message);
-        if (result.Success && installer.GameId == SkyrimInstaller.Id)
+        if (result.Success && installer is SkseInstaller skse)
         {
-            await ReapplyAvatarsQuietlyAsync(ct);
-            await ReapplyRemoteDesktopQuietlyAsync(ct);
+            if (skse.Skse.Avatars is not null)
+            {
+                await ReapplyAvatarsQuietlyAsync(ct);
+            }
+
+            await ReapplyRemoteDesktopQuietlyAsync(skse, ct);
         }
 
         await RefreshMonitorQuietlyAsync();

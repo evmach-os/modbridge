@@ -2,19 +2,19 @@
 
 O conector liga um jogo ao que é compartilhado. Ele responde "onde está a câmera?" e "qual é a versão?"; o DLSS, os quadros gerados, o VR e
 a instalação já existem e não se escrevem de novo. Este guia serve a pessoas e a IA. As regras obrigatórias estão em
-[AGENTS.md](../AGENTS.md), e a lista do que já existe, em [COMPARTILHADO.md](COMPARTILHADO.md).
+[AGENTS.md](../AGENTS.md), e a lista do que já existe, em [KIT.md](KIT.md).
 
 O conector mora em [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores), baixado ao lado deste: `conectores/<id>`, com o código, o manifesto e as notas do jogo. A pasta por
 dentro e como compilar estão no [CONECTOR.md](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/CONECTOR.md) de lá. Os caminhos `bridge/crates` e `tools` deste guia são do ModBridge.
 
 ```text
  jogo ─► proxy (mb-proxy) ─► modbridge_<jogo>.dll ─► bridge/crates (imagem, VR, saves…)
-                              o conector               o compartilhado
+                              o conector               o Kit
                                     │
                                     └─► mb-shim ─► bridge ─► mods e IA (opcional)
 ```
 
-| Fica no conector (`modbridge-conectores/conectores/<id>`) | Fica no compartilhado (`bridge/crates`) |
+| Fica no conector (`modbridge-conectores/conectores/<id>`) | Fica no Kit (`bridge/crates`) |
 | --- | --- |
 | Nome do executável, versões conhecidas, endereços e assinaturas | Achar por assinatura, pôr e tirar ganchos |
 | Ler a câmera, o corpo, a arma, o menu | Toda conta feita com isso |
@@ -48,9 +48,9 @@ Copie a forma de um conector que já funciona e troque o que é do jogo:
 
 | Seu jogo parece com | Comece por |
 | --- | --- |
-| DirectX 11, 64 bits | `adapters/darksouls3/dll` |
-| DirectX 9, 32 bits | `adapters/re4-2005/dll` |
-| DirectX 12 com VR | `adapters/re4/dll` (RE Engine) ou `adapters/cyberpunk` |
+| DirectX 11, 64 bits | `modbridge-conectores/conectores/darksouls3/rust/dll` |
+| DirectX 9, 32 bits | `modbridge-conectores/conectores/residentevil4/rust/dll` |
+| DirectX 12 com VR | `modbridge-conectores/conectores/residentevil4remake/rust/dll` (RE Engine) ou `adapters/cyberpunk` |
 
 O `Cargo.toml` é um `cdylib` chamado `modbridge_<jogo>`, e o caminho entra em `members` do `Cargo.toml` dos conectores. A DLL exporta uma função só:
 
@@ -92,7 +92,7 @@ São obrigatórios em jogo novo. O conector só entrega a câmera e quem se mexe
 | DirectX 11 | `mb_dlss::service::configure` e `mb_d3d11::service::start` | `feed::Options { scene, marks }`: câmera, lente e corpos, uma vez por quadro |
 | DirectX 9, 32 bits | `mb_d3d9::device::start`, `mb_d3d9::send::start` e, em cada quadro, `send::frame` | `send::Options { look, metre, .. }`: a câmera e os corpos |
 | DirectX 12 com Streamline (já traz DLSS) | `mb-framegen` e `mb-dlss`, como em `adapters/cyberpunk` | Os dados que o jogo já entrega ao DLSS dele |
-| DirectX 12 sem DLSS, mas com FSR 2 | `mb-fsr2` e `mb-dlss`, como em `adapters/re4/dll/src/image.rs` | A câmera de cada imagem; cor, profundidade e movimento saem da entrada do FSR 2 |
+| DirectX 12 sem DLSS, mas com FSR 2 | `mb-fsr2` e `mb-dlss`, como em `modbridge-conectores/conectores/residentevil4remake/rust/dll/src/image.rs` | A câmera de cada imagem; cor, profundidade e movimento saem da entrada do FSR 2 |
 | DirectX 12 sem DLSS e sem FSR 2 | **Não há peça ainda** | Diga isso à pessoa antes de começar |
 | Vulkan ou OpenGL | **Não há peça ainda** | Diga isso à pessoa antes de começar |
 
@@ -141,7 +141,7 @@ let vr = mb_vr_d3d12::start(options)?;
 ```
 
 - **Tamanho de cada olho:** `screen::headset_eye()`, e `config::EYE_SIZE` enquanto o headset não respondeu. Se o jogo refaz a imagem quando a
-  janela muda, `mb_vr_d3d12::fit::fit(tamanho)` resolve, e `give_back()` devolve. Exemplo: `adapters/re4/dll/src/size.rs`. Confira o tamanho
+  janela muda, `mb_vr_d3d12::fit::fit(tamanho)` resolve, e `give_back()` devolve. Exemplo: `modbridge-conectores/conectores/residentevil4remake/rust/dll/src/size.rs`. Confira o tamanho
   da textura que chega ao headset, e não só o pedido.
 - **Mãos, coldres, mira e recarga:** `mb-vr-hands`. O conector dá os ossos e a arma, e diz que botão cada gesto vira.
 - **Equipamento no corpo:** `options.body_items = Some(padrão)` faz a opção **Mostrar equipamentos no corpo** aparecer no painel. Siga
@@ -187,12 +187,12 @@ let vr = mb_vr_d3d12::start(options)?;
 - **HUD na mão, menus em tela e painel:** já estão no `mb-vr-d3d12`.
 - **Sem headset:** o `mb-vr-sim` simula um e grava a imagem de cada olho.
 
-Feche a etapa com a lista "Se o jogo tiver VR" do [COMPARTILHADO.md](COMPARTILHADO.md).
+Feche a etapa com a lista "Se o jogo tiver VR" do [KIT.md](KIT.md).
 
 ## 6. Controles modernos, se o jogo for antigo
 
 `mb-third-person` dá câmera sobre o ombro, andar para onde se aponta, mira andando e ações rápidas; `mb-dinput`, o movimento do mouse. Exemplo
-de ligação: `adapters/re4-2005/dll/src/control.rs`.
+de ligação: `modbridge-conectores/conectores/residentevil4/rust/dll/src/control.rs`.
 
 ## 7. Instalar e aparecer em Jogar
 
@@ -217,7 +217,7 @@ O bridge não precisa de nada novo: o `GenericAdapter` (`mb-core`) atende qualqu
 ## 9. Co-op, se fizer sentido
 
 A sala (que existe até com o jogo fechado), a conexão, os convites por link e pela Steam, as regras e as contas já existem (`mb-coop`, `mb-peer`, `mb-steam` e `ModBridge.Coop`, no host).
-O conector só lê o mundo e mexe nele, e o manifesto diz `supports.coop` para ele aparecer na tela. Modelos: `adapters/darksouls3/dll` (corpos que andam pelo jogo) e `adapters/re4/dll/src/coop.rs`
+O conector só lê o mundo e mexe nele, e o manifesto diz `supports.coop` para ele aparecer na tela. Modelos: `modbridge-conectores/conectores/darksouls3/rust/dll` (corpos que andam pelo jogo) e `modbridge-conectores/conectores/residentevil4remake/rust/dll/src/coop.rs`
 (corpos postos no lugar, quadro a quadro).
 
 1. **As regras do jogo** (`mb_coop::Rules`): nome, arquivos de save, e duas escolhas. `guided` = dá para pôr o corpo do amigo no lugar a cada
@@ -268,7 +268,7 @@ Erros que já custaram tempo:
 - **Jogo com online que pune mods:** só fora dos servidores dele (passo 2).
 
 **Provar sem um segundo computador:** `cargo run -p mb-peer --example fio -- CONVITE 75` liga um host de verdade a um convidado com a internet simulada (75 ms de ping,
-oscilação e perda). O amigo de mentira é o `almas_falsas`, em `adapters/darksouls3/coop/examples`: com `MODBRIDGE_JOGO_FALSO=<jogo>:<versão>`, ele
+oscilação e perda). O amigo de mentira é o `almas_falsas`, em `modbridge-conectores/conectores/darksouls3/rust/coop/examples`: com `MODBRIDGE_JOGO_FALSO=<jogo>:<versão>`, ele
 se apresenta como outro jogo. Fotografe **o lado de quem assiste**, antes e depois, e meça a distância entre a cópia e o original.
 
 ## 10. Provar
@@ -277,13 +277,13 @@ se apresenta como outro jogo. Fotografe **o lado de quem assiste**, antes e depo
 - No jogo: só com um conjunto de mudanças pronto, até 10 minutos por vez, na área isolada (`tools/janela-isolada.ps1`).
 - Meça o conector com `modbridge medir --segundos 120`, ou **Ajustes › Desempenho › Gravar**: 0,1% low, quadros abaixo de 20 ms e o tempo do conector por quadro.
   Para isso, a DLL chama `mb_shim::frames::RING.frame(cost::spent(&TRECHOS), fora)` no começo de cada quadro do jogo e `session.report_frames(nomes, look)` ao ligar;
-  `fora` é menu, carregamento ou cena. O exemplo é `adapters/re4/dll/src/pace.rs`.
+  `fora` é menu, carregamento ou cena. O exemplo é `modbridge-conectores/conectores/residentevil4remake/rust/dll/src/pace.rs`.
 - Compare a imagem com e sem cada opção, em mais de uma cena. Um log dizendo "ligado" não é prova.
 - Saves e opções da pessoa idênticos no fim, e a pasta do jogo como estava.
 
 ## Pedir a uma IA
 
-> Leia `AGENTS.md`, `docs/CRIAR-CONECTOR.md`, `docs/DESCOBRIR-O-JOGO.md` e `docs/COMPARTILHADO.md`. Quero o conector do jogo **[nome]**, que está em **[pasta]**, **[com ou
+> Leia `AGENTS.md`, `docs/CRIAR-CONECTOR.md`, `docs/DESCOBRIR-O-JOGO.md` e `docs/KIT.md`. Quero o conector do jogo **[nome]**, que está em **[pasta]**, **[com ou
 > sem]** VR. Comece pelo passo 1 e me mostre as respostas e um plano antes de escrever código. O plano tem de dizer, item por item, qual peça
-> do compartilhado cobre upscaler, quadros gerados, baixa latência, saves, instalação e, se eu quiser, VR e co-op, e o que precisa nascer lá. O que não der para fazer
+> do Kit cobre upscaler, quadros gerados, baixa latência, saves, instalação e, se eu quiser, VR e co-op, e o que precisa nascer lá. O que não der para fazer
 > neste jogo, diga agora.

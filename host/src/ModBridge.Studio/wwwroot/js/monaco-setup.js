@@ -200,11 +200,11 @@ export function defineThemes(monaco, legend) {
     semanticHighlighting: true,
     rules: rules(PALETTE.dark, 'D4D4D4'),
     colors: {
-      'editor.background': '#1C1F24',
+      'editor.background': '#17171C',
       'editor.foreground': '#D4D4D4',
       'editorLineNumber.foreground': '#858585',
       'editorLineNumber.activeForeground': '#C6C6C6',
-      'editor.lineHighlightBackground': '#2A2D2E',
+      'editor.lineHighlightBackground': '#1F1F26',
       'editor.selectionBackground': '#264F78',
       'editor.inactiveSelectionBackground': '#3A3D41',
       'editorCursor.foreground': '#AEAFAD',
@@ -213,10 +213,10 @@ export function defineThemes(monaco, legend) {
       'editorIndentGuide.activeBackground1': '#707070',
       'editorBracketMatch.background': '#0064001A',
       'editorBracketMatch.border': '#888888',
-      'editorGutter.background': '#1E1E1E',
-      'editorWidget.background': '#24282F',
-      'editorSuggestWidget.background': '#24282F',
-      'editorHoverWidget.background': '#24282F',
+      'editorGutter.background': '#17171C',
+      'editorWidget.background': '#1F1F26',
+      'editorSuggestWidget.background': '#1F1F26',
+      'editorHoverWidget.background': '#1F1F26',
     },
   });
 

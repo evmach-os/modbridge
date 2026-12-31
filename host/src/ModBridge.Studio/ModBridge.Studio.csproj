@@ -86,7 +86,7 @@
   </ItemGroup>
 
   <!--
-    Ferramentas de autoria do painel Blender: o add-on (tools/mb-blender) e o conversor para o Skyrim (tools/mb-avatar), copiados
+    Ferramentas de autoria do painel Blender: o add-on (tools/mb-blender) e o conversor de avatares (tools/mb-avatar), copiados
     para <saída>/tools. Só código: modelos baixados, testes e caches ficam de fora.
   -->
   <ItemGroup>

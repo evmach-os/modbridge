@@ -73,7 +73,7 @@ internal sealed class DiagnosticsStudioService
                 var status = await Task.Run(() => GameInstallers.Find(game)?.Detect(), ct);
                 if (status is not { State: InstallState.Outdated, Targets.Count: 1 })
                 {
-                    throw new StudioException("Abra \"Jogos e mods\" para escolher onde atualizar.");
+                    throw new StudioException("Abra a tela Jogar para escolher onde atualizar.");
                 }
 
                 if (_runtime.Games.Any(g => g.Connected && string.Equals(g.GameId, game, StringComparison.OrdinalIgnoreCase)))
@@ -120,17 +120,9 @@ internal sealed class DiagnosticsStudioService
         yield return ("bridge.log", BridgeLogFile.DefaultPath);
         yield return ("bridge.anterior.log", BridgeLogFile.DefaultPath + ".1");
         yield return ("studio.log", StudioDiagnostics.LogPath);
-        var games = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games");
-        yield return ("skyrim-plugin.log", Path.Combine(games, "Skyrim Special Edition", "SKSE", "ModBridge.log"));
-        yield return ("skyrim-link.log", Path.Combine(games, "Skyrim Special Edition", "SKSE", "ModBridge.shim.log"));
-        if (GameInstallers.Find(CyberpunkInstaller.Id) is CyberpunkInstaller cyberpunk)
+        foreach (var log in GameInstallers.All.OfType<SkseInstaller>().SelectMany(g => g.Logs))
         {
-            if (cyberpunk.LastProxyLog() is { } proxy)
-            {
-                yield return ("cyberpunk-proxy.log", proxy);
-            }
-
-            yield return ("cyberpunk.log", cyberpunk.GameLogFile);
+            yield return log;
         }
 
         foreach (var game in GameInstallers.All.OfType<DllGameInstaller>())

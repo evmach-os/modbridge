@@ -19,8 +19,6 @@ RAIZ = Path(__file__).resolve().parent.parent
 PARTES = {
     "imagem": ["mb-vr-d3d12"],
     "headset": ["mb-vr-d3d12"],
-    "jogos": ["mb-darksouls3-*", "mb-re4-*", "mb-adapter-re4-2005", "mb-cyberpunk-dll", "mb-adapter-cyberpunk"],
-    "cyberpunk": ["mb-cyberpunk-*"],
     "bridge": ["modbridge-bridge-app", "mb-script"],
 }
 ALVOS = {"imagem": " --lib", "headset": " --test *"}
@@ -29,7 +27,7 @@ EXECUTAVEIS = {"modbridge-bridge-app", "mb-script"}
 
 # Nada testa estes arquivos.
 SEM_TESTE = [
-    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig", "blockbench/*", ".claude/*",
+    "*.md", "LICENSE", "LICENCAS-DEPENDENCIAS.txt", ".gitignore", ".gitattributes", ".editorconfig",  ".claude/*",
     ".github/CODEOWNERS", ".github/ISSUE_TEMPLATE/*", ".github/workflows/versao.yml", "tools/LEIA-ME*", "tools/licencas/*",
     "tools/gerar-licencas.py", "tools/abertura.py", "tools/janela-isolada.ps1", "tools/sem-som.ps1", "tools/pacote.ps1", "tools/conferir-pacote.ps1", "tools/publish.ps1", "tools/ModBridge-portatil.cmd",
 ]
@@ -79,7 +77,7 @@ def dividir(todos):
 def escolher(arquivos, tudo=False):
     todos = crates()
     mudou, sim = set(), set()
-    outras = {"unidade", "integracao", "minecraft", "skyrim", "avatar"}
+    outras = {"unidade", "integracao", "avatar"}
     for a in arquivos:
         if a.startswith("bridge/"):
             dono = dono_de(a, todos)
@@ -88,24 +86,18 @@ def escolher(arquivos, tudo=False):
                 sim.add("unidade")  # os testes de áudio do host leem a fala gravada dele
         elif a.startswith("proto/"):
             mudou |= {"mb-proto", "mb-shim"}
-            sim |= {"unidade", "integracao", "minecraft", "skyrim"}
+            sim |= {"unidade", "integracao"}
+        elif a.startswith("host/tests/conectores/"):
+            mudou.add("mb-menu")  # lê todos os manifestos de prova
+            sim |= {"unidade", "integracao"}
         elif a.startswith("host/") or a in ("global.json", "tools/testes-host.ps1"):
             sim |= {"unidade", "integracao"}
         elif a.startswith("docs/"):
             sim.add("unidade")  # o host embute os guias
-        elif a.startswith("conectores/") and not a.endswith(".md"):
-            mudou.add("modbridge-bridge-app")  # o jogo de mentira do bridge anuncia o que o manifesto diz
-            sim |= {"unidade", "integracao"}
-        elif a.startswith("conectores/"):
-            pass
-        elif a.startswith("games/minecraft/"):
-            sim.add("minecraft")
-        elif a.startswith("games/skyrim/"):
-            sim |= {"skyrim", "unidade"}
         elif a.startswith("games/"):
             pass
         elif a.startswith("tools/mb-esp/"):
-            sim |= {"skyrim", "unidade", "integracao"}
+            sim |= {"unidade", "integracao"}
         elif a.startswith("tools/mb-avatar/"):
             sim |= {"avatar", "unidade"}
         elif a.startswith("tools/mb-blender/"):
@@ -130,8 +122,6 @@ def escolher(arquivos, tudo=False):
         "rust": rust,
         "dotnet": dotnet,
         "ponte": bool(dotnet),  # a unidade também usa o motor de scripts
-        "minecraft": "minecraft" in sim,
-        "skyrim": "skyrim" in sim,
         "avatar": "avatar" in sim,
     }
 
@@ -146,17 +136,14 @@ def conferir():
     assert escolher(["arquivo-novo.xyz"]) == completo
     assert escolher([".github/workflows/ci.yml"]) == completo
     assert nomes("bridge/Cargo.lock") == list(partes)
-    nada = escolher(["README.md", "games/re4/README.md", ".claude/settings.json"])
+    nada = escolher(["README.md", "games/README.md", ".claude/settings.json"])
     assert not any(nada.values()), nada
-    assert nomes("bridge/adapters/re4/dll/src/lib.rs") == ["jogos"]
-    assert not escolher(["bridge/adapters/re4/dll/src/lib.rs"])["dotnet"]
-    assert {"imagem", "headset", "jogos"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
-    assert nomes("conectores/darksouls3/manifest.json") == ["bridge"]
-    assert escolher(["conectores/darksouls3/faixa.svg"])["dotnet"]
+    assert nomes("bridge/adapters/vrchat/src/lib.rs") == ["bridge", "resto"]
+    assert {"imagem", "headset"} <= set(nomes("bridge/crates/mb-vr-d3d12/src/hud.rs"))
+    assert escolher(["host/tests/conectores/darksouls3/faixa.svg"])["dotnet"]
     assert escolher(["bridge/crates/mb-proto/build.rs"])["ponte"]
     so_docs = escolher(["docs/TESTING.md"])
     assert so_docs["dotnet"] == ["unidade"] and not so_docs["rust"] and so_docs["ponte"]
-    assert escolher(["games/minecraft/build.gradle"]) == {**nada, "minecraft": True}
     print("ok")
 
 

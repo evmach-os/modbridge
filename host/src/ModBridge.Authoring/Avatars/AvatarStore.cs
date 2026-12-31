@@ -60,9 +60,14 @@ public sealed class AvatarStore
 
     private readonly object _lock = new();
 
+    private readonly Func<string?> _plugin;
+
     /// <summary>A pasta <c>avatares</c> dentro da pasta de dados do ModBridge.</summary>
-    public AvatarStore(string home)
+    /// <param name="home">A pasta de dados.</param>
+    /// <param name="plugin">A pasta com a descrição do plugin, no conector do jogo; nula = ele não está neste computador.</param>
+    public AvatarStore(string home, Func<string?> plugin)
     {
+        _plugin = plugin;
         Root = Path.Combine(home, "avatares");
     }
 
@@ -108,8 +113,8 @@ public sealed class AvatarStore
     }
 
     /// <summary>Os nomes de avatar que vêm no pacote.</summary>
-    public static IReadOnlyList<string> BundledNames() =>
-        Toml.Parse(Resource("ModBridge.esp.toml")).Tables("armor")
+    public IReadOnlyList<string> BundledNames() => _plugin() is null ? [] :
+        Toml.Parse(Part("ModBridge.esp.toml")).Tables("armor")
             .Select(t => t.OptStr("name") ?? string.Empty)
             .Where(n => n.StartsWith("Avatar ", StringComparison.Ordinal))
             .Select(n => n[7..])
@@ -117,7 +122,7 @@ public sealed class AvatarStore
 
     /// <summary>O nome no formato do jogo (minúsculas, números e <c>_</c>), conferido.</summary>
     /// <exception cref="AuthoringException">Vazio, longo demais ou usado por um avatar do pacote.</exception>
-    public static string CheckName(string? text)
+    public string CheckName(string? text)
     {
         var result = Plain(text);
         if (result.Length is 0 or > 32)
@@ -322,13 +327,13 @@ public sealed class AvatarStore
     }
 
     /// <summary>Os bytes do <c>ModBridge.esp</c>: a descrição do pacote mais <paramref name="avatars"/> e <paramref name="items"/>.</summary>
-    public static byte[] BuildEsp(IEnumerable<UserAvatar> avatars, IEnumerable<UserItem>? items = null)
+    public byte[] BuildEsp(IEnumerable<UserAvatar> avatars, IEnumerable<UserItem>? items = null)
     {
         var temp = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(temp, Resource("vanilla.lock.toml"));
-            var description = new StringBuilder(Resource("ModBridge.esp.toml"));
+            File.WriteAllText(temp, Part("vanilla.lock.toml"));
+            var description = new StringBuilder(Part("ModBridge.esp.toml"));
             foreach (var avatar in avatars.OrderBy(a => a.FormId))
             {
                 description.Append('\n').Append(Snippet(avatar));
@@ -355,12 +360,12 @@ public sealed class AvatarStore
     /// ARMO + ARMA do avatar. Feminino leva o modelo nos dois campos; masculino, só no <c>male_model</c> (é por aí que o plugin
     /// sabe o esqueleto).
     /// </summary>
-    private static string Snippet(UserAvatar avatar)
+    private string Snippet(UserAvatar avatar)
     {
         var edid = "MB_UserAvatar_" + avatar.Name;
         var slots = string.Join(", ", avatar.Slots.Union([30, 31, 32]).Order());
         var model = $@"{AvatarFolder}\{avatar.Name}\{avatar.Name}.nif";
-        var races = Toml.Parse(Resource("ModBridge.esp.toml")).Tables("armor_addon").First().List("additional_races").Cast<string>();
+        var races = Toml.Parse(Part("ModBridge.esp.toml")).Tables("armor_addon").First().List("additional_races").Cast<string>();
         return $$"""
             [[armor]]
             id = 0x{{avatar.FormId:X3}}
@@ -435,7 +440,7 @@ public sealed class AvatarStore
             Origem: {(c.Text.Length > 0 ? c.Text : "não informada")}
             Licença: {(c.LicenseUrl.Length > 0 ? c.LicenseUrl : "não informada")}
             {(c.AllowRedistribution ? "Pode ser distribuído com estes créditos." : "NÃO distribua: a origem do modelo não permite ou não foi informada.")}
-            Convertido para o Skyrim pelo ModBridge (mb-avatar).
+            Convertido para o jogo pelo ModBridge (mb-avatar).
             """;
     }
 
@@ -491,12 +496,16 @@ public sealed class AvatarStore
         }
     }
 
-    private static string Resource(string name)
+    private string Part(string name)
     {
-        using var stream = typeof(AvatarStore).Assembly.GetManifestResourceStream(name)
-                           ?? throw new AuthoringException($"Recurso ausente nesta instalação: {name}.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        try
+        {
+            return File.ReadAllText(Path.Combine(_plugin() ?? throw new AuthoringException("Baixe o conector do jogo na tela Jogar: é nele que os avatares entram."), name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new AuthoringException($"Não foi possível ler o {name} do conector: {ex.Message}", ex);
+        }
     }
 
     private Registry Load()

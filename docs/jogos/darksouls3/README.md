@@ -99,7 +99,7 @@ servidores do jogo**: não precisa de brasa nem de sinal de invocação, e o jog
 ## Mods
 
 Sessão: `darksouls3-1`, com uma partida aberta. O que os scripts podem fazer está na
-[tabela de capacidades](../../../games/darksouls3/README.md#capacidades). Exemplos prontos:
+[tabela de capacidades](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/darksouls3/README.md#capacidades). Exemplos prontos:
 [host/examples/darksouls3](../../../host/examples/darksouls3/LEIAME.md).
 
 | Item | Valor |

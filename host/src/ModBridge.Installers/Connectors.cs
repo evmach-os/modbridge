@@ -146,6 +146,6 @@ public static class Connectors
         }
 
         var repository = GameInstallers.FindRepositoryRoot(AppContext.BaseDirectory)!;
-        return [Path.Combine(Path.GetDirectoryName(repository)!, Neighbor, FolderName), Path.Combine(repository, FolderName)];
+        return [Path.Combine(Path.GetDirectoryName(repository)!, Neighbor, FolderName)];
     }
 }

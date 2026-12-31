@@ -28,12 +28,6 @@ mb-server.workspace = true
 mb-media.workspace = true
 mb-measure.workspace = true
 mb-adapter-mock.workspace = true
-mb-adapter-minecraft.workspace = true
-mb-adapter-skyrim.workspace = true
-mb-adapter-bg3.workspace = true
-mb-adapter-witcher3.workspace = true
-mb-adapter-cyberpunk.workspace = true
-mb-adapter-re4-2005.workspace = true
 mb-adapter-vrchat.workspace = true
 anyhow.workspace = true
 clap.workspace = true
@@ -56,9 +50,6 @@ tokio-util = { workspace = true, features = ["codec"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
 mb-peer.workspace = true
 
-# Os jogos de mentira do co-op.
 [target.'cfg(windows)'.dev-dependencies]
-mb-cyberpunk-coop.workspace = true
-mb-cyberpunk-rtti.workspace = true
-mb-darksouls3-coop.workspace = true
+mb-coop.workspace = true
 mb-shim.workspace = true

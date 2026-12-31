@@ -15,8 +15,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- O que se sabe do jogo de mentira (GameKnowledge.Model). O dos jogos vem no conector de cada um. -->
+    <EmbeddedResource Include="mundo-de-mentira.json" LogicalName="mundo-de-mentira.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Fonte da verdade: proto/modbridge/v1/*.proto (namespace C# ModBridge.Protocol.V1). -->
-    <!-- Só os protos genéricos: mcrelay.proto é exclusivo do mod do Minecraft (nenhum nome de jogo no SDK). -->
+    <!-- Só os protos genéricos: mcrelay.proto é de um mod só (nenhum nome de jogo no SDK). -->
     <Protobuf Include="..\..\..\proto\modbridge\v1\common.proto;..\..\..\proto\modbridge\v1\control.proto;..\..\..\proto\modbridge\v1\coop.proto;..\..\..\proto\modbridge\v1\vr.proto;..\..\..\proto\modbridge\v1\gamelink.proto" ProtoRoot="..\..\..\proto" GrpcServices="Client" />
   </ItemGroup>
 

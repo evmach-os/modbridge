@@ -27,7 +27,11 @@ public sealed class VRChatInstallerTests : IDisposable
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
-    private VRChatInstaller NewInstaller() => new(() => _steam);
+    private const string OscHint = "Sem mod. Ative o OSC no Menu de Ação → Opções → OSC";
+
+    private static ConnectorManifest Connector => Connectors.Find("vrchat")!;
+
+    private NoModInstaller NewInstaller() => new(Connector, () => _steam);
 
     [Fact]
     public void Detect_VRChatInSecondLibrary_NotRequired_WithOscHint()
@@ -40,7 +44,7 @@ public sealed class VRChatInstallerTests : IDisposable
 
         Assert.Equal(InstallState.NotRequired, status.State);
         Assert.Equal("Sem mod. Ative o OSC no Menu de Ação → Opções → OSC", status.Message);
-        Assert.Equal(VRChatInstaller.OscHint, status.Message);
+        Assert.Equal(OscHint, status.Message);
         Assert.Empty(status.Targets);
         Assert.True(status.IsReady);
         Assert.False(status.IsModInstalled);
@@ -66,7 +70,7 @@ public sealed class VRChatInstallerTests : IDisposable
         var status = NewInstaller().Detect();
 
         Assert.Equal(InstallState.NotDetected, status.State);
-        Assert.Equal("https://store.steampowered.com/app/438100/VRChat/", status.HelpUrl);
+        Assert.Equal("https://store.steampowered.com/app/438100/", status.HelpUrl);
         Assert.Contains("não encontrado", status.Message);
         Assert.Contains("2 pasta(s)", status.Message);
         Assert.False(status.IsReady);
@@ -76,12 +80,12 @@ public sealed class VRChatInstallerTests : IDisposable
     [Fact]
     public void Detect_NoSteam_NotDetected_SuggestsWinget()
     {
-        var installer = new VRChatInstaller(() => null);
+        var installer = new NoModInstaller(Connector, () => null);
 
         var status = installer.Detect();
 
         Assert.Equal(InstallState.NotDetected, status.State);
-        Assert.Equal(VRChatInstaller.StoreUrl, status.HelpUrl);
+        Assert.Equal("https://store.steampowered.com/app/438100/", status.HelpUrl);
         Assert.Contains("winget install Valve.Steam", status.Message);
         Assert.Null(installer.FindGameExecutable());
     }
@@ -89,7 +93,7 @@ public sealed class VRChatInstallerTests : IDisposable
     [Fact]
     public void Detect_SteamFolderThatDoesNotExist_CountsAsNoSteam()
     {
-        var status = new VRChatInstaller(() => Path.Combine(_root, "nao-existe")).Detect();
+        var status = new NoModInstaller(Connector, () => Path.Combine(_root, "nao-existe")).Detect();
 
         Assert.Equal(InstallState.NotDetected, status.State);
         Assert.Contains("Steam", status.Message);
@@ -100,7 +104,7 @@ public sealed class VRChatInstallerTests : IDisposable
     {
         var exe = CreateVrChat(_library);
         var gameFolder = Path.GetDirectoryName(exe)!;
-        var installer = new VRChatInstaller(() => null);
+        var installer = new NoModInstaller(Connector, () => null);
 
         Assert.Equal(InstallState.NotRequired, installer.Detect(gameFolder).State);
         Assert.Equal(InstallState.NotRequired, installer.Detect(_library).State);
@@ -110,7 +114,7 @@ public sealed class VRChatInstallerTests : IDisposable
         var missing = installer.Detect(empty);
         Assert.Equal(InstallState.NotDetected, missing.State);
         Assert.Contains("VRChat.exe", missing.Message);
-        Assert.Equal(VRChatInstaller.StoreUrl, missing.HelpUrl);
+        Assert.Equal("https://store.steampowered.com/app/438100/", missing.HelpUrl);
     }
 
     [Fact]
@@ -141,7 +145,7 @@ public sealed class VRChatInstallerTests : IDisposable
             }
             """;
 
-        var libraries = VRChatInstaller.ParseLibraryFolders(vdf);
+        var libraries = SteamLibraries.Parse(vdf, "438100");
 
         Assert.Equal(new[] { "D:\\Jogos\\Steam \"Lib\"", "C:\\Program Files (x86)\\Steam" }, libraries.ToArray());
     }
@@ -159,7 +163,7 @@ public sealed class VRChatInstallerTests : IDisposable
             }
             """;
 
-        var libraries = VRChatInstaller.ParseLibraryFolders(vdf);
+        var libraries = SteamLibraries.Parse(vdf, "438100");
 
         Assert.Equal(new[] { "E:\\SteamLibrary", "F:\\Outra" }, libraries.ToArray());
     }
@@ -167,9 +171,9 @@ public sealed class VRChatInstallerTests : IDisposable
     [Fact]
     public void ParseLibraryFolders_Garbage_IsEmpty()
     {
-        Assert.Empty(VRChatInstaller.ParseLibraryFolders(string.Empty));
-        Assert.Empty(VRChatInstaller.ParseLibraryFolders("{ } } \"x\""));
-        Assert.Empty(VRChatInstaller.ParseLibraryFolders("\"libraryfolders\" { \"0\" { \"path\" "));
+        Assert.Empty(SteamLibraries.Parse(string.Empty));
+        Assert.Empty(SteamLibraries.Parse("{ } } \"x\""));
+        Assert.Empty(SteamLibraries.Parse("\"libraryfolders\" { \"0\" { \"path\" "));
     }
 
     [Fact]
@@ -193,7 +197,7 @@ public sealed class VRChatInstallerTests : IDisposable
     [Fact]
     public void GameInstallers_IncludeVRChat()
     {
-        var installer = Assert.IsType<VRChatInstaller>(GameInstallers.Find("VRChat"));
+        var installer = Assert.IsType<NoModInstaller>(GameInstallers.Find("VRChat"));
 
         Assert.Equal("vrchat", installer.GameId);
         Assert.Equal("VRChat", installer.DisplayName);
@@ -206,7 +210,7 @@ public sealed class VRChatInstallerTests : IDisposable
         var install = new InstallSnapshot(
             "vrchat",
             "VRChat",
-            new GameInstallStatus(InstallState.NotRequired, VRChatInstaller.OscHint, [], null));
+            new GameInstallStatus(InstallState.NotRequired, OscHint, [], null));
         var session = new SessionSnapshot("vrchat-1", "vrchat", null, Array.Empty<string>(), s_t0);
 
         var closed = Assert.Single(GameStatusMonitor.Compute([install], [], null));
@@ -230,7 +234,7 @@ public sealed class VRChatInstallerTests : IDisposable
         var notFound = new InstallSnapshot(
             "vrchat",
             "VRChat",
-            new GameInstallStatus(InstallState.NotDetected, "não encontrado", [], VRChatInstaller.StoreUrl));
+            new GameInstallStatus(InstallState.NotDetected, "não encontrado", [], "https://store.steampowered.com/app/438100/"));
 
         var s = Assert.Single(GameStatusMonitor.Compute([notFound], [], null));
         Assert.Equal(GameLinkState.ModNotInstalled, s.State);

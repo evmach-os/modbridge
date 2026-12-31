@@ -3,7 +3,43 @@ namespace ModBridge.Installers;
 /// <summary>Uma versão do jogo que o conector conhece.</summary>
 /// <param name="Label">A versão, como a pessoa a conhece.</param>
 /// <param name="Stamp">Data da compilação e tamanho na memória (<see cref="ExecutableStamp"/>), quando o executável diz sempre a mesma versão. Nulo: vale a do arquivo.</param>
-public sealed record ConnectorVersion(string Label, string? Stamp);
+/// <param name="File">A versão gravada no executável, quando não é a que a pessoa conhece.</param>
+public sealed record ConnectorVersion(string Label, string? Stamp, string? File = null);
+
+/// <summary>Como abrir o jogo em VR sem a janela que ele mostra antes, que ninguém vê com o headset na cabeça.</summary>
+/// <param name="VrArguments">Argumentos do próprio jogo.</param>
+/// <param name="Unless">Com um arquivo destes na pasta do jogo (<c>*</c> vale), ele abre como sempre: é por essa janela que ele liga os mods dele.</param>
+public sealed record ConnectorLaunch(string VrArguments, string? Unless);
+
+/// <summary>O que um mod do Fabric pede.</summary>
+/// <param name="Loader">Versão mínima do Fabric Loader.</param>
+/// <param name="Line">Linha de versões do jogo aceita (<c>1.20</c> vale para 1.20 e 1.20.x).</param>
+/// <param name="StoreApp">O programa que abre o jogo, instalado pela loja do Windows: <c>pacote!programa</c>. Nulo = nenhum.</param>
+/// <param name="Program">O mesmo programa, em <c>Program Files (x86)</c>. Nulo = nenhum.</param>
+public sealed record ConnectorFabric(string Loader, string Line, string? StoreApp, string? Program);
+
+/// <summary>O que um mod do SKSE pede.</summary>
+/// <param name="Version">Versão do SKSE64.</param>
+/// <param name="Archive">Nome do arquivo oficial.</param>
+/// <param name="Page">Página de onde a pessoa o baixa.</param>
+/// <param name="UserFolder">Nome da pasta do jogo em <c>%LOCALAPPDATA%</c> e em <c>Documentos\My Games</c>.</param>
+/// <param name="Ini">Começo do nome dos INI do jogo.</param>
+/// <param name="Avatars">A pasta do conector com a descrição do plugin que recebe os avatares e objetos feitos no Blender; nula = o mod não os aceita.</param>
+public sealed record ConnectorSkse(string Version, string Archive, string Page, string UserFolder, string Ini, string? Avatars);
+
+/// <summary>
+/// O que a ferramenta do conector monta na instalação, um arquivo <c>modbridge_&lt;nome&gt;</c> para cada modelo. Serve ao que usa partes do
+/// próprio jogo e, por isso, não pode vir pronto.
+/// </summary>
+/// <param name="Tool">O programa, dentro do pacote.</param>
+/// <param name="From">Pasta dos modelos, dentro do pacote.</param>
+/// <param name="Models">Extensão dos modelos.</param>
+/// <param name="To">Pasta de destino, dentro da do jogo.</param>
+/// <param name="Extension">Extensão do que sai.</param>
+/// <param name="Arguments">O que dizer à ferramenta: <c>{game}</c>, <c>{name}</c>, <c>{source}</c> e <c>{output}</c> são trocados.</param>
+/// <param name="Expansion">Pasta que só existe com a expansão do jogo: com ela, monta-se de novo.</param>
+/// <param name="Failed">O que dizer à pessoa se não der.</param>
+public sealed record ConnectorBuild(string Tool, string From, string Models, string To, string Extension, IReadOnlyList<string> Arguments, string? Expansion, string Failed);
 
 /// <summary>
 /// O <c>manifest.json</c> de um conector: tudo o que o ModBridge precisa saber de um jogo para achá-lo, instalar o mod e mostrá-lo na tela.
@@ -86,8 +122,44 @@ public sealed record ConnectorManifest
     /// <summary>Nível do progresso dividido (0 a 4).</summary>
     public int Progress { get; init; }
 
+    /// <summary>O jogo aceita desenhar um olho e refazer o outro.</summary>
+    public bool VrOneEye { get; init; }
+
+    /// <summary>O mod sabe continuar do último save e deixar o menu do jogo no monitor, ao abrir em VR.</summary>
+    public bool VrStart { get; init; }
+
+    /// <summary>O jogo traz DLSS e baixa latência próprios, que continuam como opção.</summary>
+    public bool GameDlss { get; init; }
+
+    /// <summary>Em VR, os equipamentos aparecem no corpo se a pessoa não escolheu.</summary>
+    public bool ShowsBodyItems { get; init; } = true;
+
+    /// <summary>O mod só conhece o jogo vendido na Steam.</summary>
+    public bool OnlySteam { get; init; }
+
+    /// <summary>Como abrir em VR, ou nulo: como sempre.</summary>
+    public ConnectorLaunch? Launch { get; init; }
+
+    /// <summary>Num jogo sem mod, a interface do próprio jogo por onde o ModBridge fala com ele, para mostrar; nulo = o mod.</summary>
+    public string? Channel { get; init; }
+
+    /// <summary>O que o mod pede, num jogo de <c>"kind": "fabric"</c>.</summary>
+    public ConnectorFabric? Fabric { get; init; }
+
+    /// <summary>O que o mod pede, num jogo de <c>"kind": "skse"</c>.</summary>
+    public ConnectorSkse? Skse { get; init; }
+
+    /// <summary>O que montar na instalação, ou nulo.</summary>
+    public ConnectorBuild? Build { get; init; }
+
+    /// <summary>Outros mods deste jogo que o conector conhece.</summary>
+    public IReadOnlyList<KnownMod> Mods { get; init; } = [];
+
     /// <summary>O que o jogo sabe fazer, pelos nomes de <c>CapabilityNames</c>.</summary>
     public IReadOnlyList<string> Abilities { get; init; } = [];
+
+    /// <summary>O arquivo com o que se sabe do jogo (criaturas, blocos, itens), na pasta do conector; nulo = não há, ou o conector só apareceu no catálogo.</summary>
+    public string? Knowledge { get; init; }
 
     /// <summary>Palavras que, no código de um projeto, indicam este jogo.</summary>
     public IReadOnlyList<string> Words { get; init; } = [];
@@ -106,6 +178,9 @@ public sealed record ConnectorManifest
 
     /// <summary>A situação de quem está instalado, ou nulo.</summary>
     public string? InstalledText { get; init; }
+
+    /// <summary>Página que ensina a preparar o jogo ou o carregador de mods dele, ou nulo.</summary>
+    public string? Help { get; init; }
 
     /// <summary>O que dizer depois de remover, ou nulo.</summary>
     public string? RemovedText { get; init; }

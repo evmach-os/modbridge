@@ -44,7 +44,7 @@ Use builds de **release** em tudo; números de debug não valem.
 
    Para medir só host ↔ bridge, sem jogo, acrescente `--mock`.
 
-2. (Para o ping com sessão) Minecraft conectado: `cd games/minecraft; .\gradlew.bat runClient`,
+2. (Para o ping com sessão) Minecraft conectado: `cd modbridge-conectores/conectores/minecraftjavaedition/fabric; .\gradlew.bat runClient`,
    entre no mundo de teste ([TESTING.md §4](../TESTING.md#4-mundo-de-teste-fixo-minecraft)) e
    confira com `modbridge status` que a sessão `minecraft-1` está com os dois lados. Desligue a
    pausa ao perder o foco (F3 + P) para o jogo seguir rodando enquanto o terminal tem o foco.

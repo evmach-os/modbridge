@@ -3,7 +3,7 @@
 Cliente Game Link reaproveitável dos **shims nativos** (Skyrim primeiro; depois BG3, Witcher 3, Cyberpunk). O plugin
 C/C++ linka `mb_shim.lib` (staticlib) e fala com o bridge pela API C de [`include/mb_shim.h`](include/mb_shim.h);
 mensagens entram e saem em **JSON canônico do proto3**. Contrato: [CONTRACTS §6](../../../docs/CONTRACTS.md) (Game Link)
-e §22; desenho do Skyrim: [games/skyrim/README.md](../../../games/skyrim/README.md).
+e §22; desenho do Skyrim: [modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/theelderscrolls5skyrimspecialedition/README.md).
 
 O comportamento copia o shim de referência (Minecraft, `GameLinkConnection.java`):
 

@@ -4,7 +4,7 @@ import * as rpc from './rpc.js';
 import { SIZES, sizeHint, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, dividesCombat, extraLife, lifeOf } from './coop-rules.js';
 import { confirmDialog, promptDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
-import { select, setRow, tabs, toggleRow } from './ui.js';
+import { select, setRow, tabs, toggleRow, more } from './ui.js';
 import { go } from './pages.js';
 import { goToVersion } from './updates.js';
 
@@ -14,7 +14,6 @@ let body = null;
 let choice = null;   // as abas Abrir sala e Entrar
 let parts = null;   // as partes que se atualizam sozinhas, sem apagar o que está sendo digitado
 let addresses = [];
-let moreOpen = false;   // "Mais opções" fica como a pessoa deixou enquanto a tela estiver aberta
 let mode = 'host';   // aba: abrir uma sala ou entrar numa
 let pasted = { text: '', busy: false, room: null, error: '' };   // o convite colado e o que `coop/peek` disse dele
 
@@ -100,7 +99,6 @@ export async function openCoopPage(page) {
     open = false;
     body = null;
     parts = null;
-    moreOpen = false;
     pasted = { text: '', busy: false, room: null, error: '' };
   }
 }
@@ -562,12 +560,6 @@ function offer(o) {
       const items = rows.filter((r) => r.check.checked).map((r) => r.item);
       if (items.length) call('coop/take', { key: o.object.key, id: o.object.id, items });
     }, 'primary')));
-}
-
-function more(title, fields) {
-  const el = h('details', { class: 'more', ontoggle: () => { moreOpen = el.open; } }, h('summary', { text: title }), h('div', {}, ...fields));
-  el.open = moreOpen;
-  return el;
 }
 
 // As regras que têm efeito no jogo aberto. Valem ao abrir a sala e podem mudar com ela aberta.

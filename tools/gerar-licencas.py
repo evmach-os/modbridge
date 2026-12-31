@@ -120,9 +120,6 @@ def outros():
     with tarfile.open(tgz) as t:
         yield ("Monaco Editor", tgz.stem.rsplit("-", 1)[1], "MIT", "https://github.com/microsoft/monaco-editor",
                [limpar(t.extractfile(f"package/{f}").read()) for f in ("LICENSE", "ThirdPartyNotices.txt")])
-    gradle = (RAIZ / "games/minecraft/gradle.properties").read_text(encoding="utf-8")
-    yield ("protobuf-java (mod do Minecraft)", re.search(r"(?m)^protobuf_version=(\S+)", gradle)[1], "BSD-3-Clause",
-           "https://github.com/protocolbuffers/protobuf", fixa("protobuf"))
     driver = (CARGO / "crates/mb-media/src/gamepad_setup.rs").read_text(encoding="utf-8")
     yield ("ViGEmBus (driver do controle virtual)", re.search(r"ViGEmBus_([\d.]+)_", driver)[1], "BSD-3-Clause",
            "https://github.com/nefarius/ViGEmBus", fixa("vigembus"))

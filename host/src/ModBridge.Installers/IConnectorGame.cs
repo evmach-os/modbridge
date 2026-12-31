@@ -16,4 +16,7 @@ public interface IConnectorGame : IGameModInstaller
     /// <summary>O que instalar, entre os arquivos do conector; nulo = não está ali.</summary>
     /// <param name="folder">A pasta dos arquivos do jogo.</param>
     string? FindPayload(string folder);
+
+    /// <summary>Abre o jogo do jeito que o mod dele precisa.</summary>
+    InstallResult Launch();
 }

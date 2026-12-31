@@ -61,7 +61,7 @@ internal sealed partial class StudioRpc
                 native?.Version,
                 native?.RequiresAi ?? false,
                 project.OptionDefinitions.Count,
-                project.OptionDefinitions.Any(o => o.Key == "cyberpunkAparencia"));
+                project.Character is not null);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {

@@ -1,4 +1,4 @@
-// Também: Programar (a IA do motor-llm nos scripts; coding-panel.js) e Blender (a IA no Blender aberto; blender-panel.js).
+// Também as telas em que a IA trabalha: Criar mod (mod-panel.js), Programar (coding-panel.js) e Blender (blender-panel.js).
 // Painéis de baixo: Console (log dos scripts/compilação/Studio), Problemas (diagnósticos), Eventos (ao vivo), IA
 // (chamadas à IA local, cérebros e memória; ai-panel.js), Aprendizado (reflexos: o que aprenderam; learning-panel.js) e
 // Planos (planos dos agentes e o nível 4; plans-panel.js). Maximizar/restaurar (botão no fim da barra de abas ou duplo
@@ -9,7 +9,7 @@ import { state, on } from './state.js';
 import { icons } from './icons.js';
 import { h, clear, formatTime, normKey, relativeTo, basename, rafThrottle, storageGet, storageSet, plural } from './util.js';
 import * as editor from './editor.js';
-import { showEditor } from './pages.js';
+import { showEditor, currentPage, go } from './pages.js';
 import { buildAiPanel } from './ai-panel.js';
 import { buildLearningPanel } from './learning-panel.js';
 import { buildPlansPanel } from './plans-panel.js';
@@ -22,6 +22,8 @@ const MAX_EVENTS = 1000;
 
 let tabButtons = {};
 let views = {};
+/** As telas em que a IA trabalha: montadas uma vez, para a conversa continuar ao sair e voltar. */
+const works = {};
 let activePanel = 'console';
 /** Painel de baixo maximizado (ocupa a área do editor); lembrado em localStorage. */
 let maximized = false;
@@ -42,10 +44,6 @@ export function initPanels(root) {
     ['console', 'Console'],
     ['problems', 'Problemas'],
     ['events', 'Eventos'],
-    null,
-    ['mod', 'Criar mod'],
-    ['coding', 'Programar'],
-    ['blender', 'Blender'],
     null,
     ['ai', 'Conversa da IA'],
     ['plans', 'Planos'],
@@ -120,22 +118,14 @@ export function initPanels(root) {
     show: () => showPanel('plans'),
     isActive: () => activePanel === 'plans',
   });
-  views.coding = buildCodingPanel({ setCount: (count, kind) => setCount('coding', count, kind) });
-  views.mod = buildModPanel();
-  views.blender = buildBlenderPanel({ isActive: () => activePanel === 'blender' });
+  works.programar = buildCodingPanel({ setCount: () => {} });
+  works.criar = buildModPanel();
+  works.blender = buildBlenderPanel({ isActive: () => currentPage() === 'blender' });
   for (const id of Object.keys(views)) {
     body.appendChild(views[id].el);
   }
 
-  // "Criar mod" desligado nas Configurações: a aba some.
-  const showModTab = () => {
-    const off = state.settings.modCreationEnabled === false;
-    tabButtons.mod.hidden = off;
-    if (off && activePanel === 'mod') showPanel('console');
-  };
   showPanel(storageGet('mb.panel', 'console'));
-  on('settings', showModTab);
-  showModTab();
   on('project', () => renderProblems());
 }
 
@@ -210,19 +200,28 @@ export function showPlans() {
   revealPanel('plans');
 }
 
-/** Painel Programar (a IA do motor-llm nos scripts do projeto). */
+/** Uma tela em que a IA trabalha: ocupa a janela toda. */
+export const openWorkPage = (id, title, intro) => async (page) => {
+  const view = works[id];
+  view.el.hidden = false;
+  const left = page.show({ title, intro, actions: view.tools, body: view.el, className: 'work' });
+  if (view.onShow) view.onShow();
+  await left;
+};
+
+/** Tela Programar (a IA do motor-llm nos scripts do projeto). */
 export function showCoding() {
-  revealPanel('coding');
+  return go('programar');
 }
 
-/** Painel Criar mod (da conversa ao mod funcionando no jogo). */
+/** Tela Criar com IA (da conversa ao mod funcionando no jogo). */
 export function showModCreation() {
-  revealPanel('mod');
+  return go('criar');
 }
 
-/** Painel Blender (a IA modela no Blender aberto; enviar para o Skyrim). */
+/** Tela Blender (a IA modela no Blender aberto e envia ao jogo). */
 export function showBlender() {
-  revealPanel('blender');
+  return go('blender');
 }
 
 /**

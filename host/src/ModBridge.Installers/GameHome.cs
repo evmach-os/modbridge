@@ -14,7 +14,10 @@ internal static class GameHome
     /// <summary>A pasta em uso neste processo: a mesma regra do <c>ModBridgeHome</c>, que define a variável ao abrir.</summary>
     public static string Current => Environment.GetEnvironmentVariable("MODBRIDGE_HOME") is { } home && !string.IsNullOrWhiteSpace(home)
         ? Path.GetFullPath(home.Trim())
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModBridge");
+        : Usual;
+
+    /// <summary>A de quem nunca escolheu outra. Os mods de antes de <see cref="FileName"/> existir só conheciam esta.</summary>
+    public static string Usual => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ModBridge");
 
     /// <summary>
     /// Diz ao jogo qual é a pasta. Se antes era outra, o que houver nela em <paramref name="folders"/> é copiado, sem trocar o que já
@@ -22,8 +25,9 @@ internal static class GameHome
     /// </summary>
     /// <param name="bin">A pasta das DLLs.</param>
     /// <param name="home">A pasta de dados.</param>
+    /// <param name="unsaid">De onde trazer quando nada foi dito antes; nulo = de lugar nenhum.</param>
     /// <param name="folders">Pastas do jogo dentro da de dados.</param>
-    public static void Tell(string bin, string home, params string[] folders)
+    public static void Tell(string bin, string home, string? unsaid, params string[] folders)
     {
         var file = Path.Combine(bin, FileName);
         var before = File.Exists(file) ? File.ReadAllText(file).Trim() : string.Empty;
@@ -33,6 +37,7 @@ internal static class GameHome
             return;
         }
 
+        before = before.Length == 0 ? unsaid ?? string.Empty : before;
         if (Path.IsPathFullyQualified(before))
         {
             foreach (var folder in folders)

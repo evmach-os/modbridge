@@ -77,18 +77,12 @@ impl BridgeOptions {
     }
 }
 
-/// Registro dos jogos que precisam de um adaptador próprio. O core nunca cita jogos; é aqui que
-/// eles entram. Um jogo que chega por conector não entra: ele usa o
-/// [`GenericAdapter`](mb_core::adapter::GenericAdapter), e valem as capacidades que a DLL dele anuncia.
+/// Registro de quem o bridge acessa sem o Game Link. O core nunca cita jogos; é aqui que
+/// eles entram. Um jogo que tem mod não entra: ele usa o
+/// [`GenericAdapter`](mb_core::adapter::GenericAdapter), e valem as capacidades que o mod dele anuncia.
 pub fn default_registry() -> AdapterRegistry {
     AdapterRegistry::new()
         .with(mb_adapter_mock::GAME_ID, mb_adapter_mock::factory)
-        .with(mb_adapter_minecraft::GAME_ID, mb_adapter_minecraft::factory)
-        .with(mb_adapter_skyrim::GAME_ID, mb_adapter_skyrim::factory)
-        .with(mb_adapter_bg3::GAME_ID, mb_adapter_bg3::factory)
-        .with(mb_adapter_witcher3::GAME_ID, mb_adapter_witcher3::factory)
-        .with(mb_adapter_cyberpunk::GAME_ID, mb_adapter_cyberpunk::factory)
-        .with(mb_adapter_re4_2005::GAME_ID, mb_adapter_re4_2005::factory)
         .with(mb_adapter_vrchat::GAME_ID, mb_adapter_vrchat::factory)
 }
 

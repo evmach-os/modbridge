@@ -142,6 +142,7 @@ impl Side {
             guided: true,
             mirrored: true,
             around: 0.0,
+            fastest: 0.0,
         };
         let me = Someone {
             id: 1,

@@ -136,6 +136,16 @@ internal readonly partial struct Field(JsonElement json, string at)
         return System.IO.Path.Combine(parts);
     }
 
+    /// <summary>Um caminho dentro da pasta do jogo, com <c>*</c> valendo por parte de um nome.</summary>
+    public string Pattern(string name)
+    {
+        var path = Text(name, 200);
+        var parts = path.Split('/', '\\');
+        return parts.Any(p => !PartShape().IsMatch(p.Replace('*', 'x')) || p.EndsWith('.') || p.EndsWith(' ') || p.StartsWith(' '))
+            ? throw Wrong(name, "aponta para fora da pasta do jogo")
+            : System.IO.Path.Combine(parts);
+    }
+
     /// <summary>Uma pasta ou um arquivo: sem unidade, curinga, aspas nem os nomes "." e "..".</summary>
     [GeneratedRegex("""\A(?!\.+\z)[^\x00-\x1f<>:"/\\|?*]+\z""")]
     private static partial Regex PartShape();

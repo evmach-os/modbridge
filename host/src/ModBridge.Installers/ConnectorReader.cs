@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace ModBridge.Installers;
 
 /// <summary>
-/// Lê e confere o <c>manifest.json</c> de um conector. O arquivo é só dados: nada dele roda, e todo nome de arquivo ou pasta tem de ficar
-/// dentro da pasta do jogo. Campo desconhecido é ignorado; campo errado recusa o manifesto inteiro, com o motivo.
+/// Lê e confere o <c>manifest.json</c> de um conector. O arquivo é só dados, e todo nome de arquivo ou pasta tem de ficar dentro da pasta do jogo
+/// ou do pacote do conector. Campo desconhecido é ignorado; campo errado recusa o manifesto inteiro, com o motivo.
 /// </summary>
 public static partial class ConnectorReader
 {
@@ -120,7 +120,7 @@ public static partial class ConnectorReader
             Versions = root.List("versions", 32, (list, name) =>
             {
                 var v = list.Child(name);
-                return new ConnectorVersion(v.Text("label", 40), v.Has("stamp") ? v.Text("stamp", 20, StampShape()) : null);
+                return new ConnectorVersion(v.Text("label", 40), v.Has("stamp") ? v.Text("stamp", 20, StampShape()) : null, v.Has("file") ? v.Text("file", 40, FileVersionShape()) : null);
             }),
             Proxy = dll.Proxy,
             Mod = dll.Mod,
@@ -130,15 +130,28 @@ public static partial class ConnectorReader
             SavePattern = root.Child("saves").Text("pattern", 20, PatternShape(), dll.Proxy.Length > 0 ? null : string.Empty),
             Vr = supports.Flag("vr"),
             VrInProgress = InProgress(supports),
+            VrOneEye = supports.Flag("vrOneEye"),
+            VrStart = supports.Flag("vrStart"),
+            GameDlss = supports.Flag("gameDlss"),
+            ShowsBodyItems = !supports.Has("bodyItems") || supports.Flag("bodyItems"),
+            OnlySteam = root.Child("find").Flag("onlySteam"),
+            Launch = install.Has("launch") ? Launch(install.Child("launch")) : null,
+            Channel = needs.Kind == "none" ? install.Optional("channel", 20) : null,
+            Fabric = needs.Kind == "fabric" ? Fabric(install) : null,
+            Skse = needs.Kind == "skse" ? Skse(install) : null,
+            Build = install.Has("build") ? Build(install.Child("build")) : null,
+            Mods = root.Has("mods") ? root.List("mods", 40, (list, name) => Mod(list.Child(name))) : [],
             Coop = supports.Flag("coop"),
             Progress = supports.Number("progress", 0, 4, 0),
             Abilities = supports.Has("abilities") ? supports.List("abilities", 200, (list, name) => list.Text(name, 60, AbilityShape())) : [],
+            Knowledge = root.Has("knowledge") ? Knowledge(root, folder) : null,
             Words = root.Has("words") ? root.List("words", 20, (list, name) => list.Text(name, 40)) : [],
             Gallery = root.Flag("gallery"),
             Choices = Choices(root),
             Notice = root.Text("notice", 1000, missing: dll.Proxy.Length > 0 ? null : string.Empty),
             NoticeTitle = texts.Optional("noticeTitle", 80),
             InstalledText = texts.Optional("installed", 300),
+            Help = root.Has("help") ? root.Text("help", 300, WebShape()) : null,
             RemovedText = texts.Optional("removed", 300),
             KeptText = texts.Optional("kept", 300),
             Screen = Screen(root.Child("screen"), folder, dll.Proxy.Length > 0 ? null : string.Empty),
@@ -175,6 +188,42 @@ public static partial class ConnectorReader
             ? (proxy, dlls[0], [.. ours.Where(f => !Same(f, dlls[0]))])
             : throw install.Wrong("files", "precisa ter uma DLL do ModBridge, e nenhum nome repetido");
     }
+
+    private static ConnectorLaunch Launch(Field launch) => new(launch.Text("vrArguments", 200), launch.Has("unless") ? launch.Pattern("unless") : null);
+
+    private static ConnectorFabric Fabric(Field install) => new(
+        install.Text("loader", 20, FileVersionShape()),
+        install.Text("line", 20, LineShape()),
+        install.Has("storeApp") ? install.Text("storeApp", 120, StoreAppShape()) : null,
+        install.Has("program") ? install.Path("program", oneName: false) is var p && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? p : throw install.Wrong("program", "precisa terminar em .exe") : null);
+
+    private static ConnectorSkse Skse(Field install) => new(
+        install.Text("version", 20, FileVersionShape()),
+        install.FileName("archive", ".7z", ".zip"),
+        install.Text("page", 300, WebShape()),
+        install.Path("userFolder", oneName: true),
+        install.Path("ini", oneName: true),
+        install.Has("avatars") ? install.Path("avatars", oneName: true) : null);
+
+    private static ConnectorBuild Build(Field build)
+    {
+        var tool = build.Path("tool", oneName: false);
+        if (!tool.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            throw build.Wrong("tool", "precisa terminar em .exe");
+        }
+
+        return new ConnectorBuild(tool, build.Path("from", oneName: false), build.Text("models", 20, ExtensionShape()), build.Path("to", oneName: false),
+            build.Text("extension", 20, ExtensionShape()), build.List("arguments", 20, (list, name) => list.Text(name, 200)),
+            build.Has("expansion") ? build.Path("expansion", oneName: false) : null, build.Text("failed", 300));
+    }
+
+    private static KnownMod Mod(Field mod) => new(
+        mod.Text("id", 32, GameShape()),
+        mod.Text("name", 80),
+        mod.Text("text", 300),
+        mod.Has("files") ? mod.List("files", 20, (list, name) => list.Pattern(name)) : [],
+        mod.Has("dlls") ? mod.List("dlls", 20, (list, name) => list.FileName(name, ".dll")) : []);
 
     /// <summary>O que um conector pede. No manifesto, o formato e o jeito de instalar moram fora de <c>needs</c>.</summary>
     internal static ConnectorNeeds Needs(Field needs, int? format = null, string? kind = null) => new(
@@ -223,6 +272,20 @@ public static partial class ConnectorReader
 
         var type = name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ? "svg+xml" : "png";
         return $"data:image/{type};base64,{Convert.ToBase64String(File.ReadAllBytes(file.FullName))}";
+    }
+
+    /// <summary>Só o nome e o tamanho são conferidos aqui: um arquivo estragado não impede ninguém de jogar.</summary>
+    private static string? Knowledge(Field root, string folder)
+    {
+        var name = root.FileName("knowledge", ".json");
+        if (folder.Length == 0)
+        {
+            return null; // Do catálogo: o arquivo só vem com o conector.
+        }
+
+        var file = new FileInfo(Path.Combine(folder, name));
+        return file.Exists && file.Length <= MaxFile ? name
+            : throw root.Wrong("knowledge", file.Exists ? "aponta para um arquivo grande demais" : "aponta para um arquivo que não existe");
     }
 
     private static IReadOnlyList<GameChoice> Choices(Field root)
@@ -280,6 +343,21 @@ public static partial class ConnectorReader
 
     [GeneratedRegex(@"\A[a-z0-9]+(-[a-z0-9]+)*\z")]
     internal static partial Regex GameShape();
+
+    [GeneratedRegex(@"\A\d+(\.\d+){0,3}\z")]
+    private static partial Regex LineShape();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9.-]+_[a-z0-9]+![A-Za-z0-9.]+\z")]
+    private static partial Regex StoreAppShape();
+
+    [GeneratedRegex(@"\Ahttps://[a-z0-9.-]+/[A-Za-z0-9/_.?=&%-]*\z")]
+    private static partial Regex WebShape();
+
+    [GeneratedRegex(@"\A\.[a-z0-9]+\z")]
+    private static partial Regex ExtensionShape();
+
+    [GeneratedRegex(@"\A\d+(\.\d+){1,3}\z")]
+    private static partial Regex FileVersionShape();
 
     [GeneratedRegex(@"\A\d+\.\d+\.\d+\z")]
     private static partial Regex VersionShape();

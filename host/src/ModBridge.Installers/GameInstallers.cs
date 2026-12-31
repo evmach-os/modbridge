@@ -50,12 +50,12 @@ public static class GameInstallers
     /// O SKSE64 compilado do código-fonte oficial, para quem desenvolve. Nenhum conector o traz: a licença não deixa redistribuir. Nulo se não
     /// achar.
     /// </summary>
-    public static string? FindBundledSkse() => Connectors.Find(SkyrimInstaller.Id) is { Source.Length: > 0 } manifest
+    public static string? FindBundledSkse(ConnectorManifest manifest) => manifest.Source.Length > 0
         ? Places(manifest).Select(p => Path.Combine(Path.GetDirectoryName(p)!, "plugin", ".deps", "skse-dist"))
-            .FirstOrDefault(p => File.Exists(Path.Combine(p, SkyrimInstaller.SkseLoader)))
+            .FirstOrDefault(p => File.Exists(Path.Combine(p, SkseInstaller.SkseLoader)))
         : null;
 
-    // Baixado: junto do manifesto. Em desenvolvimento, o que foi compilado: "dist", no conector ou, enquanto ele morar aqui, em games/.
+    // Baixado: junto do manifesto. Em desenvolvimento, o que foi compilado: a pasta "dist" do conector.
     private static IEnumerable<string> Places(ConnectorManifest manifest)
     {
         yield return Path.Combine(manifest.Source, ConnectorManifest.FilesFolder);
@@ -65,21 +65,15 @@ public static class GameInstallers
         }
 
         yield return Path.Combine(manifest.Source, "dist");
-        if (FindRepositoryRoot(manifest.Source) is { } repository)
-        {
-            yield return Path.Combine(repository, "games", manifest.Game, "dist");
-            yield return Path.Combine(repository, "games", manifest.Game, "build", "libs");
-        }
     }
 
     private static IGameModInstaller Create(ConnectorManifest manifest, string? chosen)
     {
         IConnectorGame game = manifest switch
         {
-            { Kind: "fabric" } => new MinecraftInstaller(manifest),
-            { Kind: "skse" } => new SkyrimInstaller(manifest),
-            { Kind: "none" } => new VRChatInstaller(manifest),
-            { Game: CyberpunkInstaller.Id } => new CyberpunkInstaller(manifest),
+            { Kind: "fabric" } => new FabricInstaller(manifest),
+            { Kind: "skse" } => new SkseInstaller(manifest),
+            { Kind: "none" } => new NoModInstaller(manifest),
             _ => new ConnectorInstaller(manifest),
         };
         game.ChosenDirectory = chosen;

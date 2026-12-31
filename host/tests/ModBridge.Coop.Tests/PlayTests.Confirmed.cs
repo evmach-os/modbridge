@@ -163,6 +163,20 @@ public sealed partial class PlayTests
         Assert.All(party[2].Requests.Where(r => r.Summon is not null), r => Assert.Equal("lobo", r.Summon.EntityId));
     }
 
+    // O chefe do lago nasce a 86 m do barco: esperar que ele chegue perto é nunca o ter.
+    [Fact]
+    public async Task AnEnemyFarAway_IsCalledByItsNumber_AndNeverCopied()
+    {
+        await using var party = await Party.OpenAsync(new(), s_confirms);
+        party[2].Away = "chefe";
+        party.Enemy("chefe", experience: 0, set: (e, _) => e.Position = new Vec3(90, 0, 0));
+        await party.Until(() => party[2].Did(r => r.Summon?.EntityId == "chefe"), "o de longe chamado");
+        await Task.Delay(4000, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Enemy(0)));
+        party[2].Away = "";
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "chefe"), "ligado assim que nasce");
+    }
+
     [Fact]
     public async Task TheSheetOfAnEnemy_GoesBothWays_AndAnOldOneGoesWithout()
     {
