@@ -1702,8 +1702,12 @@ fn uma_travada_nao_vira_tela_plana() {
     assert!(ruins.is_empty(), "{ruins:?}");
     // Parado de verdade: a última imagem não fica para sempre, e na volta o 3D é imediato.
     jogo.pedir(Pedido::Pausar(true));
-    let (planas, _) = olhar_por(2600, false);
-    assert!(planas > 100, "{planas}");
+    olhar_por(2500, false);
+    let inicio = Instant::now();
+    while inicio.elapsed() < Duration::from_millis(100) {
+        assert!(estado().olhos.is_none(), "a última imagem ficou");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     jogo.pedir(Pedido::Pausar(false));
     let inicio = Instant::now();
     ate("o 3D de volta", || {

@@ -20,6 +20,7 @@ PARTES = {
     "imagem": ["mb-vr-d3d12"],
     "headset": ["mb-vr-d3d12"],
     "bridge": ["modbridge-bridge-app", "mb-script"],
+    "placa": ["mb-d3d*", "mb-dlss", "mb-framegen", "mb-fsr2", "mb-image-host", "mb-latency", "mb-vr", "mb-vr-*"],
 }
 ALVOS = {"imagem": " --lib", "headset": " --test *"}
 # O que os testes de integração do host executam.
@@ -77,7 +78,7 @@ def dividir(todos):
 def escolher(arquivos, tudo=False):
     todos = crates()
     mudou, sim = set(), set()
-    outras = {"unidade", "integracao", "avatar"}
+    outras = {"unidade", "coop", "integracao", "avatar"}
     for a in arquivos:
         if a.startswith("bridge/"):
             dono = dono_de(a, todos)
@@ -86,12 +87,12 @@ def escolher(arquivos, tudo=False):
                 sim.add("unidade")  # os testes de áudio do host leem a fala gravada dele
         elif a.startswith("proto/"):
             mudou |= {"mb-proto", "mb-shim"}
-            sim |= {"unidade", "integracao"}
+            sim |= {"unidade", "coop", "integracao"}
         elif a.startswith("host/tests/conectores/"):
             mudou.add("mb-menu")  # lê todos os manifestos de prova
             sim |= {"unidade", "integracao"}
         elif a.startswith("host/") or a in ("global.json", "tools/testes-host.ps1"):
-            sim |= {"unidade", "integracao"}
+            sim |= {"unidade", "coop", "integracao"}
         elif a.startswith("docs/"):
             sim.add("unidade")  # o host embute os guias
         elif a.startswith("games/"):
@@ -117,7 +118,7 @@ def escolher(arquivos, tudo=False):
         for parte, lista in dividir(todos).items()
         if lista & mudou
     ]
-    dotnet = ["unidade"] * ("unidade" in sim) + ["exemplos", "linguagens", "ia", "resto"] * ("integracao" in sim)
+    dotnet = ["unidade"] * ("unidade" in sim) + ["coop", "partida"] * ("coop" in sim) + ["exemplos", "jogos", "linguagens", "ia", "resto"] * ("integracao" in sim)
     return {
         "rust": rust,
         "dotnet": dotnet,
@@ -132,7 +133,7 @@ def conferir():
     assert set().union(*partes.values()) == set(todos), "um crate ficou de fora"
     nomes = lambda *a: [r["parte"] for r in escolher(a)["rust"]]
     completo = escolher([], tudo=True)
-    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 5
+    assert [r["parte"] for r in completo["rust"]] == list(partes) and len(completo["dotnet"]) == 8
     assert escolher(["arquivo-novo.xyz"]) == completo
     assert escolher([".github/workflows/ci.yml"]) == completo
     assert nomes("bridge/Cargo.lock") == list(partes)

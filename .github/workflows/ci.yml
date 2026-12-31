@@ -173,7 +173,7 @@ jobs:
           path: |
             bridge/target/debug/modbridge-bridge.exe
             bridge/target/debug/mb_script.dll
-          key: ponte-${{ hashFiles('bridge/**', 'proto/**') }}
+          key: ponte-${{ hashFiles('bridge/**', '!bridge/**/tests/**', 'proto/**') }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.pronto.outputs.cache-hit != 'true'
@@ -225,10 +225,11 @@ jobs:
 
       # Só a parte "unidade" compila a solução inteira; as de integração, só o que usam.
       - name: dotnet build
-        run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
+        run: dotnet build ${{ matrix.parte == 'unidade' && 'host/ModBridge.sln' || contains(fromJSON('["coop", "partida"]'), matrix.parte) && 'host/tests/ModBridge.Coop.Tests' || 'host/tests/ModBridge.IntegrationTests' }} -c Release
 
       # A unidade também: os testes de Lua e TypeScript usam o mb_script.dll.
       - name: Esperar o bridge
+        if: ${{ !contains(fromJSON('["coop", "partida"]'), matrix.parte) }} # não usam o bridge
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

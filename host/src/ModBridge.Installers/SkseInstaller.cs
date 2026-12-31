@@ -934,7 +934,7 @@ public sealed class SkseInstaller : IConnectorGame
             var message = $"SKSE {section.Version} instalado em {game} ({origin}, {files.Count} arquivo(s)).";
             if (!Directory.Exists(data))
             {
-                // TODO(fase-8): o build do pacote sem Creation Kit sai sem os .pex do SKSE; decidir se o pacote
+                // TODO(fase-8, skyrim): o build do pacote sem Creation Kit sai sem os .pex do SKSE; decidir se o pacote
                 // passa a exigir os scripts (o CI não tem o Creation Kit).
                 message += " Atenção: sem os scripts Papyrus do SKSE (Data\\Scripts). Partes do ModBridge que dependem deles " +
                            $"não funcionam; prefira o arquivo oficial {Skse.Archive}.";

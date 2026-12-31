@@ -22,7 +22,12 @@ public sealed class ProjectHostTests
     /// (<c>minecraft/...</c>). Os de jogo também precisam rodar contra o mock sem erro de script: o que for do jogo
     /// (tipos, animações) só não tem efeito.
     /// </summary>
-    public static TheoryData<string> ExampleNames => Names(n => !n.StartsWith("linguagens/", StringComparison.Ordinal));
+    public static TheoryData<string> ExampleNames => Names(n => !n.StartsWith("linguagens/", StringComparison.Ordinal) && !IsOfABigGame(n));
+
+    /// <summary>Os exemplos dos jogos que têm mais deles. Separados para rodarem noutra máquina da CI.</summary>
+    public static TheoryData<string> GameExampleNames => Names(IsOfABigGame);
+
+    private static bool IsOfABigGame(string name) => name.Split('/')[0] is "minecraft" or "skyrim" or "vrchat";
 
     /// <summary>Os exemplos em Lua; os de TypeScript vêm em <see cref="TypeScriptExampleNames"/>. Separados para rodarem em paralelo.</summary>
     public static TheoryData<string> LuaExampleNames => Names(n => n.EndsWith("-Lua", StringComparison.Ordinal));
@@ -760,6 +765,10 @@ public sealed class ProjectHostTests
             TestUtil.TryDelete(dir);
         }
     }
+
+    [Theory]
+    [MemberData(nameof(GameExampleNames))]
+    public Task GameExample_RunsAgainstMock(string name) => Example_BuildsAndRunsAgainstMock_WithoutErrors(name);
 
     [Theory]
     [MemberData(nameof(LuaExampleNames))]
