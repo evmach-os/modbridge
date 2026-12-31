@@ -68,7 +68,7 @@ Os testes sobem o executável apontado por `MODBRIDGE_BRIDGE_EXE` com o adaptado
 (`--mock`, `--no-prompt`, portas livres) e esperam a linha `MODBRIDGE_READY ...` no stdout antes
 de começar. No CI, o job `ponte` compila o executável, e as partes do host o baixam e definem a variável.
 
-**No CI, um pull request leva no máximo 5 minutos ao todo**, e roda só o que os arquivos alterados podem afetar. A main não repete os testes: só guarda a
+**No CI, um pull request leva no máximo 10 minutos ao todo**, e roda só o que os arquivos alterados podem afetar. A main não repete os testes: só guarda a
 compilação das dependências, que os PRs reaproveitam. A tag de uma versão roda tudo.
 
 - [partes-ci.py](../tools/partes-ci.py) decide as partes e divide o Rust entre máquinas. Na dúvida, roda: um arquivo que ele não conhece roda tudo, e um crate
