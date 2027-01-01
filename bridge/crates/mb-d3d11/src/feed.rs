@@ -66,6 +66,8 @@ pub struct Scene {
     pub reversed: bool,
     /// Do mais perto ao mais longe.
     pub bodies: Vec<Body>,
+    /// Com o headset: de que olhos este quadro foi feito, no espaço da cabeça. Sem isto, a imagem aparece numa tela.
+    pub shot: Option<Shot>,
 }
 
 /// Onde o jogo marca quem se mexe sozinho: alfa = 1.
@@ -844,6 +846,9 @@ fn wanted() -> Wish {
 }
 
 fn shot(s: &Scene) -> Shot {
+    if let Some(shot) = s.shot {
+        return shot;
+    }
     let view = View {
         pose: s.camera,
         fov: s.fov,
@@ -1272,6 +1277,7 @@ mod tests {
             near: 0.1,
             far: Some(1000.0),
             reversed: false,
+            shot: None,
             bodies: vec![Body {
                 id: 7,
                 pose: Pose::new(Vec3::new(body, 0.0, -5.0), Quat::IDENTITY),
