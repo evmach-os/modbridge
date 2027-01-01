@@ -146,6 +146,11 @@ jobs:
           set -f
           cargo test ${{ matrix.testes }} --locked --no-fail-fast -- ${{ matrix.filtro }}
 
+      # O que só existe nos testes some na versão final: aqui se vê se o resto ainda compila sem ele.
+      - name: A versão final compila
+        if: needs.mudou.outputs.cache != 'true' && matrix.parte == 'placa'
+        run: cargo check --release --locked -p mb-d3d11 -p mb-vr-d3d12 -p mb-image-host
+
   # O nome que a main exige: verde só com todas as partes verdes, ou sem nenhuma parte para rodar.
   rust:
     name: Rust (bridge)

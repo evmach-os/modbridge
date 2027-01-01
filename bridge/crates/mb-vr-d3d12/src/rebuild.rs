@@ -366,6 +366,7 @@ impl Rebuild {
             return Err(Error::empty());
         };
         let world = depth.inverse_metres();
+        #[cfg(debug_assertions)]
         let step_wide = step;
         let now = Instant::now();
         let lens = aim::tangents(eye.fov, (1, 1));
@@ -467,6 +468,7 @@ impl Rebuild {
             allocator.Reset()?;
             list.Reset(allocator, &self.clear)?;
             self.clock.start(list, i);
+            #[cfg(debug_assertions)]
             if crate::tape::is_armed() {
                 let text = told(depth, step_wide, eye);
                 let state = D3D12_RESOURCE_STATE_COMMON.0 as u32;
@@ -559,6 +561,7 @@ enum Use {
 }
 
 /// O que a fita guarda com cada imagem, para refazer o outro olho fora do jogo: o passo, a profundidade, a câmera e a lente.
+#[cfg(debug_assertions)]
 fn told(depth: &TakenDepth, step: f32, eye: View) -> String {
     let (p, q, f) = (eye.pose.position, eye.pose.rotation, eye.fov);
     let all = [
