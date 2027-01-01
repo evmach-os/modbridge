@@ -1,7 +1,7 @@
 //! "Jogo" de teste: importa estaticamente as mesmas DLLs do sistema que o `Cyberpunk2077.exe`, inclusive a `hid.dll`,
 //! para o Windows carregar a proxy como carregaria no jogo.
 //!
-//! Escreve em `chave=valor` o que encontrou e espera a proxy terminar (`modbridge.log` parar de crescer).
+//! Escreve em `chave=valor` o que encontrou e espera a proxy terminar (o resultado dela em `modbridge.log`).
 
 #[cfg(windows)]
 fn main() {
@@ -115,21 +115,22 @@ mod windows {
         println!("real={}", path_of(real));
         println!("exports={same}/{}", exports.len());
 
-        // Dá tempo à thread da proxy. O jogo de verdade não precisa disso.
+        // Espera a proxy dizer no que deu: numa máquina lenta, só carregar a DLL passa de meio segundo. O jogo de verdade não precisa disso.
+        let proxied = !path_of(module("hid.dll"))
+            .to_lowercase()
+            .contains("\\system32\\");
         let start = Instant::now();
-        let log = std::path::Path::new("modbridge.log");
         let mut last = (0, Instant::now());
-        while start.elapsed() < Duration::from_secs(10) {
-            let size = std::fs::metadata(log).map_or(0, |m| m.len());
-            if size != last.0 {
-                last = (size, Instant::now());
+        while proxied && start.elapsed() < Duration::from_secs(60) {
+            let log = std::fs::read("modbridge.log").unwrap_or_default();
+            if log.len() != last.0 {
+                last = (log.len(), Instant::now());
             }
-            let quiet = if size == 0 {
-                Duration::from_secs(2)
-            } else {
-                Duration::from_millis(500)
-            };
-            if last.1.elapsed() > quiet {
+            let log = String::from_utf8_lossy(&log);
+            let told = [" ligada", "ficou desligada", "segue sem o ModBridge"];
+            // Depois do resultado ainda podem vir os avisos sobre outros mods.
+            if told.iter().any(|t| log.contains(t)) && last.1.elapsed() > Duration::from_millis(500)
+            {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));

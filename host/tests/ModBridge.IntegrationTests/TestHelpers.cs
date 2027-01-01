@@ -54,14 +54,24 @@ internal static class TestUtil
     public static async Task<bool> PollAsync(Func<Task<bool>> condition, TimeSpan timeout, CancellationToken ct, TimeSpan? interval = null)
     {
         var start = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(start) < timeout)
+        var pause = interval ?? TimeSpan.FromMilliseconds(50);
+        var frozen = TimeSpan.Zero;
+        while (Stopwatch.GetElapsedTime(start) - frozen < timeout)
         {
             if (await condition())
             {
                 return true;
             }
 
-            await Task.Delay(interval ?? TimeSpan.FromMilliseconds(50), ct);
+            // A máquina do GitHub às vezes para por segundos: o que este processo ficou parado não conta. Uma demora de verdade ainda falha.
+            var before = Stopwatch.GetTimestamp();
+            await Task.Delay(pause, ct);
+            var late = Stopwatch.GetElapsedTime(before) - pause;
+            if (late > TimeSpan.FromMilliseconds(500))
+            {
+                frozen += late;
+                Console.WriteLine($"[espera] o teste ficou parado por {late.TotalSeconds:0.0} s");
+            }
         }
 
         return await condition();
