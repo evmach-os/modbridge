@@ -239,7 +239,7 @@ public sealed partial class CoopPlay
             {
                 _values.Join(info.Key);
             }
-            else if (_options.Advance == CoopAdvance.HelpHost)
+            else if (HelpsHost)
             {
                 _values.Skip(info.Key);
             }
@@ -263,7 +263,7 @@ public sealed partial class CoopPlay
 
     private async Task WriteValuesAsync(CancellationToken ct)
     {
-        if (!_begun || !_progress.Ready || (!IsHost && _options.Advance != CoopAdvance.Together))
+        if (!_begun || !_progress.Ready || (!IsHost && HelpsHost))
         {
             return;
         }

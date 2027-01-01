@@ -40,11 +40,14 @@ public sealed partial class CoopPlay
         Refresh();
     }
 
+    /// <summary>Só o save do host avança. Não vale onde todos precisam do mundo igual ao dele: o convidado ficaria diante de uma porta que aqui está fechada.</summary>
+    private bool HelpsHost => _options.Advance == CoopAdvance.HelpHost && !_game.About.Support.HostBase;
+
     private bool Shares(CoopProgressInfo? info) => info is not null && !_topicsOff.Contains(TopicOf(info)) && info.Topic switch
     {
         // Karma e reputação são de cada um; juntar é uma regra da sala, igual para todos.
-        CoopProgressTopics.Karma => _options is { ShareKarma: true, Advance: CoopAdvance.Together },
-        CoopProgressTopics.Reputation => _options is { ShareReputation: true, Advance: CoopAdvance.Together },
+        CoopProgressTopics.Karma => _options.ShareKarma && !HelpsHost,
+        CoopProgressTopics.Reputation => _options.ShareReputation && !HelpsHost,
         _ => info.Kind switch
         {
             CoopProgressKinds.World or CoopProgressKinds.Loot => _shareWorld,
@@ -55,7 +58,7 @@ public sealed partial class CoopPlay
 
     private async Task ProgressCycleAsync(CancellationToken ct)
     {
-        _progress.HelpsHost = !IsHost && _options.Advance == CoopAdvance.HelpHost;
+        _progress.HelpsHost = !IsHost && HelpsHost;
         // Depois da primeira leitura, só relê se há algo de fora que um save anterior possa ter perdido.
         var read = !_progress.Ready || _progress.HasChecks(Now) || (_unknown.Count > 0 && Due("progresso, o que falta conhecer", 5)) || (_progress.Entries.Any(e => e.Result != ProgressResult.Sent) && Due("progresso, reler", 15))
             || (IsHost && _game.About.Support.HostBase && _room.Peers.Count > 1 && Due("mundo do host", 5))

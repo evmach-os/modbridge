@@ -2480,7 +2480,8 @@ Tudo acima continua valendo para o conector que não as conhece. O que quer mais
 **Regras da sala** (`CoopOptions`, só o host muda):
 
 - `Advance`: `Together` (padrão), vale no save de todos; `HelpHost`, só o do host avança, e cada um ainda recebe as entregas (`grant`).
-- `ShareKarma` e `ShareReputation`: desligadas. Só valem em `Together`.
+  Com `host_base` ela não vale: todos precisam do mundo igual ao do host.
+- `ShareKarma` e `ShareReputation`: desligadas. Não valem em `HelpHost`.
 - De cada um: `CoopSelf.TopicsOff`, os assuntos que a pessoa não divide.
 
 **A campanha** (`Campaign`, `CampaignFile`): o registro fica em `coop/campanhas/<jogo>/<save>.json`, sem save, conta nem endereço, e o código
