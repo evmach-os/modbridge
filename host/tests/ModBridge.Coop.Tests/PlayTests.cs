@@ -382,9 +382,12 @@ public sealed partial class PlayTests
         }
 
         // O mapa de trás saiu da memória do convidado: só o que era de lá se solta.
+        // O número de cada um depende de qual o host viu primeiro.
+        uint KeyOf(string id) => party[2].Requests.First(r => r.PuppetBind?.EntityId == id).PuppetBind.Key;
+        var (wolf, bear) = (KeyOf("lobo"), KeyOf("urso"));
         party[2].Near = "";
-        await party.Until(() => party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(0)), "o inimigo do mapa que saiu");
-        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(1)));
+        await party.Until(() => party[2].Did(r => r.PuppetRemove?.Key == wolf), "o inimigo do mapa que saiu");
+        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == bear));
         Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Player(1)));
     }
 
