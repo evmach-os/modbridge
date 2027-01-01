@@ -916,7 +916,7 @@ resolvido de um projeto).
 
 ## 10. Aprendizado (reflexos) — painel "Aprendizado"
 
-Desenho e contrato: [propostas/APRENDIZADO-3-NIVEIS.md](propostas/APRENDIZADO-3-NIVEIS.md) (a §9 manda). Guia:
+Desenho e contrato: [desenho/APRENDIZADO-3-NIVEIS.md](desenho/APRENDIZADO-3-NIVEIS.md) (a §9 manda). Guia:
 [IA.md §8.1](IA.md#81-três-níveis-reflexo-escolher-e-deliberação).
 
 - **Runtime** (`ModBridge.Scripting`, pasta `Learning/`): `[Reflex]` + `ReflexBrain<TSense>` em `Reflexos/` (kind de
@@ -982,7 +982,7 @@ anterior; arquivo estragado = lista vazia). API: `LearningCenter.Suggestions(nom
 
 ## 11. Planos — aba "Planos"
 
-Desenho e contrato: [propostas/NIVEL-4-E-PLANOS.md](propostas/NIVEL-4-E-PLANOS.md) (§9.1 e §9.4). Guia:
+Desenho e contrato: [desenho/NIVEL-4-E-PLANOS.md](desenho/NIVEL-4-E-PLANOS.md) (§9.1 e §9.4). Guia:
 [SCRIPTS.md §6.9](SCRIPTS.md#69-planos); o nível 4: [IA.md §8.3](IA.md#83-nível-4-refletir).
 
 - **Runtime** (`ModBridge.Scripting`, pasta `Plans/`): `ctx.Plans` (`IPlans`) — um `PlanController` por versão do

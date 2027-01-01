@@ -1,6 +1,6 @@
 # Exemplos — Skyrim (SE/AE)
 
-**Situação: fase 8 (em andamento).** O shim do Skyrim (SKSE + Papyrus, [PLANO-SKYRIM](../../../docs/propostas/PLANO-SKYRIM.md))
+**Situação: fase 8 (em andamento).** O shim do Skyrim (SKSE + Papyrus, [PLANO-SKYRIM](../../../docs/desenho/SKYRIM.md))
 fala o protocolo 1.9 (CONTRACTS §22): a companheira humana — `wait` (esperar/acampar), `interact` (porta, alavanca,
 baú, corpo), `use_ability` (feitiço, grito, poção), `appearance` — a **regra de controle** (cena, diálogo e queda
 seguram a companheira: `companion.control_released`/`control_restored`) e os eventos `dialogue.line`,

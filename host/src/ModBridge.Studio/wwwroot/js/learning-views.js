@@ -1,6 +1,6 @@
 // Desenho das abas do painel "Aprendizado" (learning-panel.js): Agora, Decisões, Pesos, Impactos e Bom senso, mais os
 // formatadores usados pelo painel, pelos diálogos (learning-actions.js) e pela Curva (learning-curve.js).
-// Funções puras: recebem o retorno dos RPCs learning/* (docs/propostas/APRENDIZADO-3-NIVEIS.md §9.3) e um ctx com o
+// Funções puras: recebem o retorno dos RPCs learning/* (docs/desenho/APRENDIZADO-3-NIVEIS.md §9.3) e um ctx com o
 // estado da tela e as ações; devolvem o elemento. Campo ausente vira "—" (um retorno incompleto não quebra o painel) e
 // toda lista tem um teto de itens desenhados (o resto fica de fora, com aviso).
 

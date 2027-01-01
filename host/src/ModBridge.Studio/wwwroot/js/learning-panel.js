@@ -1,5 +1,5 @@
 // Painel "Aprendizado" (embaixo, ao lado de Console/Problemas/Eventos/IA): os reflexos do projeto aberto ([Reflex],
-// pasta Reflexos/) e o que cada um aprendeu — docs/propostas/APRENDIZADO-3-NIVEIS.md §4.10, RPCs learning/* (§9.3).
+// pasta Reflexos/) e o que cada um aprendeu — docs/desenho/APRENDIZADO-3-NIVEIS.md §4.10, RPCs learning/* (§9.3).
 //   Lista — learning/list: nome, tarefa, decisões, recompensa média recente, exploração, selo "treino" e o nível 2
 //           (motor disponível? latência, % no prazo, chamadas, último erro).
 //   Abas  — Agora (learning/now a cada 0,5 s), Decisões (learning/decisions a cada 2 s + "Carregar mais"), Pesos

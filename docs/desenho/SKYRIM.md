@@ -1,4 +1,4 @@
-# Plano — Skyrim (v0.4)
+# Skyrim: como foi desenhado (v0.4)
 
 > Proposta revisada em 2026-12-20 a partir do `PLANO-Skyrim.md` original. O Skyrim passa a ser o **próximo jogo**, antes
 > de BG3, Witcher 3 e Cyberpunk: é mais antigo, tem um ecossistema de mods maduro e um loader estável (SKSE64), e

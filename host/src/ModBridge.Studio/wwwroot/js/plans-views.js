@@ -1,5 +1,5 @@
 // Desenho do painel "Planos" (plans-panel.js): o plano ativo de cada agente (passos e revisões do nível 4), Reflexões,
-// Lições, Receitas e Histórico. Funções puras: recebem o retorno dos RPCs plans/* (docs/propostas/NIVEL-4-E-PLANOS.md
+// Lições, Receitas e Histórico. Funções puras: recebem o retorno dos RPCs plans/* (docs/desenho/NIVEL-4-E-PLANOS.md
 // §9.4) e um ctx com o estado da tela e as ações; devolvem o elemento.
 // O contrato fixa os nomes de cima (agent, runId, plan, currentIndex, status, order, history, revisions; name,
 // description, source, path); os de dentro (registro de passo, revisão, reflexão, lição) são lidos com tolerância:

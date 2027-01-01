@@ -1,37 +1,16 @@
 # Plano do ModBridge
 
 > Plano geral, revisto em 31/12/2026: **o que já foi feito saiu daqui** (jogos separados, catálogo, `modbridge medir`, tela Desempenho, base do progresso) e está no histórico do git.
-> Os dois Resident Evil 4 têm plano próprio: [2005](PLANO-RE4-2005.md) e [remake](PLANO-RE4-REMAKE.md). A [assinatura](PLANO-ASSINATURA.md) também, porque ficou para depois.
 > **(hipótese)** = ainda precisa ser medido. **(proposta)** = número ou escolha a confirmar. **A ordem está no [plano do que falta](PLANO-UNIFICADO.md).**
 
 | Parte | O que falta |
 | --- | --- |
-| **1. Jogos separados** | Só a opção de usar os saves normais |
-| **2. ModBridge leve** | Conferir os limites na versão final |
-| **3. Progresso compartilhado** | Cyberpunk, Skyrim e os próximos |
-| **4. Conector criado com IA** | Tudo; não começou |
-| **5. Mod pronto para mandar** | Tudo; não começou |
-| **6. Ideias guardadas** | O que foi pedido e ainda não tem data |
+| **1. ModBridge leve** | Conferir os limites na versão final |
+| **2. Progresso compartilhado** | Cyberpunk, Skyrim e os próximos |
+| **3. Conector criado com IA** | Tudo; não começou |
+| **4. Ideias guardadas** | O que foi pedido e ainda não tem data |
 
-## Parte 1. Jogos separados
-
-### Saves separados
-
-**Decidido em 29/12:** todo jogo com save tem a opção **Usar saves separados**, e ela **vem sempre marcada**, também para quem já joga.
-
-- **Marcada:** o jogo com o mod grava numa pasta do ModBridge. Os saves normais não são alterados.
-- **Desmarcada:** o jogo usa os saves normais. A tela avisa que o mod passa a gravar neles e faz uma cópia conferida antes.
-- **Para ninguém achar que perdeu o progresso:** a pasta separada começa com uma cópia dos saves da pessoa, como já é em Dark Souls III e no RE4 de 2005. Ela
-  continua de onde parou.
-- **Dark Souls III desmarcado pode banir a conta:** um save mudado pelo mod, levado depois para o online, é motivo de banimento. A tela diz isso e pede uma
-  confirmação própria antes de desmarcar.
-- Nos três jogos que já separam (Dark Souls III e os dois RE4), falta só a opção de desmarcar.
-- Quando a opção existir, acertar a regra dos saves no [AGENTS.md](../../AGENTS.md), que hoje diz que os da pessoa nunca são alterados.
-- Trocar a opção não apaga nem junta nada, e só vale com o jogo fechado. A tela mostra qual pasta está em uso.
-- O jeito de separar é de cada jogo, e precisa ser provado em Cyberpunk, Skyrim e Minecraft **(hipótese)**. Se num deles não der, dizer ao usuário antes de seguir.
-- Cuidar da nuvem da loja: ela não pode trocar um save pelo outro.
-
-## Parte 2. ModBridge leve
+## Parte 1. ModBridge leve
 
 ### Limites de consumo
 
@@ -127,7 +106,7 @@ A confirmar com a medição, e não antes:
 O manifesto poderá trazer **ajustes recomendados** de DLSS, quadros gerados e baixa latência para aquele jogo. Aparecem como sugestão, com o ganho medido; nada é ligado sozinho, e
 desligado o jogo fica igual ao original.
 
-## Parte 3. Progresso compartilhado
+## Parte 2. Progresso compartilhado
 
 - **O conteúdo é de cada jogo; o formato é um só.** Cada jogo passa as suas coisas (chefes, missões, karma), sempre no formato padrão do Kit.
 - **Quem entende, compara, guarda e envia é o Kit.** Uma forma nova de avanço entra nele, e não no jogo.
@@ -289,7 +268,7 @@ Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de a
 | Karma e reputação são de um ou do grupo? | **Decidido:** de cada um. Uma opção para compartilhar o karma e outra para a reputação, desligadas de fábrica |
 | Por onde começar? | Cyberpunk, depois Skyrim (confirmado em 2026-12-29) |
 
-## Parte 4. Conector criado com IA
+## Parte 3. Conector criado com IA
 
 Uma pessoa **sem conhecimento de programação** escolhe um jogo que o ModBridge não conhece, pede o que quer ("quero ver minha vida e meu dinheiro") e a IA cria a
 ligação. Ela nunca vê Rust, linker ou linha de comando.
@@ -334,7 +313,7 @@ vem junto.
 - A pesquisa na internet roda numa conversa separada, sem ferramentas que mexem no jogo ou no código, porque uma página pode trazer ordens escondidas.
 - **Desfazer tudo** em qualquer passo. Duas quedas seguidas desligam o conector.
 - **Aprovado quando:** o jogo roda 5 minutos sem cair; cada valor bate com a tela em 3 mudanças; tudo continua certo depois de reabrir; desfazer devolve os arquivos
-  idênticos; e cabe no limite por quadro da Parte 2.
+  idênticos; e cabe no limite por quadro da Parte 1.
 
 ### Etapas
 
@@ -348,22 +327,7 @@ vem junto.
 
 **O ponto mais incerto é descobrir qual instrução do jogo muda um valor.** Se falhar na C2, a primeira versão não atende um leigo.
 
-## Parte 5. Mod pronto para mandar
-
-Hoje, mandar um mod a um amigo exige que ele tenha o projeto. A ideia são dois passos:
-
-1. **Arquivo `.mbmod`:** botão **Gerar mod** no Studio. Leva o projeto já compilado, as opções que o jogador pode mudar, avatares com os créditos e uma ficha (autor, jogo, versão mínima, se
-   usa IA). O amigo, com o ModBridge instalado, abre com dois cliques.
-2. **Mod completo:** o executor vai junto, e o amigo só põe na pasta do jogo. Primeiro o Minecraft, uns 61 MB; depois o Skyrim.
-
-- **O modo ModBridge passa a rodar o mod já compilado**, sem carregar o compilador. Isso ajuda também nos limites da Parte 2.
-- **Nunca entram no arquivo:** memória e conversas da companheira, chaves, caminhos do computador e nome de usuário. A conferência mostra a lista do que vai.
-- **A IA não vai junto.** Sem ela, o mod roda no modo sem IA e avisa.
-- **Antes do passo 2,** testar com o antivírus do Windows ligado. Se barrar, ficamos no `.mbmod`.
-- O mod roda com as permissões do amigo: a tela mostra autor e o que ele usa, e diz que isso não é uma proteção.
-- Publicar em sites de mods fica para depois: alguns recusam executáveis. Confirmar as regras antes.
-
-## Parte 6. Ideias guardadas
+## Parte 4. Ideias guardadas
 
 Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. Todo jogo desta lista começa pelo
 [levantamento](../DESCOBRIR-O-JOGO.md).

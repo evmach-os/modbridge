@@ -159,8 +159,8 @@ padrão e todo pedido a um deles falha. A camada `ModBridge.Ai` e o Studio segue
 
 ### 2.1 Nível 2 "Escolher" — contrato (versão 2 do motor-llm)
 
-Desenho: [propostas/APRENDIZADO-3-NIVEIS.md](propostas/APRENDIZADO-3-NIVEIS.md) (§4.7, §9.2, §6); o pedido ao motor e a
-resposta dele: [propostas/MOTOR-LLM-ESCOLHER.md](propostas/MOTOR-LLM-ESCOLHER.md) (§0 manda sobre o resto, §4, §5).
+Desenho: [desenho/APRENDIZADO-3-NIVEIS.md](desenho/APRENDIZADO-3-NIVEIS.md) (§4.7, §9.2, §6); o pedido ao motor e a
+resposta dele: [desenho/MOTOR-LLM-ESCOLHER.md](desenho/MOTOR-LLM-ESCOLHER.md) (§0 manda sobre o resto, §4, §5).
 
 **Estado (2026-12-20): motor pronto.** A cópia `proto/motorllm/v1/motorllm.proto` é **idêntica** à do motor
 (`prototipos/motor-llm/protocolo/proto/motorllm.proto`, versão 2). O que o cliente segue da §0 do motor:

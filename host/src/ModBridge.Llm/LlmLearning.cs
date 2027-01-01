@@ -1,4 +1,4 @@
-// Nível 2 "Escolher" (versão 2 do contrato, PROPOSTA do modbridge — docs/propostas/MOTOR-LLM-ESCOLHER.md §4): os tipos
+// Nível 2 "Escolher" (versão 2 do contrato, PROPOSTA do modbridge — docs/desenho/MOTOR-LLM-ESCOLHER.md §4): os tipos
 // públicos do cliente. O motor escolhe uma opção numa lista já filtrada (uma leitura, sem gerar texto) e aprende, por
 // (modelo, tarefa), com as recompensas que o modbridge manda depois (Resultado). Nada aqui guarda objeto de script.
 
