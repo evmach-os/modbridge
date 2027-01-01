@@ -4,6 +4,7 @@
 #![cfg(windows)]
 
 mod apoio;
+mod entrega;
 #[path = "../../../mb-vr/examples/vr-teste/gpu.rs"]
 #[allow(dead_code)]
 mod gpu;
