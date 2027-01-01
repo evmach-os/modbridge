@@ -27,6 +27,12 @@ const ASTRAY_M: f32 = 8.0;
 const RETURN_S: f32 = 0.25;
 /// Levado de uma vez ao lugar de lá, o jogo ganha este tempo para o corpo chegar, antes de outra tentativa.
 const CARRY: Duration = Duration::from_millis(500);
+/// Posto no lugar a cada quadro, o corpo fica a centímetros dele. A mais do que isto, e por este tempo, algo o segura: o alto de um morro de que
+/// ele desceu só no outro jogo, por exemplo. Aí ele é levado de uma vez, como quem está longe.
+const STUCK_M: f32 = 1.0;
+const STUCK: Duration = Duration::from_millis(500);
+/// Sem perguntar por este tempo, a conta recomeça: nesse meio o jogo daqui o moveu.
+const ASKED: Duration = Duration::from_millis(250);
 
 fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
@@ -138,14 +144,24 @@ pub struct Twin {
     at_hand: bool,
     /// Quando foi levado de uma vez pela última vez.
     carried: Option<Instant>,
+    /// Desde quando não chega ao lugar, e a última vez que se olhou.
+    stuck: Option<(Instant, Instant)>,
 }
 
 impl Twin {
     /// Longe do lugar de lá, como quem acaba de nascer noutro ponto? Então o jogo tem de levá-lo de uma vez, como leva uma pessoa: mover só o
-    /// corpo, quadro a quadro, pode não bastar. `at` é onde ele está; `to`, onde devia. De tempos em tempos, enquanto ele não chega.
+    /// corpo, quadro a quadro, pode não bastar. O mesmo para quem está perto e não chega. `at` é onde ele está; `to`, onde devia. De tempos em
+    /// tempos, enquanto ele não chega.
     pub fn strays(&mut self, at: [f32; 3], to: [f32; 3], now: Instant) -> bool {
-        if apart(at, to) <= ASTRAY_M {
-            self.carried = None;
+        let gap = apart(at, to);
+        if gap <= STUCK_M {
+            (self.carried, self.stuck) = (None, None);
+            return false;
+        }
+        let old = self.stuck.filter(|(_, last)| now - *last < ASKED);
+        let since = old.map_or(now, |(since, _)| since);
+        self.stuck = Some((since, now));
+        if gap <= ASTRAY_M && now - since < STUCK {
             return false;
         }
         let due = self.carried.is_none_or(|t| now - t >= CARRY);
@@ -296,6 +312,29 @@ impl Twin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sessão de 01/01/2027: no jogo do amigo ele desceu o morro; no de quem hospeda, ficou em cima.
+    #[test]
+    fn who_is_held_on_top_of_a_hill_is_carried_down() {
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let (top, bottom) = ([0.0, 3.7, 0.0], [1.0, 0.0, 1.0]);
+        let mut foe = Twin::default();
+        let carried: Vec<_> = (0..1200)
+            .step_by(20)
+            .filter(|ms| foe.strays(top, bottom, at(*ms)))
+            .collect();
+        assert_eq!(carried, [500, 1000], "e de novo, se não bastou");
+        // Chegou: nada mais a fazer, e um passo de atraso não conta.
+        assert!(
+            (1200..4000)
+                .step_by(20)
+                .all(|ms| !foe.strays([1.2, 0.0, 1.0], bottom, at(ms)))
+        );
+        // Depois de uma luta aqui, ele volta aos poucos: a conta recomeça.
+        assert!(!foe.strays(top, bottom, at(4000)));
+        assert!(!foe.strays(top, bottom, at(6000)));
+    }
 
     #[test]
     fn a_distracted_foe_notices_only_a_friend_beside_it() {

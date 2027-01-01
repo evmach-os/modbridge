@@ -23,6 +23,11 @@ const CHANGE: Duration = Duration::from_secs(2);
 /// O jogo leva um instante para se dizer em cena. Fora de cena há mais do que isto, ela acabou sem avisar.
 const STARTS: Duration = Duration::from_secs(3);
 
+/// A esta distância de onde um amigo a acionou, a pessoa já chegou: ela vai para o lugar exato, e o jogo dela aciona a mesma cena.
+const ARRIVED_M: f32 = 3.0;
+/// No mesmo andar.
+const FLOOR_M: f32 = 1.5;
+
 /// O tipo e o número da cena, os mesmos em todos os computadores.
 pub type SceneId = (i32, i32);
 
@@ -43,6 +48,8 @@ struct Held {
     /// Desde quando ela só espera a troca de roupa.
     changes: Option<Instant>,
     said: bool,
+    /// Onde a pessoa daqui estava quando a acionou.
+    at: Option<[f32; 3]>,
 }
 
 /// As cenas daqui, para a sala.
@@ -67,9 +74,56 @@ pub struct Scenes {
     playing: Option<(usize, Instant)>,
     /// Quando a última da história acabou. Os movimentos curtos não contam.
     over: Option<Instant>,
+    /// As que o save daqui já tem, e as de um amigo a que a pessoa já foi levada.
+    seen: HashSet<SceneId>,
+    joined: HashSet<SceneId>,
+}
+
+/// O aviso de que a pessoa daqui acionou uma cena e espera os outros, no texto do que o corpo dela faz.
+const CALLS: &str = "cena:";
+
+/// A cena que um amigo acionou e ainda segura, e onde ele estava.
+pub fn calls(text: &str) -> Option<(SceneId, [f32; 3])> {
+    let one = text.split(' ').find_map(|w| w.strip_prefix(CALLS))?;
+    let mut parts = one.split(':');
+    let which = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let mut at = [0.0; 3];
+    for axis in &mut at {
+        *axis = parts.next()?.parse().ok().filter(|n: &f32| n.is_finite())?;
+    }
+    Some((which, at))
 }
 
 impl Scenes {
+    /// Uma vez por quadro, com o lugar da pessoa daqui: o da cena é o de quando ela a acionou.
+    pub fn stands(&mut self, me: [f32; 3]) {
+        if let Some(held) = self.held.as_mut() {
+            held.at.get_or_insert(me);
+        }
+    }
+
+    /// O que os amigos precisam saber da cena que espera aqui ([`calls`]).
+    pub fn text(&self) -> Option<String> {
+        let held = self.held.as_ref().filter(|h| !h.go)?;
+        let ((kind, id), [x, y, z]) = (held.which, held.at?);
+        Some(format!("{CALLS}{kind}:{id}:{x:.2}:{y:.2}:{z:.2}"))
+    }
+
+    /// Um amigo espera numa cena a poucos passos daqui: para onde levar a pessoa. Uma vez por cena, e nunca a uma que ela já viu ou acionou.
+    pub fn joins(&mut self, me: [f32; 3], friends: &[(SceneId, [f32; 3])]) -> Option<[f32; 3]> {
+        if self.held.is_some() {
+            return None;
+        }
+        let near = |at: &[f32; 3]| {
+            (at[0] - me[0]).hypot(at[2] - me[2]) <= ARRIVED_M && (at[1] - me[1]).abs() <= FLOOR_M
+        };
+        let known = [&self.seen, &self.begun, &self.theirs, &self.joined];
+        let new = |which: &SceneId| !known.iter().any(|all| all.contains(which));
+        let (which, at) = *friends.iter().find(|(w, at)| near(at) && new(w))?;
+        self.joined.insert(which);
+        Some(at)
+    }
+
     /// Uma vez por quadro: a pessoa daqui ainda veste a roupa de outro personagem?
     pub fn wears(&mut self, costume: bool) {
         self.costumed = costume;
@@ -118,6 +172,7 @@ impl Scenes {
             go: alone,
             changes: None,
             said: false,
+            at: None,
         });
         true
     }
@@ -190,6 +245,7 @@ impl Scenes {
     /// As cenas para a sala. `done`: as que o save desta pessoa já tem.
     pub fn lines(&mut self, done: &HashSet<SceneId>, first: SceneId, now: Instant) -> Vec<Line> {
         self.heard = Some(now);
+        self.seen.clone_from(done);
         let waits = self.held.as_ref().filter(|h| !h.go).map(|h| h.which);
         // Sempre há uma linha: é por ela que os amigos sabem que o jogo daqui espera.
         let mut all: BTreeMap<SceneId, bool> = [(first, done.contains(&first))].into();
@@ -390,6 +446,46 @@ mod tests {
         assert!(over.ask(7, CART, t));
         over.forget();
         assert_eq!(over.pass(7, t), Some(true));
+    }
+
+    #[test]
+    fn a_few_steps_from_the_friend_is_already_there() {
+        let t = Instant::now();
+        let spot = [10.0, 2.0, -3.5];
+        // Quem acionou conta onde estava, mesmo que ande depois, e só enquanto espera.
+        let mut first = together(t);
+        assert_eq!(first.text(), None);
+        assert!(first.ask(7, CART, t));
+        first.stands(spot);
+        first.stands([50.0, 2.0, 0.0]);
+        let told = calls(&format!("5,1 {} area:3", first.text().unwrap())).unwrap();
+        assert_eq!(told, (CART, spot));
+        // O outro é levado uma vez só, e no mesmo andar.
+        let mut other = together(t);
+        assert_eq!(other.joins([14.0, 2.0, -3.5], &[told]), None, "longe");
+        assert_eq!(other.joins([10.0, 5.0, -3.5], &[told]), None, "outro andar");
+        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told]), Some(spot));
+        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told]), None);
+        // Quem já a viu, ou já a acionou, fica onde está.
+        let mut seen = together(t);
+        seen.lines(&[CART].into(), FIRST, t);
+        assert_eq!(seen.joins(spot, &[told]), None);
+        assert_eq!(first.joins(spot, &[told]), None);
+        first.write(&begin(CART));
+        assert_eq!(first.text(), None, "já vai começar");
+    }
+
+    #[test]
+    fn a_broken_call_is_no_call() {
+        for bad in [
+            "",
+            "cena:",
+            "cena:1:2:3",
+            "cena:1:2:a:b:c",
+            "cena:1:2:NaN:0:0",
+        ] {
+            assert_eq!(calls(bad), None, "{bad}");
+        }
     }
 
     #[test]

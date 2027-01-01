@@ -215,7 +215,8 @@
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |
 | Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, a janela sem bordas e avisos na tela. Na tela cheia exclusiva ele para, e o registro diz por que algo não aparece | `mb-d3d11` |
-| Cena do jogo em co-op: espera os outros até um prazo, diz quem falta e, se alguém não vem, segue sem ele | `mb-coop` (`Scenes`) |
+| Cena do jogo em co-op: espera os outros até um prazo, diz quem falta e, se alguém não vem, segue sem ele. Quem está a 3 metros de onde o amigo a acionou já chegou: o adaptador o leva ao lugar exato, uma vez, e o jogo dele aciona a mesma cena (`stands`, `text`, `scene_calls`, `joins`) | `mb-coop` (`Scenes`) |
+| Os bichos do cenário que fogem de quem chega perto (corvos, galinhas, peixes): o que foge num jogo foge nos outros, sem eco. O jogo só diz quais fogem agora e assusta os que a regra mandar | `mb-coop` (`herd`) |
 | Ler milhares de coisas do jogo aos poucos, sem atrasar um quadro: em fatias de tempo, ou área por área conforme carregam | `mb-coop` (`turns::Slices`, `turns::Sweep`) |
 | Saque de corpos e baús dividido: quem abre primeiro leva, o corpo fecha assim que cai, o item de missão fica no save de quem é, com botão ou com a mão do VR. O jogo diz o que há em cada corpo (`loot`), dá e tira (`trade`) e abre ou fecha (`offer`) | `mb-coop` (`Engine::shares_loot`, `Item`) |
 | Quem deu o golpe, quando o jogo sabe dizer (fogo amigo incluído), e o jogo que segura a morte até quem hospeda confirmar | `mb-coop` (`Engine::striker`, `Engine::guard`) |
