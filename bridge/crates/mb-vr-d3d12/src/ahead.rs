@@ -604,6 +604,7 @@ impl Ahead {
                 color,
                 shot,
                 TakenDepth {
+                    marked: false,
                     texture: inverse,
                     format: DXGI_FORMAT_R32_FLOAT,
                     // Já em 1/metros.
@@ -815,6 +816,7 @@ pub(crate) mod tests {
         taken.before = Some((shot(velho), quando(antes)));
         let area = [0, 0, FUNDO.0, FUNDO.1];
         taken.depth = Some(TakenDepth {
+            marked: false,
             texture: depth,
             format: DXGI_FORMAT_R32_FLOAT,
             near: PERTO,
@@ -1003,6 +1005,7 @@ pub(crate) mod tests {
             let (a, b) = (n[13 + 10], n[13 + 14]);
             let area = |n: &[f32]| [n[1], n[0], n[2], n[3]].map(|v| v as u32);
             taken.depth = Some(TakenDepth {
+                marked: false,
                 texture: depth,
                 format: DXGI_FORMAT_R32_FLOAT,
                 near: b / (1.0 - a),

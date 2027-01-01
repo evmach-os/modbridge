@@ -354,6 +354,8 @@ pub struct TakenDepth {
     /// Ver [`Depth`].
     pub area: [u32; 4],
     pub hands: Option<Hands>,
+    /// O último bit de cada valor diz se o ponto é de um personagem. Não muda a distância.
+    pub marked: bool,
     pub camera: Option<Pose>,
     pub motion: Option<TakenMotion>,
 }
@@ -1489,6 +1491,7 @@ impl Slots {
                 // SAFETY: textura viva.
                 let format = unsafe { texture.GetDesc() }.Format;
                 Some(TakenDepth {
+                    marked: false,
                     texture: texture.clone(),
                     format: depth_formats(format)?.1,
                     near: from.near,

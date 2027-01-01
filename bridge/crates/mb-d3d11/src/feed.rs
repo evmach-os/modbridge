@@ -280,6 +280,8 @@ impl Copy {
 struct Making {
     scene: Option<Scene>,
     marks: Option<ID3D11Texture2D>,
+    /// A profundidade comum já diz quem é personagem.
+    marked: bool,
     /// A imagem que já apareceu sem profundidade: o pós-processo terminou nela.
     bare: usize,
     /// A imagem limpa e a profundidade já foram copiadas.
@@ -336,6 +338,7 @@ struct About {
     at: Instant,
     before: Option<(Scene, Instant)>,
     scene: Option<Scene>,
+    marked: bool,
     has_hud: bool,
 }
 
@@ -668,6 +671,7 @@ impl Work {
         });
         self.grow = grow;
         making.seen = true;
+        making.marked = marks;
         match grown {
             Ok(grown) => making.grown = grown,
             Err(e) => {
@@ -1052,6 +1056,7 @@ fn on_present(swapchain: &IDXGISwapChain) {
         at: now,
         before,
         scene: making.scene.clone(),
+        marked: making.marked,
         has_hud: false,
     };
     let given = work.give(i, &mut inner.copies, &making, about, &back);
@@ -1224,6 +1229,7 @@ impl Feed for Game {
                 reversed: s.reversed,
                 area: whole,
                 hands: None,
+                marked: about.marked,
                 camera: Some(s.camera),
                 motion: Some(TakenMotion {
                     texture: slot.motion.there.clone(),
@@ -1448,6 +1454,7 @@ mod tests {
                 context.OMSetRenderTargets(None, view.as_ref());
                 work.see(&mut copies, &mut making, Some(&old)).unwrap();
                 let about = About {
+                    marked: false,
                     at: now,
                     before: Some((old, now)),
                     scene: Some(new),
@@ -1503,6 +1510,7 @@ mod tests {
                     paint(&theirs, [0.0, 0.0, 1.0, 1.0], Some(late));
                     making.hud = Some(theirs);
                     let about = About {
+                        marked: false,
                         at: now,
                         before: None,
                         scene: making.scene.clone(),
@@ -1518,6 +1526,7 @@ mod tests {
 
                 // No menu não há cena: a imagem inteira, do tamanho em que é mostrada.
                 let about = About {
+                    marked: false,
                     at: now,
                     before: None,
                     scene: None,

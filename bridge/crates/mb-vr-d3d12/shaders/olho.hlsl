@@ -17,7 +17,7 @@
 //   fxc /nologo /O3 /Qstrip_debug /T cs_5_1 /E encher /Fo olho_encher.cso olho.hlsl
 
 #define RS "DescriptorTable(SRV(t0, numDescriptors=4), UAV(u0, numDescriptors=3))," \
-           "RootConstants(num32BitConstants=32, b0)," \
+           "RootConstants(num32BitConstants=33, b0)," \
            "StaticSampler(s0, filter=FILTER_MIN_MAG_LINEAR_MIP_POINT, addressU=TEXTURE_ADDRESS_CLAMP," \
            "addressV=TEXTURE_ADDRESS_CLAMP)"
 
@@ -44,18 +44,20 @@ cbuffer Vista : register(b0)
     float passo;   // quanto anda um ponto a 1 m, em pontos do mapa
     float limite;  // daqui para perto é a mão de quem joga, com projeção própria (2 = não há)
     float2 mao;    // o mesmo que `mundo`, para ela
-    float braco;   // 1/metros: daqui para perto pode ser a mão, com ou sem projeção própria
+    float braco;   // 1/metros: daqui para perto pode ser a mão, com ou sem projeção própria. Ver `meu`
     uint nivel;    // do fundo borrado
     int2 chapa;    // tamanho do fundo guardado
     float lembra;  // 1 = há fundo guardado
     float passou;  // segundos desde a imagem anterior
     float4 lente;    // tangentes: esquerda, cima, e quanto anda pela imagem inteira
     float4 antes[3]; // dos eixos deste olho para os dele na imagem anterior
+    uint marcada;    // 1 = o último bit da profundidade diz se é um personagem
 };
 
 static const float NADA = 1e-6; // o céu: longe, mas não é buraco
 static const float PERTO = 8;   // 1/m: mais perto que isto os olhos não juntam as imagens
-static const int BUSCA = 320;   // maior buraco, em pontos do mapa
+static const float RENTE = 1 / 0.9; // 1/m: daqui para perto, a borda da imagem corta o que o outro olho ainda vê
+static const int BUSCA = 520;   // maior buraco, em pontos do mapa
 // Todo laço tem um limite escrito aqui: um que não acaba trava a placa, e no headset seria tela preta.
 static const float SOME = 0.04;  // parte da imagem em que some o que está perto e sai dela
 static const float VELHO = 30;  // segundos sem ver um lugar até esquecer dele, nos últimos 10 aos poucos
@@ -66,7 +68,16 @@ float inverso(int2 p)
     p = clamp(p, 0, tamanho - 1);
     float d = profundidade.Load(int3(p + origem, 0));
     float2 conta = d > limite ? mao : mundo;
-    return clamp(conta.x * d + conta.y, NADA, PERTO);
+    float v = clamp(conta.x * d + conta.y, NADA, PERTO);
+    return marcada ? asfloat((asuint(v) & ~1u) | (asuint(d) & 1)) : v;
+}
+
+// É o corpo de alguém, ao alcance do braço? O jogo que marca os personagens sabe; nos outros, vale só a distância. A marca pode
+// pegar também um brilho no chão, e não pegar a arma: por isso a distância vale sempre. Ela vai
+// no último bit de cada valor: não muda a ordem nem a distância.
+bool meu(float v)
+{
+    return v >= braco && (marcada == 0 || (asuint(v) & 1));
 }
 
 // O que está na frente ganha um ponto a mais em volta: a borda da imagem, já misturada com o fundo, vai junto com ele.
@@ -87,12 +98,13 @@ void limpar(int3 id : SV_DispatchThreadID)
         mapa[id.xy] = mapa_fundo[id.xy] = 0;
 }
 
-void por(int x, int y, float v)
+void por(int x, int y, float v, float de)
 {
     if (x >= 0 && x < tamanho.x)
     {
+        v = asfloat((asuint(v) & ~1u) | (asuint(de) & 1));
         InterlockedMax(mapa[int2(x, y)], asuint(v));
-        if (v < braco)
+        if (!meu(v))
             InterlockedMax(mapa_fundo[int2(x, y)], asuint(v));
     }
 }
@@ -107,14 +119,14 @@ void espalhar(int3 id : SV_DispatchThreadID)
     float v1 = com_borda(id.xy + int2(1, 0));
     float a = id.x - passo * v0;
     float b = id.x + 1 - passo * v1;
-    por((int)round(a), id.y, v0);
+    por((int)round(a), id.y, v0, v0);
     // Vizinhos da mesma superfície cobrem tudo o que fica entre eles.
     if (b > a && b - a < 2.5)
         [unroll] for (int i = 0; i < 3; i++)
         {
             int x = (int)ceil(a) + i;
             if (x < b)
-                por(x, id.y, lerp(v0, v1, (x - a) / (b - a)));
+                por(x, id.y, lerp(v0, v1, (x - a) / (b - a)), x - a < b - x ? v0 : v1);
         }
 }
 
@@ -188,16 +200,17 @@ struct Chapa
 // Há algo ao alcance do braço em volta deste ponto da imagem?
 bool rente(float x, int linha)
 {
-    float raio = max(tamanho.x / 18.0, 3);
-    float perto = 0;
+    // Com a marca sabemos onde o corpo acaba: só a beira dele, borrada pelo movimento, é duvidosa.
+    float raio = max(tamanho.x / (marcada ? 90.0 : 18.0), 3);
+    bool perto = false;
     [unroll] for (int i = 0; i < 8; i++)
     {
         float2 lado;
         sincos(i * 0.785398, lado.y, lado.x);
         [unroll] for (int k = 1; k <= 4; k++)
-            perto = max(perto, inverso((int2)round(float2(x, linha) + lado * raio * k / 4)));
+            perto = perto || meu(inverso((int2)round(float2(x, linha) + lado * raio * k / 4)));
     }
-    return perto >= braco;
+    return perto;
 }
 
 // O fundo guardado, sem misturar com o que ninguém sabe.
@@ -236,13 +249,16 @@ Chapa ps_fundo(Ponto p)
         if (a > 0 && b > 0 && juntos(a, b))
             v = (a + b) / 2;
     }
+    // Perto e sem marca: cenário, ou a arma, que o jogo não marca.
+    bool solta = marcada && v >= braco;
     if (v > 0)
     {
         r.cor = float4(pintar(x + passo * v, p.uv.y), 1);
         r.inverso.x = v;
-        if (!rente(x + passo * v, linha))
+        if (rente(x + passo * v, linha))
+            r.inverso.x = -v;
+        else if (!solta)
             return r;
-        r.inverso.x = -v;
     }
     if (lembra == 0)
         return r;
@@ -268,7 +284,9 @@ Chapa ps_fundo(Ponto p)
         w = novo;
     }
     // O duvidoso de antes não vale mais que o de agora. E, à vista, só vale se ainda está na mesma distância.
-    if (!achou || (v > 0 && (guardado < 0 || !juntos(v, w))))
+    // Menos atrás do que está solto: se ali já se viu algo mais longe, é a arma que passou na frente, e o fundo continua lá.
+    bool na_frente = solta && guardado > 0 && w < v && !juntos(v, w);
+    if (!achou || (v > 0 && !na_frente && (guardado < 0 || r.inverso.x > 0 || !juntos(v, w))))
         return r;
     // O olho principal vê através dele: não está mais lá.
     float de = x + passo * w;
@@ -282,7 +300,7 @@ Chapa ps_fundo(Ponto p)
     if (!lembrar(q, c))
         return r;
     r.cor = float4(c, 1);
-    r.inverso = float2(min(w, braco) * sign(guardado), idade);
+    r.inverso = float2((marcada ? w : min(w, braco)) * sign(guardado), idade);
     return r;
 }
 
@@ -369,8 +387,8 @@ void juntar(int3 id : SV_DispatchThreadID)
         [branch] if (nivel == 0)
         {
             float2 v = fundo_inverso.Load(int3(p, 0));
-            // Pouco peso para o duvidoso e para o guardado, que pode ter outro brilho.
-            c = float4(fundo_cor.Load(int3(p, 0)).rgb, v.x > 0 && v.y <= 0 ? 1 : v.x != 0 ? 0.05 : 0);
+            // Quase nenhum peso para o duvidoso e para o guardado, que pode ter outro brilho: o clarão de um golpe já passou.
+            c = float4(fundo_cor.Load(int3(p, 0)).rgb, v.x > 0 && v.y <= 0 ? 1 : v.x != 0 ? 0.004 : 0);
             o = float4(v.y > 0, 0, 0, c.a);
             m = mudou(p, c.rgb, v);
         }
@@ -434,7 +452,7 @@ bool fundo_em(float2 uv, float atras, out float3 fundo)
     // O duvidoso não: o fundo borrado, que quase só usa o limpo, erra menos que uma cópia de um pedaço da arma.
     float2 la = fundo_inverso.Load(int3((int2)(uv * chapa), 0));
     float sabe = saturate((VELHO - la.y) / 10);
-    if (!(la.x > 0 && (atras >= braco || la.x < atras * 1.3 + 0.05) && lembrar(uv, fundo)))
+    if (!(la.x > 0 && (meu(atras) || la.x < atras * 1.3 + 0.05) && lembrar(uv, fundo)))
         sabe = 0;
     // Alguns níveis acima: o brilho de um lugar, e não o de cada grão do chão.
     float4 brilho = borrar(4, uv, 2 * uma_parte());
@@ -452,12 +470,12 @@ bool fundo_em(float2 uv, float atras, out float3 fundo)
 }
 
 // O que sai pela borda da imagem do olho principal, perto demais para a lente cobrir: ninguém sabe como continua. Uma superfície
-// grande some no escuro, e um braço some no fundo.
+// grande some no escuro, e um braço some no fundo. Com a marca, o que não é corpo é cenário, e vale o que se sabe dele.
 float3 fora_da_imagem(float2 uv, int borda, int linha, float v, float sentido)
 {
     float3 fundo;
     bool ha = fundo_em(uv, v, fundo);
-    return ha ? fundo * (1 - superficie(borda, linha, v, sentido, tamanho.x / 10.0)) : 0;
+    return ha ? fundo * (marcada ? 1 : 1 - superficie(borda, linha, v, sentido, tamanho.x / 10.0)) : 0;
 }
 
 float4 ps(Ponto p) : SV_Target
@@ -477,7 +495,7 @@ float4 ps(Ponto p) : SV_Target
         float3 c = pintar(s, p.uv.y);
         // O que está perto some aos poucos antes da borda, em vez de acabar num corte.
         float falta = min(s, tamanho.x - 1 - s) / (tamanho.x * SOME);
-        if (v >= braco && falta < 1 && (s < tamanho.x / 2) == (passo < 0))
+        if (v >= RENTE && falta < 1 && (s < tamanho.x / 2) == (passo < 0))
             c = lerp(fora_da_imagem(p.uv, perto, linha, v, passo < 0 ? 1 : -1), c, smoothstep(0, 1, falta));
         return float4(c, 1);
     }
@@ -506,11 +524,11 @@ float4 ps(Ponto p) : SV_Target
     float continua = 0;
     float inicio = borda + passo * atras;
     bool cortado = (esquerda == 0 && inicio < 2) || (direita == 0 && inicio > tamanho.x - 3);
-    if (atras >= braco && cortado)
+    if (atras >= RENTE && cortado)
         return float4(fora_da_imagem(p.uv, borda, linha, atras, sentido), 1);
-    if (atras >= braco)
+    if (meu(atras))
         continua = (d - e < tamanho.x / 24.0 && esquerda > 0 && direita > 0) ? 1
-                 : superficie(borda, linha, atras, sentido, d - e);
+                 : marcada ? 0 : superficie(borda, linha, atras, sentido, d - e);
     float3 fundo = 0;
     if (continua < 1)
     {

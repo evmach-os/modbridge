@@ -221,6 +221,7 @@ fn captura(gpu: &mut Gpu, t: f32, antes: f32, inicio: Instant) -> Taken {
     taken.before = Some((vista(velho), quando(antes)));
     let area = [0, 0, FUNDO.0, FUNDO.1];
     taken.depth = Some(TakenDepth {
+        marked: false,
         texture: depth,
         format: DXGI_FORMAT_R32_FLOAT,
         near: PERTO,
@@ -581,6 +582,7 @@ fn de_uma_fita() {
         taken.at = inicio + passo * (i as u32 + 1);
         taken.before = Some((shot(velha), inicio + passo * i as u32));
         taken.depth = Some(TakenDepth {
+            marked: false,
             texture: depth,
             format: DXGI_FORMAT_R32_FLOAT,
             near: numeros[13],

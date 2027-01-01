@@ -139,7 +139,7 @@
 | A DLL que o jogo carrega sozinho no lugar de uma do Windows, e que abre a do conector | `mb-proxy` |
 | Reconhecer a versão de um executável que diz sempre a mesma | `ExecutableStamp` (host) |
 | Imagem no headset, tela grande, painel, conforto, atalhos, centralizar ao entrar no mundo | `mb-vr-d3d12` |
-| Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
+| Segundo olho a partir da profundidade (modo desempenho). O que está perto é corpo ou cenário conforme a marca de personagem do jogo (`TakenDepth::marked`; em DirectX 11 ela vem de `feed::Marks`); sem marca, vale a distância. A fita de testes (`tape`) grava o que entra na conta, e `MB_VR_FITA` a refaz sem o jogo | `mb-vr-d3d12` (`rebuild`, `tape`) |
 | Reprojeção: quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
 | XeSS-FG e XeLL, da Intel: quadros gerados em qualquer placa com Shader Model 6.4, no monitor | `mb-xess`; encaixe em `mb-vr-d3d12` (`intel`) |
 | Geração de quadros da NVIDIA (o modelo dela, chamado pelo ModBridge), um gerador por olho, sem a do jogo | `mb-dlss` (`middle`), `mb-vr-d3d12` (`halfway`) |
