@@ -6,8 +6,8 @@ public static class GameInstallers
     private static readonly Lock s_lock = new();
     private static readonly IReadOnlyList<IGameModInstaller> s_soon =
     [
-        new ComingSoonInstaller("bg3", "Baldur's Gate 3", 9),
-        new ComingSoonInstaller("witcher3", "The Witcher 3", 10),
+        new ComingSoonInstaller("bg3", "Baldur's Gate 3"),
+        new ComingSoonInstaller("witcher3", "The Witcher 3"),
     ];
 
     private static IReadOnlyList<ConnectorManifest>? s_from;

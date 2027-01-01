@@ -27,9 +27,9 @@ modbridge/
 │   ├── adapters/
 │   │   ├── mock/              jogo simulado em processo, usado em testes (sem Minecraft)
 │   │   ├── minecraft/         adaptador do Minecraft (v0.1): junta lado cliente + servidor
-│   │   ├── bg3/               stub: DLL própria + Osiris (TODO fase-8)
-│   │   ├── witcher3/          stub: DLL própria + WitcherScript (TODO fase-9)
-│   │   └── cyberpunk/         stub: DLL própria + RTTI da REDengine 4 (TODO fase-10)
+│   │   ├── bg3/               stub: DLL própria + Osiris (TODO fase-9)
+│   │   ├── witcher3/          stub: DLL própria + WitcherScript (TODO fase-10)
+│   │   └── cyberpunk/         stub: DLL própria + RTTI da REDengine 4 (TODO fase-11)
 │   └── bridge-app/            binários `modbridge-bridge` (sidecar) e `modbridge` (CLI)
 ├── conectores/<id>/           manifesto e desenho de cada jogo que chega por conector (§28)
 ├── games/                     shims que rodam dentro de cada jogo
@@ -55,7 +55,7 @@ modbridge/
 │   ├── examples/ia/              exemplos de IA local (motor-llm) — docs/IA.md
 │   └── scripts/                  scripts .cs do usuário (recarregados ao salvar)
 ├── blockbench/                modelo e animações do companheiro (.bbmodel) + geradores (tools/)
-├── docs/                      ARCHITECTURE.md · ROADMAP.md · PROTOCOL.md · CONTRACTS.md · IA-CONTRACTS.md · IA.md · TESTING.md · benchmarks/
+├── docs/                      ARCHITECTURE.md · PROTOCOL.md · CONTRACTS.md · IA-CONTRACTS.md · IA.md · TESTING.md · benchmarks/
 └── .github/workflows/ci.yml   cargo build/test · dotnet build/test · gradle build
 ```
 
@@ -574,6 +574,8 @@ e as exclui de `ListNpcs`. As features tratam `spawn_companion`, `list_companion
 
 ## 11. Convenções
 
+- Os números de fase dos TODO: 0 a 7, a base e o Minecraft; 8, Skyrim; 9, Baldur's Gate 3; 10, The Witcher 3;
+  11, Cyberpunk 2077; 12, Dark Souls III.
 - TODO sempre no formato `TODO(fase-N, jogo): descrição` (jogo: `comum`, `minecraft`, `skyrim`,
   `bg3`, `witcher3`, `cyberpunk`, `darksouls3`).
 - Nenhum nome, tipo ou constante do Minecraft em `mb-core`, `mb-server`, nos protos ou no

@@ -696,7 +696,7 @@ lista os perfis Fabric com loader ≥ 0.20.1 para 26.4.x (`versions/fabric-loade
 e a pasta `mods` de cada um (`gameDir` do perfil ou `.minecraft/mods`); instala copiando o `.jar`
 (remove `modbridge-*.jar` antigos); sem Fabric → `LoaderMissing` com link para
 `https://fabricmc.net/use/installer/` e a versão exata a escolher. Fabric API é opcional (avisa).
-BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark Souls III: §8.4.
+BG3/Witcher 3: `NotSupportedYet`. Skyrim, Cyberpunk e Dark Souls III: §8.4.
 
 ### 8.4 Integração no Studio
 

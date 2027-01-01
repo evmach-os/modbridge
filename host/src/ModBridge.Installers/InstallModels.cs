@@ -18,7 +18,7 @@ public enum InstallState
     /// <summary>Mod instalado, mas mais antigo que o que vem no pacote.</summary>
     Outdated,
 
-    /// <summary>Jogo ainda não suportado (previsto numa fase futura do ROADMAP).</summary>
+    /// <summary>Jogo ainda não suportado.</summary>
     NotSupportedYet,
 
     /// <summary>

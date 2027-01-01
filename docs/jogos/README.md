@@ -25,6 +25,6 @@ gerais, e cada página de jogo aponta para eles:
 | Resident Evil 4 (remake) 22377325 (Steam) | [re4/](re4/README.md) | **em desenvolvimento** | nenhuma ainda | VR com os dois olhos na resolução do headset, armas no corpo e recarga manual |
 
 Para quem vai implementar um shim: o código e o plano técnico de cada jogo ficam em
-[`games/<jogo>/`](../../games/README.md) e o lado do bridge em `bridge/adapters/<jogo>/`. A ordem e
-os critérios das fases estão no [ROADMAP.md](../ROADMAP.md). O que é comum a todos os jogos, e o que
+[`games/<jogo>/`](../../games/README.md) e o lado do bridge em `bridge/adapters/<jogo>/`. O que
+falta, na ordem, está no [plano](../propostas/PLANO-UNIFICADO.md). O que é comum a todos os jogos, e o que
 cada um entrega para usar, está em [KIT.md](../KIT.md).

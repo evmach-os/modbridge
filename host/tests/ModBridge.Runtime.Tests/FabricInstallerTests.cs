@@ -284,12 +284,11 @@ public sealed class FabricInstallerTests : IDisposable
         Assert.IsType<ConnectorInstaller>(GameInstallers.Find("darksouls3"));
         Assert.Same(GameInstallers.Find("re4"), GameInstallers.Find("residentevil4remake"));
 
-        var phases = new Dictionary<string, string> { ["bg3"] = "fase 9", ["witcher3"] = "fase 10" };
-        foreach (var (id, phase) in phases)
+        foreach (var id in new[] { "bg3", "witcher3" })
         {
             var status = GameInstallers.Find(id)!.Detect();
             Assert.Equal(InstallState.NotSupportedYet, status.State);
-            Assert.Contains(phase, status.Message);
+            Assert.Contains("ainda não disponível", status.Message);
         }
     }
 }

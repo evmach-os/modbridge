@@ -1,8 +1,7 @@
 # ModBridge — Testes
 
 Como o ModBridge é testado: o que é automático, o que é manual, em que mundo, com quais
-critérios. O registro de verificação de cada fase fica na tabela do [ROADMAP.md](ROADMAP.md);
-os números de latência, em [benchmarks/](benchmarks/README.md).
+critérios. Os números de latência ficam em [benchmarks/](benchmarks/README.md).
 
 ## 1. Visão geral
 
@@ -206,7 +205,7 @@ com `gained_seen`/`lost_seen`.
 ## 5. Checklist manual por fase
 
 Rode com o bridge **sem** `--mock`, o cliente de desenvolvimento no mundo de teste e o host
-conectado. Anote o resultado na tabela de verificação do [ROADMAP.md](ROADMAP.md).
+conectado.
 
 ### Fase 0 — Fundação
 
@@ -386,6 +385,5 @@ entre os dois e fala três vezes. Para medir sem caixa de som, abra cada cliente
 
 ## 10. Registro dos resultados
 
-- Status por fase: coluna "Verificação" do [ROADMAP.md](ROADMAP.md) (`ok`, `falhou: <motivo>`).
 - Latência: um arquivo por rodada em `docs/benchmarks/` ([como](benchmarks/README.md)).
 - Falhas viram issues no `evmach-os/modbridge` com o rótulo da fase (`fase-N`).

@@ -73,7 +73,7 @@ os dois no mesmo roteiro faz a interface trocar. O input só chega com o jogo em
   próprio personagem).
 
 Detalhes, mapeamento genérico → BG3 e tabela de capacidades a preencher:
-[games/bg3/README.md](../../../games/bg3/README.md). Fase e critérios: [ROADMAP.md](../../ROADMAP.md#fase-8--comum-mb-loader--baldurs-gate-3).
+[games/bg3/README.md](../../../games/bg3/README.md).
 
 ## O que testar primeiro
 

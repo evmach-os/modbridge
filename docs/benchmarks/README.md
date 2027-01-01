@@ -90,8 +90,6 @@ Meta p95 < 5 ms (ping com sessão): ok | falhou
 Observações: <o que estava diferente, anomalias, picos>
 ```
 
-Depois de registrar, atualize a coluna "Verificação" da fase no [ROADMAP.md](../ROADMAP.md).
-
 ## Se o p95 passar de 5 ms
 
 Confira, nesta ordem:
