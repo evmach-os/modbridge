@@ -1,4 +1,4 @@
-"""Cobra a regra 8 do AGENTS.md: cada abertura do jogo precisa valer. Serve a qualquer jogo.
+"""Opcional, para um trabalho muito grande: a lista com a situação e o histórico de cada item. Serve a qualquer jogo. A regra 8 do AGENTS.md não a pede.
 
 A lista (uma só, com tudo o que existe, e não só o que se está testando):
     item ID "o que se quer ver" --codigo ARQ... [--familia F] [--peso trava|visivel|acabamento] [--parte co-op]    põe ou muda um item

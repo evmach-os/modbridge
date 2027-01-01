@@ -3,8 +3,12 @@
 Valem para qualquer IA e qualquer jogo. Leia antes de planejar, de escrever código e de passar uma tarefa a outro agente (copie para ele o
 que se aplica: ele não vê a conversa).
 
-Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md). Antes do código, e em toda falha de um jogo que já existe:
+Jogo novo: siga o guia [docs/CRIAR-CONECTOR.md](docs/CRIAR-CONECTOR.md). Para descobrir como um jogo funciona por dentro:
 [docs/DESCOBRIR-O-JOGO.md](docs/DESCOBRIR-O-JOGO.md).
+
+**O tamanho do processo.** Isto é um programa de mods para jogar com amigos. Queremos o mod o melhor possível, com o processo mais leve que dê conta. Na dúvida
+entre mais uma conferência e deixar a pessoa jogar, deixe jogar. Estas regras valem por cima de preferências gerais que peçam listas completas, provas
+ou testes para tudo, só no ModBridge e nos conectores.
 
 ## 0. O que mora onde
 
@@ -27,25 +31,21 @@ Os três ficam lado a lado, na mesma pasta.
 
 ## 1. Kit primeiro
 
-- Lógica nova nasce em `bridge/crates/`, com teste e sem citar nenhum jogo. No conector do jogo (`../modbridge-conectores/conectores/<id>`) fica só o que lê ou muda
+- Lógica nova nasce em `bridge/crates/`, sem citar nenhum jogo, e com teste quando for das partes da regra 8. No conector do jogo (`../modbridge-conectores/conectores/<id>`) fica só o que lê ou muda
   aquele jogo: endereços, ganchos, nomes e botões.
 - Antes de criar, procure em [docs/KIT.md](docs/KIT.md) se já existe. Existe quase pronto? Amplie, não copie.
 - No host vale o mesmo: um jogo que entra por DLL usa o `DllGameInstaller` e a tela comum.
 - Criou ou mudou algo do Kit: atualize o KIT.md na mesma entrega.
-- **Achou algo do lado errado?** Código de um jogo que serviria a outro vai para o Kit; o que é de um jogo só sai do Kit e do programa. Muda **na mesma entrega**, com teste, e
-  o que já estava provado no jogo é reconferido. Não deixe para a próxima versão.
+- **Achou algo do lado errado?** Código de um jogo que serviria a outro vai para o Kit; o que é de um jogo só sai do Kit e do programa. Muda **na mesma entrega**.
+  Não deixe para a próxima versão.
 
-### A lista inteira antes do código
+### Uma regra, e não um conserto por caso
 
-- Itens, chefes, mapas, chaves, animações, comandos: ache onde o jogo guarda **todos** e leia a lista completa. Não espere a pessoa achar cada
-  caso jogando.
 - Conserte com uma regra que valha para todos os parecidos. Lista de casos só quando o caso for mesmo único, e dizendo isso.
+- Levantar **tudo** o que existe (itens, chefes, portas) só vale quando a regra precisa disso, ou quando o defeito trava o jogo. Não é passo obrigatório.
 - Prefira chamar a função que o próprio jogo usa a imitar o resultado dela.
 - Procure um mod que já resolveu aquilo e use-o como **guia, nunca como dependência** ([como](docs/DESCOBRIR-O-JOGO.md)).
 - O que a regra não reconhecer vai para o log, uma vez, com o número.
-- **Vale para tudo, e não só para o co-op:** antes de chamar o VR, ou qualquer parte, de pronto, tenha a lista de tudo o que existe nela (câmeras,
-  veículos, armas fixas, chefes, cenas, quebra-cabeças, ações), com cada item numa das situações da regra 8.
-- **O começo do jogo não prova o resto.** Passe pela lista inteira com saltos entre capítulos e fotos, sem depender da pessoa jogar a campanha.
 
 ## 2. Todo jogo novo já nasce com
 
@@ -69,19 +69,19 @@ Desde a primeira imagem nos dois olhos:
 - Desempenho medido só nessa resolução, na versão final.
 - **Do começo ao fim no headset:** todo trecho em que a pessoa controla o personagem é jogável em VR, com a vista nos olhos dele, inclusive em
   veículo, chefe e arma fixa. Mandar a pessoa passar um trecho no monitor não é solução: é defeito.
-- O resto da lista "Se o jogo tiver VR" do [KIT.md](docs/KIT.md). Uma etapa de VR só fecha com essa lista conferida item por item.
+- O resto da lista "Se o jogo tiver VR" do [KIT.md](docs/KIT.md). Use-a como lembrete do que costuma faltar.
 
 ## 4. Antes de dizer que está pronto
 
-- Olhe a imagem do jogo, e não só o log. Em VR, a dos dois olhos, conferindo o **tamanho** dela.
-- Compare com estas regras o que outro agente entregou, antes de repassar como certo.
-- Diga o que foi provado no jogo, o que é só teste e o que falta.
-- Não misture "falta fazer" com "falta conferir", nem diga que já dá para jogar o que nunca foi visto funcionando.
+- Diga em poucas linhas o que foi visto no jogo, o que só passou em teste e o que falta. Não diga que funciona o que nunca foi visto funcionando.
+- Mudou a imagem? Olhe a imagem, e não só o log. Em VR, a dos dois olhos e o **tamanho** dela.
+- Confira o que outro agente entregou antes de repassar como certo.
 
 ## 5. Cuidados
 
 - Commit, push e tag só quando a pessoa pedir. Nenhum arquivo dos jogos ou da NVIDIA vai para o repositório ou o pacote.
 - Código de terceiros só com licença que permita, e com crédito em `AVISOS-DE-TERCEIROS.md`.
+- **Os saves e as opções da pessoa nunca são tocados.** Teste com saves de prova, e jogo com servidor online ou proteção contra trapaça só offline.
 - Textos e comentários em português simples.
 
 ## 6. Que modelo usar
@@ -108,88 +108,50 @@ A principal é a IA que fala com a pessoa. **O normal é ela fazer direto:** cad
 | Tarefa curta, mesmo que simples: explicar custa mais que fazer | Principal |
 | O próximo passo depende da resposta | Principal |
 | Juntar o código, fazer a versão, abrir o jogo, conferir a entrega | Sempre a principal |
-| Uma família inteira (regra 8), sem arquivo em comum com outra frente | Agente do modelo mais capaz, na cópia dele |
+| Uma parte grande, sem arquivo em comum com outra frente | Agente do modelo mais capaz, na cópia dele |
 | Trabalho longo, repetido e já decidido | Agente do modelo mais barato |
 | Ler muitos arquivos para tirar uma conclusão só | Agente que só lê |
-| Revisão depois de 4 falhas (regra 8) | Agente do modelo mais capaz que **não** participou das tentativas |
 
 - **No máximo 2 agentes ao mesmo tempo**, a não ser que a pessoa peça mais, e só com folga: processador abaixo de 60% e 8 GB de memória livre. Acabou, feche.
 - **Uma sessão só por pasta.** Antes de escrever, veja se há outra mexendo nela (`git status`, lista de sessões). Se houver, a segunda só lê ou trabalha em outra cópia.
 - **Uma compilação pesada por vez e um jogo aberto por vez**, com fila. Medida de desempenho roda sozinha.
-- **O agente recebe por escrito:** o objetivo; os arquivos dele e os que não pode tocar; o que já foi provado e o que já foi descartado (`abertura.py ficha`); o que prova que
-  acabou; e que não abre o jogo nem faz commit.
+- **O agente recebe por escrito:** o objetivo; os arquivos dele e os que não pode tocar; o que já se sabe e o que já foi descartado; quando acabou; e que não abre o jogo nem faz commit.
 - **O agente devolve uma vez só, no fim:** o que mudou por arquivo, o resultado real dos testes, o que é suposição e o que falta. A principal confere no código antes de repassar.
 
 ## 8. Do pedido ao pronto
 
-Vale para todo jogo e todo agente. A ferramenta `tools/abertura.py` cobra isto (o começo dela diz como usar): sem o bilhete dela, não se abre o jogo.
+1. **Faça** a mudança.
+2. **Teste o essencial.** Teste automático só para o que quebra fácil ou já quebrou: co-op, saves, instalação, atualização e contas que não dá para ver a olho. Mudança
+   pequena, texto, tela simples e ajuste de imagem não pedem teste novo. Os que já existem rodam sozinhos no GitHub: aqui, rode só os do que mudou, uma vez.
+3. **Abra o jogo uma vez**, veja se funciona e tire uma foto. Não precisa de roteiro, ensaio, bilhete nem lista. Um roteiro automático só quando sair mais barato do que
+   abrir e olhar. Se não der para abrir, ou a pessoa preferir jogar ela mesma, siga e diga que não foi visto.
+4. **Publique como beta**, quando a pessoa pedir, com as notas dizendo o que não foi testado. Depois que ela e os amigos jogarem, vira versão normal.
+5. **Deu errado jogando?** A pessoa manda o log, e se conserta. Quem quiser volta à versão anterior do mod, na tela Jogar.
 
-### O ciclo
+**O que não pode falhar**, e por isso merece cuidado mesmo que demore: não perder nem alterar saves, não derrubar o jogo, instalar e remover sem estragar a pasta, atualizar sem
+quebrar, e não abrir brecha na máquina de ninguém. O resto pode sair com defeito pequeno conhecido, dito nas notas.
 
-1. **Lista.** Leia do jogo tudo o que existe na família (chefes, portas, veículos...) e ponha cada item na ferramenta, com o peso dele: **trava** (impede de avançar), **visivel** (defeito que se
-   nota) ou **acabamento**. É uma lista só: os documentos saem dela (`documento`).
-2. **Código da família inteira**, com uma regra só. Primeiro as que travam.
-3. **Teste sem o jogo**, com a fita de uma abertura quando houver (`mb-coop`, `tape`). Passou: `pronto`.
-4. **Uma abertura para várias famílias prontas**, com uma versão só, feita do código principal. Até 10 minutos, na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar
-   foco, mouse ou teclado. Jogo com servidor online ou proteção contra trapaça: só offline.
-5. **Falhou?** Só aquele item volta ao passo 3, pelo caminho do erro. As outras famílias continuam: um defeito não para o resto.
+### Quando algo dá errado
 
-A versão está pronta quando, na frente dela, nenhum item **trava** ou **visivel** está fora de **provado** (`lista --parte P`). O de **acabamento** só segura se a pessoa quiser; conte a ela quais ficaram.
+- Primeiro veja se o teste criou mesmo a situação e se a versão era a certa. Depois ache a causa no código. Diga "suspeita" enquanto for suspeita.
+- **Falhou duas vezes?** Pare e conte à pessoa: o que tentou, o que acha que é e o que recomenda. Ela decide se vale insistir.
+- O conserto que não resolveu sai do código antes do próximo.
+- Não repita o que já passou, a não ser que aquele código mude.
+
+### Ao abrir o jogo
+
+- Na área isolada (`tools/janela-isolada.ps1`, que também tira o som), sem tomar foco, mouse ou teclado de quem está usando o computador. Até 10 minutos.
+- Avise antes. Com outra sessão na mesma máquina, combinem a vez: com um jogo aberto, ninguém compila nem testa na placa.
 
 ### Uma frente por vez
 
-Frente é uma parte grande do jogo, como o co-op ou o VR. Duas ao mesmo tempo disputam o jogo aberto, mexem no mesmo código e escondem qual mudança causou um defeito.
-
-- **Uma frente principal por vez, e a versão sai quando ela fica completa**, sem esperar a outra. A que falta aparece na tela Jogar como "em desenvolvimento", desligada, e isso é dito nas notas da versão.
-- **A frente parada não pode quebrar.** No fim de cada grupo, uma conferência curta dela. O co-op é sempre conferido também com alguém em VR, se o jogo tiver os dois.
-- **O que as duas dividem se decide no começo**, para não refazer: o amigo pode estar em VR, com cabeça e mãos próprias.
-- **A ordem depende do jogo**, e quem decide é a pessoa. Recomende assim:
-
-| Situação | Primeiro |
-| --- | --- |
-| Uma está bem mais perto do fim | Essa |
-| Jogo novo, com as duas | Uma prova curta de cada, para achar o impossível; depois o co-op, que obriga a descobrir como o jogo guarda tudo |
-| O jogo já tem co-op próprio que funciona bem, ou o VR é o motivo do conector | VR |
-
-### A situação de cada item
-
-Quem a decide é a ferramenta, pelo que foi anotado. Não invente outra, nem use "sem prova" ou "pendente" no lugar dela.
-
-| Situação | O que quer dizer |
-| --- | --- |
-| **falta fazer** | Não tem código. Só se diz depois de procurar, com o que se procurou anotado (`codigo ID nao --procurei`) |
-| **feito, falta testar** | Tem código, e o jogo ainda não o julgou |
-| **recusado** | Testado no jogo e errado, sem conserto novo |
-| **corrigido, falta testar** | Já foi recusado; o conserto está no código, e o jogo ainda não o julgou |
-| **provado** | Visto no jogo, e o código dele não mudou depois |
-| **não se sabe** | Ninguém conferiu se tem código. Resolva antes de planejar (`codigo ID sim --onde ARQ:LINHA`) |
-
-- **Meio feito não existe:** divida em dois itens.
-- **Anote na hora**, e não no fim do dia: `codigo`, `pronto`, `causa`, `conserto`, `resultado`. Falha contada só na conversa se perde.
-- **As contas nunca voltam a zero:** quantas vezes foi recusado, quantos consertos não resolveram, quantas aberturas se perderam por erro do roteiro e quantas foram só para medir (`resultado ID mediu`).
-- **Uma abertura perdida não apaga um recusado.** Só o conserto, ou a prova, muda a situação dele.
-
-### O roteiro também erra
-
-- **Antes de julgar, ele confere que a situação existe**, e escreve `PREMISSA ID` com o que leu do jogo: "o segundo jogador está no alto, a 4 m do chão". Sem isso, o resultado não diz nada.
-- A situação não existiu: é **não deu**, e o erro é do roteiro. Não mexa no código do jogo por causa dele.
-- Ensaie o roteiro do começo ao fim sem o jogo. Primeiro os itens que pedem o estado intocado; por último os que podem derrubar o programa. Um que falha não impede os outros.
-- **O que já foi provado não se repete**, a não ser que o código daquela parte mude.
-- Ficam separados: comparação com outra versão, medida de desempenho e gravação para mostrar.
-
-### O caminho de um erro
-
-1. **Olhe a prova inteira antes de pensar no conserto:** a situação existiu? A versão era a certa? O código novo rodou? Só depois disso o defeito é do código.
-2. **Causa é o que um teste mostra.** Ele falha com o defeito, pelo motivo certo, e passa com o conserto (`causa`, depois `conserto`). O que teste nenhum mostra (imagem, física, placa de vídeo)
-   pede uma medida do jogo que aponte a causa.
-3. **O resto é suspeita**, e se diz assim. Ela dá direito a uma abertura só para **medir**, com a resposta que a derrubaria escrita antes. Meça de uma vez tudo o que separa as causas possíveis.
-4. **Uma mudança por causa.** O conserto que não resolveu sai do código antes do próximo: consertos empilhados escondem a causa.
-5. **Procure os parecidos.** Achou a causa, veja onde mais o mesmo erro existe e conserte pela regra da família.
-6. **Duas tentativas** e o item para até ter causa. Erro do roteiro também conta. Depois do conserto, vale uma abertura.
-7. **Quatro falhas ao todo:** pare. Quem não participou lê a `ficha` e escreve a revisão: cada coisa que se deu por certa, como se sabe, o que foi descartado e a causa que sobra. Conte à pessoa.
+- Frente é uma parte grande, como o co-op ou o VR. Faça uma por vez, e publique quando ela servir para jogar. A que falta aparece na tela Jogar como "em desenvolvimento", desligada.
+- Quem decide a ordem é a pessoa. O que as duas dividem se pensa no começo: o co-op funciona com VR e com monitor, em qualquer
+  combinação.
 
 ### O que dizer à pessoa
 
-- Use as situações acima, com o mesmo nome, **uma tabela para cada uma** e as partes separadas (co-op, VR). `lista --parte P --tudo` e `documento` já saem assim.
-- No recusado e no corrigido, diga sempre **quantas vezes foi recusado e quantos consertos não resolveram**.
-- Conte só o que mudou de situação, com a prova. "Corrigido" sozinho não se diz: é "corrigido, falta testar" até ser visto no jogo.
+- Curto: o que mudou para quem joga, o que não foi testado e o que ela precisa decidir.
+- **Falta fazer**, **falta testar** e **visto no jogo** são coisas diferentes. Essas três bastam.
+
+`tools/abertura.py`, a lista com situação e histórico de cada item, continua disponível para um trabalho muito grande. **É opcional**, e nada depende dela.

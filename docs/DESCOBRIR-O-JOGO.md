@@ -4,7 +4,9 @@ Como achar **todos** os itens, chefes, mapas, chaves, animações e comandos de 
 pessoa encontre cada falha jogando. Serve a pessoas e a IA, para qualquer jogo. O passo a passo do conector está em
 [CRIAR-CONECTOR.md](CRIAR-CONECTOR.md).
 
-## 1. A regra: primeiro a lista completa, depois o código
+## 1. Como achar a lista completa, quando ela for precisa
+
+Vale para o que trava o jogo ou quando a regra precisa de todos os casos. Para o resto, comece pelo código ([regra 8](../AGENTS.md)).
 
 1. **Ache onde o jogo guarda a lista inteira.** Todo jogo tem uma tabela de itens, uma de chefes, uma de comandos. Ela tem começo e fim.
 2. **Leia a lista toda**, e só então decida o que fazer com cada grupo.
@@ -122,7 +124,7 @@ Anote também a versão do jogo e o que **não** foi encontrado: poupa a próxim
 - Ler o executável não autoriza copiá-lo: nenhum arquivo ou trecho de código do jogo vai para o repositório. Vão endereços, números e o que cada um faz.
 - Os saves e as opções da pessoa não são tocados na pesquisa. Teste numa cópia.
 
-## Pronto para começar o código quando
+## Quando a lista for mesmo precisa, confira
 
 - [ ] Cada linha da tabela do passo 3 que importa ao jogo tem a lista completa, ou a frase "não encontrei, e procurei aqui".
 - [ ] Cada grupo tem uma regra, e cada exceção tem um motivo.
