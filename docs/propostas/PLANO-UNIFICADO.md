@@ -86,7 +86,7 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 "Em desenvolvimento", desligado na tela Jogar. **Todo trecho em que a pessoa controla o personagem é jogável no headset**, sem ir ao monitor. A lista está em [LISTAS-RE4.md](LISTAS-RE4.md).
 
 1. Achar que peça pede o gatilho direito de mãos vazias, e se a câmera do El Gigante, do Verdugo e do Saddler deixa os botões passarem.
-2. Ver no headset o que já tem código: a Ashley sozinha, o vagonete, o jet ski e as peças que prendem o corpo.
+2. Ver no headset o que já tem código: a Ashley sozinha, o jet ski e as peças que prendem o corpo.
 3. Comparar o cabelo granulado de perto, e consertar se for defeito.
 
 ## Metas de desempenho

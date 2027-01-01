@@ -49,16 +49,17 @@ Os avisos na tela (`InteractTriggerKey.calcKeyType`) usam os mesmos: A, B, R3, o
 
 | Item | O quê |
 | --- | --- |
-| vr-88 a 92 | Ashley sozinha: vista, mãos, lanterna, passar por baixo, agarrada. Até a 1.1.5 a lanterna não subia |
+| vr-88 a 92 | Ashley sozinha: vista, mãos, lanterna, passar por baixo, agarrada. Até a 1.1.5 a lanterna não subia; o conserto da 1.1.6 não foi visto |
 | vr-96 | Arpão acertando o Del Lago (erguer e lançar já foi visto) |
-| vr-99 | Vagonete: inclinar, frear, pular. E o jet ski |
+| vr-99 | Jet ski (o mesmo caminho do barco e do vagonete), e frear e pular no vagonete |
 | vr-107, 127 a 132, 138, 141 | Guindaste, discos, esferas, senhas, painel, prensa, relógio, manivela e alavanca |
 | vr-36, 74, 79, 81, 124 | Armadilha de urso, derrubar escada, correr de algo, esconder-se, aparar a motosserra |
 | vr-181, 182, 185 a 188, 190, 192, 193 | Botões no meio da cena, pular cena, avisos da interação, segurar, atalhos |
 
 ### Visto no jogo, com o headset simulado
 
-Barco (vr-95), Del Lago pela vista de quem dirige (vr-112), erguer e lançar o arpão (vr-96), enigma da igreja (vr-129) com a câmera de peça do tipo 3.
+Barco (vr-95), Del Lago pela vista de quem dirige (vr-112), erguer e lançar o arpão (vr-96), enigma da igreja (vr-129) com a câmera de peça do tipo 3, e o
+vagonete (vr-99): vista sentada, 60 s de equilíbrio pelo analógico, e tiros.
 
 Fora da lista: os lasers (vr-110) só aceitam comandos da história da Ada, e virar de costas (vr-51) é a própria pessoa virando.
 
