@@ -64,7 +64,7 @@ Regra "só mods próprios": nenhum mod, extender ou biblioteca de modding de ter
 Bibliotecas gerais (protobuf, tonic, windows, vigem-client) e ferramentas oficiais dos estúdios
 são permitidas. Exceções: driver ViGEmBus (ver seção 9) e um loader de terceiros por jogo, instalável num
 passo e sem outras dependências, instalado pelo Studio só com o aceite do usuário — hoje o SKSE64 do Skyrim
-(`ModBridge.Installers.SkseInstaller`; [desenho/PLANO-SKYRIM.md](desenho/PLANO-SKYRIM.md) §3).
+(`ModBridge.Installers.SkseInstaller`; [desenho/SKYRIM.md](desenho/SKYRIM.md) §3).
 
 ## 2. Versões fixadas
 
@@ -1763,7 +1763,7 @@ da IA como se fossem do jogo. source = quem trabalhou (o companheiro; vazio = o 
 
 ## 22. Companheira humana, RPGs e Skyrim (protocolo 1.9)
 
-Decisões do usuário (2026-12-20/21, [desenho/PLANO-SKYRIM.md](desenho/PLANO-SKYRIM.md)): o Skyrim SE é a fase 8
+Decisões do usuário (2026-12-20/21, [desenho/SKYRIM.md](desenho/SKYRIM.md)): o Skyrim SE é a fase 8
 (v0.4) e entra com **paridade com o Minecraft**. O contrato **estende** o da companheira que já existe (nada paralelo) e
 segue a **regra dos dois jogos**: tudo o que entra aqui faz sentido no Minecraft e no Skyrim, e o Minecraft implementa
 `wait`, `interact`, `appearance` e `activate` nesta entrega. Nada do Skyrim fora de `extra`/`params`.
@@ -1905,7 +1905,7 @@ do complemento trancam, §22.9); um NPC no
 
 ### 22.8 Skyrim (adaptador `skyrim`, id de jogo `skyrim`)
 
-Mapeamento completo, capacidades por marco e roteiros em [desenho/PLANO-SKYRIM.md](desenho/PLANO-SKYRIM.md) §5–§8
+Mapeamento completo, capacidades por marco e roteiros em [desenho/SKYRIM.md](desenho/SKYRIM.md) §5–§8
 e [jogos/skyrim](jogos/skyrim/README.md). Convenções: entidade = RefID em hex (`"0x00012345"`); forma base =
 `"Plugin.esm|0xLLLLLL"` (id local de 24 bits; ESL: 12 bits); posição em metros (unidades do jogo / 70), eixo z para
 cima; ângulos em graus (yaw 0 = norte, +y, sentido horário); `world` = o espaço de mundo ou a célula interior

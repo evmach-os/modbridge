@@ -20,7 +20,7 @@ Cada fase termina com algo demonstrável.
 | 5. Companheiro "player 2" | entregue | ok |
 | 6. Scripting C# com hot reload | entregue | ok |
 | 7. Endurecimento e v0.1 | entregue | ok |
-| 8. Skyrim SE (v0.4, [plano](desenho/PLANO-SKYRIM.md)) | entregue | ok no jogo; IA local em parte ([relatório](VERIFICACAO-v0.4.md)) |
+| 8. Skyrim SE (v0.4, [plano](desenho/SKYRIM.md)) | entregue | ok no jogo; IA local em parte ([relatório](VERIFICACAO-v0.4.md)) |
 | 9. Baldur's Gate 3 | não iniciada | — |
 | 10. The Witcher 3 | não iniciada | — |
 | 11. Cyberpunk 2077 | em andamento: leitura, 3D e controles em VR | em parte no jogo 2.51 |
@@ -126,7 +126,7 @@ código no formato de exportação "Modded Entity" do Blockbench, com um `.bbmod
 
 ## Depois da v0.1
 
-Ordem: **Skyrim → BG3 → Witcher 3 → Cyberpunk** (o Skyrim entrou na frente em 2026-12-20: [PLANO-SKYRIM.md](desenho/PLANO-SKYRIM.md)). O Skyrim, o BG3 e o Witcher 3 têm ferramentas oficiais de conteúdo (Creation Kit,
+Ordem: **Skyrim → BG3 → Witcher 3 → Cyberpunk** (o Skyrim entrou na frente em 2026-12-20: [PLANO-SKYRIM.md](desenho/SKYRIM.md)). O Skyrim, o BG3 e o Witcher 3 têm ferramentas oficiais de conteúdo (Creation Kit,
 Larian Toolkit, REDkit); o Cyberpunk, sem RED4ext, exige mais engenharia reversa. Em cada jogo,
 o primeiro teste é o `mb-media` (input virtual e captura), que já funciona sem shim; depois o
 teste de fumaça (conecta, `Hello`, lista o player); depois leitura de NPCs; só então comandos.
@@ -136,7 +136,7 @@ Os pontos de código marcados para cada fase podem ser achados com
 
 ### Fase 8 — Skyrim Special Edition (v0.4)
 
-Plano completo, marcos M0–M8 e roteiros de verificação: [PLANO-SKYRIM.md](desenho/PLANO-SKYRIM.md). O contrato
+Plano completo, marcos M0–M8 e roteiros de verificação: [PLANO-SKYRIM.md](desenho/SKYRIM.md). O contrato
 novo (companheira, diálogo, missão, local) é o **protocolo 1.9**. Usa o `mb-loader` (assinaturas) e o `mb-shim` (cliente
 Game Link em Rust com API C), que ficam prontos para os jogos seguintes.
 

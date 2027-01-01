@@ -1,7 +1,6 @@
 # Plano do ModBridge
 
 > Plano geral, revisto em 31/12/2026: **o que já foi feito saiu daqui** (jogos separados, catálogo, `modbridge medir`, tela Desempenho, base do progresso) e está no histórico do git.
-> Os dois Resident Evil 4 têm plano próprio: [2005](../desenho/PLANO-RE4-2005.md) e [remake](../desenho/PLANO-RE4-REMAKE.md).
 > **(hipótese)** = ainda precisa ser medido. **(proposta)** = número ou escolha a confirmar. **A ordem está no [plano do que falta](PLANO-UNIFICADO.md).**
 
 | Parte | O que falta |

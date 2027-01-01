@@ -16,9 +16,9 @@ Ordem aprovada pelo usuário em 01/01/2027.
 | **2** | **RE4 em co-op, defeitos:** a escada da torre que não dá para subir (causa desconhecida); inimigos que demoraram uns 3 minutos para aparecer numa área (não investigado) |
 | **3** | **RE4 em co-op, sem código:** o que a sala faz num fim de jogo pedido pelo próprio jogo (trilho errado, engolido pelo Del Lago, tempo esgotado); o inimigo escolher o alvo por pontuação (`Aims`, pronto no Kit) |
 | **4** | **RE4 em VR:** a campanha inteira no headset (abaixo) |
-| **5** | **RE4 de 2005, controles modernos:** tratar chefes, trechos especiais e os outros personagens ([desenho](../desenho/PLANO-RE4-2005.md)) |
+| **5** | **RE4 de 2005, controles modernos:** tratar chefes, câmeras fixas, trechos especiais (lago, vagonete, jet ski, Ashley sozinha) e os outros personagens (Ada, Ashley, Krauser, Hunk e Wesker), que têm esqueletos próprios. Hoje esses trechos ficam com o controle do jogo |
 | **6** | **Consumo do programa:** medir a versão final e otimizar se passar de 2% do processador ou 256 MB |
-| **7** | **RE4 com mods e IA** ([desenho](../desenho/PLANO-RE4-REMAKE.md)) |
+| **7** | **RE4 com mods e IA**, pela API que já existe: ler o que falta (inimigos por perto, maleta, capítulo), agir (dar itens, criar inimigos, mudar vida) e comandar a Ashley, a primeira meta, que também conversa com a IA |
 | **8** | **Medidor e avisos da Steam** com quadros gerados em DirectX 11 (Dark Souls III) e 9 (RE4 de 2005). Adiado pelo usuário |
 
 ## Não começou: o usuário decide se e quando
@@ -27,7 +27,7 @@ Ordem aprovada pelo usuário em 01/01/2027.
 | --- | --- |
 | Progresso compartilhado no Cyberpunk, depois no Skyrim | [Parte 2](PLANO-MODBRIDGE.md) |
 | Conector criado com IA | [Parte 3](PLANO-MODBRIDGE.md) |
-| Caminhos Distintos e Mercenários em VR, depois da campanha | [desenho](../desenho/PLANO-RE4-REMAKE.md) |
+| Caminhos Distintos (com o gancho da Ada) e Mercenários em VR | Só depois da campanha pronta |
 
 ### Conhecido no co-op do RE4, para olhar se incomodar
 

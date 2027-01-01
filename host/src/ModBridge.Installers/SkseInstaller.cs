@@ -133,7 +133,7 @@ public sealed class SkseInstallerOptions
 }
 
 /// <summary>
-/// o jogo (Steam, appid 489830; docs/desenho/PLANO-SKYRIM.md §4): acha o jogo nas bibliotecas da Steam,
+/// o jogo (Steam, appid 489830; docs/desenho/SKYRIM.md §4): acha o jogo nas bibliotecas da Steam,
 /// lê a versão do <c>o executável</c> (só a <see cref="SupportedGameVersion"/> é suportada; GOG, Epic e Microsoft Store
 /// não), detecta o SKSE64 e, com o aceite do usuário (como o ViGEmBus), instala o SKSE a partir do arquivo oficial ou do
 /// build do código-fonte oficial que vem no pacote. Instalar copia os arquivos do ModBridge para a pasta do jogo e ativa o
