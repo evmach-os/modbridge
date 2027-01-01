@@ -66,7 +66,7 @@ pub(crate) fn give() {
     share().given = true;
 }
 
-fn is_ours() -> bool {
+pub(crate) fn is_ours() -> bool {
     share().given
 }
 
