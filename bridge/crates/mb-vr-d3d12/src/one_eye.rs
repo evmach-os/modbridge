@@ -68,6 +68,8 @@ enum Count {
 }
 
 pub struct OneEye {
+    /// Ver [`Self::centred`].
+    centred: bool,
     on: AtomicBool,
     /// A lente pedida ao jogo e a de antes. Fica depois de desligar, para as imagens que ainda vêm.
     lens: Mutex<Option<[Fov; 2]>>,
@@ -85,7 +87,17 @@ impl Default for OneEye {
 
 impl OneEye {
     pub const fn new() -> Self {
+        Self::made_for(false)
+    }
+
+    /// Para o jogo que só tem lentes centradas: os dois lados iguais, e em cima igual a embaixo. Ela cobre a que os olhos pedem.
+    pub const fn centred() -> Self {
+        Self::made_for(true)
+    }
+
+    const fn made_for(centred: bool) -> Self {
         Self {
+            centred,
             on: AtomicBool::new(false),
             lens: Mutex::new(None),
             last_shot: Mutex::new(None),
@@ -94,12 +106,17 @@ impl OneEye {
         }
     }
 
+    fn lens_of(&self, eyes: &Eyes) -> Fov {
+        let lens = lens_for(eyes.views, eyes.main, MARGIN);
+        if self.centred { centred(lens) } else { lens }
+    }
+
     /// Roda na thread de controle: espera o headset dizer onde estão os olhos. A câmera só vai para o olho principal em
     /// [`Self::shot`], quando o modo anterior já saiu.
     pub fn turn_on(&self, game: &impl Switch) -> Result<(), String> {
         let eyes = EYES.wait(EYES_WAIT)?;
         self.count.iter().for_each(|c| c.store(0, Relaxed));
-        let lens = lens_for(eyes.views, eyes.main, MARGIN);
+        let lens = self.lens_of(&eyes);
         // As primeiras imagens ainda vêm sem ela: também é melhor segurar a anterior.
         let depth = game.keep_depth().then(Instant::now);
         *self
@@ -150,7 +167,7 @@ impl OneEye {
         if self.on.load(Acquire) {
             let aside = aside(eyes.views, eyes.main);
             game.set_aside(aside);
-            let new = lens_for(eyes.views, eyes.main, MARGIN);
+            let new = self.lens_of(&eyes);
             if !same(lens, new) {
                 game.set_lens(new);
                 *held = Some([new, lens]);
@@ -183,6 +200,16 @@ impl OneEye {
         }
         self.count(Count::Shown);
         Some(describe(made, eyes))
+    }
+}
+
+fn centred(lens: Fov) -> Fov {
+    let (side, tall) = (lens.right.max(-lens.left), lens.up.max(-lens.down));
+    Fov {
+        left: -side,
+        right: side,
+        up: tall,
+        down: -tall,
     }
 }
 
@@ -248,5 +275,9 @@ mod tests {
         assert!(same(lens, image.fov));
         assert!(!same(lens, views[0].fov));
         assert_eq!(aside(eyes.views, Eye::Left), -0.032);
+        let even = OneEye::centred().lens_of(&eyes);
+        assert_eq!((even.left, even.down), (-even.right, -even.up));
+        assert!(even.left <= lens.left && even.right >= lens.right);
+        assert!(even.up >= lens.up && even.down <= lens.down);
     }
 }
