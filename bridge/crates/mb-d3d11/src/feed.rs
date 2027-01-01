@@ -290,6 +290,9 @@ struct Making {
     seen: bool,
     /// O DLSS já ampliou a imagem limpa.
     grown: bool,
+    /// Uma lista montada à parte desenha na imagem inteira: o jogo a roda depois da nossa cópia e antes do HUD. É onde fica a suavização
+    /// de bordas do Dark Souls III.
+    late: bool,
     /// O HUD está indo para a nossa imagem grande.
     redirected: bool,
     /// Onde o jogo pensa que o desenha.
@@ -891,7 +894,17 @@ fn look(bound: &Bound) -> Option<Answer> {
         return grows.then(|| Answer::Moved(inner.jitter.map(|v| -v)));
     }
     let target = bound.target(0)?;
+    // SAFETY: contexto vivo.
+    let now = unsafe { bound.context.GetType() } == D3D11_DEVICE_CONTEXT_IMMEDIATE;
     if making.clean {
+        // As listas já rodaram: a imagem sem o HUD é a de agora.
+        if making.late && !making.redirected && now && making.bare == target.as_raw() as usize {
+            making.late = false;
+            if let Err(e) = Copy::take(&mut inner.copies.clean, bound.context, &target) {
+                inner.failed = Some(e);
+                return None;
+            }
+        }
         let ours = making.redirected && making.bare == target.as_raw() as usize;
         let grow = inner.work.as_ref().filter(|_| ours)?.grow.as_ref()?;
         return grow.instead(bound);
@@ -905,10 +918,11 @@ fn look(bound: &Bound) -> Option<Answer> {
     let id = target.as_raw() as usize;
     let Some(depth) = bound.depth() else {
         making.bare = id;
+        making.late |= !now;
         return None;
     };
-    // SAFETY: contexto vivo. As listas montadas para depois não estão na ordem do quadro.
-    if making.bare != id || unsafe { bound.context.GetType() } != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+    // As listas montadas para depois não estão na ordem do quadro.
+    if making.bare != id || !now {
         return None;
     }
     // O pós-processo terminou nela e a profundidade voltou: daqui em diante é o HUD.

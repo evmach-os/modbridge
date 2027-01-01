@@ -92,6 +92,12 @@ impl Bow {
     }
 }
 
+/// A mão da corda segura a flecha como na animação do jogo, com a flecha virada para `way`. `animated` = o giro dessa mão na animação, e
+/// `between`, da mão da corda para a do arco nela.
+pub fn nocked(animated: Quat, between: Vec3, way: Vec3) -> Option<Quat> {
+    Some(turn(between.normalized()?, way, 1.0) * animated)
+}
+
 /// O giro mais curto de uma direção até outra, feito só em parte (`share` de 0 a 1).
 fn turn(from: Vec3, to: Vec3, share: f32) -> Quat {
     let axis = from.cross(to).normalized().unwrap_or(Vec3::RIGHT);
@@ -145,6 +151,14 @@ mod tests {
         assert!(b.draws());
         b.step(now, bow, None);
         assert!(!b.draws() && b.way().is_none());
+    }
+
+    #[test]
+    fn the_arrow_turns_with_the_hands() {
+        // Na animação, a flecha aponta para +X; aqui, para a frente.
+        let hand = nocked(Quat::IDENTITY, Vec3::new(0.7, 0.0, 0.0), Vec3::FORWARD).unwrap();
+        assert!(hand.rotate(Vec3::RIGHT).distance(Vec3::FORWARD) < 1e-3);
+        assert!(nocked(Quat::IDENTITY, Vec3::ZERO, Vec3::FORWARD).is_none());
     }
 
     #[test]
