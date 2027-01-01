@@ -15,7 +15,7 @@
 | --- | --- |
 | Headset, controles, vibração, distância entre os olhos | `mb-vr` |
 | Câmera sobre o ombro, andar para onde se aponta, desvio, passos de quem mira andando, atirar e recarregar com um botão | `mb-third-person` |
-| VR num jogo que não é em DirectX 12: a sessão do headset aceita as imagens de quem já as entrega em texturas que o 12 enxerga, sem pôr gancho nenhum do 12 no jogo. Em DirectX 11, `service::start_with_vr` liga o monitor e o headset, que se revezam nas imagens. Visto no Dark Souls III com o headset simulado, ainda em desenvolvimento | `mb-vr-d3d12` (`Options::feed`, `source`), com `mb-d3d11` (`feed`, `headset`, `service`) |
+| VR num jogo que não é em DirectX 12: a sessão do headset aceita as imagens de quem já as entrega em texturas que o 12 enxerga, sem pôr gancho nenhum do 12 no jogo. Em DirectX 11, `service::start_with_vr` liga o monitor e o headset, que se revezam nas imagens; com a vista nos olhos, o HUD vai inteiro para um painel diante da pessoa. Visto no Dark Souls III com o headset simulado, ainda em desenvolvimento | `mb-vr-d3d12` (`Options::feed`, `source`), com `mb-d3d11` (`feed`, `headset`, `service`) |
 | Imagem de um jogo DirectX 9 de 32 bits num programa de 64, com DLSS e quadros gerados; o ritmo do jogo sem esperar o monitor; e a janela que volta a cobrir o monitor | `mb-d3d9` (`own_pace`), `mb-image-host` |
 | Escolhas que só um jogo tem, na tela Jogar, inclusive teclas que a pessoa troca (`GameChoice.ForKey`), e a que mora numa seção do `vr.toml`, a mesma do painel (`GameChoice.Section`): ele declara em `choices`, no manifesto, e a DLL lê | `DllGameInstaller` (host), `mb-loader` (`choices`) |
 | Velocidade do olhar, eixo invertido e mirar com um toque | `mb-third-person` (`look::Taste`, `quick::Toggle`) |

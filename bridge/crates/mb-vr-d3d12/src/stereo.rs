@@ -101,6 +101,14 @@ pub enum Place {
     Image,
 }
 
+impl Place {
+    /// O painel de sempre para o HUD inteiro de um jogo: cabe na vista, perto o bastante para ler.
+    pub const AHEAD: Self = Self::Panel {
+        distance: 1.6,
+        width: 2.2,
+    };
+}
+
 /// Perguntada em todo `Present` copiado, na thread do jogo: rápida e sem espera. `None` = o jogo não sabe.
 pub type ImageShot = Arc<dyn Fn() -> Option<Shot> + Send + Sync>;
 /// Idem, para a profundidade. Responda só quando ela for usada: cada cópia custa memória e tempo de GPU.
