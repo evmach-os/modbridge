@@ -1,6 +1,6 @@
 # Resident Evil 4 remake em VR: o que falta
 
-Só os itens que ainda não têm solução. Os 166 que já têm código e os 17 vistos no jogo saíram em 01/01/2027, e estão no histórico do git com a tabela de toda a campanha. O co-op está no
+Só os itens que ainda não têm solução, ou que ninguém viu no headset. Os 166 que já têm código e os 17 vistos no jogo saíram em 01/01/2027, e estão no histórico do git com a tabela de toda a campanha. O co-op está no
 [plano](PLANO-UNIFICADO.md).
 
 ### As regras
@@ -16,60 +16,51 @@ Só os itens que ainda não têm solução. Os 166 que já têm código e os 17 
 - **R7, telas**: tela grande, com laser.
 - **R8, Ashley**: o mesmo código, sem armas.
 
-### Ordem de conserto
+### Que botão cada coisa pede
 
-1. O que pode impedir de avançar: R5 e R4 (lasers, guindaste, canhão, enigmas) e o arpão.
-2. O que põe a vista fora dos olhos: R1, R2, R3 e R4.
-3. Acabamento: telas, tutoriais, mãos.
+Lido do jogo em 01/01/2027, um botão por vez (`share.hid.Command.isDown`; o número do comando é o murmur3 do nome, em UTF-8, com semente `ffffffff`).
 
-O código começa por R1, R2 e R3, como foi pedido.
+| Botão | O que o jogo faz com ele | No headset, com o personagem livre |
+| --- | --- | --- |
+| A | interagir, terreno, quebrar caixa, golpe final, soltar-se | A, ou o gesto |
+| B | agachar, desviar | B, ou abaixar-se |
+| X | recarregar | X |
+| LB | faca, aparar | gatilho esquerdo |
+| RB | correr | L3 |
+| L3 | correr, zoom da mira | L3 |
+| R3 | ordem para quem acompanha | R3, ou o gesto |
+| LT | erguer a arma, ou a lanterna da Ashley | erguer o braço; com a Ashley, fechar a mão |
+| RT | atirar, cravar a faca quando agarrado | gatilho direito com a arma na mão, ou o gesto |
+| direcional | atalhos | menu segurado e o analógico esquerdo |
 
-### Errado (1)
+Com o corpo preso numa peça, num veículo ou numa câmera de peça, **tudo chega ao jogo como no controle**, e os laterais são LB e RB.
 
-| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
-| --- | --- | --- | --- | --- | --- |
-| vr-112 | Del Lago | Chefes e lutas com ação própria | visivel | recusado 1 vez | R1 |
+Os avisos na tela (`InteractTriggerKey.calcKeyType`) usam os mesmos: A, B, R3, o gatilho direito e o analógico.
 
-### Não se sabe (36)
+### Falta fazer ou descobrir
 
-| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
-| --- | --- | --- | --- | --- | --- |
-| vr-36 | LegHoldTrap | Peças que o jogador opera por dentro (GimmickType) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-51 | Virar de costas (QuickTurn) | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-74 | Derrubar escada | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-79 | Correr de algo (pedra, boi) | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-81 | Esconder no armário | Leon com a Ashley | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-88 | Vista e cabeça escondida | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
-| vr-89 | Mãos sem arma (coldres vazios) | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
-| vr-90 | Lanterna azul que para armaduras (GmAshleyLantern) | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
-| vr-91 | Passar por baixo e esconder | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
-| vr-92 | Agarrada por armadura | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
-| vr-96 | Barco: arpão | Veículos | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-99 | Vagonete: inclinar, frear, pular | Veículos | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-107 | Guindaste com bola (GmIronBallCrane) | Armas fixas e máquinas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-110 | Lasers (GmQTELaserTrap, 3 peças) | Armas fixas e máquinas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-113 | El Gigante: subir e cravar | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-117 | Verdugo: chuveiros e desvio | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-122 | Saddler e o olho cravado | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-124 | Motosserra: aparar segurando | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-127 | GmDialLock e GmOneShotDialLock: discos | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-128 | GmCodePuzzle: esferas e símbolos | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-129 | GmHeptaPuzzle | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-130 | GmUnlockNumberPuzzle: senhas | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-131 | GmCommunicationPanel e GmCardKeyRewriteDevice: painel e cartão | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-132 | GmLetterpress: prensa | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-138 | GmWallClock: relógio | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-141 | GmCrank e GmToggleLever: manivela e alavanca | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-181 | Botão no meio da cena | Cenas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-182 | Pular cena | Cenas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-185 | Partner | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-186 | LadderKick | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-187 | Decide e Cancel | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-188 | TerrainAction | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-190 | StickAny, StickZP, ZM, XP, XM | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-192 | Segurar (HoldDown, HoldCustom) | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-193 | Atalhos do direcional | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
-| vr-199 | O cabelo granulado de perto | Defeitos de imagem achados nas fotos | visivel |  | falta comparar antes de saber se há o que consertar |
+| Item | O quê | Situação |
+| --- | --- | --- |
+| interação com o gatilho (`InputKeyType.Shot`) | O jogo tem esse aviso, e de mãos vazias o gatilho direito não chega a ele | falta achar que peça o usa |
+| vr-113, 117, 122 | El Gigante (subir e cravar), Verdugo (chuveiros), Saddler (olho) | falta saber se a câmera deles é a de golpe, em que tudo passa |
+| vr-199 | O cabelo granulado de perto | falta comparar com o jogo no monitor |
+
+### Com código, nunca visto no headset
+
+| Item | O quê |
+| --- | --- |
+| vr-88 a 92 | Ashley sozinha: vista, mãos, lanterna, passar por baixo, agarrada. Até a 1.1.5 a lanterna não subia |
+| vr-96 | Arpão acertando o Del Lago (erguer e lançar já foi visto) |
+| vr-99 | Vagonete: inclinar, frear, pular. E o jet ski |
+| vr-107, 127 a 132, 138, 141 | Guindaste, discos, esferas, senhas, painel, prensa, relógio, manivela e alavanca |
+| vr-36, 74, 79, 81, 124 | Armadilha de urso, derrubar escada, correr de algo, esconder-se, aparar a motosserra |
+| vr-181, 182, 185 a 188, 190, 192, 193 | Botões no meio da cena, pular cena, avisos da interação, segurar, atalhos |
+
+### Visto no jogo, com o headset simulado
+
+Barco (vr-95), Del Lago pela vista de quem dirige (vr-112), erguer e lançar o arpão (vr-96), enigma da igreja (vr-129) com a câmera de peça do tipo 3.
+
+Fora da lista: os lasers (vr-110) só aceitam comandos da história da Ada, e virar de costas (vr-51) é a própria pessoa virando.
 
 ## Onde ficam as peças raras (lido do jogo em 31/12)
 
