@@ -218,6 +218,7 @@
 | Headset simulado para os testes | `mb-vr-sim` |
 | Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, a janela sem bordas e avisos na tela. Na tela cheia exclusiva ele para, e o registro diz por que algo não aparece | `mb-d3d11` |
 | Cena do jogo em co-op: espera os outros até um prazo, diz quem falta e, se alguém não vem, segue sem ele. Quem está a 3 metros de onde o amigo a acionou já chegou: o adaptador o leva ao lugar exato, uma vez, e o jogo dele aciona a mesma cena (`stands`, `text`, `scene_calls`, `joins`) | `mb-coop` (`Scenes`) |
+| O fracasso da missão (tempo esgotado, veículo perdido, quem se protegia levado) num jogo recomeça a sala inteira, cada um no seu último ponto, uma vez só. O jogo diz que acabou e sabe pedir o fim | `mb-coop` (`ends`) |
 | Os bichos do cenário que fogem de quem chega perto (corvos, galinhas, peixes): o que foge num jogo foge nos outros, sem eco. O jogo só diz quais fogem agora e assusta os que a regra mandar | `mb-coop` (`herd`) |
 | Ler milhares de coisas do jogo aos poucos, sem atrasar um quadro: em fatias de tempo, ou área por área conforme carregam | `mb-coop` (`turns::Slices`, `turns::Sweep`) |
 | Saque de corpos e baús dividido: quem abre primeiro leva, o corpo fecha assim que cai, o item de missão fica no save de quem é, com botão ou com a mão do VR. O jogo diz o que há em cada corpo (`loot`), dá e tira (`trade`) e abre ou fecha (`offer`) | `mb-coop` (`Engine::shares_loot`, `Item`) |
