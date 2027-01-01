@@ -18,6 +18,11 @@ const NEXT: Duration = Duration::from_millis(1500);
 /// A espera mais curta do que isto não precisa de aviso.
 const WORTH_SAYING: Duration = Duration::from_millis(2500);
 
+/// A cena mostra o personagem da história, e não a roupa que a pessoa veste no co-op: ela espera a troca, mas não mais do que isto.
+const CHANGE: Duration = Duration::from_secs(2);
+/// O jogo leva um instante para se dizer em cena. Fora de cena há mais do que isto, ela acabou sem avisar.
+const STARTS: Duration = Duration::from_secs(3);
+
 /// O tipo e o número da cena, os mesmos em todos os computadores.
 pub type SceneId = (i32, i32);
 
@@ -35,6 +40,8 @@ struct Held {
     alive: Instant,
     /// Pode começar.
     go: bool,
+    /// Desde quando ela só espera a troca de roupa.
+    changes: Option<Instant>,
     said: bool,
 }
 
@@ -54,9 +61,34 @@ pub struct Scenes {
     /// As que um amigo já viu: aqui elas começam na hora.
     theirs: HashSet<SceneId>,
     ended: Option<Instant>,
+    /// A pessoa daqui veste a roupa de outro personagem.
+    costumed: bool,
+    /// A cena da história que passa agora: o trabalho dela, e a última vez que o jogo se disse em cena.
+    playing: Option<(usize, Instant)>,
+    /// Quando a última da história acabou. Os movimentos curtos não contam.
+    over: Option<Instant>,
 }
 
 impl Scenes {
+    /// Uma vez por quadro: a pessoa daqui ainda veste a roupa de outro personagem?
+    pub fn wears(&mut self, costume: bool) {
+        self.costumed = costume;
+    }
+
+    /// Uma vez por quadro: o jogo está em cena?
+    pub fn plays(&mut self, on: bool, now: Instant) {
+        if let Some((_, at)) = self.playing.as_mut().filter(|_| on) {
+            *at = now;
+        }
+    }
+
+    /// Hora de a pessoa vestir a roupa que é dela: uma cena vai começar, passa agora, ou acabou e outra pode vir logo atrás.
+    pub fn undresses(&self, now: Instant) -> bool {
+        self.held.as_ref().is_some_and(|h| h.go)
+            || (self.playing).is_some_and(|(_, at)| now.saturating_duration_since(at) < STARTS)
+            || (self.over).is_some_and(|at| now.saturating_duration_since(at) < NEXT)
+    }
+
     /// A cena foi pedida aqui.
     pub fn note(&mut self, which: SceneId) {
         self.asked.entry(which).or_default();
@@ -72,7 +104,10 @@ impl Scenes {
         let busy = (self.held.as_ref())
             .is_some_and(|h| h.work != work && now.saturating_duration_since(h.alive) < SILENCE);
         let known = self.begun.contains(&which) || self.theirs.contains(&which);
-        if !self.company || self.mute || !answers || follows || busy || known {
+        let alone = !self.company || self.mute || !answers || follows || known;
+        // Sem amigos a esperar, ela ainda espera a roupa.
+        if busy || (alone && !self.costumed) {
+            self.playing = Some((work, now));
             return false;
         }
         self.held = Some(Held {
@@ -80,14 +115,15 @@ impl Scenes {
             which,
             since: now,
             alive: now,
-            go: false,
+            go: alone,
+            changes: None,
             said: false,
         });
         true
     }
 
     pub fn waits(&self) -> bool {
-        self.held.as_ref().is_some_and(|h| !h.go)
+        (self.held.as_ref()).is_some_and(|h| !h.go || self.costumed)
     }
 
     /// Ela começou de verdade.
@@ -100,7 +136,12 @@ impl Scenes {
         let held = self.held.as_mut().filter(|h| h.work == work)?;
         held.alive = now;
         if held.go {
+            let since = *held.changes.get_or_insert(now);
+            if self.costumed && now.saturating_duration_since(since) < CHANGE {
+                return Some(false);
+            }
             self.held = None;
+            self.playing = Some((work, now));
             return Some(true);
         }
         Some(false)
@@ -113,6 +154,10 @@ impl Scenes {
             return true;
         }
         self.ended = Some(now);
+        if self.playing.is_some_and(|(of, _)| of == work) {
+            self.playing = None;
+            self.over = Some(now);
+        }
         false
     }
 
@@ -195,6 +240,8 @@ impl Scenes {
         *self = Self {
             held,
             ended: self.ended,
+            playing: self.playing,
+            over: self.over,
             ..Self::default()
         };
     }
@@ -213,6 +260,64 @@ pub const SCENE_WAITS: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_shows_the_one_of_the_story_and_not_the_costume() {
+        let begin = Instant::now();
+        let at = |ms| begin + Duration::from_millis(ms);
+        let mut s = Scenes::default();
+        assert!(!s.ask(1, CART, at(0)), "sem fantasia, nada a esperar");
+        let mut s = Scenes::default();
+        s.wears(true);
+        assert!(!s.undresses(at(10)));
+        assert!(s.ask(1, CART, at(20)));
+        assert!(s.undresses(at(30)) && s.waits());
+        assert_eq!(s.pass(1, at(30)), Some(false));
+        // Trocou: ela começa na hora, e a roupa não volta entre uma cena e a que vem logo atrás.
+        s.wears(false);
+        assert_eq!(s.pass(1, at(300)), Some(true));
+        assert!(!s.end(1, at(9_000)));
+        assert!(s.undresses(at(9_100)) && !s.ask(2, FIRST, at(9_100)));
+        assert!(s.undresses(at(11_000)), "a segunda mal começou");
+        assert!(!s.undresses(at(13_000)));
+    }
+
+    /// Visto em 31/12/2026: a roupa voltou 0,8 s depois de a cena começar, antes de o jogo se dizer em cena.
+    #[test]
+    fn the_costume_waits_for_the_end_of_the_scene() {
+        let begin = Instant::now();
+        let at = |ms| begin + Duration::from_millis(ms);
+        let mut s = Scenes::default();
+        s.wears(true);
+        assert!(s.ask(1, CART, at(0)));
+        s.wears(false);
+        assert_eq!(s.pass(1, at(200)), Some(true));
+        assert!(s.undresses(at(1_000)), "a cena mal começou");
+        s.plays(true, at(70_000));
+        assert!(s.undresses(at(72_000)), "no meio dela");
+        // Acabou sem avisar: a roupa volta assim mesmo.
+        s.plays(false, at(74_000));
+        assert!(!s.undresses(at(74_000)));
+    }
+
+    /// Empurrar uma porta também é um trabalho do jogo que começa e acaba.
+    #[test]
+    fn a_small_movement_does_not_change_anyones_clothes() {
+        let mut s = Scenes::default();
+        s.wears(true);
+        assert!(!s.end(5, Instant::now()));
+        assert!(!s.undresses(Instant::now()));
+    }
+
+    #[test]
+    fn a_costume_that_never_changes_does_not_hold_the_story() {
+        let begin = Instant::now();
+        let mut s = Scenes::default();
+        s.wears(true);
+        assert!(s.ask(1, CART, begin));
+        assert_eq!(s.pass(1, begin), Some(false));
+        assert_eq!(s.pass(1, begin + CHANGE), Some(true));
+    }
 
     const CART: SceneId = (1, 10_017);
     const FIRST: SceneId = (1, 10_000);
