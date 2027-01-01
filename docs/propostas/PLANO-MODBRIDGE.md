@@ -5,106 +5,9 @@
 
 | Parte | O que falta |
 | --- | --- |
-| **1. ModBridge leve** | Conferir os limites na versão final |
 | **2. Progresso compartilhado** | Cyberpunk, Skyrim e os próximos |
 | **3. Conector criado com IA** | Tudo; não começou |
 | **4. Ideias guardadas** | O que foi pedido e ainda não tem data |
-
-## Parte 1. ModBridge leve
-
-### Limites de consumo
-
-#### Programa e bridge
-
-| Situação | Processador | Memória |
-| --- | --- | --- |
-| **Modo ModBridge**, com ou sem jogo aberto | até **2%** | menos de **256 MB** |
-| **Studio** | sem limite fixo; parado, até 2% **(proposta)** | sem limite fixo, mas medida a cada versão |
-
-- **2% é do processador inteiro**, como no Gerenciador de Tarefas. O mesmo trabalho pesa mais num processador menor: 2% de 24 núcleos lógicos é meio núcleo, e
-  de 8 é um sexto. Por isso a medida mostra também o gasto em núcleos, e o limite tem de valer num computador de **8 núcleos lógicos** (decidido em 29/12): na prática, até 0,16 de um núcleo.
-- **A conta soma todos os processos do ModBridge**: programa, bridge e as páginas da tela (WebView2). Memória é a que só eles usam (bytes privados).
-- **Fora da conta, mostrados à parte:** a DLL dentro do jogo (abaixo) e o motor da IA, que só roda se a pessoa ligar.
-
-**O que já se sabe:**
-
-| Medida | Valor |
-| --- | --- |
-| **Só o bridge**, parado e sem jogo, versão de testes, 24 núcleos lógicos (29/12, 10 s) | 0,06% e 5 a 6 MB privados |
-| Sala de 8 pessoas, processador do host (26/12, atualizado em 29/12) | 10,6% **de um núcleo**: 1,3% num processador de 8 |
-| Programa com a janela aberta | **ainda não medido**. O WebView2 é o maior risco para os 256 MB **(hipótese)** |
-| DLL dentro do jogo (Cyberpunk em VR, por exemplo) | **memória e processador ainda não medidos**: contam no processo do jogo, e não no bridge |
-
-No modo ModBridge, a janela já some e solta o WebView2 quando o jogo conecta. Com uma sala aberta ela fica, e é o caso a medir primeiro.
-
-#### Resposta
-
-**Ideal: abaixo de 5 ms. Teto: 8 ms.** Vale para o caminho do ModBridge, do pedido até o jogo receber e responder.
-
-| Medida de 19/12, com o Minecraft | p50 | p95 | p99 | Pior |
-| --- | --- | --- | --- | --- |
-| ModBridge → bridge → jogo → volta | 0,46 ms | 0,78 ms | 1,14 ms | **13,4 ms** |
-
-- O normal já está bem abaixo do ideal. **O problema são os picos raros**, e é neles que o trabalho se concentra.
-- O Windows pode parar qualquer programa por alguns milissegundos, então "nunca" não dá para garantir. O critério: **99,9% abaixo de 5 ms**, e todo pedido acima de 8 ms
-  contado, com hora e etapa **(proposta)**.
-- **Não entram**, porque não dependem do ModBridge: o passo do jogo (até 50 ms no Minecraft), a internet entre jogadores e a IA. Aparecem em linhas separadas.
-
-#### Dentro do jogo
-
-8 ms por quadro aqui seria demais: a 120 quadros por segundo, o quadro inteiro tem 8,3 ms. Por isso o conector tem um limite próprio, muito menor.
-
-| O que | Limite **(proposta)** |
-| --- | --- |
-| Processador, por quadro, sem VR e sem recursos ligados | até 0,5 ms em média, 2 ms no pior |
-| Placa de vídeo, com tudo desligado | até 0,1 ms por quadro |
-| Memória e memória de vídeo a mais no jogo | medidas por conector, comparadas com a versão anterior |
-| VR, DLSS, quadros gerados | sem limite único: cada recurso mostra o próprio custo e o que devolve |
-| Mod instalado com tudo desligado | sem diferença de quadros por segundo além da variação normal |
-
-#### Meta do jogo em VR
-
-**Requisito do usuário (29/12): sempre abaixo de 16 ms por quadro, no total**, somando jogo, conector e ModBridge.
-
-| Condição da medida | Valor |
-| --- | --- |
-| Imagem | **uma tela do headset (um olho)**, na resolução que ele pede; sem essa informação, 2064 x 2208 |
-| Upscaler | desligado: resolução nativa |
-| Quadros gerados | desligados |
-| Tempo | do começo de um quadro ao começo do próximo, sem limite de quadros nem espera do headset |
-
-- **Passa se** o **0,1% low** ficar abaixo de 16 ms (acima de 62,5 quadros por segundo), numa gravação de pelo menos 5 minutos com combate. O pior quadro e quantos passaram
-  de 16 ms aparecem sempre, mesmo quando passa.
-- **0,1% low** é a média dos quadros mais lentos, 1 em cada 1.000. O 1% low é o mesmo com 1 em cada 100. Os dois aparecem em ms e em quadros por segundo, e com o
-  número de quadros usados: com menos de 10.000, o resultado avisa que é pouco.
-- O tempo depende do jogo, da placa e da qualidade escolhida. A medida anota os três, e só se comparam gravações iguais neles.
-- Não passou? O resultado mostra quanto é do jogo sozinho e quanto é nosso. Se o jogo sozinho já passa, levar ao usuário a qualidade em que cabe.
-- **Os dois olhos são medidos à parte**, porque é o que a pessoa joga: o tempo do par e o limite do headset (11,1 ms a 90 Hz).
-
-### Medir
-
-`modbridge medir`, a tela **Desempenho** e o registro dos quadros lentos já existem. Falta usá-los na versão final, com o antes e depois, e conferir os limites acima.
-
-#### Para não piorar com o tempo
-
-- **CI:** com o jogo simulado, confere memória e tempo de processador gasto do bridge, com folga. Resposta em milissegundos **não** reprova um PR: a máquina do GitHub
-  oscila e daria falso positivo. Ela é medida num computador de verdade antes de cada versão.
-- Cada versão registra as medidas em `docs/benchmarks/`. Piorou mais de 10% **(proposta)**, a causa é explicada antes de lançar.
-- O guia [CRIAR-CONECTOR](../CRIAR-CONECTOR.md) passa a pedir a medida do conector.
-
-#### Onde procurar primeiro
-
-A confirmar com a medição, e não antes:
-
-1. WebView2 aberto durante a sala de co-op.
-2. Verificações periódicas: situação dos jogos a cada 3 s, e as da sala. Trocar por avisos quando houver.
-3. Peças do Studio (editor, compilador, IA) carregadas no modo ModBridge sem uso.
-4. Picos de resposta: coleta de memória do .NET, fila do bridge e gravação de log.
-
-#### Otimizar cada jogo
-
-O manifesto poderá trazer **ajustes recomendados** de DLSS, quadros gerados e baixa latência para aquele jogo. Aparecem como sugestão, com o ganho medido; nada é ligado sozinho, e
-desligado o jogo fica igual ao original.
 
 ## Parte 2. Progresso compartilhado
 
@@ -312,7 +215,7 @@ vem junto.
 - A pesquisa na internet roda numa conversa separada, sem ferramentas que mexem no jogo ou no código, porque uma página pode trazer ordens escondidas.
 - **Desfazer tudo** em qualquer passo. Duas quedas seguidas desligam o conector.
 - **Aprovado quando:** o jogo roda 5 minutos sem cair; cada valor bate com a tela em 3 mudanças; tudo continua certo depois de reabrir; desfazer devolve os arquivos
-  idênticos; e cabe no limite por quadro da Parte 1.
+  idênticos; e cabe no limite por quadro de [CONSUMO](../desenho/CONSUMO.md).
 
 ### Etapas
 
@@ -352,7 +255,6 @@ Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. 
 | --- | --- |
 | Dois amigos com conectores diferentes | A sala compara as versões antes de entrar e diz quem precisa atualizar |
 | Correção no Kit não chega aos jogos | A CI refaz e publica todos os conectores que usam a peça mudada |
-| O WebView2 sozinho passa de 256 MB | Medir. Se passar: tela mais simples no modo ModBridge, ou uma janela sem WebView2 para a sala |
 | Uma regra geral pega algo que não devia, como começar uma luta de chefe | Rodar a regra contra a lista inteira do jogo, contar o que ela pega e ler as exceções antes de entregar |
 | O jogo cifra o executável, ou o motor não guarda nomes | Passar para a próxima fonte do guia, e dizer à pessoa o que não deu para levantar |
 | Medir deixa o jogo mais lento | Desligada por padrão; o próprio custo de medir aparece no resultado |
@@ -362,5 +264,4 @@ Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. 
 | Pergunta | Recomendação |
 | --- | --- |
 | Em que placa de vídeo e qualidade vale a meta de 16 ms em VR? | A placa do usuário e a qualidade em que ele joga, fixas por jogo |
-| Os 256 MB valem com a janela aberta? | Sim, em todo o modo ModBridge. Se a medida mostrar que não cabe, volto com os números |
 | O limite de 0,5 ms por quadro dentro do jogo serve? | Sim para começar; ajustar com a primeira medida de cada jogo |

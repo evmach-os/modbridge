@@ -30,6 +30,8 @@ pub const INCOMPLETE: &str = "incompleto";
 const DEFAULT_PLAYERS: u32 = 4;
 const APPROVAL: Duration = Duration::from_secs(60);
 const HELLO: Duration = Duration::from_secs(5);
+/// De quantos em quantos segundos a sala aberta confere os endereços deste computador (uma VPN ligada depois, por exemplo).
+const LOOK_EVERY: u64 = 5;
 /// Quanto esperar os dois computadores se acharem.
 const MEET: Duration = Duration::from_secs(25);
 /// Quanto tempo a vaga de quem caiu fica guardada.
@@ -181,6 +183,8 @@ pub struct PeerHub {
     identity: Mutex<Option<tls::Identity>>,
     /// Convidado: o caminho até uma sala em que ele ainda está entrando.
     meeting: Mutex<Option<Arc<Switch>>>,
+    /// Os endereços deste computador, como vistos da última vez.
+    addresses: Mutex<Option<Vec<String>>>,
 }
 
 impl std::fmt::Debug for PeerHub {
@@ -266,6 +270,7 @@ impl PeerHub {
             net,
             identity: Mutex::new(None),
             meeting: Mutex::new(None),
+            addresses: Mutex::new(None),
         })
     }
 
@@ -299,13 +304,22 @@ impl PeerHub {
         self.publish(Update::Room(self.state()));
     }
 
-    /// O estado agora.
-    pub fn state(&self) -> CoopRoom {
-        let guard = self.room.lock();
-        let addresses = crate::addresses()
-            .into_iter()
+    /// Pergunta ao Windows os endereços deste computador. Leva até 10 ms: nunca com a sala travada, e com ela aberta só fora das threads que
+    /// levam os pacotes.
+    fn look(&self) -> Vec<String> {
+        let found: Vec<String> = (crate::addresses().into_iter())
             .map(|(n, a)| format!("{n}: {a}"))
             .collect();
+        *self.addresses.lock() = Some(found.clone());
+        found
+    }
+
+    /// O estado agora.
+    pub fn state(&self) -> CoopRoom {
+        let open = self.room.lock().is_some();
+        let known = open.then(|| self.addresses.lock().clone()).flatten();
+        let addresses = known.unwrap_or_else(|| self.look());
+        let guard = self.room.lock();
         let Some(room) = guard.as_ref() else {
             return CoopRoom {
                 addresses,
@@ -1058,8 +1072,12 @@ impl PeerHub {
     /// Atraso e perda; vaga de quem não voltou.
     async fn housekeeping(self: Arc<Self>, generation: u64) {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        loop {
+        for turn in 0u64.. {
             tick.tick().await;
+            if turn.is_multiple_of(LOOK_EVERY) {
+                let hub = self.clone();
+                tokio::task::spawn_blocking(move || hub.look());
+            }
             let Some(host) = self.with(generation, |r| {
                 for m in r.members.values_mut() {
                     if let Some(l) = &m.link {

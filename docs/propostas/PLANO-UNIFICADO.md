@@ -62,7 +62,6 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 | O que | Detalhes |
 | --- | --- |
 | **Menu F8 novo nos conectores** | O Kit já esconde o que a placa não aceita; falta cada conector sair com ele |
-| **Consumo do programa** | Medir a versão final e otimizar se passar de 2% do processador ou 256 MB |
 
 ## Depois dos jogos: o usuário decide quando
 
@@ -93,7 +92,7 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 ## Metas de desempenho
 
 - **VR:** um olho a 2064 x 2208. No computador principal, 0,1% low abaixo de 16 ms, sem upscaler nem quadros gerados. No de testes, mais fraco, 99,9% dos quadros abaixo de 20 ms.
-- **Programa e bridge:** até 2% do processador e menos de 256 MB ([como se mede](PLANO-MODBRIDGE.md)).
+- **Programa e bridge:** até 2% do processador e menos de 256 MB ([como se mede](../desenho/CONSUMO.md)).
 
 ## Decisões que continuam valendo
 
