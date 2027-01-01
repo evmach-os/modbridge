@@ -221,7 +221,6 @@ Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de a
 | --- | --- | --- |
 | **Dark Souls III** | O que já divide, passando para o formato novo sem mudar o comportamento | É a prova de que nada quebrou |
 | **RE4 remake** | Capítulos, portas, tesouros, pedidos do mercador | O capítulo carrega tudo junto |
-| **RE4 2005** | Salas, portas, tesouros, capítulos | Depende do conector dele |
 | **Cyberpunk 2077** | Missões principais e secundárias, trabalhos, escolhas, relação com personagens, reputação, pontos de viagem | As missões vivem em "fatos" do jogo; gravar um fato fora de ordem pode travar a missão **(hipótese)** |
 | **Skyrim** | Missões por etapa, facções, relação, seguidores, lugares, chaves, recompensa por crime | Mudar a etapa roda o script dela: pode dar item ou criar gente de novo **(hipótese)** |
 | **The Witcher 3** | Missões e escolhas, relação, contratos | Igual ao Cyberpunk: ler primeiro |

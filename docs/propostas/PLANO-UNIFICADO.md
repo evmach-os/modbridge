@@ -6,27 +6,75 @@
 
 Nesta pasta: este plano, as [listas do RE4 em VR](LISTAS-RE4.md) e os detalhes do [que não começou](PLANO-MODBRIDGE.md).
 
-## O que falta, na ordem
+## A prioridade: todos os jogos no mesmo nível
 
-Ordem aprovada pelo usuário em 01/01/2027.
+Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo**, antes de qualquer ideia nova. O Resident Evil 4 de 2005 saiu do projeto, por enquanto.
 
-| # | O que falta fazer |
-| --- | --- |
-| **1** | **Menu F8 novo nos 4 conectores.** O Kit já esconde o que a placa não aceita; falta cada conector sair com ele |
-| **2** | **RE4 em co-op, defeitos:** a escada da torre que não dá para subir (causa desconhecida); inimigos que demoraram uns 3 minutos para aparecer numa área (não investigado) |
-| **3** | **RE4 em co-op, sem código:** o que a sala faz num fim de jogo pedido pelo próprio jogo (trilho errado, engolido pelo Del Lago, tempo esgotado); o inimigo escolher o alvo por pontuação (`Aims`, pronto no Kit) |
-| **4** | **RE4 em VR:** a campanha inteira no headset (abaixo) |
-| **5** | **RE4 de 2005, controles modernos:** tratar chefes, câmeras fixas, trechos especiais (lago, vagonete, jet ski, Ashley sozinha) e os outros personagens (Ada, Ashley, Krauser, Hunk e Wesker), que têm esqueletos próprios. Hoje esses trechos ficam com o controle do jogo |
-| **6** | **Consumo do programa:** medir a versão final e otimizar se passar de 2% do processador ou 256 MB |
-| **7** | **RE4 com mods e IA**, pela API que já existe: ler o que falta (inimigos por perto, maleta, capítulo), agir (dar itens, criar inimigos, mudar vida) e comandar a Ashley, a primeira meta, que também conversa com a IA |
-| **8** | **Medidor e avisos da Steam** com quadros gerados em DirectX 11 (Dark Souls III) e 9 (RE4 de 2005). Adiado pelo usuário |
+**Co-op completo:** os corpos dos dois, inimigos e chefes, itens, portas e lugares, história, missões e escolhas, cenas, morte e fim de jogo, e a decisão do inimigo. Funciona com VR e com monitor.
+**VR completo:** a [regra 3 do AGENTS.md](../../AGENTS.md), do começo ao fim no headset.
 
-## Não começou: o usuário decide se e quando
+| Jogo | VR | Co-op |
+| --- | --- | --- |
+| **Resident Evil 4 (remake)** | quase tudo; falta o que está abaixo | o mais completo, com história; faltam 2 defeitos e 2 partes |
+| **Cyberpunk 2077** | feito, com partes por terminar | corpos, combate e saque; sem missões nem escolhas |
+| **Dark Souls III** | não tem (DirectX 11) | quase tudo; missões feitas, nunca vistas no jogo |
+| **Skyrim SE** | não tem (DirectX 11) | escrito, nunca visto no jogo; sem missões |
+| **Minecraft** | não tem (OpenGL ou Vulkan) | o do próprio jogo |
+| **VRChat** | o do próprio jogo | o do próprio jogo |
+
+### Peças que servem a mais de um jogo (Kit)
+
+| # | Peça | Para quem |
+| --- | --- | --- |
+| **K1** | **Decisão do inimigo:** completar a pontuação (abaixo) | RE4, Cyberpunk, Skyrim |
+| **K2** | **Progresso compartilhado:** as três formas que faltam, escolha, valor e grupo ([Parte 2](PLANO-MODBRIDGE.md)) | Cyberpunk, Skyrim |
+| **K3** | **VR em DirectX 11:** hoje o Kit só entrega a imagem ao headset em DirectX 12. Mãos, menus e conforto já existem e se aproveitam | Dark Souls III, Skyrim |
+
+### Os jogos, na ordem
+
+| # | Jogo | O que falta fazer |
+| --- | --- | --- |
+| **1** | **RE4 remake** | Os defeitos do co-op: a escada da torre (há uma suspeita, sem prova) e os inimigos que demoraram uns 3 minutos (causa desconhecida). O fim de jogo pedido pelo próprio jogo (trilho errado, Del Lago, tempo esgotado). A campanha inteira no headset (abaixo) |
+| **2** | **Cyberpunk 2077** | Missões e escolhas no co-op. No VR: as armas de projétil seguirem a mão, e levantar o que o RE4 já tem e ele não |
+| **3** | **Dark Souls III** | VR, com a K3. Conferir se as missões andam juntas |
+| **4** | **Skyrim SE** | Provar o co-op que já está escrito; até lá, o manifesto não deve anunciá-lo. Dividir as missões. VR, aproveitando o do Dark Souls III |
+| **5** | **Minecraft** | VR. O Kit não tem nada para OpenGL nem Vulkan: primeiro decidir o caminho |
+
+### A decisão do inimigo (K1)
+
+É padrão de todo jogo com co-op, e cada um usa uma das duas:
+
+- **A do jogo:** quem ele viu primeiro ou está mais perto. É a do Dark Souls III, que já nasceu para vários jogadores.
+- **A do ModBridge** (`Aims`, no Kit), por pontuação. É a dos outros.
+
+Já pontua: distância, dano recente, estar na frente, estar se curando, não ficar trocando de alvo e dar a vez a quem espera. Perfis: comum e chefe. O RE4 remake já a chama, sem ter sido visto no jogo.
+
+Falta:
+
+1. **Perceber antes de escolher.** Para cada pessoa, o inimigo não notou, desconfia ou viu. Só vira alvo quem ele viu; um pode ser descoberto e o outro continuar escondido. Conta distância, campo de visão, paredes e estar agachado. Perdeu de vista: procura no último lugar e depois esquece.
+2. **Chamar a atenção:** tiro e barulho fazem desconfiar do lugar, e um inimigo avisa os que estão perto.
+3. **Quem ele viu primeiro** e **armadura ou peso** entram na nota.
+4. **Mais perfis:** bruto (quem bate mais nele), caçador (quem está ferido ou sozinho), atirador (quem está longe e à vista) e guarda (quem entrou na área). O conector só diz qual é o de cada inimigo.
+5. **A escolha** entre a do jogo e a do ModBridge, com o padrão de cada jogo.
+
+Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão ou de uma cena, e sozinho o jogo fica igual ao original. **Ponto incerto:** como cada jogo calcula se viu o jogador dele; para o amigo, a conta é nossa.
+
+## Fora dos jogos
 
 | O que | Detalhes |
 | --- | --- |
-| Progresso compartilhado no Cyberpunk, depois no Skyrim | [Parte 2](PLANO-MODBRIDGE.md) |
+| **Menu F8 novo nos conectores** | O Kit já esconde o que a placa não aceita; falta cada conector sair com ele |
+| **Consumo do programa** | Medir a versão final e otimizar se passar de 2% do processador ou 256 MB |
+
+## Depois dos jogos: o usuário decide quando
+
+| O que | Detalhes |
+| --- | --- |
+| **Diretor de partida** | A IA como o mundo: história, inimigos, acontecimentos e cenas. Falta à IA um conjunto de ferramentas do mundo: hoje há as do companheiro, as do NPC e as do jogador |
+| **Tradução** | Tirar os textos do jogo, traduzir antes de mostrar e pôr no lugar; ou ao vivo, um pouco antes. Serve primeiro ao Skyrim SE, que não tem português |
+| RE4 com mods e IA | Ler o que falta (inimigos por perto, maleta, capítulo), agir (dar itens, criar inimigos, mudar vida) e comandar a Ashley, que também conversa |
 | Conector criado com IA | [Parte 3](PLANO-MODBRIDGE.md) |
+| Medidor e avisos da Steam com quadros gerados em DirectX 11 (Dark Souls III) | Adiado pelo usuário |
 | Caminhos Distintos (com o gancho da Ada) e Mercenários em VR | Só depois da campanha pronta |
 
 ### Conhecido no co-op do RE4, para olhar se incomodar

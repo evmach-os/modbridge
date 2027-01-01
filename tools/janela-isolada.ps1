@@ -3,7 +3,7 @@
   Abre um programa numa área de trabalho separada do Windows, para testar janelas sem tocar na tela, no foco, no mouse nem no
   teclado de quem está usando o computador.
   Abre sem som (`sem-som.ps1`), e o volume dele volta ao que era no fim; MODBRIDGE_TESTE_COM_SOM=1 deixa o som.
-  O programa começa na pasta dele; MODBRIDGE_PASTA_DO_JOGO escolhe outra (o Resident Evil 4 de 2005 começa um nível acima).
+  O programa começa na pasta dele; MODBRIDGE_PASTA_DO_JOGO escolhe outra (há jogo que começa um nível acima).
 .EXAMPLE
   $env:MODBRIDGE_HOME = "$env:TEMP\mb-teste"; $env:MODBRIDGE_TEST_INSTANCE = "1"; $env:MODBRIDGE_STUDIO_CDP_PORT = "9333"
   tools/janela-isolada.ps1 abrir ModBridge.exe --studio     # devolve o PID

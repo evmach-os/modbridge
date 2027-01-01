@@ -2,8 +2,7 @@
 
 > **Em desenvolvimento.** O VR foi testado só com um headset simulado, e a campanha inteira ainda não foi jogada.
 
-Para a versão **22377325** da Steam. Numa versão desconhecida nada liga, e o jogo abre normalmente. O jogo de 2005 é
-[outro guia](../re4-2005/README.md).
+Para a versão **22377325** da Steam. Numa versão desconhecida nada liga, e o jogo abre normalmente.
 
 **O save é separado.** Com o mod, o jogo usa `saves\re4`, na pasta de dados do ModBridge. O save da nuvem da Steam não muda.
 

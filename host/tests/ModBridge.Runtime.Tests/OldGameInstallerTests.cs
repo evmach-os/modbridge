@@ -4,20 +4,20 @@ using Xunit;
 
 namespace ModBridge.Runtime.Tests;
 
-/// <summary>O que o Resident Evil 4 de 2005 tem de próprio. O que é comum está em <see cref="DarkSouls3InstallerTests"/>.</summary>
-public sealed class ResidentEvil4InstallerTests : IDisposable
+/// <summary>Um jogo inventado, de 32 bits: programa de imagem ao lado, teclas à escolha e início na pasta de cima. O que é comum está em <see cref="DarkSouls3InstallerTests"/>.</summary>
+public sealed class OldGameInstallerTests : IDisposable
 {
-    private readonly string _root = TestUtil.NewTempDirectory("re4-2005");
+    private readonly string _root = TestUtil.NewTempDirectory("jogo-antigo");
     private readonly string _game;
     private readonly string _payload;
     private readonly List<ProcessStartInfo> _started = [];
 
-    public ResidentEvil4InstallerTests()
+    public OldGameInstallerTests()
     {
-        _game = Path.Combine(_root, "Jogos", "Resident Evil 4");
+        _game = Path.Combine(_root, "Jogos", "Jogo Antigo");
         _payload = Path.Combine(_root, "dist");
-        Game(0x5A6192E5, 0x0137D000);
-        foreach (var name in new[] { "dinput8.dll", "modbridge_re4_2005.dll", "modbridge-imagem.exe" })
+        Game(0x11223344, 0x01000000);
+        foreach (var name in new[] { "dinput8.dll", "modbridge_jogo_antigo.dll", "modbridge-imagem.exe" })
         {
             Write(Path.Combine(_payload, "Bin32", name), "nosso " + name);
         }
@@ -27,7 +27,7 @@ public sealed class ResidentEvil4InstallerTests : IDisposable
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
-    private ConnectorInstaller New() => new(Connectors.Find("re4-2005")!, new DllGameInstallerOptions
+    private ConnectorInstaller New() => new(Connectors.Find("jogo-antigo")!, new DllGameInstallerOptions
     {
         SteamDirectoryLocator = () => null,
         BundledPayloadLocator = () => _payload,
@@ -52,7 +52,7 @@ public sealed class ResidentEvil4InstallerTests : IDisposable
         BitConverter.GetBytes(date).CopyTo(exe, 136);
         BitConverter.GetBytes(size).CopyTo(exe, 208);
         Directory.CreateDirectory(Bin);
-        File.WriteAllBytes(Path.Combine(Bin, "bio4.exe"), exe);
+        File.WriteAllBytes(Path.Combine(Bin, "antigo.exe"), exe);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class ResidentEvil4InstallerTests : IDisposable
         Assert.Equal(ModFilesState.Incomplete, New().Inspect().Files);
 
         Assert.True((await New().UninstallAsync(target, TestUtil.Ct)).Success);
-        Assert.Equal("bio4.exe", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(Bin))));
+        Assert.Equal("antigo.exe", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(Bin))));
     }
 
     [Fact]
@@ -82,11 +82,11 @@ public sealed class ResidentEvil4InstallerTests : IDisposable
     [Fact]
     public void AnotherExecutable_IsRefused_EvenIfItSaysTheSameVersion()
     {
-        Game(0x5A6192E6, 0x0137D000);
+        Game(0x11223345, 0x01000000);
         var status = New().Detect();
         Assert.Equal(InstallState.UnsupportedVersion, status.State);
-        Assert.Contains("5A6192E6-137D000", status.Message);
-        File.WriteAllText(Path.Combine(Bin, "bio4.exe"), "curto");
+        Assert.Contains("11223345-1000000", status.Message);
+        File.WriteAllText(Path.Combine(Bin, "antigo.exe"), "curto");
         Assert.Equal(InstallState.UnsupportedVersion, New().Detect().State);
     }
 

@@ -49,7 +49,7 @@ Copie a forma de um conector que já funciona e troque o que é do jogo:
 | Seu jogo parece com | Comece por |
 | --- | --- |
 | DirectX 11, 64 bits | `modbridge-conectores/conectores/darksouls3/rust/dll` |
-| DirectX 9, 32 bits | `modbridge-conectores/conectores/residentevil4/rust/dll` |
+| DirectX 9, 32 bits | sem exemplo hoje: a imagem é com `mb-d3d9` e `mb-image-host`, do Kit |
 | DirectX 12 com VR | `modbridge-conectores/conectores/residentevil4remake/rust/dll` (RE Engine) ou `adapters/cyberpunk` |
 
 O `Cargo.toml` é um `cdylib` chamado `modbridge_<jogo>`, e o caminho entra em `members` do `Cargo.toml` dos conectores. A DLL exporta uma função só:
@@ -192,8 +192,8 @@ Feche a etapa com a lista "Se o jogo tiver VR" do [KIT.md](KIT.md).
 
 ## 6. Controles modernos, se o jogo for antigo
 
-`mb-third-person` dá câmera sobre o ombro, andar para onde se aponta, mira andando e ações rápidas; `mb-dinput`, o movimento do mouse. Exemplo
-de ligação: `modbridge-conectores/conectores/residentevil4/rust/dll/src/control.rs`.
+`mb-third-person` dá câmera sobre o ombro, andar para onde se aponta, mira andando e ações rápidas; `mb-dinput`, o movimento do mouse. Nenhum
+conector os usa por inteiro hoje.
 
 ## 7. Instalar e aparecer em Jogar
 

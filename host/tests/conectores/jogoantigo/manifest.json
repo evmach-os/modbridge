@@ -1,17 +1,17 @@
 {
   "format": 1,
-  "id": "residentevil4",
-  "game": "re4-2005",
-  "name": "Resident Evil 4 (2005)",
+  "id": "jogoantigo",
+  "game": "jogo-antigo",
+  "name": "Jogo Antigo",
   "connector": "0.0.0",
   "needs": { "modbridge": "0.10.0", "protocol": 15 },
-  "find": { "steam": "254700", "folder": "Resident Evil 4", "exe": "bio4.exe" },
-  "versions": [{"stamp": "5A6192E5-137D000", "label": "1.1.0"}],
+  "find": { "steam": "999999999", "folder": "Jogo Antigo", "exe": "antigo.exe" },
+  "versions": [{"stamp": "11223344-1000000", "label": "1.1.0"}],
   "install": {
     "kind": "dll",
     "to": "Bin32",
     "proxy": "dinput8.dll",
-    "files": ["dinput8.dll", "modbridge_re4_2005.dll", "modbridge-imagem.exe"],
+    "files": ["dinput8.dll", "modbridge_jogo_antigo.dll", "modbridge-imagem.exe"],
     "startsAtRoot": true
   },
   "saves": { "pattern": "*.sav" },
@@ -98,7 +98,7 @@
     { "key": "key_last", "name": "Arma anterior", "usualKey": 81, "group": "Comandos (precisa reabrir o jogo)" },
     { "key": "key_side", "name": "Trocar o ombro da câmera", "usualKey": 4, "group": "Comandos (precisa reabrir o jogo)" }
   ],
-  "notice": "Com o mod, a câmera fica livre sobre o ombro e Leon anda para onde você aponta, no teclado e mouse ou no controle. Os saves e as opções de jogar com o mod ficam numa pasta do ModBridge. Na primeira vez ela recebe uma cópia dos seus, e os seus não são mais tocados.",
+  "notice": "Com o mod, a câmera fica livre sobre o ombro e o personagem anda para onde você aponta, no teclado e mouse ou no controle. Os saves e as opções de jogar com o mod ficam numa pasta do ModBridge. Na primeira vez ela recebe uma cópia dos seus, e os seus não são mais tocados.",
   "screen": {
     "art": "faixa.svg",
     "latency": false,
