@@ -30,6 +30,7 @@ mod club;
 mod defeats;
 pub mod doors;
 mod echo;
+pub mod ends;
 mod fallen;
 mod fights;
 mod foe;
