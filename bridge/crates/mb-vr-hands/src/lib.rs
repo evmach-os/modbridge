@@ -26,6 +26,7 @@
 //! | [`aim`] | o tiro sai pela mão |
 //! | [`ready`] | a arma pronta quando a pessoa quer atirar |
 //! | [`reload`] | a recarga por partes, em cada tipo de arma, e o que falta em cada uma |
+//! | [`melee`] | golpes de arma branca pelo movimento, leves, pesados e estocadas; defender e aparar com o escudo |
 //! | [`deflect`] | aparar um golpe com a faca, e a cravada |
 //! | [`flip`] | o gatilho da mão da faca vira a lâmina: a pegada invertida |
 //! | [`slash`] | o golpe da lâmina que o jogo só conta depois de a mão passar |
@@ -52,6 +53,7 @@ pub mod hold;
 pub mod holster;
 pub mod inside;
 pub mod limb;
+pub mod melee;
 pub mod mirror;
 pub mod mount;
 pub mod moves;
