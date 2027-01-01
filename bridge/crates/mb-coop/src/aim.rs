@@ -2,7 +2,9 @@
 //!
 //! Cada pessoa ganha uma nota: perto vale mais; quem o feriu há pouco, também; e quem está na frente dele. Quem já é o alvo leva um pouco de
 //! vantagem, para ele não ficar indo e voltando. Quem está se curando vale menos. E a atenção cansa: quanto mais tempo ele passa atrás da
-//! mesma pessoa, menos ela vale, e quem está na luta e espera vale cada vez mais: a vez de todos chega. Os pesos são de cada jogo ([`Weights`]).
+//! mesma pessoa, menos ela vale, e quem está na luta e espera vale cada vez mais: a vez de todos chega. Os pesos são de cada jogo ([`Weights`]), com perfis prontos.
+//!
+//! Com [`Aims::choose_noticed`], só é alvo quem ele viu ([`crate::Senses`]) ou quem o feriu há pouco.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -17,7 +19,9 @@ const FORGETS_S: f32 = 6.0;
 const WAITS: f32 = -0.3;
 const WAITS_SLOWLY: f32 = 0.25;
 /// Uma leitura mais espaçada que isto não conta como tempo de luta: o jogo carregava.
-const GAP_S: f32 = 1.0;
+pub(crate) const GAP_S: f32 = 1.0;
+/// Sem ninguém a esta distância, a pessoa está sozinha.
+const ALONE_M: f32 = 10.0;
 
 /// Quanto vale cada coisa. A referência é 1: a nota de quem está encostado nele, contra zero de quem está em `reach_m`.
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +43,18 @@ pub struct Weights {
     pub tires_s: f32,
     /// Não troca de alvo antes disto, a não ser que o alvo caia ou se afaste demais.
     pub holds: Duration,
+    /// Foi a primeira que ele viu.
+    pub first: f32,
+    /// Ele a está vendo agora.
+    pub sight: f32,
+    /// A armadura dela, de 0 a 1.
+    pub armour: f32,
+    /// Perdeu toda a vida que já teve.
+    pub weak: f32,
+    /// Está longe dos amigos.
+    pub alone: f32,
+    /// Está em cima do lugar onde ele começou.
+    pub post: f32,
 }
 
 impl Weights {
@@ -53,6 +69,12 @@ impl Weights {
         tired: 1.0,
         tires_s: 15.0,
         holds: Duration::from_secs(2),
+        first: 0.2,
+        sight: 0.3,
+        armour: 0.15,
+        weak: 0.0,
+        alone: 0.0,
+        post: 0.0,
     };
     /// Um chefe: a arena é grande, quem bate nele pesa mais, e ele fica mais tempo com cada um.
     pub const BOSS: Self = Self {
@@ -62,6 +84,36 @@ impl Weights {
         tired: 1.3,
         tires_s: 20.0,
         holds: Duration::from_secs(4),
+        ..Self::COMMON
+    };
+    /// Vai atrás de quem bate mais nele.
+    pub const BRUTE: Self = Self {
+        near: 0.6,
+        hurt: 1.5,
+        armour: 0.3,
+        ..Self::COMMON
+    };
+    /// Vai atrás de quem está ferido ou sozinho.
+    pub const STALKER: Self = Self {
+        near: 0.5,
+        hurt: 0.3,
+        armour: -0.2,
+        healing: 0.0,
+        weak: 0.8,
+        alone: 0.5,
+        ..Self::COMMON
+    };
+    /// Atira em quem está longe e à vista.
+    pub const SHOOTER: Self = Self {
+        reach_m: 50.0,
+        near: -0.5,
+        sight: 1.0,
+        ..Self::COMMON
+    };
+    /// Cuida de um lugar: vai atrás de quem entrou nele.
+    pub const GUARD: Self = Self {
+        near: 0.4,
+        post: 1.2,
         ..Self::COMMON
     };
 }
@@ -85,14 +137,26 @@ pub struct Hunter {
     pub weights: Weights,
 }
 
+/// Como ele percebe uma pessoa que viu ([`crate::Senses::notice`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Notice {
+    pub in_sight: bool,
+    /// Foi a primeira que ele viu, das que ainda lembra.
+    pub first: bool,
+}
+
 #[derive(Default)]
 struct Person {
     health: i32,
+    /// A maior vida que já teve aqui.
+    most: i32,
     struck: Option<Instant>,
     healed: Option<Instant>,
 }
 
 struct Mind {
+    /// Onde ele estava quando apareceu.
+    post: [f32; 3],
     health: i32,
     target: Option<u32>,
     since: Instant,
@@ -108,21 +172,34 @@ pub struct Aims {
     seen: Option<Instant>,
 }
 
-fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
 }
 
 /// 1 = bem na frente dele, 0 = nas costas.
-fn ahead(foe: &Hunter, at: [f32; 3]) -> f32 {
-    let (sin, cos) = foe.yaw.to_radians().sin_cos();
-    let to = [at[0] - foe.at[0], at[2] - foe.at[2]];
+pub(crate) fn ahead(from: [f32; 3], yaw: f32, at: [f32; 3]) -> f32 {
+    let (sin, cos) = yaw.to_radians().sin_cos();
+    let to = [at[0] - from[0], at[2] - from[2]];
     let far = to[0].hypot(to[1]).max(0.01);
     ((to[1] * cos - to[0] * sin) / far + 1.0) / 2.0
 }
 
 impl Aims {
-    /// O alvo de cada inimigo; quem não aparece na resposta não tem ninguém ao alcance.
+    /// O alvo de cada inimigo; quem não aparece na resposta não tem ninguém ao alcance. Aqui todos sabem de todos.
     pub fn choose(&mut self, foes: &[Hunter], rivals: &[Rival], now: Instant) -> HashMap<u64, u32> {
+        self.choose_noticed(foes, rivals, |_, _| Some(Notice::default()), |_| 0.0, now)
+    }
+
+    /// O mesmo, com furtividade. `noticed` diz o que o inimigo sabe da pessoa, e vazio é quem ele não viu; `armour`, a armadura dela, de 0 a
+    /// 1. Quem o feriu há pouco é alvo mesmo sem ser visto.
+    pub fn choose_noticed(
+        &mut self,
+        foes: &[Hunter],
+        rivals: &[Rival],
+        noticed: impl Fn(u64, u32) -> Option<Notice>,
+        armour: impl Fn(u32) -> f32,
+        now: Instant,
+    ) -> HashMap<u64, u32> {
         let since = |at: Instant| now.saturating_duration_since(at);
         let passed = self
             .seen
@@ -144,6 +221,7 @@ impl Aims {
                 known.healed = Some(now);
             }
             known.health = r.health;
+            known.most = known.most.max(r.health);
         }
         let people = &self.people;
         let recent = |at: Option<Instant>, for_: Duration| at.is_some_and(|at| since(at) < for_);
@@ -151,6 +229,7 @@ impl Aims {
         for foe in foes {
             let w = foe.weights;
             let mind = self.minds.entry(foe.id).or_insert_with(|| Mind {
+                post: foe.at,
                 health: foe.health,
                 target: None,
                 since: now,
@@ -198,12 +277,25 @@ impl Aims {
                     tired
                 };
                 let when = |yes: bool, much: f32| if yes { much } else { 0.0 };
+                let notice = noticed(foe.id, r.id);
+                let notice = notice.or((part(&mind.hurt) > 0.0).then(Notice::default))?;
+                let known = &people[&r.id];
+                let lost = 1.0 - r.health as f32 / known.most.max(1) as f32;
+                let mut others = rivals.iter().filter(|o| o.id != r.id);
+                let alone = rivals.len() > 1 && others.all(|o| apart(o.at, r.at) > ALONE_M);
+                let inside = (1.0 - apart(mind.post, r.at) / w.reach_m).max(0.0);
                 (far <= w.reach_m).then(|| {
                     w.near * close
                         + w.hurt * part(&mind.hurt) / all.max(1.0)
-                        + w.front * ahead(foe, r.at)
+                        + w.front * ahead(foe.at, foe.yaw, r.at)
+                        + when(notice.first, w.first)
+                        + when(notice.in_sight, w.sight)
+                        + w.armour * armour(r.id).clamp(0.0, 1.0)
+                        + w.weak * lost.clamp(0.0, 1.0)
+                        + when(alone, w.alone)
+                        + w.post * inside
                         + when(mind.target == Some(r.id), w.keep)
-                        - when(recent(people[&r.id].healed, HEALING), w.healing)
+                        - when(recent(known.healed, HEALING), w.healing)
                         - w.tired * tired
                 })
             };
@@ -364,6 +456,75 @@ mod tests {
         let hurt = Rival { health: 50, ..one };
         aims.choose(&[], &[hurt, two], at(0));
         assert_eq!(aims.choose(&common(100), &[one, two], at(100))[&FOE], 2);
+    }
+
+    #[test]
+    fn who_was_not_seen_is_no_target_until_it_strikes() {
+        let (mut aims, begin) = (Aims::default(), Instant::now());
+        let (hidden, seen) = (rival(1, 0.0, 2.0), rival(2, 0.0, 8.0));
+        let mut aim = |hidden, health, people: u32, ms| {
+            let foes = [foe(Weights::COMMON, health)];
+            let sees = |_, id| (id == 2 && people == 2).then(Notice::default);
+            let now = begin + Duration::from_millis(ms);
+            let all = aims.choose_noticed(&foes, &[hidden, seen], sees, |_| 0.0, now);
+            all.get(&FOE).copied()
+        };
+        assert_eq!(aim(hidden, 100, 0, 0), None, "não viu ninguém");
+        assert_eq!(
+            aim(hidden, 100, 2, 100),
+            Some(2),
+            "o escondido está mais perto"
+        );
+        let strikes = Rival {
+            striking: true,
+            ..hidden
+        };
+        assert_eq!(aim(strikes, 60, 2, 2_500), Some(1), "apareceu ao golpear");
+    }
+
+    /// Duas pessoas, uma escolha só, sem nada antes.
+    fn first_pick(w: Weights, all: [Rival; 2], most: i32, armour: [f32; 2]) -> u32 {
+        let (mut aims, now) = (Aims::default(), Instant::now());
+        aims.choose(&[], &all.map(|r| Rival { health: most, ..r }), now);
+        let sees = |_, _| {
+            Some(Notice {
+                in_sight: true,
+                first: false,
+            })
+        };
+        let armour = |id: u32| armour[id as usize - 1];
+        aims.choose_noticed(&[foe(w, 100)], &all, sees, armour, now)[&FOE]
+    }
+
+    #[test]
+    fn each_kind_of_foe_prefers_someone_else() {
+        let (near, far) = (rival(1, 0.0, 4.0), rival(2, 0.0, 15.0));
+        let bare = [0.0; 2];
+        assert_eq!(first_pick(Weights::COMMON, [near, far], 100, bare), 1);
+        assert_eq!(first_pick(Weights::SHOOTER, [near, far], 100, bare), 2);
+        let wounded = Rival { health: 20, ..far };
+        assert_eq!(first_pick(Weights::COMMON, [near, wounded], 100, bare), 1);
+        assert_eq!(first_pick(Weights::STALKER, [near, wounded], 100, bare), 2);
+        // Lado a lado, a armadura decide: chama o comum e afasta o caçador.
+        let pair = [rival(1, 3.0, 0.0), rival(2, -3.0, 0.0)];
+        assert_eq!(first_pick(Weights::COMMON, pair, 100, [0.0, 1.0]), 2);
+        assert_eq!(first_pick(Weights::STALKER, pair, 100, [0.0, 1.0]), 1);
+    }
+
+    #[test]
+    fn a_guard_cares_for_his_place() {
+        let pick = |w: Weights| {
+            let (mut aims, now) = (Aims::default(), Instant::now());
+            aims.choose(&[foe(w, 100)], &[], now);
+            // Ele se afastou 12 m: um está no lugar dele, e o outro, um pouco mais perto de onde ele foi parar.
+            let away = Hunter {
+                at: [12.0, 0.0, 0.0],
+                ..foe(w, 100)
+            };
+            let all = [rival(1, 0.0, 0.0), rival(2, 22.0, 0.0)];
+            aims.choose(&[away], &all, now)[&FOE]
+        };
+        assert_eq!((pick(Weights::COMMON), pick(Weights::GUARD)), (2, 1));
     }
 
     #[test]

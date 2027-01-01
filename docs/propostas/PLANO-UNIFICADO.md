@@ -26,7 +26,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 
 | # | Peça | Para quem |
 | --- | --- | --- |
-| **K1** | **Decisão do inimigo:** completar a pontuação (abaixo) | RE4, Cyberpunk, Skyrim |
+| **K1** | **Decisão do inimigo:** pronta no Kit; falta ligar em cada jogo (abaixo) | RE4, Cyberpunk, Skyrim |
 | **K2** | **Progresso compartilhado:** as três formas que faltam, escolha, valor e grupo ([Parte 2](PLANO-MODBRIDGE.md)) | Cyberpunk, Skyrim |
 | **K3** | **VR em DirectX 11:** hoje o Kit só entrega a imagem ao headset em DirectX 12. Mãos, menus e conforto já existem e se aproveitam | Dark Souls III, Skyrim |
 
@@ -47,15 +47,13 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 - **A do jogo:** quem ele viu primeiro ou está mais perto. É a do Dark Souls III, que já nasceu para vários jogadores.
 - **A do ModBridge** (`Aims`, no Kit), por pontuação. É a dos outros.
 
-Já pontua: distância, dano recente, estar na frente, estar se curando, não ficar trocando de alvo e dar a vez a quem espera. Perfis: comum e chefe. O RE4 remake já a chama, sem ter sido visto no jogo.
+**Pronto no Kit, com teste:** a pontuação (distância, dano recente, na frente, à vista, visto primeiro, armadura, curando-se, ferido, sozinho, vez de quem espera), os perfis comum, chefe, bruto, caçador, atirador e guarda, e a percepção por pessoa (não notou, desconfia ou viu; `Senses`).
 
-Falta:
+Falta, em cada jogo:
 
-1. **Perceber antes de escolher.** Para cada pessoa, o inimigo não notou, desconfia ou viu. Só vira alvo quem ele viu; um pode ser descoberto e o outro continuar escondido. Conta distância, campo de visão, paredes e estar agachado. Perdeu de vista: procura no último lugar e depois esquece.
-2. **Chamar a atenção:** tiro e barulho fazem desconfiar do lugar, e um inimigo avisa os que estão perto.
-3. **Quem ele viu primeiro** e **armadura ou peso** entram na nota.
-4. **Mais perfis:** bruto (quem bate mais nele), caçador (quem está ferido ou sozinho), atirador (quem está longe e à vista) e guarda (quem entrou na área). O conector só diz qual é o de cada inimigo.
-5. **A escolha** entre a do jogo e a do ModBridge, com o padrão de cada jogo.
+1. **RE4 remake:** já chama a pontuação, sem a percepção, e não foi visto no jogo. Ligar `Senses`: parede, agachado, tiros, e o perfil de cada inimigo.
+2. **Cyberpunk e Skyrim:** ligar as duas, junto com o co-op de cada um.
+3. **A escolha** entre a do jogo e a do ModBridge, na tela Jogar, com o padrão de cada jogo.
 
 Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão ou de uma cena, e sozinho o jogo fica igual ao original. **Ponto incerto:** como cada jogo calcula se viu o jogador dele; para o amigo, a conta é nossa.
 

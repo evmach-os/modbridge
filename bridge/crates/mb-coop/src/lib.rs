@@ -49,6 +49,7 @@ pub mod ride;
 mod rise;
 mod room;
 mod scenes;
+mod sense;
 #[cfg(test)]
 mod shared;
 mod shots;
@@ -78,7 +79,7 @@ use mb_shim::v1::{
 };
 
 pub use acts::{Deed, Deeds};
-pub use aim::{Aims, Hunter, Rival, Weights};
+pub use aim::{Aims, Hunter, Notice, Rival, Weights};
 use ally::Allies;
 pub use ally::{Ally, AllyOrder, AllyState, captor};
 pub use around::{Pieces, around, changes as around_changes};
@@ -109,6 +110,7 @@ use pulse::Pulse;
 pub use room::LOAD_MS;
 use room::{Kind as Role, Room, Step};
 pub use scenes::{SCENE_WAITS, SceneId, Scenes, calls as scene_calls, in_company, scene_key};
+pub use sense::{Feels, Nature, Noise, Senses, Walker, Watcher};
 pub use shots::{Gun, Hurt};
 pub use spot::{Ground, loaded};
 pub use stand::{Moves as StandMoves, Stand};
