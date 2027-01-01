@@ -14,7 +14,7 @@ A ordem é **proposta**: falta o ok do usuário.
 
 | # | O que | Sai como |
 | --- | --- | --- |
-| **1** | **Registro detalhado** para todos os jogos: o código está pronto, sem commit. Falta juntar com a `main` e ver se a conversa entre os jogos sai legível | ModBridge 0.10.3 |
+| **1** | **Registro detalhado** para todos os jogos: já está na `main` dos dois repositórios. Falta publicar as versões e ver no jogo se a conversa sai legível | ModBridge 0.10.3 e um conector novo de cada jogo |
 | **2** | **Jogar com o amigo** em dois computadores, no RE4 e no Dark Souls III, e consertar o que aparecer | RE4 e Dark Souls III 1.1.x |
 | **3** | **RE4 em co-op, o que não tem código:** o que acontece com a sala num fim de jogo pedido direto pelo jogo (trilho errado, engolido pelo Del Lago, tempo esgotado); o inimigo escolher o alvo por importância (`Aims`, que já existe no Kit) | RE4 1.2.0 |
 | **4** | **RE4 em VR**, a campanha inteira no headset (abaixo) | RE4 2.0.0 |
