@@ -1,5 +1,5 @@
 // Aba "Sugestões" do painel Aprendizado (learning-panel.js): ajustes de pesos que o nível 4 propõe depois de cada luta
-// (docs/propostas/NIVEL-4-E-PLANOS.md §9.3). Nada é aplicado sozinho: cada sugestão mostra o que muda (atual →
+// (docs/desenho/NIVEL-4-E-PLANOS.md §9.3). Nada é aplicado sozinho: cada sugestão mostra o que muda (atual →
 // sugerido), o porquê e quando, com Aceitar (learning/suggestions/accept — aplica pelo mesmo caminho de impacts/set e
 // priors/set) e Recusar (learning/suggestions/reject), cada um com uma confirmação curta.
 // Guarda as sugestões de cada reflexo (zeradas ao trocar de projeto) e conta as pendentes (o selo da aba).

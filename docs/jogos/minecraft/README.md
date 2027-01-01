@@ -304,7 +304,7 @@ acrescenta ao Minecraft — a "regra dos dois jogos": o mesmo contrato vale aqui
 
 Regra do ModBridge: **o jogo só traduz**. Desde a 0.3.8 o mod não decide mais aonde ir, que bloco quebrar nem que
 formato cavar; ele oferece **primitivas** e o host (C#, biblioteca `ModBridge.Voxels`) monta o comportamento em cima
-delas — dá para corrigir e personalizar no projeto sem recompilar o mod ([proposta](../../propostas/API-PRIMITIVAS.md),
+delas — dá para corrigir e personalizar no projeto sem recompilar o mod ([proposta](../../desenho/API-PRIMITIVAS.md),
 [CONTRACTS §21](../../CONTRACTS.md#21-primitivas-de-mundo-e-decisões-no-host-protocolo-18)).
 
 | Primitiva (SDK) | Capacidade | O que o mod faz |
@@ -473,7 +473,7 @@ da entidade: `extra.powered` e `pose = "shutdown"`.
 
 ### Piloto automático do jogador (protocolo 1.7)
 
-O **próprio jogador** age sozinho, como um jogador de verdade (exemplo `05-PlayerIA`, [proposta](../../propostas/PLAYER-IA.md);
+O **próprio jogador** age sozinho, como um jogador de verdade (exemplo `05-PlayerIA`, [proposta](../../desenho/PLAYER-IA.md);
 contrato em [CONTRACTS §20](../../CONTRACTS.md#20-piloto-automático-do-protagonista-protocolo-17)). O mod divide o
 trabalho em dois lados, e o bridge roteia pela ação:
 
@@ -506,7 +506,7 @@ var ferro = await VoxelJobs.Start(ctx.Session, "", "gather", (w, k) => w.GatherA
 O **reflexo** é o componente de aprendizado do ModBridge (`[Reflex]`, pasta `Reflexos/` do projeto): a cada ~150 ms,
 com ou sem IA, ele olha a situação, escolhe uma ação por **pesos que aprende** com o que acontece depois (impactos com
 crédito causal) e, com a IA ligada, o motor-llm escolhe a tática quando a situação muda de verdade (nível 2) — a
-proposta completa está em [APRENDIZADO-3-NIVEIS.md](../../propostas/APRENDIZADO-3-NIVEIS.md). Para o parceiro do
+proposta completa está em [APRENDIZADO-3-NIVEIS.md](../../desenho/APRENDIZADO-3-NIVEIS.md). Para o parceiro do
 Minecraft há um **pacote pronto** (`CompanionLearning`, em
 `host/src/ModBridge.Scripting/Learning/Companion/`; o que é do Minecraft, no
 `conhecimento.json` do conector):

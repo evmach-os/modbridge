@@ -1,6 +1,6 @@
 # Spike do avatar `baked` (Skyrim SE) — decisões
 
-Plano: [docs/propostas/PLANO-SKYRIM.md §10](../../docs/propostas/PLANO-SKYRIM.md). Data: 2026-12-21. Jogo de referência:
+Plano: [docs/desenho/PLANO-SKYRIM.md §10](../../docs/desenho/PLANO-SKYRIM.md). Data: 2026-12-21. Jogo de referência:
 Skyrim SE 1.7.104 (Steam), arquivos lidos da instalação, nunca copiados.
 
 Este documento separa o que foi **verificado fora do jogo** (lendo os arquivos vanilla e com testes) do que

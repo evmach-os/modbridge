@@ -300,7 +300,7 @@ O que os personagens do projeto lembram entre uma execução e outra (`ctx.Memor
 
 Um **reflexo** é o cérebro rápido do personagem: uma classe `[Reflex]` na pasta `Reflexos/` que, a cada tick, percebe a
 situação, escolhe uma ação e aprende com o resultado (proposta em
-[propostas/APRENDIZADO-3-NIVEIS.md](propostas/APRENDIZADO-3-NIVEIS.md); a IA do nível 2 em [IA.md](IA.md)). O painel
+[desenho/APRENDIZADO-3-NIVEIS.md](desenho/APRENDIZADO-3-NIVEIS.md); a IA do nível 2 em [IA.md](IA.md)). O painel
 **Aprendizado** (embaixo, a última aba) mostra e ajusta o que cada reflexo aprendeu:
 
 - **Lista** à esquerda: cada reflexo com a tarefa no motor, quantas decisões, a recompensa média recente, a exploração,
@@ -325,7 +325,7 @@ situação, escolhe uma ação e aprende com o resultado (proposta em
   **emergência** do código (só leitura).
 - **Curva**: recompensa média e exploração por minuto (15 min a 24 h), em dois gráficos com o mesmo eixo do tempo; o
   mouse mostra os valores e **Ver os números** abre a tabela.
-- **Sugestões**: depois de cada luta, o nível 4 ("Refletir", [propostas/NIVEL-4-E-PLANOS.md §9.3](propostas/NIVEL-4-E-PLANOS.md#93-sugestões-de-pesos-depois-de-cada-luta))
+- **Sugestões**: depois de cada luta, o nível 4 ("Refletir", [desenho/NIVEL-4-E-PLANOS.md §9.3](desenho/NIVEL-4-E-PLANOS.md#93-sugestões-de-pesos-depois-de-cada-luta))
   pode sugerir até 3 ajustes do reflexo — o valor de um **impacto** ou um peso do **bom senso**. Cada sugestão mostra o
   que muda (**atual → sugerido**, com a diferença), **por quê** e quando. **Aceitar** aplica como um ajuste feito à mão
   (vale na hora e fica no manifesto, seção `"learning"`); **Recusar** descarta. Os dois pedem uma confirmação curta.
@@ -349,7 +349,7 @@ situação, escolhe uma ação e aprende com o resultado (proposta em
 Um pedido de tarefa ("pega 3 de ferro pra mim") vira um **plano**: uma lista de passos (fazer uma picareta, minerar,
 voltar…), montada a partir de uma **receita** pronta ou composta pela IA. O **nível 4 ("Refletir")** confere de tempos em
 tempos se o plano está dando certo e decide seguir, reforçar, ajustar, replanejar, desistir ou perguntar ao dono
-(proposta em [propostas/NIVEL-4-E-PLANOS.md](propostas/NIVEL-4-E-PLANOS.md)). O painel **Planos** (embaixo, ao lado de
+(proposta em [desenho/NIVEL-4-E-PLANOS.md](desenho/NIVEL-4-E-PLANOS.md)). O painel **Planos** (embaixo, ao lado de
 IA) mostra tudo isso:
 
 - **Plano ativo**: um cartão por agente com o **objetivo**, o **pedido** original e de quem, a origem (receita, composto
@@ -839,7 +839,7 @@ o projeto com os valores novos. Nos scripts: `ctx.Options.Get<T>("chave")` ([SCR
 Todo projeto aberto no Studio ganha **arquivos de IA**: com eles, qualquer ferramenta de IA — Claude Code, GitHub Copilot,
 Cursor, Grok, Gemini CLI, Codex — consegue criar e alterar o mod do zero sabendo a estrutura, as regras e a **API exata
 da versão instalada**, e verifica/roda o que fez pelo servidor MCP do ModBridge. Proposta completa:
-[propostas/ARQUIVOS-IA.md](propostas/ARQUIVOS-IA.md).
+[desenho/ARQUIVOS-IA.md](desenho/ARQUIVOS-IA.md).
 
 | Arquivo | Para |
 | --- | --- |

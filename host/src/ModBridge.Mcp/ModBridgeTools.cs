@@ -4,7 +4,7 @@ using ModBridge.Mcp.Rpc;
 namespace ModBridge.Mcp;
 
 /// <summary>
-/// As ferramentas do servidor MCP do ModBridge (docs/propostas/ARQUIVOS-IA.md §5), com nomes, descrições (pt-BR),
+/// As ferramentas do servidor MCP do ModBridge (docs/desenho/ARQUIVOS-IA.md §5), com nomes, descrições (pt-BR),
 /// esquemas e tempos limite. Os nomes são um contrato com os arquivos de IA dos projetos: não renomeie.
 /// </summary>
 public static class ModBridgeTools

@@ -1,6 +1,6 @@
 // Ações do reflexo no painel "Aprendizado" (learning-panel.js): modo treino, pontos de restauração, exportar/importar,
 // reprocessar, zerar e o editor pequeno de um peso (célula do mapa da aba Pesos). Tudo pelos RPCs learning/*
-// (docs/propostas/APRENDIZADO-3-NIVEIS.md §9.3). O Studio só tem o seletor de PASTA (dialog/pickFolder): exportar pede
+// (docs/desenho/APRENDIZADO-3-NIVEIS.md §9.3). O Studio só tem o seletor de PASTA (dialog/pickFolder): exportar pede
 // a pasta + o nome do arquivo; importar, o caminho do arquivo (a pasta pelo seletor, o nome digitado).
 
 import * as rpc from './rpc.js';

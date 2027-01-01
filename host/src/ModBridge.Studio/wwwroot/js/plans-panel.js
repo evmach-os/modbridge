@@ -1,5 +1,5 @@
 // Painel "Planos" (embaixo, depois de Aprendizado): o que os agentes estão fazendo em passos (planos híbridos) e o que o
-// nível 4 ("Refletir") decidiu — docs/propostas/NIVEL-4-E-PLANOS.md §9.4, RPCs plans/*.
+// nível 4 ("Refletir") decidiu — docs/desenho/NIVEL-4-E-PLANOS.md §9.4, RPCs plans/*.
 //   Plano ativo — plans/active: um cartão por agente com o objetivo, o pedido (e de quem), os passos (status, tempo,
 //                 alternativa usada, motivo da falha), as revisões do nível 4 e "Cancelar plano" (plans/cancel).
 //   Reflexões   — plans/reflections {limit} (linha do tempo: gatilho, veredito, motivo, fala, tempo, tokens).

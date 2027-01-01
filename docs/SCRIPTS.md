@@ -294,7 +294,7 @@ if (e.GetString("action") == PlayerTaskActions.MineBlock && e.GetString("reason"
 ### Mundo de blocos: o host decide (protocolo 1.8)
 
 Desde o protocolo 1.8 ([CONTRACTS §21](CONTRACTS.md#21-primitivas-de-mundo-e-decisões-no-host-protocolo-18),
-[proposta](propostas/API-PRIMITIVAS.md)) o mod é só uma API: **lê** os blocos, **quebra um** bloco, **põe um** bloco e
+[proposta](desenho/API-PRIMITIVAS.md)) o mod é só uma API: **lê** os blocos, **quebra um** bloco, **põe um** bloco e
 **anda** por pontos. Aonde ir, o caminho, quais blocos servem ("pedra" = pedra e pedregulho, não diorito), túnel 3x3 ou
 escada, "vem até mim" — tudo isso é do **host**, na biblioteca `ModBridge.Voxels` (já vem no `using` dos scripts). Assim
 dá para mudar o comportamento no seu projeto, sem recompilar o mod.
@@ -734,7 +734,7 @@ public sealed class Guarda : ReflexBrain<Guarda.Sentido>
 
 Uma ação complexa ("pega 3 de ferro") vira um **plano**: passos simples que o projeto sabe fazer (**habilidades**), em
 sequência, com condições, prazo e alternativas. O projeto registra as peças; o ModBridge roda o plano e o Studio mostra
-tudo na aba **Planos**. Contrato: [propostas/NIVEL-4-E-PLANOS.md §9.1](propostas/NIVEL-4-E-PLANOS.md).
+tudo na aba **Planos**. Contrato: [desenho/NIVEL-4-E-PLANOS.md §9.1](desenho/NIVEL-4-E-PLANOS.md).
 
 ```csharp
 // Principal/Planos.cs — registra no OnStart (de novo a cada recarga)

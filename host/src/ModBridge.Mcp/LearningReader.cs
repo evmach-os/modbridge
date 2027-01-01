@@ -7,7 +7,7 @@ namespace ModBridge.Mcp;
 
 /// <summary>
 /// <c>resumo_aprendizado</c>: lê (sem mudar nada) o que os reflexos aprenderam, no armazenamento descrito em
-/// docs/propostas/APRENDIZADO-3-NIVEIS.md §4.8: <c>&lt;estado&gt;/aprendizado/&lt;reflexo&gt;/</c> com <c>reflexo.txt</c> (nome),
+/// docs/desenho/APRENDIZADO-3-NIVEIS.md §4.8: <c>&lt;estado&gt;/aprendizado/&lt;reflexo&gt;/</c> com <c>reflexo.txt</c> (nome),
 /// <c>modelo.json</c> (pesos), <c>estatisticas.json</c>, <c>definicao.json</c>, <c>historico.jsonl</c> (uma decisão por linha)
 /// e <c>pontos/</c>; ou, no formato SQLite, <c>aprendizado.db</c> (tabelas <c>documents</c>, <c>history</c>,
 /// <c>snapshots</c>). Leitura tolerante: o que não existir ou não for entendido é só omitido.

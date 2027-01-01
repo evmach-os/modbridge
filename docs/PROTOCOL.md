@@ -1199,7 +1199,7 @@ aplica comandos e emite eventos —; **toda decisão** (aonde ir, o caminho, exa
 túnel, escada ou não, "vem até mim" de verdade) fica no **host**, na biblioteca `ModBridge.Voxels`, para poder ser
 corrigida e personalizada sem mexer no mod. O protocolo 1.8 troca as "macros" que decidiam dentro do jogo por
 primitivas; contrato completo em [CONTRACTS §21](CONTRACTS.md#21-primitivas-de-mundo-e-decisões-no-host-protocolo-18) e
-motivação em [propostas/API-PRIMITIVAS.md](propostas/API-PRIMITIVAS.md).
+motivação em [desenho/API-PRIMITIVAS.md](desenho/API-PRIMITIVAS.md).
 
 ### 13.1 `World.GetBlocks` (capacidade `world.blocks`)
 

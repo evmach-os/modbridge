@@ -3,14 +3,14 @@
 **Situação: em implementação – fase 8 (v0.4).** O instalador do Studio (jogo, versão, SKSE, arquivos do ModBridge,
 `Plugins.txt`, `bAlwaysActive`, "Abrir com SKSE" e remoção) já existe e tem testes com pastas falsas; o plugin do
 SKSE, os scripts Papyrus e o `ModBridge.esp` estão sendo feitos em paralelo, e nada disto foi verificado no jogo real
-ainda (roteiros R1–R11 do [plano](../../propostas/PLANO-SKYRIM.md#12-verificação-no-jogo-real)). Até lá, o que funciona
+ainda (roteiros R1–R11 do [plano](../../desenho/PLANO-SKYRIM.md#12-verificação-no-jogo-real)). Até lá, o que funciona
 de verdade é o input virtual e a captura do bridge, que não precisam de shim.
 
 Esta página cobre só o que é específico do Skyrim. Para o resto, veja os guias gerais:
 
 - [COMO-RODAR.md](../../COMO-RODAR.md): requisitos, bridge, host, Studio, logs e solução de problemas.
 - [SCRIPTS.md](../../SCRIPTS.md) e [STUDIO.md](../../STUDIO.md): escrever e rodar scripts.
-- Plano e escopo: [propostas/PLANO-SKYRIM.md](../../propostas/PLANO-SKYRIM.md). Contrato: [CONTRACTS.md §22](../../CONTRACTS.md).
+- Plano e escopo: [desenho/PLANO-SKYRIM.md](../../desenho/PLANO-SKYRIM.md). Contrato: [CONTRACTS.md §22](../../CONTRACTS.md).
 - Desenho interno do shim (plugin, Papyrus, `ModBridge.esp`): [modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/theelderscrolls5skyrimspecialedition/README.md).
 
 ## Requisitos

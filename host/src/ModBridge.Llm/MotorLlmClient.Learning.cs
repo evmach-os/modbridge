@@ -6,7 +6,7 @@ using MotorLlm.Protocolo.V1;
 
 namespace ModBridge.Llm;
 
-// Nível 2 "Escolher" (versão 2 do contrato — PROPOSTA do modbridge, docs/propostas/MOTOR-LLM-ESCOLHER.md §4):
+// Nível 2 "Escolher" (versão 2 do contrato — PROPOSTA do modbridge, docs/desenho/MOTOR-LLM-ESCOLHER.md §4):
 // Escolher/Escolha e Resultado pelo canal; a gestão das tarefas de aprendizado por rpcs unárias.
 // Nota: o motor ainda responde "Escolher ainda não está pronto" (Erro PEDIDO_INVALIDO) e não informa as capacidades
 // escolher/aprendizado; até lá quem usa confere LlmModel.Choose/Learning e fica só no nível 1.

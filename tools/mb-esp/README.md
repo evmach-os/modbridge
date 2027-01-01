@@ -2,7 +2,7 @@
 
 Gera o plugin do Skyrim SE (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp`, flag ESL) a partir de uma descrição em texto
 (`modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/esp/ModBridge.esp.toml`). O `.esp` é binário (sem diff nem revisão); a descrição é o que se edita e
-revisa. Decisão: [PLANO-SKYRIM §0 item 6](../../docs/propostas/PLANO-SKYRIM.md). Desenho dos registros e form ids:
+revisa. Decisão: [PLANO-SKYRIM §0 item 6](../../docs/desenho/PLANO-SKYRIM.md). Desenho dos registros e form ids:
 [modbridge-conectores/conectores/theelderscrolls5skyrimspecialedition/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/theelderscrolls5skyrimspecialedition/README.md).
 
 Console .NET 10 (`src/MbEsp`, executável `mb-esp`) + testes xUnit (`tests/MbEsp.Tests`), na solução do host

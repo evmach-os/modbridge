@@ -179,7 +179,7 @@ O ModBridge usa só IAs locais do **motor-llm** (`MotorLLM.exe`); o motor é opc
 
 ## Arquivos de IA e "Abrir com IA"
 
-Proposta: [docs/propostas/ARQUIVOS-IA.md](../../../docs/propostas/ARQUIVOS-IA.md); guia do usuário em
+Proposta: [docs/desenho/ARQUIVOS-IA.md](../../../docs/desenho/ARQUIVOS-IA.md); guia do usuário em
 [docs/STUDIO.md §11](../../../docs/STUDIO.md#11-arquivos-de-ia-e-abrir-com-ia).
 
 - **Gerador:** `ModBridge.AiFiles` (biblioteca `net10.0`, sem WPF; testes em `tests/ModBridge.Studio.Tests/AiFilesTests.cs`).
@@ -223,7 +223,7 @@ Proposta: [docs/propostas/ARQUIVOS-IA.md](../../../docs/propostas/ARQUIVOS-IA.md
 ## Aprendizado dos reflexos (painel Aprendizado)
 
 Aba **Aprendizado** do painel de baixo (a última; `learning-panel.js`), pelos métodos `learning/*` — contrato em
-[docs/propostas/APRENDIZADO-3-NIVEIS.md §9.3](../../../docs/propostas/APRENDIZADO-3-NIVEIS.md#93-rpcs-do-studio-painel-aprendizado);
+[docs/desenho/APRENDIZADO-3-NIVEIS.md §9.3](../../../docs/desenho/APRENDIZADO-3-NIVEIS.md#93-rpcs-do-studio-painel-aprendizado);
 guia do usuário em [docs/STUDIO.md](../../../docs/STUDIO.md#aprendizado-dos-reflexos-painel-aprendizado).
 
 - **Lista** (`learning/list`) à esquerda: nome, tarefa, decisões, recompensa média recente, exploração, selo **treino**,
@@ -234,7 +234,7 @@ guia do usuário em [docs/STUDIO.md](../../../docs/STUDIO.md#aprendizado-dos-ref
   (`learning/weights`; célula → editor com `learning/weights/set` `{feature, value, action, weight}` / `+lock:true` /
   `{unlock:true}`), **Impactos** (`learning/impacts` + `/set` com só o campo mudado, ou `reset:true`), **Bom senso**
   (`learning/priors` + `/set`), **Curva** (`learning/curve`, `minutes` 15/60/240/1440; SVG próprio) e **Sugestões**
-  (`learning-suggestions.js`; contrato em [NIVEL-4-E-PLANOS.md §9.3](../../../docs/propostas/NIVEL-4-E-PLANOS.md#93-sugestões-de-pesos-depois-de-cada-luta)):
+  (`learning-suggestions.js`; contrato em [NIVEL-4-E-PLANOS.md §9.3](../../../docs/desenho/NIVEL-4-E-PLANOS.md#93-sugestões-de-pesos-depois-de-cada-luta)):
   `learning/suggestions {name}` → `[{id, at, kind, target, current, suggested, reason}]` (também lê os nomes pt-BR
   `tipo`, `caracteristica`/`valor`/`acao`, `atual`, `sugerido`, `motivo`; `status` ausente = pendente), cada uma com
   "atual → sugerido" (+ diferença), o porquê e a hora; **Aceitar** (`learning/suggestions/accept {name, id}`) e
@@ -267,7 +267,7 @@ guia do usuário em [docs/STUDIO.md](../../../docs/STUDIO.md#aprendizado-dos-ref
 
 Aba **Planos** do painel de baixo (depois de Aprendizado; `plans-panel.js` + `plans-views.js`, estilos em
 `css/plans.css`, prefixo `pl-`), pelos métodos `plans/*` — contrato em
-[docs/propostas/NIVEL-4-E-PLANOS.md §9.4](../../../docs/propostas/NIVEL-4-E-PLANOS.md#94-studio); guia do usuário em
+[docs/desenho/NIVEL-4-E-PLANOS.md §9.4](../../../docs/desenho/NIVEL-4-E-PLANOS.md#94-studio); guia do usuário em
 [docs/STUDIO.md](../../../docs/STUDIO.md#planos-dos-agentes-painel-planos). Botão **Planos** na barra principal (depois
 de Aprendizado) → `panels.showPlans()` → `revealPanel('plans')` (≥ ~60% da área central, foco e destaque).
 

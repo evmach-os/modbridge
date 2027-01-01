@@ -3,7 +3,7 @@
 Gera o avatar da companheira a partir de um modelo humanoide **glTF/GLB ou VRM** (0.x e 1.0): ajusta ao esqueleto
 vanilla do Skyrim, transfere os pesos do corpo vanilla (lido da instalação do usuário por um leitor de BSA próprio)
 e escreve o `.nif` + texturas `.dds` + o trecho para o `ModBridge.esp`. Plano:
-[PLANO-SKYRIM.md §10](../../docs/propostas/PLANO-SKYRIM.md); decisões do spike: [SPIKE.md](SPIKE.md).
+[PLANO-SKYRIM.md §10](../../docs/desenho/PLANO-SKYRIM.md); decisões do spike: [SPIKE.md](SPIKE.md).
 
 Ferramenta de **autoria** (roda na máquina de quem gera o avatar). Nada dela entra no jogo além dos arquivos gerados.
 

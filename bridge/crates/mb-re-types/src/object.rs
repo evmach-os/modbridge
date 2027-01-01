@@ -249,10 +249,11 @@ mod tests {
         bytes.as_mut_ptr().cast()
     }
 
-    /// Um registro de classe, a tabela dela, e um objeto que aponta para ela.
-    fn class() -> (Box<[u64; 16]>, Box<[u64; 2]>, [u64; 1]) {
-        let mut record = Box::new([0u64; 16]);
-        let mut class = Box::new([0u64; 2]);
+    /// Um registro de classe, a tabela dela, e um objeto que aponta para ela. Nunca são soltos, como os do jogo: [`record_of`] lembra de
+    /// cada classe, e o endereço de uma solta poderia voltar noutro teste.
+    fn class() -> (&'static mut [u64; 16], &'static mut [u64; 2], [u64; 1]) {
+        let record = Box::leak(Box::new([0u64; 16]));
+        let class = Box::leak(Box::new([0u64; 2]));
         class[0] = record.as_mut_ptr().expose_provenance() as u64;
         record[TABLE as usize / 8] = class.as_mut_ptr().expose_provenance() as u64;
         let object = [record[TABLE as usize / 8]];
@@ -261,11 +262,11 @@ mod tests {
 
     #[test]
     fn a_class_is_looked_for_once() {
-        let (one, mut kept, mut a) = class();
+        let (one, kept, mut a) = class();
         let (two, _kept, mut b) = class();
         let (_other, _kept_too, mut c) = class();
         let record = |r: &[u64; 16]| r.as_ptr().expose_provenance() as u64;
-        let (one, two) = (record(&one), record(&two));
+        let (one, two) = (record(one), record(two));
         let family = |all: &[u64]| Family(all.iter().copied().collect());
         let kinds = Kinds::new(vec![(family(&[one]), 'a'), (family(&[one, two]), 'b')]);
         assert_eq!(kinds.find(fake(&mut a)), Some('a'), "a primeira que serve");
@@ -292,7 +293,7 @@ mod tests {
         let (gun, _b, mut two) = class();
         let (_other, _c, three) = class();
         let of = |r: &[u64; 16]| Family([r.as_ptr().expose_provenance() as u64].into());
-        let (counters, guns) = (of(&counter), of(&gun));
+        let (counters, guns) = (of(counter), of(gun));
         let c = std::ptr::null_mut();
         let gun = fake(&mut two);
         let holds = |class: u64, what: Object| [class, what.expose_provenance() as u64];

@@ -1,6 +1,6 @@
 # Plano — Resident Evil 4 (remake, 2023): monitor, VR e mods
 
-> Aprovado em 2026-12-28. **Publicado:** monitor, co-op e instalação. **Falta:** o VR (R4 a R8) e os extras (R10), na ordem do [plano](PLANO-UNIFICADO.md). **(hipótese)** = ainda precisa ser provado no jogo.
+> Aprovado em 2026-12-28. **Publicado:** monitor, co-op e instalação. **Falta:** o VR (R4 a R8) e os extras (R10), na ordem do [plano](../propostas/PLANO-UNIFICADO.md). **(hipótese)** = ainda precisa ser provado no jogo.
 > O jogo de 2005 tem plano próprio: [PLANO-RE4-2005.md](PLANO-RE4-2005.md).
 
 ## Resumo

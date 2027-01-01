@@ -414,7 +414,7 @@ real em `System32` e, numa thread própria (nunca dentro do `DllMain`), inicia o
 - **DLL + `GenericAdapter`**: o código específico do jogo fica na DLL dele, no conector. Ela diz no `Hello` o que sabe
   fazer e fala Game Link com o bridge sidecar, igual ao mod do Minecraft; o bridge não tem código de jogo nenhum, a não ser
   o do VRChat, que não aceita mods e é falado por OSC (`mb-adapter-vrchat`).
-- **Ordem**: Skyrim (fase 8, [plano](propostas/PLANO-SKYRIM.md)) → BG3 (fase 9) → Witcher 3 (fase 10) → Cyberpunk (fase 11). Os dois primeiros têm
+- **Ordem**: Skyrim (fase 8, [plano](desenho/PLANO-SKYRIM.md)) → BG3 (fase 9) → Witcher 3 (fase 10) → Cyberpunk (fase 11). Os dois primeiros têm
   ferramentas oficiais de conteúdo; o Cyberpunk, sem RED4ext, exige mais engenharia reversa.
 - **Começar por leitura**: em cada jogo, primeiro `Hello` + `player.query` (teste de fumaça), depois
   NPCs, depois comandos.
