@@ -112,7 +112,7 @@ Edite e salve um arquivo de `host/scripts/`: o host recarrega em menos de 1 s. P
 | [docs/STUDIO-CONTRACTS.md](docs/STUDIO-CONTRACTS.md) | Contrato do Studio: modo projeto, serviços de linguagem, app, modelos, regras MB, exemplos |
 | [docs/IA-CONTRACTS.md](docs/IA-CONTRACTS.md) | Contrato da IA local: cliente do motor, camada de IA, cérebros, runtime, Studio, testes, exemplos `ia/` |
 | [docs/TESTING.md](docs/TESTING.md) | Estratégia de testes, mundo de teste fixo, checklists manuais |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Fases 0 a 10, riscos e critérios de pronto |
+| [docs/propostas/PLANO-UNIFICADO.md](docs/propostas/PLANO-UNIFICADO.md) | O que falta fazer, na ordem |
 | [docs/VERIFICACAO-v0.1.md](docs/VERIFICACAO-v0.1.md) | Resultado da verificação da v0.1: testes, roteiros no jogo real, latência, correções |
 | [docs/VERIFICACAO-v0.2.md](docs/VERIFICACAO-v0.2.md) | Resultado da verificação da v0.2: Studio, `.exe`, multiplayer, VRChat (simulador e jogo real), mídia |
 | [docs/VERIFICACAO-v0.3.md](docs/VERIFICACAO-v0.3.md) | Resultado da verificação da v0.3: IA local no jogo real, cérebros, Studio, correções |

@@ -334,13 +334,18 @@ Pedidas ou sugeridas antes, sem data. Nenhuma começa sem o usuário confirmar. 
 
 | Assunto | Ideia |
 | --- | --- |
-| **Próximos jogos em VR** | Ready or Not, Elden Ring (só offline), The Witcher 3 Remastered, Borderlands 2 (já tem versão oficial em VR) e Dragon's Dogma 2 |
+| **Próximos jogos em VR** | Ready or Not, Elden Ring (só offline), The Witcher 3 Remastered, Borderlands 2 (já tem versão oficial em VR), Dragon's Dogma 2 e Dark Souls III (já tem conector, sem VR) |
 | **Próximos jogos sem VR** | Baldur's Gate 3, The Witcher 3, Palworld, GTA 5 Enhanced e Luanti |
 | **Câmera lenta no co-op do Cyberpunk** | Com Sandevistan ou Berserk: inimigos a 40%, amigos e mundo a 80%, quem ativou mais rápido. A cabeça de quem está em VR nunca atrasa |
 | **Veículos no co-op do Cyberpunk** | Passageiro e motorista no mesmo carro, com tiro pela janela |
 | **Sala grande misturada** | 8 pessoas: 3 em VR e 5 no monitor, por 30 minutos com combate |
 | **Companheira** | "Onde a gente parou?", diário da aventura, relação que evolui, conversar com os dois jogadores no co-op e ver a tela quando você pergunta |
 | **Aprendizado** | Personalidade por parceiro, imagem na escolha da tática e outros jogos |
+| **Dois jogos no mesmo computador** | O segundo, do amigo, numa área que não se vê, ligado ao primeiro pelo co-op; ou lado a lado, como co-op de sofá. Controles, mouses e teclados separados por jogador. **Antes:** medir dois RE4 abertos (quadros e memória) e ver se a Steam aceita. O Dark Souls III fecha a segunda cópia |
+| **Transmitir o jogo ao amigo** | Vídeo, som e comandos pela ligação direta da sala. Depende do item acima. A captura de hoje vai só até 720p a 15 quadros, e a sala só leva mensagens de até 64 KB |
+| **Jogar sem ocupar o SSD** | O amigo, com o jogo na conta dele, recebe do host só os pedaços que o jogo pede, num espaço fixo. **Antes:** medir quanto o RE4 lê em 10 minutos e ver se a Steam abre o jogo sem burlar a proteção. Vale menos se a transmissão der certo |
+| **Ajuste automático** | A pessoa diz "quero 90 quadros" ou "o mais bonito", e o ModBridge mede e escolhe upscaler, nitidez e quadros gerados |
+| **Outras, de 01/01/2027** | Amigo fantasma (gravar o caminho e jogar ao lado depois); diretor de partida; espectador que vota; voz na sala, vinda de onde o amigo está; modos prontos (um contra o outro, corrida, sobrevivência); IA no lugar de quem caiu; treino de chefe; acessibilidade; câmera livre e modo foto; tradução ao vivo |
 
 ## Riscos
 

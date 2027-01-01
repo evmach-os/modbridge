@@ -1,22 +1,20 @@
 namespace ModBridge.Installers;
 
 /// <summary>
-/// Jogo ainda não suportado: <see cref="Detect"/> devolve <see cref="InstallState.NotSupportedYet"/> com a fase do
-/// ROADMAP em que o suporte está previsto; instalar/remover não faz nada.
+/// Jogo ainda não suportado: <see cref="Detect"/> devolve <see cref="InstallState.NotSupportedYet"/>;
+/// instalar/remover não faz nada.
 /// </summary>
 public sealed class ComingSoonInstaller : IGameModInstaller
 {
     /// <summary>Cria o instalador "em breve".</summary>
     /// <param name="gameId">Id do jogo.</param>
     /// <param name="displayName">Nome do jogo.</param>
-    /// <param name="roadmapPhase">Fase do ROADMAP em que o suporte está previsto.</param>
-    public ComingSoonInstaller(string gameId, string displayName, int roadmapPhase)
+    public ComingSoonInstaller(string gameId, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         GameId = gameId;
         DisplayName = displayName;
-        RoadmapPhase = roadmapPhase;
     }
 
     /// <inheritdoc />
@@ -25,10 +23,7 @@ public sealed class ComingSoonInstaller : IGameModInstaller
     /// <inheritdoc />
     public string DisplayName { get; }
 
-    /// <summary>Fase do ROADMAP em que o suporte está previsto.</summary>
-    public int RoadmapPhase { get; }
-
-    private string Message => $"{DisplayName}: suporte previsto na fase {RoadmapPhase} do ROADMAP (ainda não disponível).";
+    private string Message => $"{DisplayName}: ainda não disponível.";
 
     /// <inheritdoc />
     public GameInstallStatus Detect(string? gameDirectory = null) =>

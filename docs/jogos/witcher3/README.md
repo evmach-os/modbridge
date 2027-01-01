@@ -64,8 +64,7 @@ Guias gerais (valem aqui):
   vertical **Z** (`up_axis = "z"`).
 
 Detalhes, layout de instalação e tabela de capacidades a preencher:
-[games/witcher3/README.md](../../../games/witcher3/README.md). Fase e critérios:
-[ROADMAP.md](../../ROADMAP.md#fase-9--the-witcher-3).
+[games/witcher3/README.md](../../../games/witcher3/README.md).
 
 ## O que testar primeiro
 

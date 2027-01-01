@@ -68,8 +68,7 @@ Guias gerais (valem aqui):
 - Mesma API dos outros jogos, conforme as capacidades declaradas. Eixo vertical **Z** (`up_axis = "z"`).
 
 Detalhes e tabela de capacidades: [modbridge-conectores/conectores/cyberpunk2077/README.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/README.md)
-e [modbridge-conectores/conectores/cyberpunk2077/docs/rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md). Fase e
-critérios: [ROADMAP.md](../../ROADMAP.md#fase-11--cyberpunk-2077).
+e [modbridge-conectores/conectores/cyberpunk2077/docs/rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md).
 
 ## O que testar primeiro
 

@@ -8,7 +8,7 @@
 ## 0. Resposta do motor-llm (20/12/2026) — ajustes de arquitetura (valem sobre o resto deste documento)
 
 O motor está implementando tudo numa fase só. O detalhe está em
-`docs/PLANO_ESCOLHER.md`, no repositório do motor-llm. O que muda para o modbridge:
+`docs/ESCOLHER.md`, no repositório do motor-llm. O que muda para o modbridge:
 
 | # | Antes (proposta) | Agora | Por quê |
 |---|---|---|---|

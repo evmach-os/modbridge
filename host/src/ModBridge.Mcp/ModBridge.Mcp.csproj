@@ -21,7 +21,7 @@
   -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\docs\*.md"
-                      Exclude="..\..\..\docs\*CONTRACTS.md;..\..\..\docs\VERIFICACAO*.md;..\..\..\docs\PROTOCOL.md;..\..\..\docs\ROADMAP.md;..\..\..\docs\TESTING.md;..\..\..\docs\ARCHITECTURE.md"
+                      Exclude="..\..\..\docs\*CONTRACTS.md;..\..\..\docs\VERIFICACAO*.md;..\..\..\docs\PROTOCOL.md;..\..\..\docs\TESTING.md;..\..\..\docs\ARCHITECTURE.md"
                       LogicalName="docs/%(Filename)%(Extension)"
                       Visible="false" />
     <EmbeddedResource Include="..\..\..\docs\jogos\**\*.md"
