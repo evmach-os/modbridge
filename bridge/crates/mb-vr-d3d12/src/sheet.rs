@@ -443,10 +443,7 @@ impl Slate {
         let made = self.made.try_lock().ok()?;
         Some(Overlay {
             texture: made.clone()?,
-            place: Place::Panel {
-                distance: 1.6,
-                width: 2.2,
-            },
+            place: Place::AHEAD,
             wrist: Some(layout),
         })
     }

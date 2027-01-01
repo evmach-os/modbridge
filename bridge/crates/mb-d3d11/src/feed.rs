@@ -1235,7 +1235,7 @@ impl Feed for Game {
         }
         left.overlay = about.has_hud.then(|| Overlay {
             texture: slot.hud.there.clone(),
-            place: Place::Image,
+            place: hud_place(headset && left.shot.is_some()),
             wrist: None,
         });
         Some(Picture { left, right: None })
@@ -1259,6 +1259,12 @@ impl Feed for Game {
             }
         }
     }
+}
+
+/// Onde o HUD fica. Com a vista nos olhos (`eyes`), cada olho vê só o meio da imagem do jogo, e as bordas dela, onde o HUD mora, ficariam de
+/// fora: ele vai inteiro para um painel.
+fn hud_place(eyes: bool) -> Place {
+    if eyes { Place::AHEAD } else { Place::Image }
 }
 
 #[cfg(test)]
