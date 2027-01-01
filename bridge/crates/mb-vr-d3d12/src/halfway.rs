@@ -584,7 +584,11 @@ impl Maker for Halfway {
         let tick = self.stepped.replace(at);
         let tick = tick.map_or(Duration::ZERO, |t| at.saturating_duration_since(t));
         if self.last.is_none_or(|(last, _)| last != taken.at) {
-            self.feed(taken)?;
+            if let Err(e) = self.feed(taken) {
+                // A biblioteca não recebeu esta imagem: a história recomeça na próxima.
+                self.last = None;
+                return Err(e);
+            }
             self.arrived = Some(at);
         }
         let whole = taken.before.map_or(Duration::ZERO, |(_, then)| {
