@@ -45,14 +45,16 @@ void visto(uint3 id : SV_DispatchThreadID)
     if (any(p >= tamanho))
         return;
     float d = fundo[p];
-    profundidade[p] = d;
+    bool alguem = (partes & 1) && marca[p].a > 0.5;
+    // O último bit diz se é um personagem: não muda a distância, e quem refaz o outro olho sabe o que é corpo e o que é cenário.
+    profundidade[p] = (partes & 1) ? asfloat((asuint(d) & ~1u) | (alguem ? 1 : 0)) : d;
 
     float2 uv = (p + 0.5) / tamanho;
     float longe = 1 / max(metros.x * d + metros.y, 1e-5);
     float3 aqui = float3((uv.x * 2 - 1) * lente.x, (1 - uv.y * 2) * lente.y, -1) * longe;
     float4 a = float4(aqui, 1);
     float3 la = float3(dot(antes[0], a), dot(antes[1], a), dot(antes[2], a));
-    if ((partes & 1) && marca[p].a > 0.5)
+    if (alguem)
     {
         float melhor = 1;
         for (uint i = 0; i < corpos; i++)

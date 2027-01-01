@@ -1,4 +1,5 @@
-//! Só para testes: grava em sequência o que o jogo apresenta e o que ele entrega ao DLSS, sem segurar o jogo.
+//! Só para testes: grava em sequência o que o jogo apresenta, o que ele entrega ao DLSS e o que entra na conta do outro olho, sem
+//! segurar o jogo.
 //!
 //! As cópias ficam na memória da placa e só vão para o disco depois da cena. Um arquivo por textura, sem cabeçalho e sem folga
 //! entre as linhas, e uma linha dele em `fita.csv`: `tipo;número;quadro;µs;thread;largura;altura;formato;texto`.
@@ -62,8 +63,18 @@ struct Tape {
 
 impl Tape {
     fn settled(&self) -> bool {
-        self.reels.contains_key(SHOWN)
-            && (self.reels.len() >= self.kinds || self.start.elapsed() > Duration::from_secs(1))
+        let waited = self.start.elapsed() > Duration::from_secs(1);
+        !self.reels.is_empty()
+            && (waited || self.reels.contains_key(SHOWN) && self.reels.len() >= self.kinds)
+    }
+
+    /// No headset, um jogo pode não apresentar nada em DirectX 12: aí contam os outros tipos.
+    fn full(&self) -> bool {
+        let enough = |r: &Reel| r.notes.len() >= self.count;
+        match self.reels.get(SHOWN) {
+            Some(shown) => enough(shown),
+            None => self.reels.values().all(enough),
+        }
     }
 }
 
@@ -102,7 +113,7 @@ pub fn record(
         let wanted: Vec<_> = match &*lock() {
             Some(t) if t.failed.is_some() => break false,
             Some(t) if t.running => {
-                if t.reels.get(SHOWN).is_some_and(|r| r.notes.len() >= t.count) {
+                if t.full() {
                     break true;
                 }
                 Vec::new()

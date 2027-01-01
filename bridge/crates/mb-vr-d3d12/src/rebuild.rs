@@ -75,6 +75,7 @@ struct Constants {
     elapsed: f32,
     lens: [f32; 4],
     before: [[f32; 4]; 3],
+    marked: u32,
 }
 
 const CONSTANTS: usize = size_of::<Constants>() / 4;
@@ -365,6 +366,7 @@ impl Rebuild {
             return Err(Error::empty());
         };
         let world = depth.inverse_metres();
+        let step_wide = step;
         let now = Instant::now();
         let lens = aim::tangents(eye.fov, (1, 1));
         let past = plate
@@ -387,6 +389,7 @@ impl Rebuild {
             lens,
             before: past.map(|(axes, _)| axes).unwrap_or_default(),
             elapsed: past.map_or(0.0, |(_, time)| time.as_secs_f32()),
+            marked: u32::from(depth.marked),
         };
         let old = plate.last.map_or(1, |(n, ..)| n);
         let new = 1 - old;
@@ -464,6 +467,14 @@ impl Rebuild {
             allocator.Reset()?;
             list.Reset(allocator, &self.clear)?;
             self.clock.start(list, i);
+            if crate::tape::is_armed() {
+                let text = told(depth, step_wide, eye);
+                let state = D3D12_RESOURCE_STATE_COMMON.0 as u32;
+                for (what, from) in [("cor", &taken.texture), ("profundidade", &depth.texture)] {
+                    let (list, from) = (list.as_raw(), from.as_raw());
+                    crate::tape::input(what, list, from, state, self.sent as usize, text.clone());
+                }
+            }
             list.SetDescriptorHeaps(&[Some(self.views.clone())]);
             let values = std::ptr::from_ref(&constants).cast();
             list.SetComputeRootSignature(&self.root);
@@ -545,6 +556,30 @@ impl Rebuild {
 enum Use {
     Map,
     Target,
+}
+
+/// O que a fita guarda com cada imagem, para refazer o outro olho fora do jogo: o passo, a profundidade, a câmera e a lente.
+fn told(depth: &TakenDepth, step: f32, eye: View) -> String {
+    let (p, q, f) = (eye.pose.position, eye.pose.rotation, eye.fov);
+    let all = [
+        step,
+        depth.near,
+        depth.far.unwrap_or(0.0),
+        f32::from(depth.reversed),
+        p.x,
+        p.y,
+        p.z,
+        q.x,
+        q.y,
+        q.z,
+        q.w,
+        f.left,
+        f.right,
+        f.up,
+        f.down,
+        f32::from(depth.marked),
+    ];
+    all.map(|v| v.to_string()).join(" ")
 }
 
 /// O tamanho de um nível do fundo borrado. O zero já é metade do guardado.
@@ -939,6 +974,7 @@ pub(crate) mod tests {
             );
             taken.shot = Some(Shot::One { main, image, views });
             taken.depth = fundo.then_some(TakenDepth {
+                marked: false,
                 texture: depth,
                 format: DXGI_FORMAT_R32_FLOAT,
                 near: PERTO,
@@ -994,6 +1030,80 @@ pub(crate) mod tests {
             let rgba = self.gpu.ler(r, false).unwrap();
             self.gpu.enviar(|l| transicao(l, r, b, a)).unwrap();
             rgba
+        }
+    }
+
+    /// Refaz o outro olho de uma fita gravada num jogo, na pasta `MB_VR_FITA`, e grava as imagens em `MB_VR_PNG`.
+    #[test]
+    fn a_fita_de_um_jogo_passa_de_novo() {
+        let Some(pasta) = std::env::var_os("MB_VR_FITA").map(std::path::PathBuf::from) else {
+            return;
+        };
+        let indice = std::fs::read_to_string(pasta.join("fita.csv")).unwrap();
+        let linhas: Vec<Vec<&str>> = indice.lines().map(|l| l.split(';').collect()).collect();
+        let mut mesa = Mesa::nova();
+        for cor in linhas.iter().filter(|l| l[0] == "cor") {
+            let Some(fundo) = (linhas.iter()).find(|l| l[0] == "profundidade" && l[2] == cor[2])
+            else {
+                continue;
+            };
+            let mut imagem = |l: &[&str]| {
+                let n = |i: usize| l[i].parse::<u32>().unwrap();
+                let size = (n(5), n(6));
+                let formato = DXGI_FORMAT(n(7) as i32);
+                let nome = format!("{}-{:02}.bin", l[0], n(1));
+                let dados = std::fs::read(pasta.join(nome)).unwrap();
+                (size, formato, textura(&mut mesa.gpu, size, formato, &dados))
+            };
+            let (size, formato, textura_cor) = imagem(cor);
+            let (area, formato_fundo, textura_fundo) = imagem(fundo);
+            let v: Vec<f32> = (cor[8].split(' ').map(|v| v.parse().unwrap())).collect();
+            let taken = Taken::de_teste(
+                &mesa.gpu.device,
+                textura_cor,
+                Image {
+                    width: size.0,
+                    height: size.1,
+                    format: formato,
+                },
+                Source {
+                    format: formato,
+                    declared: None,
+                    hdr_output: false,
+                },
+            );
+            let depth = TakenDepth {
+                texture: textura_fundo,
+                format: formato_fundo,
+                near: v[1],
+                far: Some(v[2]).filter(|f| *f > 0.0),
+                reversed: v[3] > 0.0,
+                area: [0, 0, area.0, area.1],
+                hands: None,
+                marked: v[15] > 0.0 && std::env::var_os("MB_VR_SEM_MARCA").is_none(),
+                camera: None,
+                motion: None,
+            };
+            let olho = View {
+                pose: Pose::new(
+                    Vec3::new(v[4], v[5], v[6]),
+                    mb_vr::math::Quat {
+                        x: v[7],
+                        y: v[8],
+                        z: v[9],
+                        w: v[10],
+                    },
+                ),
+                fov: Fov {
+                    left: v[11],
+                    right: v[12],
+                    up: v[13],
+                    down: v[14],
+                },
+            };
+            let feita = mesa.stage.draw(&taken, &depth, v[0], olho).unwrap();
+            let feita = mesa.ler(&feita);
+            gravar(&format!("fita-{:0>2}.png", cor[1]), size, &feita);
         }
     }
 

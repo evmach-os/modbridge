@@ -617,6 +617,7 @@ impl Feed for Game {
             left.before = (old.as_ref()).map(|(old, at)| (see::shot(old), *at));
             let area = [0, 0, work.from[0], work.from[1]];
             left.depth = Some(TakenDepth {
+                marked: false,
                 texture: place.depth.there.clone(),
                 format: DXGI_FORMAT_R32_FLOAT,
                 near: scene.near,
