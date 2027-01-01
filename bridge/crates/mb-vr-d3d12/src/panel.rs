@@ -446,7 +446,7 @@ mod tests {
                 comfort: settings::comfort(false, None),
                 ..Catalog::default()
             };
-            mb_menu::setup(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
+            mb_menu::setup_with_all(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
             mb_menu::place(true, false, true);
             Self {
                 panel: Panel::default(),

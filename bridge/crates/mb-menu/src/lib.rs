@@ -112,10 +112,16 @@ pub fn setup(file: PathBuf, mut catalog: Catalog, tell: impl Fn(Event) + Send + 
     let can = card::here(file.parent().unwrap_or(&file));
     settings::limit(&mut catalog.monitor, can);
     settings::limit(&mut catalog.headset, can);
-    begin(file, catalog, tell);
+    setup_with_all(file, catalog, tell);
 }
 
-fn begin(file: PathBuf, catalog: Catalog, tell: impl Fn(Event) + Send + Sync + 'static) {
+/// Como [`setup`], sem olhar a placa nem os arquivos: para testes, que rodam em qualquer computador.
+#[doc(hidden)]
+pub fn setup_with_all(
+    file: PathBuf,
+    catalog: Catalog,
+    tell: impl Fn(Event) + Send + Sync + 'static,
+) {
     *lock() = Some(Shared {
         menu: Menu::new(catalog),
         file,
@@ -354,7 +360,7 @@ mod tests {
             room: true,
             ..Catalog::default()
         };
-        begin(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
+        setup_with_all(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
         assert!(!any() && on_monitor([1920, 1080]).is_none());
         toggle_by_hand();
         assert!(any() && wanted() && is_open());
