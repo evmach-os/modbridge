@@ -32,6 +32,8 @@ static WINDOW: AtomicUsize = AtomicUsize::new(0);
 static EXCLUSIVE: AtomicBool = AtomicBool::new(false);
 /// A pessoa quer a janela do tamanho do monitor.
 static WANT: AtomicBool = AtomicBool::new(false);
+/// O jogo desenha maior que o monitor: a janela o ocupa, escolha a pessoa o que escolher.
+static LARGER: AtomicBool = AtomicBool::new(false);
 /// O tamanho do monitor que a janela ocupa: largura nos 32 bits altos. Zero = ela não ocupa.
 static FILLED: AtomicU64 = AtomicU64::new(0);
 /// A janela em que o Alt+Enter do DXGI já foi desligado.
@@ -66,6 +68,12 @@ pub fn claim() {
     WANT.store(true, Release);
     // SAFETY: só muda este processo. Recusa se o jogo já escolheu, e então vale a escolha dele.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Como [`claim`], para o jogo que vai desenhar maior que o monitor por causa do headset: uma janela desse tamanho sairia da tela.
+pub fn claim_larger() {
+    LARGER.store(true, Release);
+    claim();
 }
 
 /// O tamanho do monitor que a janela do jogo ocupa por escolha da pessoa.
@@ -229,6 +237,7 @@ pub(crate) struct Full {
 impl Full {
     /// Acompanha a escolha da pessoa e o que o jogo faz com a janela.
     pub fn turn(&mut self, want: bool, log: &Log) {
+        let want = want || LARGER.load(Acquire);
         WANT.store(want, Release);
         if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
             return;
