@@ -26,6 +26,8 @@ pub struct Setting {
     pub reopen: bool,
     /// Só aparece se estas chaves da mesma parte forem (`true`) ou não forem (`false`) isto.
     pub needs: Vec<(String, String, bool)>,
+    /// No lugar destes valores, que aqui não funcionam, vale outro: o do arquivo e o que vale.
+    pub stands: Vec<(String, String)>,
 }
 
 fn quoted(v: &str) -> String {
@@ -86,11 +88,20 @@ impl Setting {
         self
     }
 
+    fn writes(&self, section: &str, key: &str) -> bool {
+        let here = |c: &Choice| c.writes.iter().any(|(k, _)| k == key);
+        self.section == section && self.choices.iter().any(here)
+    }
+
     /// O que vale para esta chave, no arquivo ou por costume.
     fn value(&self, file: &Table, key: &str) -> Option<String> {
         let section = file.get(&self.section).and_then(Value::as_table);
         let usual = || Some(self.usual.iter().find(|(k, _)| k == key)?.1.clone());
-        section.and_then(|s| s.get(key)).map(written).or_else(usual)
+        let said = (section.and_then(|s| s.get(key)))
+            .map(written)
+            .or_else(usual)?;
+        let other = self.stands.iter().find(|(from, _)| *from == said);
+        Some(other.map_or(said, |(_, to)| to.clone()))
     }
 
     pub fn shown(&self, file: &Table) -> bool {
@@ -140,7 +151,7 @@ const MODES: [(&str, &str); 5] = [
     ("performance", "Desempenho"),
     ("ultra", "Ultradesempenho"),
 ];
-const FRAMES: &str = "Deixa o movimento mais fluido. A opção NVIDIA precisa de RTX 40 ou mais nova";
+const FRAMES: &str = "Deixa o movimento mais fluido, com imagens a mais entre as do jogo";
 const LATENCY: &str = "Diminui o atraso entre o comando e a imagem";
 const SHARP: [&str; 7] = ["0", "0.15", "0.3", "0.45", "0.6", "0.8", "1"];
 
@@ -312,6 +323,32 @@ pub fn headset(image: Image) -> Vec<Setting> {
     }
     all.extend(image.panel.then(crate::perf::setting));
     all
+}
+
+/// Tira do vídeo o que não funciona nesta placa ou ainda não foi baixado. Onde o arquivo pede um desses, vale a Reprojeção, como na tela.
+pub fn limit(all: &mut Vec<Setting>, can: crate::card::Can) {
+    let of_dlss = |s: &Setting| {
+        let has = |key: &str| s.usual.iter().any(|(k, _)| k == key);
+        s.section == "dlss" || (s.section == "monitor" && has("dlss_from"))
+    };
+    all.retain(|s| can.dlss || !(of_dlss(s) || s.writes("monitor", "dlss")));
+    for s in all {
+        let ours = if s.writes("monitor", "frames") {
+            "reprojection"
+        } else if s.writes("frames", "ratio") {
+            "1:1"
+        } else {
+            continue;
+        };
+        for (name, _) in [("nvidia", can.nvidia), ("xess", can.xess)]
+            .into_iter()
+            .filter(|(_, ok)| !ok)
+        {
+            let name = quoted(name);
+            s.choices.retain(|c| c.writes.iter().all(|w| w.1 != name));
+            s.stands.push((name, quoted(ours)));
+        }
+    }
 }
 
 /// O conforto em VR. `body_items`: o padrão do jogo; `None` = ele não mostra equipamentos no corpo.
@@ -564,6 +601,44 @@ mod tests {
         }
         // O que o jogo não tem não aparece.
         assert_eq!(monitor(Image::default()).len(), 1);
+    }
+
+    #[test]
+    fn what_cannot_work_here_is_not_offered() {
+        let can = |dlss, nvidia, xess| crate::card::Can { dlss, nvidia, xess };
+        let names = |all: &[Setting], name: &str| -> Vec<String> {
+            let of = all.iter().find(|s| s.name == name);
+            of.map_or(Vec::new(), |s| {
+                s.choices.iter().map(|c| c.name.clone()).collect()
+            })
+        };
+        let mut all = monitor(ALL);
+        limit(&mut all, can(true, false, false));
+        let frames = ["Desligados", "Reprojeção (ModBridge)"];
+        assert_eq!(names(&all, "Quadros gerados"), frames);
+        for asked in ["nvidia", "xess"] {
+            let file = format!("[monitor]\nframes = \"{asked}\"\n");
+            let said = value(&all, &file, "Quadros gerados");
+            assert_eq!(said.as_deref(), Some(frames[1]));
+        }
+        assert!(all[0].name == "DLSS");
+        let mut vr = headset(ALL);
+        limit(&mut vr, can(true, false, true));
+        let file = "[frames]\nratio = \"nvidia\"\n";
+        let said = value(&vr, file, "Quadros gerados");
+        assert_eq!(said.as_deref(), Some("Reprojeção, 1 para cada 1"));
+        // Sem DLSS saem só as linhas dele.
+        for own in [false, true] {
+            let image = Image { own, ..ALL };
+            for mut all in [monitor(image), headset(image)] {
+                limit(&mut all, can(false, true, true));
+                let left: Vec<_> = all.iter().take(2).map(|s| s.name.as_str()).collect();
+                assert_eq!(left, ["Quadros gerados", "Baixa latência"]);
+            }
+        }
+        let mut same = monitor(ALL);
+        limit(&mut same, can(true, true, true));
+        assert_eq!(same, monitor(ALL));
     }
 
     #[test]

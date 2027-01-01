@@ -44,11 +44,11 @@ Sem ela, que resolução escolher no jogo, com o DLSS ligado:
 | 2560x1440 | 2560x1440 | 1706x960 (o jogo não oferece; use 1920x1080 com DLAA ou 1280x720 em Desempenho) | 1280x720 |
 | 3840x2160 | 3840x2160 | 2560x1440 | 1920x1080 |
 
-**Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. **Baixar da NVIDIA** traz os dois do endereço dela, depois
-de você aceitar a licença. **Procurar nos meus jogos** copia os de outro jogo seu que tenha DLSS, sem mudar nada nele. Sem eles, a
+**Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. O botão **Baixar**, na linha do DLSS, traz o arquivo do endereço dela,
+depois de você aceitar a licença. **Já tenho em outro jogo** copia os de outro jogo seu que tenha DLSS, sem mudar nada nele. Sem eles, a
 Reprojeção e a baixa latência funcionam.
 
-**Arquivos do XeSS.** O mesmo, com a Intel: escolha XeSS em Quadros gerados, e aparece **Baixar da Intel**. Enquanto ele gera, a baixa latência
+**Arquivos do XeSS.** O mesmo, com a Intel: o botão **Baixar** fica logo abaixo de Quadros gerados, e o XeSS entra na lista depois. Enquanto ele gera, a baixa latência
 é a da Intel, sozinha. Até os arquivos chegarem, a Reprojeção faz os quadros.
 
 Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo. Nela, o ModBridge
@@ -123,7 +123,7 @@ existir, os saves vão junto.
 | O que aparece | O que fazer |
 | --- | --- |
 | "Já existe dinput8.dll" | Outro mod usa esse arquivo (o Mod Engine, por exemplo). Remova-o; o ModBridge não troca arquivo dos outros |
-| O DLSS não liga | Veja **Arquivos do DLSS** na tela Jogar e confira se a placa é RTX |
+| O DLSS não liga | Ele só aparece na tela Jogar com uma placa RTX. Se houver o botão **Baixar** na linha dele, falta o arquivo |
 | Nada muda na imagem | O jogo está em tela cheia. Escolha "Cheia, sem bordas" e abra-o de novo |
 | O HUD ou os avisos não aparecem | Escolha "Cheia, sem bordas" e abra o jogo de novo. Se continuar, o registro (caminho na linha abaixo) diz o motivo |
 | O mod não ligou | O motivo aparece na tela Jogar. O registro completo fica em `darksouls3\modbridge-darksouls3.log`, na pasta de dados |

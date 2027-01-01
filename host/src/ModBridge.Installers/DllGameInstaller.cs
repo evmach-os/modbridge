@@ -73,6 +73,9 @@ public sealed class DllGameInstallerOptions
     /// <summary>O <c>.json</c> do programa de VR ativo.</summary>
     public Func<string?>? OpenXrManifestReader { get; init; }
 
+    /// <summary>A placa de vídeo (nulo = <see cref="GraphicsCard.Here"/>).</summary>
+    public Func<GraphicsCard?>? GraphicsCardReader { get; init; }
+
     /// <summary>Monta um arquivo (nulo = roda a ferramenta do conector).</summary>
     internal BuiltFiles.Builder? FileBuilder { get; init; }
 
@@ -285,7 +288,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
             state == ModFilesState.None ? null : manifest?.Version,
             started is not null,
             last,
-            GameDlss ? [] : NvidiaFiles.Missing(bin, DataDirectory), // o jogo que tem o dele já traz os arquivos
+            GameDlss ? [] : Useful(NvidiaFiles.Missing(bin, DataDirectory)), // o jogo que tem o dele já traz os arquivos
             ModConflicts.Find(game, Bin, Proxy, KnownMods, HasVr, _options.FileDescriptionReader ?? ModConflicts.Describe),
             payload)
         {
@@ -297,6 +300,13 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
             MissingIntel = [.. s_xess.Where(name => !File.Exists(Path.Combine(bin, name)) && !File.Exists(Path.Combine(DataDirectory, name)))],
         };
     }
+
+    /// <summary>A placa de vídeo, ou nulo se não deu para saber.</summary>
+    public GraphicsCard? Card => _options.GraphicsCardReader is { } read ? read() : GraphicsCard.Here;
+
+    /// <summary>Destes arquivos da NVIDIA, os que servem à placa: não se pede o que ela não usa.</summary>
+    private IReadOnlyList<string> Useful(IReadOnlyList<string> names) =>
+        Card is not { } card ? names : [.. names.Where(name => name == NvidiaFiles.Frames ? card.Frames : card.Dlss)];
 
     private BuiltFiles.Place? BuildIn(string game) => Build is { } build ? new BuiltFiles.Place(build, game, Path.Combine(game, Bin)) : null;
 
@@ -595,7 +605,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
         {
             try
             {
-                var missing = NvidiaFiles.Bring(DataDirectory, roots, _options.FileVersionReader, ct);
+                var missing = Useful(NvidiaFiles.Bring(DataDirectory, roots, _options.FileVersionReader, ct));
                 return missing.Count == 0
                     ? new InstallResult(true, "Arquivos do DLSS prontos. Se o jogo estiver aberto, abra-o de novo.", DataDirectory)
                     : Fail($"Não achei {string.Join(" e ", missing)} {(directory is null ? "nos seus jogos da Steam" : "nessa pasta")}. "

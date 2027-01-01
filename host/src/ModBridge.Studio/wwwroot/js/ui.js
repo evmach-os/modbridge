@@ -139,7 +139,7 @@ export const shape = (name) => `<svg class="shape" viewBox="0 0 24 24" aria-hidd
 /** O desenho de cada parte, pelo título dela. Sem um, a parte fica só com o título. */
 const SECTION_SHAPES = {
   Aparência: 'eye', 'Segundo plano': 'bell', Editor: 'code', Programa: 'screen', Avançado: 'gear', Atualização: 'down', Recentes: 'save', Preparação: 'eye', 'Precisa de você': 'bell',
-  Amigos: 'friends', 'Mod ligado': 'star', 'Imagem e desempenho': 'screen', 'Movimento e corpo': 'walk', 'Mãos e armas': 'hand', 'Painéis em VR': 'eye', 'Ao abrir': 'save', 'Do jogo': 'play',
+  Amigos: 'friends', 'Mod ligado': 'star', Imagem: 'screen', Fluidez: 'chart', 'Movimento e corpo': 'walk', 'Mãos e armas': 'hand', 'Painéis em VR': 'eye', 'Ao abrir': 'save', 'Do jogo': 'play',
   'Atalhos no headset': 'book', 'Verificação do ambiente': 'eye', 'Versão do mod': 'box', 'Pasta e manutenção': 'tool', 'Controle virtual': 'pad', 'Jogar com amigos': 'friends', 'Mod ao jogar': 'box', 'Mod de cada jogo': 'pad', 'Antes de jogar': 'eye', Resumo: 'book', 'O que sabe': 'ai', Pessoas: 'friends', Lembranças: 'save', 'Modelo padrão': 'ai', 'Modelo para criar': 'star', 'Modelos online': 'ai',
   'Última abertura': 'book', Desempenho: 'chart', Janela: 'screen', 'Onde instalar': 'screen', Aprendizado: 'chart', 'Na história': 'play', Comandos: 'key', Resultado: 'chart', Histórico: 'save',
   'Regras da sala': 'gear', 'Regras e rede': 'gear', 'Convites por link': 'down', 'Diagnóstico da ligação': 'eye', 'Cópias dos seus saves': 'save', 'Modelos deste computador': 'box',

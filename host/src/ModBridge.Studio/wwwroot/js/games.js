@@ -547,36 +547,22 @@ export async function openPlayPage(page) {
 
   const vrHelp = () => section('Atalhos no headset', setRow('Abrir o painel', 'Segure Menu e aperte o analógico esquerdo'), setRow('Sair do VR', 'Segure os dois por 2 segundos'));
 
-  /** Como se joga em VR. `gameDlss`: o jogo traz DLSS e Reflex próprios, que continuam como opção. `oneEye`: aceita desenhar um olho e refazer o outro. */
-  const vrParts = (v, setPlay, { gameDlss, oneEye }) => [
-    section('Imagem e desempenho', [    !oneEye ? null : setRow('Imagem em VR', 'Qualidade: o jogo desenha os dois olhos. Desempenho: desenha um e o outro é refeito, com mais quadros por segundo', select({
+  /** Como se joga em VR. `offer`: o que a placa aceita e o que já foi baixado. `oneEye`: aceita desenhar um olho e refazer o outro. */
+  const vrParts = (v, setPlay, { offer, oneEye }) => [
+    section('Imagem', !oneEye ? null : setRow('Imagem em VR', 'Qualidade: o jogo desenha os dois olhos. Desempenho: desenha um e o outro é refeito, com mais quadros por segundo', select({
       options: [['quality', 'Qualidade'], ['performance', 'Desempenho']], value: v.performance ? 'performance' : 'quality', label: 'Imagem em VR',
       onChange: (value) => setPlay({ performance: value === 'performance' }),
     })),
-    setRow('Quadros gerados', 'Imagens a mais entre as do jogo. A Reprojeção é nossa, serve a qualquer placa e responde mais rápido. A da NVIDIA deixa menos rastro no que se mexe, atrasa um pouco mais e pede uma RTX 40 ou mais nova', select({
-      options: [['off', 'Desligados'], ['nvidia', 'NVIDIA, 1 para cada 1 do jogo'], ['1:1', 'Reprojeção, 1 para cada 1'], ['2:3', 'Reprojeção, 2 para cada 3'], ['1:2', 'Reprojeção, 1 para cada 2'], ['1:3', 'Reprojeção, 1 para cada 3'], ['auto', 'Reprojeção automática']],
-      value: v.frames || 'off', label: 'Quadros gerados', onChange: (value) => setPlay({ frames: value }),
-    })),
-    gameDlss ? [
-      setRow('DLSS usado', 'Escolha entre o do jogo e o do ModBridge, que cuida de cada olho separado', select({
-        options: [['mod', 'Do ModBridge'], ['game', 'Do jogo']], value: v.ownDlss === false ? 'game' : 'mod', label: 'DLSS usado',
-        onChange: (value) => setPlay({ ownDlss: value === 'mod' }),
-      })),
-      setRow('Modo do DLSS', 'Vale só em VR; ao sair, volta o do menu do jogo', select({
-        options: [['game', 'O do menu do jogo'], ...DLSS_MODES], value: v.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => setPlay({ dlss: value }),
-      })),
-      ownSharpness(v.ownDlss !== false, v.sharpness ?? 0, (sharpness) => setPlay({ sharpness })),
-    ] : [
-      setRow('DLSS', 'Cuida de cada olho separado. O jogo não tem DLSS: desligado, vale o FSR do menu dele. Pede uma placa RTX', select({
-        options: [['off', 'Desligado'], ...DLSS_MODES], value: v.ownDlss !== false && v.dlss !== 'game' ? v.dlss : 'off', label: 'DLSS',
-        onChange: (value) => setPlay(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
-      })),
-      v.ownDlss !== false && v.dlss !== 'game' ? sharpnessRow(v.sharpness ?? 0, 'Desligada', 'Realça os detalhes depois do DLSS', (sharpness) => setPlay({ sharpness })) : null,
-    ],
-    setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
-      options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada'], gameDlss ? ['game', 'Do jogo (Reflex)'] : null].filter(Boolean), value: v.latency || 'on', label: 'Baixa latência',
+    offer.own ? ownDlssRows({ ...v, ownDlss: v.ownDlss !== false }, 'Vale só em VR; ao sair, volta o do menu do jogo', setPlay, offer)
+      : modDlssRows({ ...v, ownDlss: v.ownDlss !== false }, '', 0, setPlay, offer)),
+    section('Fluidez', setRow('Quadros gerados', FRAME_HINTS[vrMaker(v.frames, offer)], select({
+      options: [['off', 'Desligados'], ['1:1', 'Reprojeção, 1 para cada 1 do jogo'], ['2:3', 'Reprojeção, 2 para cada 3'], ['1:2', 'Reprojeção, 1 para cada 2'], ['1:3', 'Reprojeção, 1 para cada 3'], ['auto', 'Reprojeção automática'], offer.nvidia ? ['nvidia', 'NVIDIA, 1 para cada 1'] : null].filter(Boolean),
+      value: v.frames === 'nvidia' && !offer.nvidia ? '1:1' : v.frames || 'off', label: 'Quadros gerados', onChange: (value) => setPlay({ frames: value }),
+    })), offer.getNvidia,
+    setRow('Baixa latência', 'Os comandos aparecem mais cedo na tela', select({
+      options: [['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada'], offer.own ? ['game', 'Do jogo (Reflex)'] : null].filter(Boolean), value: v.latency || 'on', label: 'Baixa latência',
       onChange: (value) => setPlay({ latency: value }),
-    }))]),
+    })), offer.card),
     section('Movimento e corpo', [setRow('Direção ao andar', 'O que vale como "em frente" no analógico', select({
       options: [['head', 'Você olha'], ['hand', 'A mão aponta']], value: v.walkByHand ? 'hand' : 'head', label: 'Direção ao andar',
       onChange: (value) => setPlay({ walkByHand: value === 'hand' }),
@@ -612,40 +598,58 @@ export async function openPlayPage(page) {
 
   // ---------------------------------------------------------------- a imagem no monitor
 
-  const framesRow = (image, about, off, set) => setRow('Quadros gerados', about.frames, select({
-    options: [['game', off], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)'], ['xess', 'XeSS (Intel)']], value: image.frames || 'game', label: 'Quadros gerados',
-    onChange: (value) => set({ frames: value }),
-  }));
+  const FRAME_HINTS = { game: 'Deixam o movimento mais fluido, com imagens a mais entre as do jogo', reprojection: 'Responde na hora. Pode deixar um rastro em volta de quem se move',
+    xess: 'Deixa pouco rastro. A imagem atrasa um pouco', nvidia: 'Deixa pouco rastro. A imagem atrasa um pouco' };
+  const vrMaker = (frames, offer) => (!frames || frames === 'off' ? 'game' : frames === 'nvidia' && offer.nvidia ? 'nvidia' : 'reprojection');
 
-  /** O jogo traz DLSS e Reflex próprios: cada linha oferece os dele e os do ModBridge. */
-  const ownDlssRows = (image, about, set) => [
-    framesRow(image, about, 'Como no menu do jogo', set),
+  /** Do texto do conector, só o que este jogo tem de diferente: a placa já foi conferida, e cada gerador diz o que faz. */
+  const ownWords = (text) => (text || '').split('. ').filter((t) => !/^Pede uma placa|NVIDIA pede|^A Reprojeção|^Uma imagem a mais/.test(t)).join('. ');
+  const both = (...texts) => texts.filter(Boolean).map((t) => t.replace(/\.$/, '')).join('. ');
+
+  /** O DLSS do jogo e o do ModBridge, lado a lado. */
+  const ownDlssRows = (image, modeHint, set, offer) => (!offer.rtx ? [] : [
     setRow('DLSS usado', 'Escolha entre o do jogo e o do ModBridge', select({
       options: [['game', 'Do jogo'], ['mod', 'Do ModBridge']], value: image.ownDlss ? 'mod' : 'game', label: 'DLSS usado',
       onChange: (value) => set({ ownDlss: value === 'mod' }),
     })),
-    setRow('Modo do DLSS', about.dlss, select({
+    setRow('Modo do DLSS', modeHint, select({
       options: [['game', 'O do menu do jogo'], ...DLSS_MODES], value: image.dlss || 'game', label: 'Modo do DLSS', onChange: (value) => set({ dlss: value }),
     })),
     ownSharpness(Boolean(image.ownDlss), image.sharpness ?? 0, (sharpness) => set({ sharpness })),
-    setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo', select({
-      options: [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
-      onChange: (value) => set({ latency: value }),
-    })),
-  ];
+  ]);
 
-  const modDlssRows = (image, about, set) => [
-    setRow('DLSS', (image.fill && about.dlssFill) || about.dlss, select({
-      options: [['off', 'Desligado'], ...DLSS_MODES], value: image.ownDlss && image.dlss !== 'game' ? image.dlss : 'off', label: 'DLSS',
-      onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
-    })),
-    image.ownDlss && image.dlss !== 'game' ? sharpnessRow(image.sharpness ?? 0.3, 'Desligada', 'Realça os detalhes depois do DLSS, sem mexer no HUD', (sharpness) => set({ sharpness })) : null,
-    framesRow(image, about, 'Desligados', set),
-    about.latency ? setRow('Baixa latência', 'O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. Automática: liga junto com os quadros gerados', select({
-      options: [['game', 'Automática'], ['on', 'Ligada'], ['boost', 'Ligada, com Boost'], ['off', 'Desligada']], value: image.latency || 'game', label: 'Baixa latência',
-      onChange: (value) => set({ latency: value }),
-    })) : null,
-  ];
+  /** O do ModBridge, no jogo que não tem. `words`: o que muda neste jogo, dito só com ele ligado. Falta o arquivo: o botão fica no lugar da escolha. */
+  const modDlssRows = (image, words, sharp, set, offer) => {
+    if (!offer.rtx) return [];
+    if (offer.getDlss) return [offer.getDlss];
+    const on = image.ownDlss && image.dlss !== 'game';
+    return [
+      setRow('DLSS', (on && words) || 'Melhora a imagem e o desempenho. O DLAA melhora só a imagem', select({
+        options: [['off', 'Desligado'], ...DLSS_MODES], value: on ? image.dlss : 'off', label: 'DLSS',
+        onChange: (value) => set(value === 'off' ? { dlss: 'game', ownDlss: false } : { dlss: value, ownDlss: true }),
+      })),
+      on ? sharpnessRow(image.sharpness ?? sharp, 'Desligada', 'Realça os detalhes depois do DLSS', (sharpness) => set({ sharpness })) : null,
+    ];
+  };
+
+  /** Em duas partes: a imagem, e o quanto ela é fluida. O que a placa não aceita não aparece, e o que falta baixar tem o botão ali mesmo. */
+  const monitorParts = (image, about, set, offer, fill) => {
+    const asked = image.frames || 'game';
+    const frames = (asked === 'xess' && !offer.xess) || (asked === 'nvidia' && !offer.nvidia) ? 'reprojection' : asked;
+    const words = ownWords((image.fill && about.dlssFill) || about.dlss);
+    const picture = [...(offer.own ? ownDlssRows(image, words, set, offer) : modDlssRows(image, words, 0.3, set, offer)), fill].filter(Boolean);
+    return [
+      picture.length ? section('Imagem', picture) : null,
+      section('Fluidez', setRow('Quadros gerados', frames === 'game' ? FRAME_HINTS.game : both(FRAME_HINTS[frames], ownWords(about.frames)), select({
+        options: [['game', offer.own ? 'Como no menu do jogo' : 'Desligados'], ['reprojection', 'Reprojeção (ModBridge)'], offer.xess ? ['xess', 'XeSS (Intel)'] : null, offer.nvidia ? ['nvidia', 'NVIDIA'] : null].filter(Boolean),
+        value: frames, label: 'Quadros gerados', onChange: (value) => set({ frames: value }),
+      })), offer.getXess, offer.getNvidia,
+      offer.own || about.latency ? setRow('Baixa latência', 'Os comandos aparecem mais cedo na tela', select({
+        options: offer.own ? [['game', 'Do jogo (Reflex)'], ['on', 'Do ModBridge'], ['boost', 'Do ModBridge, com Boost'], ['off', 'Desligada']] : [['game', 'Automática'], ['on', 'Ligada'], ['boost', 'Ligada, com Boost'], ['off', 'Desligada']],
+        value: image.latency || 'game', label: 'Baixa latência', onChange: (value) => set({ latency: value }),
+      })) : null, offer.card),
+    ].filter(Boolean);
+  };
 
   // ---------------------------------------------------------------- jogos que entram por DLL
 
@@ -685,11 +689,15 @@ export async function openPlayPage(page) {
       const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta de um jogo com DLSS' });
       if (directory) await nvidia({ directory });
     };
-    const missingIntel = (ds.monitor && ds.monitor.frames === 'xess' && ds.missingIntel) || [];
-    const download = async (vendor, maker, what, only) => {
+    const fromMyGames = async () => {
+      if (await nvidia({})) return;
+      const ok = await dialogs.confirmDialog({ title: 'Não achei nos jogos da Steam', message: 'Se você tem um jogo com DLSS em outra pasta, escolha a pasta dele.', okLabel: 'Escolher a pasta' });
+      if (ok) await pickNvidia();
+    };
+    const download = async (vendor, maker, what, file) => {
       let license;
       try {
-        license = await rpc.request('dllGame/vendorLicense', { gameId: card.gameId, vendor });
+        license = await rpc.request('dllGame/vendorLicense', { gameId: card.gameId, vendor, file });
       } catch (error) {
         dialogs.toast(error.message, 'error', 6000);
         return;
@@ -697,13 +705,27 @@ export async function openPlayPage(page) {
       const ok = await dialogs.modal({
         title: `Licença da ${maker}`,
         body: h('div', null,
-          h('p', { class: 'modal-message', text: `Os arquivos do ${what} ${license.version} são da ${maker} e vêm direto do endereço dela: ${Math.ceil(license.bytes / 1e6)} MB. ${only}Para baixar, leia e aceite a licença.` }),
+          h('p', { class: 'modal-message', text: `Os arquivos do ${what} ${license.version} são da ${maker} e vêm direto do endereço dela: ${Math.ceil(license.bytes / 1e6)} MB. Para baixar, leia e aceite a licença.` }),
           h('pre', { class: 'license-text', text: license.text, tabIndex: 0, attrs: { 'aria-label': 'Texto da licença' } })),
         buttons: [{ label: 'Aceito a licença, baixar', value: true, primary: true }, { label: 'Cancelar', value: false }],
         cancelValue: false,
         width: 680,
       });
-      if (ok) await act('image', 'dllGame/downloadVendor', { gameId: card.gameId, vendor, license: license.sha256 });
+      if (ok) await act('image', 'dllGame/downloadVendor', { gameId: card.gameId, vendor, file, license: license.sha256 });
+    };
+    const get = (text, run) => button(text, run, { disabled: working() });
+    const gpu = ds.gpu || { dlss: true, frames: true };
+    const lacks = (name) => missing.includes(name);
+    const offer = {
+      own: ds.gameDlss,
+      rtx: gpu.dlss,
+      xess: !(ds.missingIntel || []).length,
+      nvidia: gpu.frames && !lacks('nvngx_dlssg.dll'),
+      getDlss: gpu.dlss && lacks('nvngx_dlss.dll') ? setRow('DLSS', 'Melhora a imagem e o desempenho. O arquivo vem direto da NVIDIA', [
+        get('Já tenho em outro jogo', fromMyGames), get('Baixar (59 MB)', () => download('nvidia', 'NVIDIA', 'DLSS', 'nvngx_dlss.dll'))]) : null,
+      getXess: (ds.missingIntel || []).length ? setRow('XeSS, da Intel', 'Outro jeito de gerar quadros, com menos rastro. O arquivo vem direto da Intel', get('Baixar (24 MB)', () => download('intel', 'Intel', 'XeSS', null))) : null,
+      getNvidia: gpu.frames && lacks('nvngx_dlssg.dll') ? setRow('Quadros gerados da NVIDIA', 'Com menos rastro, para a sua placa. O arquivo vem direto da NVIDIA', get('Baixar (8 MB)', () => download('nvidia', 'NVIDIA', 'DLSS', 'nvngx_dlssg.dll'))) : null,
+      card: ds.gpu ? h('p', { class: 'muted small', text: `Sua placa: ${ds.gpu.name}. Aqui só aparece o que funciona nela.` }) : null,
     };
     const setChoice = (c, value) => act('image', 'dllGame/setChoice', { gameId: card.gameId, key: c.key, value }, true);
     const changeKey = (c, value) => {
@@ -732,25 +754,19 @@ export async function openPlayPage(page) {
         ds.foreign.length ? checkLine(false, 'Outro mod', inst.message) : null,
         checkLine(complete, 'Mod do jogo', { none: 'não instalado', incomplete: 'faltam arquivos', outdated: 'há uma versão nova', complete: 'atualizado' }[ds.files]),
         vr ? vrLines(vr) : null,
-        missing.length ? checkLine(false, 'Arquivos do DLSS', `falta ${missing.join(' e ')}`) : null,
         ds.conflicts.map((c) => checkLine(false, c.name, c.text)),
         startLine(ds),
       ].flat(),
       note: ds.files === 'none' ? ds.notice : about.note,
       config: [
-        ...(inVr ? vrParts(vr.play, (params) => act('vr', 'dllGame/setVrPlay', { gameId: card.gameId, ...params }, true), { gameDlss: ds.gameDlss, oneEye: vr.oneEye })
-          : [section('Imagem e desempenho', ds.gameDlss ? ownDlssRows(image, about, set) : modDlssRows(image, about, set), fill)]),
+        ...(inVr ? vrParts(vr.play, (params) => act('vr', 'dllGame/setVrPlay', { gameId: card.gameId, ...params }, true), { offer, oneEye: vr.oneEye })
+          : monitorParts(image, about, set, offer, fill)),
         start ? section('Ao abrir', start) : null,
         free.length || (inVr && fill) ? section('Do jogo', free, inVr ? fill : null) : null,
         ...groups.map((group) => section(group, ds.choices.filter((c) => c.group === group).map(choiceRow))),
         inVr ? vrHelp() : null,
       ].filter(Boolean),
       care: [
-        missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA: baixe direto dela ou copie de outro jogo seu`, [
-          button('Baixar da NVIDIA', () => download('nvidia', 'NVIDIA', 'DLSS', 'Servem só para placas da NVIDIA. '), { disabled: working() }),
-          button('Procurar nos meus jogos', () => nvidia({}), { disabled: working() }), button('Escolher a pasta', pickNvidia, { disabled: working() })]) : null,
-        missingIntel.length ? setRow('Arquivos do XeSS', `Falta ${missingIntel.join(' e ')}. São da Intel: até baixar, a Reprojeção faz os quadros`, [
-          button('Baixar da Intel', () => download('intel', 'Intel', 'XeSS', ''), { disabled: working() })]) : null,
         missingPackage(inst),
         setRow('Pasta do jogo', ds.gameDirectory, [button('Trocar a pasta', pick, { disabled: working() }), ds.chosen ? button('Usar a da Steam', () => act('dir', 'dllGame/setDirectory', { gameId: card.gameId }), { disabled: working() }) : null]),
         ds.savesDirectory ? setRow('Saves de jogar com o mod', ds.savesDirectory, button('Abrir a pasta dos saves', () => rpc.request('app/revealInExplorer', { path: ds.savesDirectory }))) : null,

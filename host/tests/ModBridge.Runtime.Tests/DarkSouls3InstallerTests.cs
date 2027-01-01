@@ -38,6 +38,8 @@ public sealed class DarkSouls3InstallerTests : IDisposable
 
     public void Dispose() => TestUtil.TryDelete(_root);
 
+    private GraphicsCard? _card;
+
     private ConnectorInstaller New() => new(Connectors.Find("darksouls3")!, new DllGameInstallerOptions
     {
         SteamDirectoryLocator = () => Path.Combine(_root, "Steam"),
@@ -46,6 +48,7 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         HomeDirectory = _home,
         GameStartedAt = _ => _running,
         ProcessStarter = _started.Add,
+        GraphicsCardReader = () => _card,
         FileMover = _mover,
     });
 
@@ -228,6 +231,23 @@ public sealed class DarkSouls3InstallerTests : IDisposable
         Write(Path.Combine(folder, "nvngx_dlssg.dll"), "310.1.0.0");
         Assert.True((await New().FindNvidiaAsync(folder, TestUtil.Ct)).Success);
         Assert.Empty(New().Inspect().MissingNvidia);
+    }
+
+    [Theory]
+    [InlineData(0x10DE, 0x2503, "NVIDIA GeForce RTX 3060", true, false)]
+    [InlineData(0x10DE, 0x2208, "NVIDIA GeForce RTX 3080 Ti", true, false)]
+    [InlineData(0x10DE, 0x2786, "NVIDIA GeForce RTX 4070", true, true)]
+    [InlineData(0x10DE, 0x2C05, "NVIDIA GeForce RTX 5070 Ti", true, true)]
+    [InlineData(0x10DE, 0x21C4, "NVIDIA GeForce GTX 1660 SUPER", false, false)]
+    [InlineData(0x1002, 0x73DF, "AMD Radeon RX 6700 XT", false, false)]
+    public async Task OnlyTheFilesTheCardUses_AreAskedFor(int vendor, int device, string name, bool dlss, bool frames)
+    {
+        _card = GraphicsCard.Of(vendor, device, name);
+        Assert.Equal((dlss, frames), (_card.Dlss, _card.Frames));
+        string[] wanted = [.. dlss ? ["nvngx_dlss.dll"] : Array.Empty<string>(), .. frames ? ["nvngx_dlssg.dll"] : Array.Empty<string>()];
+        Assert.Equal(wanted, New().Inspect().MissingNvidia);
+        Write(Path.Combine(_common, "Outro", "nvngx_dlss.dll"), "310.1.0.0");
+        Assert.Equal(!frames, (await New().FindNvidiaAsync(ct: TestUtil.Ct)).Success);
     }
 
     [Fact]
