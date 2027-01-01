@@ -15,6 +15,7 @@ use mb_vr_d3d12::flat::Show;
 
 use crate::feed::{self, Options};
 use crate::full::{self, Full};
+use crate::headset::{self, Headset, Turn};
 
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const CALM: Duration = Duration::from_millis(250);
@@ -172,6 +173,22 @@ fn menu(path: &Path, mods: Vec<Setting>, room: bool, log: &Log) {
     }
 }
 
+/// O mesmo que [`start`], com VR. Em `vr` o jogo diz as opções dele ([`mb_vr_d3d12::Options`]); as imagens, daqui, entram sozinhas, e o menu
+/// do F8 passa a ser o do VR, que também tem as escolhas do monitor. Soltar o que volta desliga o VR.
+pub fn start_with_vr(
+    dir: &Path,
+    options: Options,
+    mut vr: mb_vr_d3d12::Options,
+    log: Log,
+) -> Result<mb_vr_d3d12::Vr, String> {
+    let game = feed::start(options)?;
+    full::start()?;
+    mb_menu::pace::counts();
+    vr.feed = Some(std::sync::Arc::new(Headset));
+    follow(dir, game, log)?;
+    mb_vr_d3d12::start(vr).map_err(|e| e.to_string())
+}
+
 /// Liga. `dir`: a pasta do `vr.toml`. `mods`: as escolhas que só este jogo tem ([`settings::of_manifest`]). `room`: ele tem co-op. Não
 /// chame da thread de desenho do jogo.
 pub fn start(
@@ -184,6 +201,11 @@ pub fn start(
     let game = feed::start(options)?;
     full::start()?;
     menu(&dir.join("vr.toml"), mods, room, &log);
+    follow(dir, game, log)
+}
+
+/// A thread do monitor.
+fn follow(dir: &Path, game: feed::Game, log: Log) -> Result<(), String> {
     let mut wish = Wish {
         path: dir.join("vr.toml"),
         changed: None,
@@ -211,6 +233,18 @@ pub fn start(
                     show.stop(&game);
                 }
                 now = new;
+            }
+            match headset::turn() {
+                Turn::Monitor => {}
+                Turn::Leave => {
+                    show.stop(&game);
+                    headset::give();
+                }
+                Turn::Headset => {
+                    std::thread::sleep(CALM);
+                    continue;
+                }
+                Turn::Back => show.stop(&game),
             }
             window.turn(now.fill, &log);
             if let Some(why) = feed::refused() {

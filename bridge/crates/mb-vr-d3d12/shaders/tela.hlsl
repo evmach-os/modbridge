@@ -122,7 +122,7 @@ float3 marcar(float3 c, float2 onde, float3 marca, float dentro, float fora)
 }
 
 // Fora do painel, um fundo que chega à beira continua: o escurecido do celular cobre a vista toda, e não um retângulo.
-// Vale o menor alfa de quatro pontos ao longo da beira, para um marcador encostado nela não virar um risco.
+// Só quando ele ocupa a beira inteira: um marcador, ou uma faixa encostada num canto dela, não vira um risco.
 float4 alem_da_beira(float2 uv, float2 tamanho)
 {
     float2 vale = metade == 0 ? float2(0, 1) : metade == 1 ? float2(0, 0.5) : float2(0.5, 1);
@@ -137,6 +137,13 @@ float4 alem_da_beira(float2 uv, float2 tamanho)
         float4 aqui = camada.SampleLevel(filtro, clamp(beira + eixo * (i - 1.5) * 0.06, de, ate), 0);
         if (aqui.a < menor.a)
             menor = aqui;
+    }
+    float2 inteira = ate - de;
+    [unroll] for (int k = 0; k < 8; k++)
+    {
+        float2 ali = eixo.x > 0 ? float2(de.x + inteira.x * (k + 0.5) / 8, beira.y) : float2(beira.x, de.y + inteira.y * (k + 0.5) / 8);
+        if (camada.SampleLevel(filtro, ali, 0).a < 0.004)
+            menor = 0;
     }
     return float4(pow(abs(menor.rgb), 1 / 2.2), menor.a);
 }

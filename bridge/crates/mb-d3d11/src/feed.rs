@@ -66,6 +66,8 @@ pub struct Scene {
     pub reversed: bool,
     /// Do mais perto ao mais longe.
     pub bodies: Vec<Body>,
+    /// Com o headset: de que olhos este quadro foi feito, no espaço da cabeça. Sem isto, a imagem aparece numa tela.
+    pub shot: Option<Shot>,
 }
 
 /// Onde o jogo marca quem se mexe sozinho: alfa = 1.
@@ -843,12 +845,16 @@ fn wanted() -> Wish {
     }
 }
 
-fn shot(s: &Scene) -> Shot {
+/// Sem os olhos do quadro, no monitor vale a câmera do jogo; no headset, nada: a imagem vai para a tela.
+fn shot(s: &Scene, headset: bool) -> Option<Shot> {
+    if headset {
+        return s.shot;
+    }
     let view = View {
         pose: s.camera,
         fov: s.fov,
     };
-    Shot::Same { views: [view; 2] }
+    Some(Shot::Same { views: [view; 2] })
 }
 
 /// O jogo trocou de imagem de desenho.
@@ -1205,10 +1211,11 @@ impl Feed for Game {
         );
         slot.read_until = work.reads;
         left.at = about.at;
-        left.before = about.before.map(|(s, at)| (shot(&s), at));
+        let headset = crate::headset::is_ours();
+        left.before = (about.before).and_then(|(s, at)| Some((shot(&s, headset)?, at)));
         let whole = [0, 0, work.image.width, work.image.height];
         if let Some(s) = &about.scene {
-            left.shot = Some(shot(s));
+            left.shot = shot(s, headset);
             left.depth = Some(TakenDepth {
                 texture: slot.depth.there.clone(),
                 format: DXGI_FORMAT_R32_FLOAT,
@@ -1228,7 +1235,7 @@ impl Feed for Game {
         }
         left.overlay = about.has_hud.then(|| Overlay {
             texture: slot.hud.there.clone(),
-            place: Place::Image,
+            place: hud_place(headset && left.shot.is_some()),
             wrist: None,
         });
         Some(Picture { left, right: None })
@@ -1254,6 +1261,12 @@ impl Feed for Game {
     }
 }
 
+/// Onde o HUD fica. Com a vista nos olhos (`eyes`), cada olho vê só o meio da imagem do jogo, e as bordas dela, onde o HUD mora, ficariam de
+/// fora: ele vai inteiro para um painel.
+fn hud_place(eyes: bool) -> Place {
+    if eyes { Place::AHEAD } else { Place::Image }
+}
+
 #[cfg(test)]
 mod tests {
     use mb_vr::math::Quat;
@@ -1272,6 +1285,7 @@ mod tests {
             near: 0.1,
             far: Some(1000.0),
             reversed: false,
+            shot: None,
             bodies: vec![Body {
                 id: 7,
                 pose: Pose::new(Vec3::new(body, 0.0, -5.0), Quat::IDENTITY),

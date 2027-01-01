@@ -104,6 +104,8 @@ mod settle;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod sheet;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod source;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod stereo;
 #[cfg(all(windows, target_arch = "x86_64", debug_assertions))]
 pub mod tape;
@@ -112,7 +114,7 @@ pub mod two_eyes;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod whole;
 #[cfg(all(windows, target_arch = "x86_64"))]
-mod window;
+pub mod window;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use gpu::wait;
 #[cfg(windows)]

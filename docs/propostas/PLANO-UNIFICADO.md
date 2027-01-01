@@ -28,7 +28,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 | --- | --- | --- |
 | **K1** | **Decisão do inimigo:** pronta no Kit; falta ligar em cada jogo (abaixo) | RE4, Cyberpunk, Skyrim |
 | **K2** | **Progresso compartilhado:** as três formas que faltam, escolha, valor e grupo ([Parte 2](PLANO-MODBRIDGE.md)) | Cyberpunk, Skyrim |
-| **K3** | **VR em DirectX 11:** hoje o Kit só entrega a imagem ao headset em DirectX 12. Mãos, menus e conforto já existem e se aproveitam | Dark Souls III, Skyrim |
+| **K3** | **VR em DirectX 11:** a sessão do headset já aceita a imagem de fora (provado só com o headset falso). Falta ligar a entrega do DirectX 11 a ela, com os olhos na resolução do headset, e o menu e o monitor dividirem a vez com o VR | Dark Souls III, Skyrim |
 
 ### Os jogos, na ordem
 
@@ -62,7 +62,6 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 | O que | Detalhes |
 | --- | --- |
 | **Menu F8 novo nos conectores** | O Kit já esconde o que a placa não aceita; falta cada conector sair com ele |
-| **Consumo do programa** | Medir a versão final e otimizar se passar de 2% do processador ou 256 MB |
 
 ## Depois dos jogos: o usuário decide quando
 
@@ -93,7 +92,7 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 ## Metas de desempenho
 
 - **VR:** um olho a 2064 x 2208. No computador principal, 0,1% low abaixo de 16 ms, sem upscaler nem quadros gerados. No de testes, mais fraco, 99,9% dos quadros abaixo de 20 ms.
-- **Programa e bridge:** até 2% do processador e menos de 256 MB ([como se mede](PLANO-MODBRIDGE.md)).
+- **Programa e bridge:** até 2% do processador e menos de 256 MB ([como se mede](../desenho/CONSUMO.md)).
 
 ## Decisões que continuam valendo
 

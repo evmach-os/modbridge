@@ -21,6 +21,7 @@ use mb_vr::{
 };
 use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Device, ID3D12Resource};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+use windows::Win32::Graphics::Dxgi::DXGI_ERROR_WAIT_TIMEOUT;
 use windows::core::Interface;
 
 use crate::ahead::{Ahead, Maker};
@@ -40,6 +41,7 @@ use crate::panel::{self, Offer, Panel as Menu};
 use crate::scope::{self, ImageScope, ImageSpot, Scope};
 use crate::settle::Settle;
 use crate::sheet;
+use crate::source::Source;
 use crate::stereo::{self, Eyes, Overlay, Part, Place, Seen, Shot, Stage};
 use crate::wrist::{self, Dial, Glance, Look as HudLook, Notices, Poke, Wish};
 use crate::{Connect, Ground, Log, MoreFrames, Status, hooks, screen};
@@ -83,7 +85,7 @@ pub struct Shared {
     pub scope: ImageScope,
     pub spot: ImageSpot,
     pub more_frames: MoreFrames,
-    pub capture: Arc<Capture>,
+    pub capture: Source,
     pub log: Log,
     pub connect: Connect,
     pub retry: Duration,
@@ -242,7 +244,7 @@ fn attempt(shared: &Shared, shown: &mut u64) -> Result<Next, Problem> {
         return Ok(Next::Stop);
     }
     // Só agora, com um headset de verdade do outro lado, o jogo é tocado.
-    hooks::install(&shared.capture)
+    (shared.capture.follow())
         .map_err(|e| Problem::Fatal(format!("não consegui acompanhar a imagem do jogo: {e}")))?;
     let Some(device) = wait_for_game(shared)? else {
         return Ok(Next::Stop);
@@ -296,10 +298,12 @@ fn wait_for_game(shared: &Shared) -> Result<Option<ID3D12Device>, Problem> {
         if shared.capture.is_lost() {
             shared.capture.rearm();
         }
-        if let Some((device, _)) = shared.capture.source() {
+        if let Some(device) = shared.capture.find().map_err(graphics)? {
             return Ok(Some(device));
         }
-        watch.update(&shared.capture).map_err(Problem::Fatal)?;
+        if let Some(capture) = shared.capture.hooked() {
+            watch.update(capture).map_err(Problem::Fatal)?;
+        }
         std::thread::sleep(POLL);
     }
     Ok(None)
@@ -794,9 +798,29 @@ impl Drop for Paced {
 
 type Making = Option<Option<[Box<dyn Maker>; 2]>>;
 
+/// Quantas vezes seguidas a placa pode se atrasar antes de ficarmos sem os quadros intermediários.
+const LATE: u32 = 3;
+
+/// Um engasgo da placa pula um quadro, e não desliga os quadros intermediários. Qualquer outro erro desliga.
+#[derive(Default)]
+struct Patience(u32);
+
+impl Patience {
+    fn forgives(&mut self, e: &windows::core::Error) -> bool {
+        self.0 += 1;
+        e.code() == DXGI_ERROR_WAIT_TIMEOUT && self.0 < LATE
+    }
+
+    fn on_time(&mut self) {
+        self.0 = 0;
+    }
+}
+
 /// Os quadros entre os do jogo.
 #[derive(Default)]
 struct Between {
+    /// Uma para cada modo de `makers`.
+    patience: [Patience; 2],
     /// A nossa conta e a geração da NVIDIA. `Some(None)` = esta placa não consegue.
     /// Uma de cada para cada imagem do par: só a primeira trabalha quando a imagem serve aos dois olhos.
     makers: [Making; 2],
@@ -842,6 +866,9 @@ impl Between {
                 let right = (picture.right.as_ref()).map(|r| second.step(r, eyes, now));
                 Ok((left, right.transpose()?))
             });
+            if made.is_ok() {
+                self.patience[which].on_time();
+            }
             match made {
                 Ok((Some(left), None)) => return Some(Picture { left, right: None }),
                 Ok((Some(left), Some(Some(right)))) => {
@@ -851,6 +878,7 @@ impl Between {
                     });
                 }
                 Ok(_) => return None,
+                Err(e) if self.patience[which].forgives(&e) => return None,
                 Err(e) => {
                     failed(e);
                     *maker = None;
@@ -975,7 +1003,7 @@ fn show(
             break Next::Again;
         }
         // Sem fonte por um instante (swapchain recriada), a última imagem continua na tela.
-        if let Some((current, _)) = shared.capture.source()
+        if let Some(current) = shared.capture.device()
             && current.as_raw() != device.as_raw()
         {
             shared
@@ -983,7 +1011,9 @@ fn show(
                 .line("o jogo trocou de device; reabrindo a sessão");
             break Next::Again;
         }
-        watch.update(&shared.capture).map_err(Problem::Fatal)?;
+        if let Some(capture) = shared.capture.hooked() {
+            watch.update(capture).map_err(Problem::Fatal)?;
+        }
         shared.capture.prepare().map_err(graphics)?;
 
         let config = shared.config();
@@ -1587,6 +1617,20 @@ impl Report {
 mod tests {
     use super::*;
     use mb_vr::math::{Quat, Vec3};
+
+    #[test]
+    fn um_engasgo_da_placa_pula_o_quadro_e_nao_desliga() {
+        let late = windows::core::Error::from(DXGI_ERROR_WAIT_TIMEOUT);
+        let mut patience = Patience::default();
+        for _ in 0..5 {
+            assert!(patience.forgives(&late) && patience.forgives(&late));
+            patience.on_time();
+        }
+        // Três seguidos: a placa não dá conta.
+        assert!(patience.forgives(&late) && patience.forgives(&late));
+        assert!(!patience.forgives(&late));
+        assert!(!Patience::default().forgives(&windows::core::Error::empty()));
+    }
 
     #[test]
     fn o_pior_um_por_cento_e_o_das_esperas_mais_longas() {
