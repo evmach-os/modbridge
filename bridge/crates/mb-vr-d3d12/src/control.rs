@@ -29,6 +29,7 @@ use crate::config::{
     ComfortConfig, Mode, MonitorConfig, StereoMode, VrConfig, has_main_eye, with_main_eye,
     with_value,
 };
+use crate::flat::Feed;
 use crate::hotkeys::{self, Command};
 use crate::monitor::Monitor;
 use crate::notice;
@@ -36,6 +37,7 @@ use crate::pace::{Choice, PACE};
 use crate::panel::Offer;
 use crate::scope::{ImageScope, ImageSpot};
 use crate::session::{self, Shared};
+use crate::source::Source;
 use crate::stereo::{ImageDepth, ImageOverlay, ImageShot, OnStereo, StereoLocked};
 use crate::whole::ImageWhole;
 use crate::window::Window;
@@ -121,6 +123,9 @@ pub struct Options {
     pub body_items: Option<bool>,
     /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
     pub more_frames: MoreFrames,
+    /// As imagens de um jogo que não é em DirectX 12, entregues por quem o acompanha. Sem isto, a captura daqui as tira do jogo. Quem as
+    /// entrega cuida também do jogo no monitor.
+    pub feed: Option<Arc<dyn Feed>>,
     /// O jogo tem DLSS, e quem usa segue [`VrConfig::dlss`] e [`VrConfig::own_dlss`].
     pub dlss: bool,
     /// Alguém chama a baixa latência do mod a cada quadro do jogo, conforme [`VrConfig::latency`].
@@ -173,6 +178,7 @@ impl Options {
             laser: false,
             body_items: None,
             more_frames: Arc::new(|| false),
+            feed: None,
             dlss: false,
             latency: false,
             game_latency: false,
@@ -502,7 +508,7 @@ impl Control {
         if !follows || !same {
             self.monitor = None;
         }
-        if follows && self.monitor.is_none() {
+        if follows && self.monitor.is_none() && self.options.feed.is_none() {
             let log = self.options.log.clone();
             match Monitor::start(self.capture(), frames(wish), log.clone()) {
                 Ok(m) => self.monitor = Some(m),
@@ -1065,7 +1071,7 @@ impl Control {
             scope: self.options.image_scope.clone(),
             spot: self.options.image_spot.clone(),
             more_frames: self.options.more_frames.clone(),
-            capture: Arc::new(self.capture()),
+            capture: Source::new(Arc::new(self.capture()), self.options.feed.clone()),
             log: self.options.log.clone(),
             connect: self.options.connect.clone(),
             retry: self.options.retry,
@@ -1095,7 +1101,7 @@ impl Control {
     }
 
     /// Para de ouvir os ganchos e solta tudo o que é do jogo. Não depende da thread de VR, que pode estar presa no runtime.
-    fn release_game(&self, capture: &Capture) {
+    fn release_game(&self, capture: &Source) {
         capture.stop();
         hooks::remove();
     }

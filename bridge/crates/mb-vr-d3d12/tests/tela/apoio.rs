@@ -86,6 +86,8 @@ pub struct Mesa {
     pub na_partida: Arc<AtomicBool>,
     /// O jogo terminou de abrir.
     pub abriu: Arc<AtomicBool>,
+    /// As imagens de um jogo que não é em DirectX 12.
+    pub entrega: Option<Arc<dyn mb_vr_d3d12::flat::Feed>>,
     pub arquivo: PathBuf,
     _vez: MutexGuard<'static, ()>,
 }
@@ -172,6 +174,7 @@ impl Mesa {
             andando: Arc::default(),
             na_partida: Arc::default(),
             abriu: Arc::new(AtomicBool::new(true)),
+            entrega: None,
             arquivo: pasta.join("vr.toml"),
             _vez: vez,
         }
@@ -208,6 +211,7 @@ impl Mesa {
         o.poll = Duration::from_millis(5);
         o.retry = Duration::from_millis(50);
         o.hotkeys = false;
+        o.feed = self.entrega.clone();
         o.sounds = false;
         let avisos = self.avisos.clone();
         let olhar = self.olhar.clone();
