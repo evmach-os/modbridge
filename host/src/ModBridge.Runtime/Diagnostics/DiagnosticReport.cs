@@ -10,14 +10,17 @@ public sealed record DiagnosticFile(string Name, string Text);
 public static class DiagnosticReport
 {
     private const int MaxLogChars = 200_000;
+    private const int MaxDetailedChars = 4_000_000;
 
     /// <summary>O <c>.md</c> e os logs, limpos.</summary>
     /// <param name="items">O resultado das checagens.</param>
     /// <param name="logs">Nome no relatório e caminho no disco.</param>
     /// <param name="version">Versão do ModBridge.</param>
     /// <param name="redactor">Quem limpa.</param>
+    /// <param name="detailed">O registro detalhado está ligado: leva um trecho maior de cada log.</param>
     public static IReadOnlyList<DiagnosticFile> Build(
-        IReadOnlyList<DiagnosticItem> items, IEnumerable<(string Name, string Path)> logs, string version, ReportRedactor? redactor = null)
+        IReadOnlyList<DiagnosticItem> items, IEnumerable<(string Name, string Path)> logs, string version, ReportRedactor? redactor = null,
+        bool detailed = false)
     {
         redactor ??= new ReportRedactor();
         var md = new StringBuilder();
@@ -40,7 +43,7 @@ public static class DiagnosticReport
         var files = new List<DiagnosticFile> { new("diagnostico.md", md.ToString()) };
         foreach (var (name, path) in logs)
         {
-            if (ReadTail(path) is { Length: > 0 } text)
+            if (ReadTail(path, detailed ? MaxDetailedChars : MaxLogChars) is { Length: > 0 } text)
             {
                 files.Add(new DiagnosticFile(name, redactor.CleanLog(text)));
             }
@@ -69,7 +72,7 @@ public static class DiagnosticReport
         _ => "[problema]",
     };
 
-    private static string? ReadTail(string path)
+    private static string? ReadTail(string path, int most)
     {
         try
         {
@@ -80,9 +83,9 @@ public static class DiagnosticReport
 
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            if (stream.Length > MaxLogChars)
+            if (stream.Length > most)
             {
-                stream.Seek(-MaxLogChars, SeekOrigin.End);
+                stream.Seek(-most, SeekOrigin.End);
                 reader.ReadLine(); // a linha cortada no meio
             }
 

@@ -3,6 +3,8 @@
 //!
 //! O subscriber é global e instalado uma vez por processo; o arquivo e o nível podem mudar a cada `mb_shim_create`
 //! (o último vale). Dois `MbShim` no mesmo processo dividem o mesmo arquivo.
+//!
+//! Com o registro detalhado ligado no programa ([`mb_detail`]), o nível sobe para `debug`, também com o jogo aberto.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -49,6 +51,16 @@ fn level_number(level: &Level) -> u8 {
     }
 }
 
+/// O nível que vale agora.
+fn level(detailed: bool) -> u8 {
+    let chosen = LEVEL.load(Ordering::Relaxed);
+    if detailed {
+        chosen.max(LEVEL_DEBUG)
+    } else {
+        chosen
+    }
+}
+
 /// Instala o subscriber (uma vez) e troca o arquivo/nível. `path = None` mantém só o depurador.
 /// Falha ao abrir o arquivo não é fatal: devolve o erro e o log segue só no depurador.
 pub fn configure(path: Option<&Path>, level: u8) -> io::Result<()> {
@@ -63,6 +75,13 @@ pub fn configure(path: Option<&Path>, level: u8) -> io::Result<()> {
             .finish();
         // Outro subscriber global já instalado (ex.: um teste) não é erro: os eventos vão para ele.
         let _ = tracing::subscriber::set_global_default(subscriber);
+        let exe = std::env::current_exe().unwrap_or_default();
+        mb_detail::watch(exe.parent().unwrap_or(Path::new(".")), |on| {
+            tracing::info!(
+                "registro detalhado {}",
+                if on { "ligado" } else { "desligado" }
+            );
+        });
     });
     let mut sink = SINK.lock().unwrap_or_else(|e| e.into_inner());
     match path {
@@ -146,7 +165,7 @@ impl<'a> MakeWriter<'a> for ShimMakeWriter {
 
     fn make_writer_for(&'a self, meta: &Metadata<'_>) -> Self::Writer {
         LineWriter {
-            enabled: level_number(meta.level()) <= LEVEL.load(Ordering::Relaxed),
+            enabled: level_number(meta.level()) <= level(mb_detail::on()),
             buf: Vec::new(),
         }
     }
@@ -224,6 +243,15 @@ mod tests {
         assert_eq!(level_from_name(" trace "), Some(LEVEL_TRACE));
         assert_eq!(level_from_name("warning"), Some(LEVEL_WARN));
         assert_eq!(level_from_name("x"), None);
+    }
+
+    #[test]
+    fn detailed_raises_the_level_and_never_lowers_it() {
+        LEVEL.store(LEVEL_INFO, Ordering::Relaxed);
+        assert_eq!((level(false), level(true)), (LEVEL_INFO, LEVEL_DEBUG));
+        LEVEL.store(LEVEL_TRACE, Ordering::Relaxed);
+        assert_eq!(level(true), LEVEL_TRACE);
+        LEVEL.store(LEVEL_INFO, Ordering::Relaxed);
     }
 
     #[test]

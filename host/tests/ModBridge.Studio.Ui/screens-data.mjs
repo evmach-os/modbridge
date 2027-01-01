@@ -118,6 +118,7 @@ export function studioData({ host, mode, theme }) {
     'audio/voiceRefresh': null, 'audio/devices': [{ id: 'a', name: 'Headset (Quest 3)' }], 'audio/outputs': [], 'audio/history': [], 'audio/voices': [],
     'ai/online': { supported: true, accepted: false, providers: [{ id: 'anthropic', name: 'Anthropic', hasKey: true }, { id: 'openai', name: 'OpenAI' }] },
     ...performance(),
+    'diagnostics/detail': { on: true },
     'diagnostics/run': { files: [{ name: 'studio.json', text: '{}' }], items: [{ group: 'Jogos', level: 'ok', title: 'Cyberpunk 2077', text: 'O mod está no jogo.' }, { group: 'IA', level: 'warning', title: 'Motor fechado', text: 'A IA está ligada, mas o motor-llm está fechado.', fix: 'open:ai', fixLabel: 'Abrir a tela IA' }] },
     'coop/addresses': { addresses: ['Rede local: 192.168.0.10'] },
     'coop/saveCopies': { copies: [{ game: 'jogo', gameName: 'Jogo simulado', id: 'a', atMs: 1735000000000, folder: 'C:\\Users\\Ana\\.modbridge\\coop\\copias\\jogo\\a' }] },

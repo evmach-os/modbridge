@@ -24,6 +24,7 @@ members = [
     "crates/mb-fsr2",
     "crates/mb-xess",
     "crates/mb-latency",
+    "crates/mb-detail",
     "crates/mb-measure",
     "crates/mb-menu",
     "crates/mb-steam",
@@ -71,6 +72,7 @@ mb-dlss = { path = "crates/mb-dlss" }
 mb-fsr2 = { path = "crates/mb-fsr2" }
 mb-xess = { path = "crates/mb-xess" }
 mb-latency = { path = "crates/mb-latency" }
+mb-detail = { path = "crates/mb-detail" }
 mb-measure = { path = "crates/mb-measure" }
 mb-menu = { path = "crates/mb-menu" }
 mb-steam = { path = "crates/mb-steam" }

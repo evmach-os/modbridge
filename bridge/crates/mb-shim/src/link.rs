@@ -66,6 +66,7 @@ pub const MAX_OUTBOUND: usize = 8192;
 pub const MAX_EVENTS: usize = 1024;
 const MAX_PENDING: usize = 8192;
 const MAX_WRITE_BATCH: usize = 256;
+const MOST_DETAILS: u32 = 100;
 /// Quadros de pose guardados à espera do jogo (~1 s com 3 amigos): os velhos não servem mais.
 const MAX_COOP: usize = 128;
 /// Com mais que isso na fila de saída, o quadro de VR fica de fora: o próximo já vem.
@@ -121,8 +122,26 @@ struct Inner {
     last_write: Instant,
     finished: bool,
     drop_warn: DropWarn,
+    /// Quadros de pose que chegaram e saíram, para o registro detalhado.
+    poses: [u32; 2],
+    poses_since: Option<Instant>,
     /// Protocolo 1.12: o estado juntado, para quem lê neste PC (CONTRACTS §8.3).
     local_state: StatePublisher,
+}
+
+impl Inner {
+    /// A cada 10 segundos, no registro detalhado.
+    fn count_poses(&mut self) {
+        let since = *self.poses_since.get_or_insert_with(Instant::now);
+        if since.elapsed() >= Duration::from_secs(10) {
+            let [came, went] = std::mem::take(&mut self.poses);
+            self.poses_since = Some(Instant::now());
+            if came + went > 0 {
+                let took = since.elapsed().as_secs();
+                detail(|| format!("poses em {took} s: {came} chegaram, {went} saíram"));
+            }
+        }
+    }
 }
 
 pub(crate) struct Shared {
@@ -161,6 +180,7 @@ impl Shared {
     }
 
     pub(crate) fn emit(&self, mut event: Event) {
+        detail(|| format!("aviso {}: {}", event.r#type, mb_detail::plain(&event.data)));
         if event.timestamp_ms == 0 {
             event.timestamp_ms = unix_ms();
         }
@@ -198,6 +218,48 @@ impl Shared {
             g.outbound.push_back(msg);
         }
         self.cv.notify_all();
+    }
+}
+
+/// Um pedido que só lê, e que o programa repete o tempo todo.
+fn only_asks(op: &command::Op) -> bool {
+    use command::Op;
+    matches!(
+        op,
+        Op::GetPlayers(_)
+            | Op::GetWorld(_)
+            | Op::ListNpcs(_)
+            | Op::GetNpc(_)
+            | Op::ListCompanions(_)
+            | Op::GetInventory(_)
+            | Op::GetCompanionInventory(_)
+            | Op::GetPerception(_)
+            | Op::GetBlocks(_)
+            | Op::GetObjects(_)
+    )
+}
+
+/// Uma linha do registro detalhado. Até [`MOST_DETAILS`] por segundo: passou disso, diz quantas ficaram de fora.
+fn detail(text: impl FnOnce() -> String) {
+    static SAID: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+    if !mb_detail::on() {
+        return;
+    }
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    let (since, count) = said.get_or_insert_with(|| (Instant::now(), 0));
+    let left = count.saturating_sub(MOST_DETAILS);
+    let over = since.elapsed() >= Duration::from_secs(1);
+    if over {
+        (*since, *count) = (Instant::now(), 0);
+    }
+    *count += 1;
+    let fits = *count <= MOST_DETAILS;
+    drop(said);
+    if over && left > 0 {
+        debug!("{left} linhas a mais no último segundo ficaram de fora");
+    }
+    if fits {
+        debug!("{}", text());
     }
 }
 
@@ -294,6 +356,8 @@ impl Link {
                 last_write: now,
                 finished: !enabled,
                 drop_warn: DropWarn::default(),
+                poses: [0; 2],
+                poses_since: None,
                 local_state,
             }),
             cv: Condvar::new(),
@@ -384,6 +448,11 @@ impl Link {
                     .push_outbound(&mut g, msg(shim_message::Msg::Result(result)), false);
                 continue;
             }
+            drop(g);
+            if let Some(op) = r.command.op.as_ref().filter(|op| !only_asks(op)) {
+                let id = r.command.request_id;
+                detail(|| format!("pedido {id}: {}", mb_detail::plain(op)));
+            }
             return Some(r.command);
         }
         None
@@ -391,13 +460,18 @@ impl Link {
 
     /// Protocolo 1.11: o próximo quadro de poses de outro computador.
     pub fn poll_coop_poses(&self) -> Option<CoopPoseFrame> {
-        self.shared.lock().coop.pop_front()
+        let mut g = self.shared.lock();
+        let frame = g.coop.pop_front();
+        g.poses[0] += u32::from(frame.is_some());
+        g.count_poses();
+        frame
     }
 
     /// Protocolo 1.11: manda as poses locais. Passa na frente do que espera (atrasada não serve); desconectado, descarta.
     pub fn send_coop_poses(&self, frame: CoopPoseFrame) {
         let mut g = self.shared.lock();
         if g.connected {
+            g.poses[1] += 1;
             self.shared
                 .push_outbound(&mut g, msg(shim_message::Msg::CoopPoses(frame)), true);
         }
@@ -447,6 +521,18 @@ impl Link {
     /// Envia um resultado. Ignorado se desconectado ou se o `request_id` não é de um comando pendente desta
     /// conexão (resposta atrasada de antes de uma reconexão, ou duplicada).
     pub fn send_result(&self, result: CommandResult) {
+        // O estado que alguém só perguntou não entra: seriam dezenas de linhas por segundo.
+        let code = result.code();
+        if code != ResultCode::Ok {
+            detail(|| {
+                format!(
+                    "resposta {}: {code:?}, {}",
+                    result.request_id, result.message
+                )
+            });
+        } else if matches!(result.payload, Some(command_result::Payload::Reply(_))) {
+            detail(|| format!("resposta {}: feito", result.request_id));
+        }
         let mut g = self.shared.lock();
         if !g.connected {
             return;

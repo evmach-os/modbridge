@@ -1,0 +1,11 @@
+[package]
+name = "mb-detail"
+description = "ModBridge: o registro normal ou detalhado, escolhido no programa e lido por qualquer jogo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Sem dependências: entra na DLL dos jogos e no mb-shim.
+[dependencies]
