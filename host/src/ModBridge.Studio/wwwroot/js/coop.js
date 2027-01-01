@@ -1,7 +1,7 @@
 // "Jogar com amigos": abrir uma sala, entrar com um convite, jogadores, regras, conversa, loot e "Ir até o host".
 
 import * as rpc from './rpc.js';
-import { SIZES, sizeHint, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, dividesCombat, extraLife, lifeOf } from './coop-rules.js';
+import { SIZES, sizeHint, canHelpHost, choicesFor, chosen, describePlayer, describeProgress, describeRules, describeRoom, describeShared, describeTogether, topicsFor, dividesCombat, extraLife, lifeOf } from './coop-rules.js';
 import { confirmDialog, promptDialog, toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { select, setRow, tabs, toggleRow, more } from './ui.js';
@@ -136,6 +136,29 @@ function progressFields() {
   return [
     toggleRow('Dividir portas, atalhos e alavancas', s0, s.shareWorld, (on) => saveSettings({ shareWorld: on })),
     toggleRow('Dividir chefes e lugares de descanso', s1, s.shareMilestones, (on) => saveSettings({ shareMilestones: on })),
+  ];
+}
+
+const saveOptions = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
+
+// De quem é o avanço na história: quem hospeda escolhe, antes ou com a sala aberta.
+function advanceRow() {
+  if (!canHelpHost(state.support)) return '';
+  return setRow('História', 'Nos dois casos, cada um recebe os próprios itens', select({
+    options: [['Together', 'Avança para todos'], ['HelpHost', 'Avança só para mim']], value: state.settings.options.advance || 'Together', label: 'História',
+    onChange: (v) => saveOptions({ advance: v }),
+  }));
+}
+
+// O que mais este jogo divide. Só se sabe com ele aberto; karma e reputação são regra da sala, e só quem hospeda muda.
+function topicRows(topics, isHost) {
+  const off = () => state.settings.topicsOff || [];
+  const rule = (key, label) => toggleRow(label, 'O que um faz muda o de todos', Boolean(state.settings.options[key]), (on) => saveOptions({ [key]: on }));
+  return [
+    ...topicsFor(topics, state.support).map((t) => toggleRow(t.label, '', !off().includes(t.id),
+      (on) => saveSettings({ topicsOff: on ? off().filter((x) => x !== t.id) : [...off(), t.id] }))),
+    isHost && topics.includes('karma') ? rule('shareKarma', 'Compartilhar o karma') : '',
+    isHost && topics.includes('reputation') ? rule('shareReputation', 'Compartilhar a reputação') : '',
   ];
 }
 
@@ -281,7 +304,7 @@ function startView() {
     if (address.value !== s.address) address.value = '';
     const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
     open.disabled = blocked || !state.game;
-    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), ...progressFields(), combat ? pick : '', copy),
+    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), advanceRow(), ...progressFields(), combat ? pick : '', copy),
       more('Regras e rede', [h('p', { class: 'muted', text: `Quem abre a sala é o host${combat ? ': o jogo dele decide combate, itens, hora e clima' : ''}. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.` }),
         ...ruleFields(), setRow('Rede dos amigos', '', address), ...linkFields()]),
       saveCopies(),
@@ -443,8 +466,15 @@ function roomView() {
   const linkNote = h('p', { class: 'coop-lag', attrs: { 'aria-live': 'polite' } });
   const skins = skinRow();
   const goBack = goBackRow();
+  const topics = h('div', {});
+  const compared = h('p', { class: 'muted', attrs: { 'aria-live': 'polite' } });
+  const scenes = h('p', { class: 'coop-lag', attrs: { 'aria-live': 'polite' } });
+  const numbers = h('ul', { class: 'coop-list' });
+  const behind = h('span', {});
+  const recover = h('div', { class: 'banner inset', attrs: { 'aria-live': 'polite' } }, behind, button('Gravar o que falta', () => call('coop/recoverProgress')));
+  for (const el of [compared, scenes, numbers, recover]) el.hidden = true;
   body.append(linkNote, waiting, asks, h('h2', { text: 'Jogadores' }), people, status, hasLooks() ? setRow('Sua aparência', LOOK_HINT, lookPicker()) : '', skins.row, loot,
-    ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), ...progressFields(), goBack.row, shared, sharedNote] : []),
+    ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), compared, scenes, recover, isHost ? advanceRow() : '', ...progressFields(), topics, goBack.row, numbers, shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
   body.append(isHost ? more('Regras da sala', ruleFields()) : rules, diagnosis());
@@ -491,6 +521,17 @@ function roomView() {
       if (room.progress && changed('progress', room.progress)) {
         const p = room.progress;
         goBack.update(p.returns || []);
+        if (changed('topics', p.topics || [])) topics.replaceChildren(...topicRows(p.topics || [], isHost));
+        compared.hidden = !p.comparison;
+        compared.textContent = p.comparison ? p.comparison.text : '';
+        const waitingFor = describeTogether(p.together);
+        scenes.hidden = !waitingFor.length;
+        scenes.textContent = waitingFor.join(' ');
+        recover.hidden = !p.missing;
+        behind.textContent = `O save carregado é de antes: falta${p.missing === 1 ? ' 1 coisa' : `m ${p.missing} coisas`} que a sala já fez.`;
+        const extra = describeShared(p);
+        numbers.hidden = !extra.length;
+        numbers.replaceChildren(...extra.map((x) => h('li', {}, h('strong', { text: x.title }), h('span', { class: 'coop-grow muted', text: x.text }))));
         clear(shared);
         shared.append(...p.items.map((item) => {
           const d = describeProgress(item);

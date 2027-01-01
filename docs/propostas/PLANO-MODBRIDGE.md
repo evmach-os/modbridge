@@ -13,7 +13,7 @@
 
 - **O conteúdo é de cada jogo; o formato é um só.** Cada jogo passa as suas coisas (chefes, missões, karma), sempre no formato padrão do Kit.
 - **Quem entende, compara, guarda e envia é o Kit.** Uma forma nova de avanço entra nele, e não no jogo.
-- **Três das seis formas já existem** e servem ao Dark Souls III: marca, etapa e entrega única. Faltam escolha, valor e grupo.
+- **As seis formas já existem** no Kit, com o registro da campanha e a tela. Falta cada jogo publicar a lista dele.
 - **Compatível com "todos" quer dizer:** todo jogo pode publicar a lista, do tamanho que conseguir. Um jogo que só sabe ler portas publica só portas.
 
 O que já existe está em [CONTRACTS §26.8](../CONTRACTS.md).
@@ -27,7 +27,8 @@ O que já existe está em [CONTRACTS §26.8](../CONTRACTS.md).
 | Cópia conferida do save antes da primeira gravação, e tela de restaurar | pronto (`SaveBackups`) |
 | Item de entrega única, um para cada jogador | pronto (`loot`) |
 | Todos no mesmo capítulo | pronto no comum (`mb-coop`, `chapter.rs`); em teste no RE4 |
-| Escolhas, valores que descem, aliados | **não existe**: hoje um estado só cresce |
+| Escolhas, valores que descem, aliados | pronto no Kit, provado no jogo simulado; nenhum jogo publica escolhas nem valores ainda |
+| Registro da campanha, comparação ao entrar e a tela | pronto |
 
 | Jogo | Divide hoje |
 | --- | --- |
@@ -43,9 +44,9 @@ O que já existe está em [CONTRACTS §26.8](../CONTRACTS.md).
 | **Marca** | Chefe derrotado, porta aberta, lugar descoberto | Feito vence não feito | existe |
 | **Etapa** | Missão em linha reta, capítulo | A maior | existe |
 | **Entrega** | Item de chefe, chave, item de missão | Cada um recebe um, uma vez | existe |
-| **Escolha** | Poupar ou matar, tomar um lado, final de missão | A do host. Depois de feita, não troca | nova |
-| **Valor** | Karma, reputação, relação, dinheiro do grupo | Soma o que cada um fez; o host guarda o total | nova |
-| **Grupo** | Aliados, companheiros, quem está vivo | O do host | nova |
+| **Escolha** | Poupar ou matar, tomar um lado, final de missão | A do host. Depois de feita, não troca | existe |
+| **Valor** | Karma, reputação, relação, dinheiro do grupo | Soma o que cada um fez; o host guarda o total | existe |
+| **Grupo** | Aliados, companheiros, quem está vivo | O do host | existe |
 
 **Escolha.** Guarda o caminho, e não um número: "poupou" não é maior que "matou". Antes de gravar uma escolha que fecha outro caminho, a sala avisa.
 Se dois escolherem ao mesmo tempo, vale a que chegou primeiro ao host, e o outro é avisado.
@@ -82,7 +83,7 @@ conflitos, avisos, cópia do save e tela ficam no Kit.
 O Kit mantém um **registro da campanha**, igual para todos os jogos, na pasta de dados escolhida pela pessoa: `coop/campanhas/<jogo>/<save>`.
 
 - Guarda o estado de cada chave, quem fez, quando, e se já foi gravado no save do jogo.
-- **Continua valendo depois de fechar a sala.** Hoje o registro acaba com ela. Com ele guardado, o grupo volta no outro dia de onde parou, e quem caiu
+- **Continua valendo depois de fechar a sala.** Com ele guardado, o grupo volta no outro dia de onde parou, e quem caiu
   recebe só o que falta, sem ganhar um item duas vezes.
 - **Quem manda é o save do jogo.** Ao carregar, o registro é comparado com ele. Se a pessoa voltou a um save antigo, a sala mostra o que falta e
   pergunta antes de gravar de novo.
@@ -102,6 +103,7 @@ Quem abre a sala escolhe, e a tela mostra a escolha a quem vai entrar antes de a
 | **Compartilhar karma** | desligada | O que um faz muda o karma de todos |
 | **Compartilhar reputação** | desligada | O mesmo, com facções e relação com personagens |
 
+- "Ajudar o host" não existe no jogo em que todos precisam do mundo igual ao do host (Dark Souls III e RE4).
 - As duas só aparecem no jogo que tem karma ou reputação, e só valem em "Avançar juntos".
 - Dentro de "Avançar juntos", cada outro assunto pode ser desligado: mundo, chefes, missões principais, secundárias, aliados e itens.
 - **Ao entrar**, a tela compara as duas campanhas em poucas linhas: "Vocês estão no mesmo ponto", "O host está adiante em 3 missões" ou "Vocês

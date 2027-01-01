@@ -168,6 +168,15 @@ public sealed partial class PlayTests
     }
 
     [Fact]
+    public async Task Progress_WithTheHostWorldAsBase_HelpingOnlyTheHostDoesNotLeaveAnyoneBehind()
+    {
+        await using var party = await Party.OpenAsync(new() { Advance = CoopAdvance.HelpHost }, s_onlyProgress with { HostBase = true }, p => p[1].Save["chefe"] = 1);
+        await party.Until(() => party[2].Save["chefe"] == 1, "o mundo do host");
+        party[1].Does("porta", 1);
+        await party.Until(() => party[2].Save["porta"] == 1 && party[3].Save["porta"] == 1, "a porta de agora");
+    }
+
+    [Fact]
     public async Task Progress_ADoorOfAnAreaTheHostLoadsLater_ReachesWhoIsAlreadyHere()
     {
         await using var party = await Party.OpenAsync(new(), s_onlyProgress with { HostBase = true }, p =>

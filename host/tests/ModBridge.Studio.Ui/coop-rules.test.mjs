@@ -1,7 +1,7 @@
 // As regras da sala em palavras (wwwroot/js/coop-rules.js). Rodar: node --test host/tests/ModBridge.Studio.Ui/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SIZES, choicesFor, chosen, describePlayer, describeProgress, describeRoom, describeRules, extraLife, lifeOf, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
+import { SIZES, choicesFor, chosen, canHelpHost, describePlayer, describeProgress, describeRoom, describeRules, describeShared, describeTogether, topicsFor, extraLife, lifeOf, sizeHint } from '../../src/ModBridge.Studio/wwwroot/js/coop-rules.js';
 import { learnGames } from '../../src/ModBridge.Studio/wwwroot/js/game-filter.js';
 
 learnGames([{ id: 're4', name: 'Resident Evil 4 (remake)' }]);
@@ -37,6 +37,24 @@ test('jogo que só divide o progresso não fala de combate nem de itens', () => 
   assert.deepEqual(keys(only), []);
   assert.equal(describeRules(rules, only).length, 1);
   assert.match(describeRules(rules, { ...none, combat: true, progress: true })[1], /Portas, atalhos e chefes/);
+});
+
+test('só ajudar o host não vale onde o mundo precisa ser igual ao dele', () => {
+  const only = { ...none, combat: false, progress: true };
+  const help = { ...rules, advance: 'HelpHost', shareKarma: true };
+  assert.deepEqual([canHelpHost(only), canHelpHost({ ...only, hostBase: true }), canHelpHost(none)], [true, false, false]);
+  assert.deepEqual(describeRules(help, only), ['História: só a do host avança, e cada um ainda recebe os itens']);
+  assert.match(describeRules(help, { ...only, hostBase: true })[0], /Portas, atalhos e chefes/);
+  assert.equal(describeRules({ ...help, advance: 'Together' }, only)[1], 'Karma: o que um faz vale para todos');
+  assert.deepEqual(topicsFor(['side', 'karma', 'boss'], only), [{ id: 'side', label: 'Dividir missões secundárias' }]);
+  assert.deepEqual(topicsFor(['side'], { ...only, hostBase: true }), []);
+});
+
+test('valores, grupo e cenas em palavras', () => {
+  assert.deepEqual(describeShared({ values: [{ name: 'Karma', here: 12, changed: 5 }, { name: 'Fama', here: 3, changed: 0 }], groups: [{ name: '', members: [{ name: 'Ana', state: 'in' }, { name: 'Bia', state: 'down' }] }, { name: 'Vazio', members: [] }] }),
+    [{ title: 'Karma', text: '12, +5 nesta campanha' }, { title: 'Fama', text: '3' }, { title: 'Com o grupo', text: 'Ana, Bia (no chão)' }]);
+  assert.deepEqual(describeShared({}), []);
+  assert.deepEqual(describeTogether([{ by: 'Ana', missing: ['Bia', 'Caio'] }, { by: 'Ana', missing: [] }]), ['Ana chegou a uma cena. Falta Bia, Caio.']);
 });
 
 test('a vida extra e a dificuldade só aparecem onde o jogo as cumpre', () => {

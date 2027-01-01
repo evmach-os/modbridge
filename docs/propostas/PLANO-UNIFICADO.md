@@ -27,7 +27,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 | # | Peça | Para quem |
 | --- | --- | --- |
 | **K1** | **Decisão do inimigo:** pronta no Kit; falta ligar em cada jogo (abaixo) | RE4, Cyberpunk, Skyrim |
-| **K2** | **Progresso compartilhado:** as três formas que faltam, escolha, valor e grupo ([Parte 2](PLANO-MODBRIDGE.md)) | Cyberpunk, Skyrim |
+| **K2** | **Progresso compartilhado:** a base e a tela estão prontas; falta cada jogo publicar a lista dele ([Parte 2](PLANO-MODBRIDGE.md)) | Cyberpunk, Skyrim |
 | **K3** | **VR em DirectX 11:** a sessão do headset já aceita a imagem de fora (provado só com o headset falso). Falta ligar a entrega do DirectX 11 a ela, com os olhos na resolução do headset, e o menu e o monitor dividirem a vez com o VR | Dark Souls III, Skyrim |
 
 ### Os jogos, na ordem

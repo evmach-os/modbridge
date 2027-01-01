@@ -67,6 +67,9 @@ internal sealed record CoopSettings
     /// <summary>Dividir chefes derrotados e lugares de descanso.</summary>
     public bool ShareMilestones { get; init; } = true;
 
+    /// <summary>Os outros assuntos que a pessoa não divide (<see cref="CoopProgressTopics"/>).</summary>
+    public IReadOnlyList<string> TopicsOff { get; init; } = [];
+
     /// <summary>Código aleatório deste computador (ver <see cref="CoopSelf.Token"/>); a tela não o recebe.</summary>
     public string Token { get; init; } = "";
 }
@@ -227,6 +230,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         rpc.Handle<CoopPeerParams, CoopStateDto>("coop/answerVisit", (p, _) => Do(_ => Play().AnswerVisit(p.Peer, p.Accept)));
         rpc.Handle<CoopStateDto>("coop/visit", _ => Do(_ => Play().Visit()));
         rpc.Handle<CoopGoBackParams, CoopStateDto>("coop/goBack", (p, _) => Do(_ => Play().GoBack(p.Key)));
+        rpc.Handle<CoopStateDto>("coop/recoverProgress", _ => Do(_ => Play().RecoverProgress()));
         rpc.Handle<CoopChatParams, CoopStateDto>("coop/chat", (p, _) => Do(r => r.Chat(p.Text)));
         rpc.Handle<CoopSkinParams, CoopStateDto>("coop/keepSkin", (p, _) => Task.FromResult(KeepSkin(p.Name)));
         rpc.Handle<CoopSkinParams, CoopStateDto>("coop/dropSkin", (p, _) => Task.FromResult(DropSkin(p.Name)));
@@ -931,7 +935,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         var me = new CoopSelf
         {
             Name = PlayerName, Avatar = Wearing(id, game.Looks), TakeAll = s.TakeAll, Token = s.Token,
-            ShareWorld = s.ShareWorld, ShareMilestones = s.ShareMilestones,
+            ShareWorld = s.ShareWorld, ShareMilestones = s.ShareMilestones, TopicsOff = s.TopicsOff ?? [],
         };
         var play = new CoopPlay(game, link, room, me, options, LedgerPath(save), saves: new CoopSaveFolder(id, CopiesFolder),
             campaignPath: CampaignFile.PathOf(ModBridgeHome.PathOf(Path.Combine("coop", "campanhas")), id, save));
@@ -1066,6 +1070,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
             Port = p.Port is 0 or >= 1024 and <= 65535 ? p.Port : 0,
             MaxPlayers = CoopRoomSizes.Clean(p.MaxPlayers),
             Options = (p.Options ?? new CoopOptions()).Clean(),
+            TopicsOff = [.. (p.TopicsOff ?? []).Where(t => t is { Length: > 0 and <= 32 }).Distinct().Take(16)],
         };
         SyncLinks();
         if (_lobby is null && _busy is null)
@@ -1077,6 +1082,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         if (_lobby?.Play is { } play)
         {
             play.SetSharing(_settings.ShareWorld, _settings.ShareMilestones);
+            play.SetTopicsOff(_settings.TopicsOff);
             play.Wear(Wearing(_game, play.Looks));
             play.UseSkin(SkinOf(_game));
         }

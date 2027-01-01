@@ -74,7 +74,13 @@ export function chosen(choice, options) {
 export function describeRules(options, support) {
   if (!options) return [];
   const lines = choicesFor(support).map((c) => `${c.label}: ${c.options.find((o) => o.value === chosen(c, options)).text.toLowerCase()}`);
-  if (support && support.progress) lines.push('Portas, atalhos e chefes: valem no mundo de cada um, que escolhe se quer');
+  const helps = canHelpHost(support) && options.advance === 'HelpHost';
+  if (support && support.progress && !helps) lines.push('Portas, atalhos e chefes: valem no mundo de cada um, que escolhe se quer');
+  if (helps) lines.push('História: só a do host avança, e cada um ainda recebe os itens');
+  else if (support && support.progress) {
+    if (options.shareKarma) lines.push('Karma: o que um faz vale para todos');
+    if (options.shareReputation) lines.push('Reputação: o que um faz vale para todos');
+  }
   if (!dividesCombat(support)) return lines;
   lines.push(options.friendlyFire ? 'Fogo amigo: ligado' : 'Fogo amigo: desligado');
   if (options.playerDamage !== 1) lines.push(`Dano dos convidados: ${times(options.playerDamage)}`);
@@ -96,12 +102,37 @@ const RESULTS = {
   Waiting: 'esperando o jogo',
   Off: 'não entrou, por escolha sua',
   Refused: 'o jogo não aceitou',
+  Missing: 'falta no save carregado',
+  HostOnly: 'só no mundo do host',
+  Different: 'você escolheu outro caminho',
+  Quarantined: 'o jogo não guardou',
 };
+
+/** Dá para só ajudar o host? Não onde o mundo de todos precisa ser igual ao dele. */
+export const canHelpHost = (support) => Boolean(support && support.progress && !support.hostBase);
+
+/** Os assuntos que a pessoa pode desligar à parte; mundo e chefes já têm a própria linha. */
+const TOPICS = { main: 'Missões principais', side: 'Missões secundárias', allies: 'Aliados', items: 'Itens de missão' };
+
+/** O que oferecer além das duas linhas de sempre: só o que este jogo divide. */
+export const topicsFor = (topics, support) => (canHelpHost(support) ? Object.keys(TOPICS).filter((t) => (topics || []).includes(t)).map((t) => ({ id: t, label: `Dividir ${TOPICS[t].toLowerCase()}` })) : []);
+
+const MEMBERS = { out: 'fora do grupo', following: 'junto', waiting: 'esperando', hidden: 'em um esconderijo', carried: 'nas mãos do inimigo', down: 'no chão', dead: 'não sobreviveu' };
+
+/** Os números que a sala soma e quem está com o grupo, uma linha para cada. */
+export function describeShared(progress) {
+  const signed = (n) => (n > 0 ? `+${n}` : String(n));
+  return [...(progress.values || []).map((v) => ({ title: v.name, text: `${v.here}${v.changed ? `, ${signed(v.changed)} nesta campanha` : ''}` })),
+    ...(progress.groups || []).filter((g) => g.members.length).map((g) => ({ title: g.name || 'Com o grupo', text: g.members.map((m) => (MEMBERS[m.state] ? `${m.name} (${MEMBERS[m.state]})` : m.name)).join(', ') }))];
+}
+
+/** As cenas que esperam alguém chegar. */
+export const describeTogether = (scenes) => (scenes || []).filter((s) => s.missing.length).map((s) => `${s.by} chegou a uma cena. Falta ${s.missing.join(', ')}.`);
 
 /** Uma linha do progresso dividido: o nome, quem fez e o que houve no save daqui. */
 export function describeProgress(item) {
   const step = item.max > 1 ? `, etapa ${item.state} de ${item.max}` : '';
-  return { title: `${item.name}${step}`, who: item.mine ? 'Você' : item.by || 'Um amigo', result: RESULTS[item.result] || '', wrong: item.result === 'Refused' };
+  return { title: `${item.name}${step}`, who: item.mine ? 'Você' : item.by || 'Um amigo', result: RESULTS[item.result] || '', wrong: item.result === 'Refused' || item.result === 'Quarantined' };
 }
 
 const STAGES = { Closed: 'jogo fechado', Menu: 'no menu', Loading: 'carregando', World: 'no mundo' };
