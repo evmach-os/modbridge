@@ -103,6 +103,15 @@ fn server(listener: TcpListener) -> Seen {
 
 #[test]
 fn reads_acts_and_tells_inside_the_frame() {
+    // O registro detalhado, ligado como o programa liga.
+    let home = std::env::temp_dir().join(format!("mb-sessao-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(mb_detail::FILE), "detalhado").unwrap();
+    // SAFETY: o único teste deste programa, antes de qualquer outra thread dele.
+    unsafe { std::env::set_var("MODBRIDGE_HOME", &home) };
+    let log = home.join("jogo.log");
+    mb_shim::log::configure(Some(&log), mb_shim::log::LEVEL_INFO).unwrap();
+
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let over = AtomicBool::new(false);
@@ -142,4 +151,16 @@ fn reads_acts_and_tells_inside_the_frame() {
     assert!(matches!(&results[1].payload, Some(Payload::Reply(_))));
     assert!(full);
     assert_eq!(events[0], "entity.damaged");
+    let said = std::fs::read_to_string(&log).unwrap();
+    for one in [
+        "pedido 2: Jump(",
+        "resposta 2: feito",
+        "resposta 3: NotFound",
+        "aviso entity.damaged: ",
+    ] {
+        assert!(said.contains(one), "falta {one}: {said}");
+    }
+    assert!(!said.contains("GetPlayers"), "só pergunta: {said}");
+    mb_shim::log::configure(None, mb_shim::log::LEVEL_INFO).unwrap();
+    _ = std::fs::remove_dir_all(&home);
 }

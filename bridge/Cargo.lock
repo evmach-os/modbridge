@@ -1148,6 +1148,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "mb-detail"
+version = "0.0.0"
+
+[[package]]
 name = "mb-dinput"
 version = "0.0.0"
 dependencies = [
@@ -1226,6 +1230,7 @@ name = "mb-loader"
 version = "0.0.0"
 dependencies = [
  "iced-x86",
+ "mb-detail",
  "windows-sys 0.101.0",
 ]
 
@@ -1343,6 +1348,7 @@ dependencies = [
 name = "mb-shim"
 version = "0.0.0"
 dependencies = [
+ "mb-detail",
  "mb-gesture",
  "mb-measure",
  "mb-vr-rules",

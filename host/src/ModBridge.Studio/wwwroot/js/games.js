@@ -6,6 +6,7 @@ import { state, on, emit } from './state.js';
 import { h, clear, errorMessage, formatTime, basename, samePath, storageGet, storageSet } from './util.js';
 import * as dialogs from './dialogs.js';
 import { setRow, toggleRow, select, tabs, checkLine, section, shape, keyName, keyPicker } from './ui.js';
+import { logDetailRow } from './log-detail.js';
 import { gameArt } from './game-art.js';
 import { go } from './pages.js';
 import { openMod, modPicker } from './mods-page.js';
@@ -238,7 +239,7 @@ export async function openPlayPage(page) {
     }
 
     if (tab === 'checks') return [section('Verificação do ambiente', parts.checks), parts.version ? section('Versão do mod', parts.version) : null, parts.care ? section('Pasta e manutenção', parts.care) : null, gamepadPart()];
-    return [section('Última abertura', lastStart(card)), section('Desempenho', setRow('Medir', 'Quadros por segundo, tempo de resposta e o que cada parte gasta', button('Ver em Desempenho', () => go('desempenho'))))];
+    return [section('Última abertura', lastStart(card)), section('Investigar um problema', logDetailRow()), section('Desempenho', setRow('Medir', 'Quadros por segundo, tempo de resposta e o que cada parte gasta', button('Ver em Desempenho', () => go('desempenho'))))];
   };
 
   /** O que o registro diz da última vez que o jogo abriu com o mod. */

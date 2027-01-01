@@ -7,6 +7,9 @@
 //! [`FileLog::in_background`]: outra thread grava, e quem chama espera por ela só [`PATIENCE`]. Com o disco andando, a linha já está no
 //! Windows quando a chamada volta, e nenhuma queda a perde. Com o disco parado, o jogo segue, e o que falta sai quando ele volta, quando o
 //! jogo fecha ou em [`FileLog::last_line`].
+//!
+//! Com o registro detalhado ligado no programa ([`mb_detail`]), saem também as linhas de [`FileLog::detail`], as falhas de memória do jogo
+//! ([`crate::fault`]), e o arquivo pode crescer mais.
 
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
@@ -24,6 +27,8 @@ use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 pub const FILE_NAME: &str = "modbridge.log";
 /// Acima disto, o arquivo recomeça vazio na próxima abertura do jogo.
 const MAX_SIZE: u64 = 1024 * 1024;
+/// O mesmo, com o registro detalhado.
+const MAX_DETAILED: u64 = 20 * 1024 * 1024;
 
 type Line = (PathBuf, String);
 
@@ -179,6 +184,7 @@ pub struct FileLog {
     path: Option<PathBuf>,
     who: &'static str,
     later: bool,
+    beside: PathBuf,
 }
 
 impl FileLog {
@@ -202,19 +208,45 @@ impl FileLog {
             path,
             who,
             later: false,
+            beside: dir.to_path_buf(),
         }
     }
 
     /// Outra thread grava as linhas. Para uma DLL dentro do jogo; um programa que acaba logo perderia as últimas.
+    ///
+    /// Daqui em diante a DLL segue o registro detalhado.
     pub fn in_background(mut self) -> Self {
         self.later = true;
+        if !cfg!(test) {
+            let log = self.clone();
+            mb_detail::watch(&self.beside, move |on| {
+                #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
+                if on {
+                    crate::fault::watch(&log);
+                }
+                let how = if on { "ligado" } else { "desligado" };
+                log.line(format!("registro detalhado {how}"));
+            });
+        }
         self
+    }
+
+    /// Uma linha só do registro detalhado. Desligado, o texto nem é feito.
+    pub fn detail<T: AsRef<str>>(&self, message: impl FnOnce() -> T) {
+        if mb_detail::on() {
+            self.line(message());
+        }
     }
 
     /// Esvazia o arquivo se ele tiver crescido demais. Só a proxy chama, antes de carregar o resto.
     pub fn trim(&self) {
+        let most = if mb_detail::read(&self.beside) {
+            MAX_DETAILED
+        } else {
+            MAX_SIZE
+        };
         if let Some(path) = &self.path
-            && std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_SIZE)
+            && std::fs::metadata(path).is_ok_and(|m| m.len() > most)
         {
             let _ = std::fs::write(path, "");
         }

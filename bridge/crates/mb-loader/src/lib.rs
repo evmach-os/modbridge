@@ -11,6 +11,7 @@
 //! - [`classes`]: classes e objetos únicos de um jogo em C++, pelo nome;
 //! - [`cost`]: quanto tempo do jogo cada gancho nosso gasta por quadro;
 //! - [`crash`]: só nos testes, um despejo mínimo no lugar do relator de erros do jogo;
+//! - [`fault`]: no registro detalhado, onde o jogo falhou e quem chamava quem;
 //! - [`fake`]: uma memória de mentira, para testes;
 //! - [`frame`]: a fila do que só pode rodar dentro de um quadro do jogo;
 //! - [`who`]: só para testes, quem chamou uma função e quem grava num endereço;
@@ -41,6 +42,8 @@ pub mod cost;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod crash;
 pub mod fake;
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "x86")))]
+pub mod fault;
 #[cfg(windows)]
 pub mod filelog;
 pub mod frame;

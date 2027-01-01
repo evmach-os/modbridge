@@ -71,7 +71,8 @@ Dentro dela, **nesta ordem**:
 5. Separa os saves (passo 3).
 6. Liga a imagem (passo 4) e o resto.
 
-Todo erro volta como texto e vira uma linha em `modbridge.log`. O jogo sempre abre.
+Todo erro volta como texto e vira uma linha em `modbridge.log`. O jogo sempre abre. O que só serve para investigar vai em `log.detail(|| ...)`: sai quando a pessoa
+liga o registro detalhado, em Jogar › Registro.
 
 ## 3. Saves e opções
 

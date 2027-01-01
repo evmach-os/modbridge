@@ -12,6 +12,11 @@ internal sealed record DiagnosticItemDto(string Id, string Group, string Level, 
 /// <summary><c>diagnostics/run</c>: os itens e os arquivos que o relatório teria (a prévia é o relatório).</summary>
 internal sealed record DiagnosticsDto(IReadOnlyList<DiagnosticItemDto> Items, IReadOnlyList<DiagnosticFile> Files);
 
+/// <summary><c>diagnostics/detail</c>: liga ou desliga o registro detalhado dos jogos; nulo só pergunta.</summary>
+internal sealed record DiagnosticsDetailParams(bool? On);
+
+internal sealed record DiagnosticsDetailDto(bool On);
+
 internal sealed record DiagnosticsFixParams(string Fix);
 
 internal sealed record DiagnosticsFixDto(string Message);
@@ -26,6 +31,7 @@ internal sealed class DiagnosticsStudioService
     private readonly AudioStudioService _audio;
     private readonly IStudioShell _shell;
     private readonly Func<IReadOnlyList<(string Name, uint RttMs, bool Ready)>> _friends;
+    private readonly LogDetail _detail = new();
     private IReadOnlyList<DiagnosticFile> _files = [];
 
     public DiagnosticsStudioService(JsonRpcHost rpc, RuntimeService runtime, AiService ai, AudioStudioService audio, IStudioShell shell,
@@ -38,6 +44,7 @@ internal sealed class DiagnosticsStudioService
         _friends = friends;
         rpc.Handle<DiagnosticsDto>("diagnostics/run", RunAsync);
         rpc.Handle<DiagnosticsFixParams, DiagnosticsFixDto>("diagnostics/fix", (p, ct) => FixAsync(p.Fix, ct));
+        rpc.Handle<DiagnosticsDetailParams, DiagnosticsDetailDto>("diagnostics/detail", (p, _) => Task.FromResult(Detail(p.On)));
         rpc.Handle<DiagnosticsSavedDto>("diagnostics/save", _ => Task.FromResult(Save()));
     }
 
@@ -54,9 +61,26 @@ internal sealed class DiagnosticsStudioService
             _audio.Listening.Status(AudioSource.Microphone), _audio.Voice.Status, ct)) with { Friends = _friends() };
         var items = DiagnosticChecks.Evaluate(facts);
         var version = typeof(DiagnosticsStudioService).Assembly.GetName().Version?.ToString(3) ?? "?";
-        _files = await Task.Run(() => DiagnosticReport.Build(items, Logs(), version), ct);
+        _files = await Task.Run(() => DiagnosticReport.Build(items, Logs(), version, detailed: _detail.On), ct);
         return new DiagnosticsDto(
             items.Select(i => new DiagnosticItemDto(i.Id, i.Group, RuntimeService.Camel(i.Level.ToString()), i.Title, i.Text, i.Fix, i.FixLabel)).ToList(), _files);
+    }
+
+    private DiagnosticsDetailDto Detail(bool? on)
+    {
+        try
+        {
+            if (on is { } wanted)
+            {
+                _detail.Set(wanted);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new StudioException("Não foi possível guardar a escolha: " + ex.Message);
+        }
+
+        return new DiagnosticsDetailDto(_detail.On);
     }
 
     private async Task<DiagnosticsFixDto> FixAsync(string fix, CancellationToken ct)

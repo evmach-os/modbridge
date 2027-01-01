@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+mb-detail.workspace = true
 # Decodifica e realoca instruções x86-64 (MIT). Sem formatadores nem VEX/EVEX extra.
 iced-x86 = { workspace = true, features = ["std", "decoder", "encoder", "block_encoder", "instr_info"] }
 

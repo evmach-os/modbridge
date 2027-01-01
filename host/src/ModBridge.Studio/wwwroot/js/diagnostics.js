@@ -5,8 +5,11 @@ import * as commands from './commands.js';
 import { toast } from './dialogs.js';
 import { h, clear, errorMessage } from './util.js';
 import { setRow, section, more } from './ui.js';
+import { logDetailRow } from './log-detail.js';
 
 const LEVEL = { ok: 'Certo', info: 'Não usado', warning: 'Atenção', error: 'Problema' };
+/** A prévia mostra só o fim de um registro grande: o arquivo salvo leva tudo. */
+const PREVIEW = 200_000;
 const SCREENS = { 'open:games': () => commands.openGames(), 'open:ai': () => commands.openAi(), 'open:audio': () => commands.openAudio() };
 
 export async function openDiagnosticsPage(page) {
@@ -37,9 +40,11 @@ export async function openDiagnosticsPage(page) {
       body.append(section(group, ...items.filter((i) => i.group === group).map(row)));
     }
 
+    body.append(section('Registro', logDetailRow()));
+
     body.append(h('div', { class: 'sec' }, more(`Ver o que vai no relatório (${files.length} arquivos)`,
       h('p', { class: 'muted', text: 'Nome de usuário, pastas, IPs, chaves, convites e linhas com possível conversa já foram retirados. O arquivo fica no seu computador: nada é enviado.' }),
-      ...files.map((f) => h('details', { class: 'more' }, h('summary', { text: f.name }), h('pre', { text: f.text }))))));
+      ...files.map((f) => h('details', { class: 'more' }, h('summary', { text: f.name }), h('pre', { text: f.text.length > PREVIEW ? `(só o fim; o arquivo salvo leva tudo)\n${f.text.slice(-PREVIEW)}` : f.text }))))));
   };
 
   const row = (item) => {
