@@ -117,6 +117,32 @@ pub fn upscale(c: &MonitorConfig) -> Option<Dlss> {
     })
 }
 
+const NVIDIA: &str = "nvngx_dlss.dll";
+/// Na pasta de dados: com que arquivo da NVIDIA o DLSS não abriu, e por quê.
+const REFUSED: &str = "dlss-recusado.txt";
+
+/// O tamanho do arquivo da NVIDIA que seria usado. Um arquivo novo merece outra tentativa.
+fn library(folders: &[PathBuf]) -> Option<u64> {
+    let size = |f: &PathBuf| std::fs::metadata(f.join(NVIDIA)).ok().map(|m| m.len());
+    folders.iter().find_map(size)
+}
+
+/// Guarda que o DLSS não abriu aqui. Sem o arquivo, não há o que guardar: a falta dele se vê.
+fn remember(dir: &Path, folders: &[PathBuf], why: &str) {
+    if let Some(size) = library(folders) {
+        let _ = std::fs::write(dir.join(REFUSED), format!("{size}\n{why}\n"));
+    }
+}
+
+/// O DLSS com que se pode contar antes de o jogo abrir: o escolhido, se há o arquivo da NVIDIA e se ele não foi recusado da outra vez.
+/// É o que decide a resolução em que o jogo desenha: sem ninguém para ampliar, é a do monitor.
+pub fn expected(dir: &Path, folders: &[PathBuf]) -> Option<Dlss> {
+    let size = library(folders)?;
+    let refused = std::fs::read_to_string(dir.join(REFUSED)).ok();
+    let same = refused.is_some_and(|t| t.lines().next() == Some(&*size.to_string()));
+    upscale(&chosen(dir)).filter(|_| !same)
+}
+
 /// Com quadros gerados a placa trabalha mais, e uma fila cheia atrasa os dois: sem escolha da pessoa, a espera liga junto.
 fn waits(c: &MonitorConfig) -> Option<Mode> {
     let ours = c.latency.ours();
@@ -163,7 +189,9 @@ pub fn start(
         changed: None,
         looked: None,
     };
+    let data = dir.to_path_buf();
     let run = move || {
+        let mut worked = false;
         let mut now = MonitorConfig::default();
         let mut show = Show::default();
         let mut window = Full::default();
@@ -187,6 +215,13 @@ pub fn start(
             window.turn(now.fill, &log);
             if let Some(why) = feed::refused() {
                 log.line(format!("sem o DLSS do mod: {why}"));
+                if !worked {
+                    remember(&data, &mb_dlss::service::folders(), &why);
+                }
+            }
+            if !worked && feed::enlarges() {
+                worked = true;
+                let _ = std::fs::remove_file(data.join(REFUSED));
             }
             if let Some(why) = crate::notice::trouble() {
                 log.line(format!(
@@ -221,6 +256,27 @@ pub fn start(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_card_without_dlss_is_not_counted_on_the_next_time() {
+        let dir = std::env::temp_dir().join(format!("mb-d3d11-dlss-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("vr.toml"),
+            "[monitor]\ndlss = \"quality\"\ndlss_from = \"mod\"\n",
+        )
+        .unwrap();
+        let folders = [dir.join("nada"), dir.clone()];
+        assert_eq!(expected(&dir, &folders), None); // sem o arquivo da NVIDIA
+        remember(&dir, &folders, "falta o arquivo");
+        std::fs::write(dir.join(NVIDIA), "um").unwrap();
+        assert_eq!(expected(&dir, &folders), Some(Dlss::Quality));
+        remember(&dir, &folders, "esta placa não tem DLSS");
+        assert_eq!(expected(&dir, &folders), None);
+        std::fs::write(dir.join(NVIDIA), "outro").unwrap();
+        assert_eq!(expected(&dir, &folders), Some(Dlss::Quality));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn made_frames_bring_the_wait_unless_refused() {

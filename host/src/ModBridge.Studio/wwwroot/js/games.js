@@ -612,7 +612,7 @@ export async function openPlayPage(page) {
   // ---------------------------------------------------------------- a imagem no monitor
 
   const framesRow = (image, about, off, set) => setRow('Quadros gerados', about.frames, select({
-    options: [['game', off], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)']], value: image.frames || 'game', label: 'Quadros gerados',
+    options: [['game', off], ['nvidia', 'NVIDIA'], ['reprojection', 'Reprojeção (ModBridge)'], ['xess', 'XeSS (Intel)']], value: image.frames || 'game', label: 'Quadros gerados',
     onChange: (value) => set({ frames: value }),
   }));
 
@@ -684,6 +684,26 @@ export async function openPlayPage(page) {
       const directory = await rpc.request('dialog/pickFolder', { title: 'Pasta de um jogo com DLSS' });
       if (directory) await nvidia({ directory });
     };
+    const missingIntel = (ds.monitor && ds.monitor.frames === 'xess' && ds.missingIntel) || [];
+    const download = async (vendor, maker, what, only) => {
+      let license;
+      try {
+        license = await rpc.request('dllGame/vendorLicense', { gameId: card.gameId, vendor });
+      } catch (error) {
+        dialogs.toast(error.message, 'error', 6000);
+        return;
+      }
+      const ok = await dialogs.modal({
+        title: `Licença da ${maker}`,
+        body: h('div', null,
+          h('p', { class: 'modal-message', text: `Os arquivos do ${what} ${license.version} são da ${maker} e vêm direto do endereço dela: ${Math.ceil(license.bytes / 1e6)} MB. ${only}Para baixar, leia e aceite a licença.` }),
+          h('pre', { class: 'license-text', text: license.text, tabIndex: 0, attrs: { 'aria-label': 'Texto da licença' } })),
+        buttons: [{ label: 'Aceito a licença, baixar', value: true, primary: true }, { label: 'Cancelar', value: false }],
+        cancelValue: false,
+        width: 680,
+      });
+      if (ok) await act('image', 'dllGame/downloadVendor', { gameId: card.gameId, vendor, license: license.sha256 });
+    };
     const setChoice = (c, value) => act('image', 'dllGame/setChoice', { gameId: card.gameId, key: c.key, value }, true);
     const changeKey = (c, value) => {
       const other = ds.choices.find((o) => o.anyKey && o.key !== c.key && ds.choiceValues[o.key] === value);
@@ -725,8 +745,11 @@ export async function openPlayPage(page) {
         inVr ? vrHelp() : null,
       ].filter(Boolean),
       care: [
-        missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA e vêm com outros jogos: o ModBridge copia de um deles`, [
+        missing.length ? setRow('Arquivos do DLSS', `Falta ${missing.join(' e ')}. São da NVIDIA: baixe direto dela ou copie de outro jogo seu`, [
+          button('Baixar da NVIDIA', () => download('nvidia', 'NVIDIA', 'DLSS', 'Servem só para placas da NVIDIA. '), { disabled: working() }),
           button('Procurar nos meus jogos', () => nvidia({}), { disabled: working() }), button('Escolher a pasta', pickNvidia, { disabled: working() })]) : null,
+        missingIntel.length ? setRow('Arquivos do XeSS', `Falta ${missingIntel.join(' e ')}. São da Intel: até baixar, a Reprojeção faz os quadros`, [
+          button('Baixar da Intel', () => download('intel', 'Intel', 'XeSS', ''), { disabled: working() })]) : null,
         missingPackage(inst),
         setRow('Pasta do jogo', ds.gameDirectory, [button('Trocar a pasta', pick, { disabled: working() }), ds.chosen ? button('Usar a da Steam', () => act('dir', 'dllGame/setDirectory', { gameId: card.gameId }), { disabled: working() }) : null]),
         ds.savesDirectory ? setRow('Saves de jogar com o mod', ds.savesDirectory, button('Abrir a pasta dos saves', () => rpc.request('app/revealInExplorer', { path: ds.savesDirectory }))) : null,

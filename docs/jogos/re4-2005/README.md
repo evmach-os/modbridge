@@ -48,7 +48,7 @@ remover inimigos; mudar vida, dinheiro e munição; dar itens; trocar de arma; l
 
 ## Imagem
 
-DLSS, DLAA, nitidez e quadros gerados (NVIDIA ou Reprojeção) ficam na tela **Jogar**. Uma mudança com o jogo aberto vale por inteiro quando ele
+DLSS, DLAA, nitidez e quadros gerados (NVIDIA, XeSS ou Reprojeção) ficam na tela **Jogar**. Uma mudança com o jogo aberto vale por inteiro quando ele
 abre de novo. Os arquivos da NVIDIA não vêm com o ModBridge: **Procurar nos meus jogos** copia os de outro jogo seu.
 
 A baixa latência não aparece porque não ajudou: este jogo não acumula quadros à espera da placa.

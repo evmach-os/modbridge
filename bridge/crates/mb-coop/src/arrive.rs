@@ -42,6 +42,9 @@ pub(crate) struct Game {
     /// Quanto o jogo demora para levantar quem a sala soltou, e quando ele o levanta.
     pub slow_ms: i64,
     rises: Option<i64>,
+    /// Onde a sala pôs cada corpo, e onde ele estava posto quando começou o último movimento.
+    put: HashMap<u32, ([f32; 3], f32)>,
+    began: Option<([f32; 3], f32)>,
     /// A última vez que o corpo de um amigo foi mandado cair.
     pub fell_ms: Option<i64>,
 }
@@ -90,6 +93,7 @@ impl Engine for Game {
     fn perform(&mut self, id: u32, what: &str) {
         let body = self.bodies.get_mut(&id).expect("vivo");
         (body.scene, body.scenes) = (what.into(), body.scenes + 1);
+        self.began = self.put.get(&id).copied();
     }
     fn equip(&mut self, id: u32, hand: &str) {
         self.bodies.get_mut(&id).expect("vivo").hand = hand.into();
@@ -112,7 +116,9 @@ impl Engine for Game {
         self.fell_ms = Some(self.now);
     }
     fn befriend(&mut self, _: u32) {}
-    fn place(&mut self, _: u32, _: [f32; 3], _: f32) {}
+    fn place(&mut self, id: u32, at: [f32; 3], yaw: f32) {
+        self.put.insert(id, (at, yaw));
+    }
     fn strike(&mut self, _: u32) {}
     fn set_health(&mut self, _: u32, _: i32) {}
     fn add_health(&mut self, _: u32, _: i32) {}
@@ -402,4 +408,44 @@ fn a_body_that_comes_back_is_right_before_its_owner_moves() {
     p.ana.game.me.at[0] += 1.0;
     p.run(600);
     p.is_right("andou");
+}
+
+/// Ana chega andando à escada, e o jogo dela a põe de frente para os degraus. Sem o ponto, o corpo no jogo de Bruno subiria virado para onde
+/// ela vinha.
+#[test]
+fn a_ladder_is_climbed_from_the_same_spot_and_facing_the_same_way() {
+    let mut p = Pair::new();
+    p.ana.game.me.scene.clear();
+    p.enters();
+    p.run(200);
+    p.spawn();
+    p.run(4_000);
+    for i in 0..10u8 {
+        // De outro lado a cada vez.
+        let foot = [50.0, 0.0, 20.0];
+        let from = f32::from(i) * 36.0;
+        let (sin, cos) = from.to_radians().sin_cos();
+        let me = &mut p.ana.game.me;
+        me.scene.clear();
+        me.fixed = false;
+        (me.at, me.yaw) = ([foot[0] + sin, 0.0, foot[2] + cos], from);
+        p.run(1_500);
+        // Começa já perto, e o jogo acaba de virá-la uns quadros depois.
+        let me = &mut p.ana.game.me;
+        (me.scene, me.fixed) = (format!("acts {i} Up"), true);
+        (me.at, me.yaw) = ([foot[0] + sin * 0.3, 0.0, foot[2] + cos * 0.3], from);
+        p.run(90);
+        (p.ana.game.me.at, p.ana.game.me.yaw) = (foot, 270.0);
+        p.run(500);
+        let bruno = &p.bruno.as_ref().unwrap().game;
+        let id = *bruno.bodies.keys().next().unwrap();
+        assert!(bruno.began.is_some(), "posto antes de subir");
+        assert_eq!(bruno.put.get(&id), Some(&(foot, 270.0)), "vindo de {from}");
+        assert_eq!(bruno.bodies[&id].scene, format!("acts {i} Up"));
+        let steps = u32::from(i) * 2 + 1;
+        assert_eq!(
+            bruno.bodies[&id].scenes, steps,
+            "o ponto não recomeça a subida"
+        );
+    }
 }

@@ -91,7 +91,7 @@ public sealed partial class CoopPlay
             case ActionNote n when n.From != Self && _puppets.Contains(n.Key):
                 await DoAsync(new CoopRequest { PuppetAction = new CoopPuppetAction { Key = n.Key, Action = n.Action, Hand = n.Hand ?? "" } }, ct).ConfigureAwait(false);
                 break;
-            case DoorNote n when n.From != Self && n.World == _where.GetValueOrDefault(Self)?.World:
+            case DoorNote n when n.From != Self && RegionRules.Sees(_where.GetValueOrDefault(Self), n.World):
                 await DoAsync(new CoopRequest { Door = new CoopDoor { EntityId = n.Id, Open = n.Open } }, ct).ConfigureAwait(false);
                 break;
             case ChatNote n:
@@ -168,14 +168,10 @@ public sealed partial class CoopPlay
                 await AllyAsync(n, ct).ConfigureAwait(false);
                 break;
             case GoneNote n when !IsHost:
-                foreach (var key in n.Keys)
-                {
-                    _allyStates.Remove(key);
-                    _called.Remove(key);
-                    _enemyInfo.Remove(key);
-                    await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
-                }
-
+                await LeftAsync(n.Keys, ct).ConfigureAwait(false);
+                break;
+            case OnlyNote { Keys: not null } n when !IsHost:
+                await LeftAsync([.. _enemyInfo.Keys.Except(n.Keys)], ct).ConfigureAwait(false);
                 break;
             case PlacesNote or RefusedNote when !IsHost:
                 await HostSaidAsync(note, ct).ConfigureAwait(false);
@@ -465,12 +461,11 @@ public sealed partial class CoopPlay
         await UnlinkRisenAsync(ct).ConfigureAwait(false);
         await UnlinkCopiesAsync(ct).ConfigureAwait(false);
         var me = _where.GetValueOrDefault(Self);
-        var world = me?.World;
         double Far(EnemyInfo e) => me is null ? 0 : new Vec3(me.X, me.Y, me.Z).DistanceTo(new Vec3(e.X, e.Y, e.Z));
 
         // Quem falhou há mais tempo vai antes, e quem nunca falhou, antes de todos: o que este jogo não sabe criar não segura a fila.
         // Um corpo leva cerca de um segundo para nascer, e nasce um por vez: entre os que nunca falharam, primeiro o mais perto.
-        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && !JustFellHere(e) && (e.World == world || DiedWaiting(e)))
+        var missing = _enemyInfo.Values.Where(e => !_puppets.Contains(e.Key) && !JustFellHere(e) && (RegionRules.Sees(me, e.World) || DiedWaiting(e)))
             .OrderBy(e => _stillborn.GetValueOrDefault(e.Key)).ThenBy(Far).ToList();
         if (missing.Count == 0)
         {
@@ -600,6 +595,18 @@ public sealed partial class CoopPlay
     // por perto = a mesma pessoa.
     private static bool Same(EntityState local, EnemyInfo e) =>
         Text(local.Extra, "record") is { Length: > 0 } record && record == e.Base && local.Position.DistanceTo(new Vec3(e.X, e.Y, e.Z)) < TwinM;
+
+    // Saíram do mundo do host.
+    private async Task LeftAsync(IReadOnlyList<uint> keys, CancellationToken ct)
+    {
+        foreach (var key in keys)
+        {
+            _allyStates.Remove(key);
+            _called.Remove(key);
+            _enemyInfo.Remove(key);
+            await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
+        }
+    }
 
     private async Task UnlinkEnemyAsync(uint key, CancellationToken ct)
     {

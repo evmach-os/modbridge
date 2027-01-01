@@ -736,7 +736,8 @@ BG3/Witcher 3: `NotSupportedYet` com a fase do ROADMAP. Skyrim, Cyberpunk e Dark
     `dllGame/setVrStart { gameId, continueLast?, menuOnMonitor? }`, `dllGame/setVrPlay { gameId, performance?, walkByHand?, hud?, frames?, dlss?, ownDlss?, latency?, followBody?,
     sharpness?, manualReload? }` e `dllGame/enterVr { gameId }`, só nos jogos com VR (nos outros o cartão traz `vr` nulo); `dllGame/setChoice { gameId, key, value }` (`[game]` do
     mesmo arquivo), `dllGame/setDirectory { gameId, directory }` (nulo volta à Steam) e `dllGame/findNvidia { gameId, directory }`: copia `nvngx_dlss.dll` e `nvngx_dlssg.dll` do
-    jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). Abrir é `games/launch`.
+    jogo da pessoa que tiver a versão mais nova (nulo = procurar nas bibliotecas da Steam). `dllGame/vendorLicense { gameId, vendor }` → `{ text, sha256, version, bytes }` e
+    `dllGame/downloadVendor { gameId, vendor, license }` baixam os que faltam direto do fabricante (`nvidia`: DLSS; `intel`: XeSS, em `missingIntel`); `license` é o `sha256` da licença aceita. Abrir é `games/launch`.
   - **Headset:** `vr/headset` → `{ state: connected | missing | unknown, name }`. `modbridge-bridge --vr-headset` pergunta ao runtime num processo à parte e responde em três
     linhas (situação, runtime, headset). Só com o Virtual Desktop: os outros abririam o programa deles na tela, então a resposta é `unknown`.
 - Configurações (`studio.json`): projeto ativo, rodar projeto ativo automaticamente (padrão

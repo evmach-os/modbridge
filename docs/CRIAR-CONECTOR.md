@@ -240,7 +240,9 @@ O conector só lê o mundo e mexe nele, e o manifesto diz `supports.coop` para e
 | Nome e vida dos amigos na tela, e na mão no VR | `Club::mates` para `notice::mates` (`mb-vr-d3d12` ou `mb-d3d11`), a cada quadro; `notice::close` ao sair |
 | O corpo ou a roupa dele | `body` e `dress`, ou `wear` com as aparências do jogo |
 | O mesmo inimigo, no mesmo lugar, com a mesma vida | `Someone` completo (`alert`, `striking`, `blow`, `attacking`), `set_health`, `add_health`; com `guided`, `mb_coop::Twin` diz quando ele segue o do host e quando luta aqui |
-| O inimigo notar o amigo, e ir atrás de quem está mais perto | `provoke`, com `mb_coop::notices` e `prey` |
+| O inimigo notar o amigo, e escolher de quem vai atrás | `provoke`, com `mb_coop::notices` e `mb_coop::Aims` |
+| O amigo subir a escada e puxar a alavanca do lugar certo | `Someone::fixed` nos movimentos presos a um ponto, e `place` |
+| Continuar juntos ao passar de um mapa para outro que já está carregado | `worlds`, `extra["worlds"]` da pessoa e o `world` de cada inimigo |
 | O inimigo sentir o golpe do amigo | em `add_health`, o susto do próprio jogo, com o descanso de `mb_coop::Hurt` |
 | Porta, chefe e item valerem para os dois | `marks`, `raise`, `waits`, e `saves` (sem a pasta dos saves, o host não entrega itens) |
 | A mesma história e o mesmo capítulo | `marks` com as marcas da história do jogo (`mb_coop::Told`: só as que ligam com a sala aberta são novidade) e `mb_coop::Chapter`, que diz quando pedir ao jogo a troca de capítulo |

@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | **v0.10.0** | **RE4 em co-op completo**, e os conectores no repositório deles. O VR vai como "em desenvolvimento", desligado | Co-op: nenhum item que trava ou aparece fora de provado, no monitor e com alguém em VR; e a partida em dois computadores. **Conectores (também obrigatório):** os 7 no repositório deles, publicados com o catálogo, baixados e instalados de verdade, e o ModBridge sem nenhum dentro. **Mudou em 31/12, a pedido do usuário:** provado o Del Lago, a versão segue para a publicação; o que ficou como "falta testar" é dito nas notas. **Desenho novo do programa (aceito em 31/12, como está no protótipo):** entra nesta versão, depois da mudança dos conectores, nos dois modos |
 | **v0.10.1** | **RE4 em VR**: a campanha inteira no headset, sem ir ao monitor em nenhum trecho | VR: nenhum item que trava ou aparece fora de provado; e o headset de verdade |
-| **v0.10.2** | O que era da v0.10.1: Dark Souls III, geração de quadros, medidor da Steam em DirectX 11 e 9, arquivos do DLSS pela NVIDIA | Depois da revisão do plano com o usuário |
+| **v0.10.2** | O que era da v0.10.1: Dark Souls III, geração de quadros, arquivos do DLSS pela NVIDIA | Depois da revisão do plano com o usuário |
 
 O trabalho do VR para até a v0.10.0 sair. A situação de cada item está em [ESTADO-RE4.md](ESTADO-RE4.md).
 
@@ -223,7 +223,7 @@ PR com a CI verde → `main` → `modbridge-conectores` no GitHub, preso a esse 
 ## v0.10.2: Dark Souls III (pedido do usuário em 30/12)
 
 > **ANTES DE COMEÇAR QUALQUER ITEM DA v0.10.2: lembrar o usuário de revisar com você o plano inteiro, principalmente a geração de quadros** (pedido dele em 30/12).
-> Inclui tudo o que está marcado "v0.10.2" neste arquivo: Dark Souls III, a seção do quadro gerado com a imagem anterior e a nova, o rastro da Reprojeção,
+> Inclui tudo o que está marcado "v0.10.2" neste arquivo: Dark Souls III, a seção dos quadros gerados no monitor, o rastro da Reprojeção,
 > o medidor da Steam em DirectX 11 e 9 e os arquivos do DLSS pela NVIDIA. Nada começa antes dessa revisão.
 
 Depois da v0.10.1 no ar. O jogo foi pedido à Steam neste PC; todo teste é offline, com saves de prova. A lógica fica no Kit.
@@ -237,6 +237,9 @@ As causas abaixo são o que falta descobrir, e não o que já se sabe.
 | S4 | Na escada, o corpo sobe de lado, de frente ou de costas | Último acerto de lugar e direção antes de toda ação presa a um ponto: escada, alavanca, porta, baú, fogueira, golpe pelas costas. Regra comum, que serve ao RE4 | Dez subidas chegando de ângulos diferentes, sempre de frente para a escada |
 | S5 | Equilíbrio e dificuldade do co-op | O equilíbrio do próprio jogo para mais de uma pessoa, sem os 15%, e a jornada do host para todos, sem mudar o save do convidado | Vida do inimigo igual nos dois jogos e à que o jogo usa com aquele número de pessoas |
 | S6 | Pedido (30/12): escolher o alvo dos inimigos por importância, e não só pela distância, com base em jogos de co-op | Peça comum em `mb-coop`, no lugar da conta de `foe::prey`: soma de distância, dano recente, quem está na frente dele, tempo no mesmo alvo e quem está caído ou curando. Só o host decide; pesos por jogo, com perfil próprio para chefe. Jogo que já escolhe bem entre várias pessoas usa o dele. Antes, levantar como os jogos fazem | Simulação com 2 a 4 pessoas: ninguém é ignorado nem perseguido o tempo todo, e o alvo não oscila; depois, visto no jogo |
+
+**Situação em 31/12/2026:** S1 a S6 têm código e teste, e **nenhum foi visto no jogo** (feito, falta testar). No S2 falta medir quais mapas o jogo mantém
+juntos em cada portão: o log do conector passou a dizer (`mapas carregados`). O golpe pelas costas, do S4, segue pela regra dos agarrões, que já existia.
 
 ## Fase 8. O resto do plano geral
 
@@ -271,21 +274,21 @@ A Parte 6 do plano geral, de ideias guardadas, fica fora: cada uma só começa c
 - **Versão modificada para RTX 20 e 30: não entra**, nem por link. É o arquivo da NVIDIA alterado; a licença proíbe modificar e fazer engenharia reversa, e os projetos achados não têm
   licença própria nem arquivo assinado para conferir.
 - **A oficial nas RTX 20 e 30:** o Reflex não é o que falta (elas já o têm). A NVIDIA só a libera da RTX 40 em diante, e os projetos que a fazem rodar trocam os programas de placa do arquivo.
-- **FSR como terceira opção: fora** (30/12). O motivo está na seção do quadro gerado com a imagem anterior e a nova, abaixo.
+- **FSR como terceira opção: fora** (30/12). O motivo está na seção dos quadros gerados no monitor, abaixo.
 
 ## Medidor e avisos da Steam com quadros gerados (30/12)
 
 - **DirectX 12:** feito e testado sem o jogo (`mb-vr-d3d12/src/guest.rs`). Falta ver no RE4 e medir o custo na placa.
-- **DirectX 11 (Dark Souls III) e DirectX 9 (RE4 de 2005):** falta fazer. Fica para a v0.10.2, com a mesma regra.
+- **DirectX 11 (Dark Souls III) e DirectX 9 (RE4 de 2005):** falta fazer. Saiu da v0.10.2 por decisão do usuário (31/12); entra depois, com a mesma regra.
 - O medidor conta os quadros do jogo, e não os gerados.
 
-## v0.10.2: quadro gerado com a imagem anterior e a nova (pedido do usuário em 30/12)
+## v0.10.2: quadros gerados no monitor: Reprojeção, XeSS e NVIDIA (decisão do usuário em 31/12)
 
 A Reprojeção de hoje usa só a última imagem e prevê meio passo adiante: não atrasa, mas inventa o fundo que o corpo descobre. A da NVIDIA
 usa a anterior e a nova, e por isso atrasa a imagem em meio intervalo (8,3 ms a 60 por segundo).
 
-- **Reprojeção (padrão, sem atraso):** ganha a memória do que as imagens anteriores já mostraram atrás de quem se mexe. Em andamento, na cópia da frente "reprojecao".
-- **Opção nova, com as duas imagens:** o que falta numa costuma estar na outra. Primeira medida, na cena de teste a 30 por segundo: fundo errado em 4,9%, contra 8,1% da Reprojeção com o conserto e 13,2% sem ele. Serve a qualquer placa.
+- **Reprojeção (padrão, sem atraso):** programa novo, sem memória das imagens anteriores. A memória foi tentada e saiu: nas gravações do RE4 ela trocava listras por manchas.
+- **"Duas imagens" do ModBridge: fora.** Foi feita e medida em 8 gravações do RE4: errou 11% a 24% dos pontos em volta de quem se mexe, contra 3% a 12% do XeSS, com o mesmo atraso.
 - **FSR: fora, por decisão do usuário (30/12).** Os PCs dele são NVIDIA. Conferido nas páginas da AMD: o FSR 4.1 e a geração de quadros 4.0.2 só rodam
   em placas AMD; nas outras, a biblioteca usa a 3.1.6, sem IA. Reabrir se alguém com Radeon for usar, ou se a AMD liberar para NVIDIA.
 - **Quadros gerados da Intel (XeSS-FG): entra na v0.10.2, por pedido do usuário (30/12).** Conferido no repositório e no guia da Intel (SDK 3.0.2):
@@ -295,6 +298,4 @@ usa a anterior e a nova, e por isso atrasa a imagem em meio intervalo (8,3 ms a 
     Entra pelo mesmo caminho, no Kit, e não em cada jogo (lembrado pelo usuário em 30/12).
   - **Baixa latência, sozinha:** ligar a da Intel liga a latência dela (XeLL, obrigatória em qualquer placa) e desliga a nossa ou o Reflex; desligar devolve. A pessoa não escolhe nada, como já é com a da NVIDIA.
   - **Limites:** troca a swapchain, onde já entramos. Usa a imagem anterior e a nova, e por isso atrasa. A Intel pede pelo menos 40 quadros por segundo e recomenda 60. Nada sobre VR no guia: começa pelo monitor.
-  - **Primeiro passo:** comparar na RTX 3080 Ti com a Reprojeção e com a opção de duas imagens nossa: imagem, custo na placa e atraso. Se ganhar da nossa, ela pode ocupar esse lugar.
-- A opção nova serve às placas sem a geração da NVIDIA (RTX 20 e 30). Nas RTX 40 e 50 a da NVIDIA já existe no ModBridge.
 - Provar no RE4 e no Dark Souls III a 60: imagem lado a lado, custo na placa e atraso do comando. Em VR a opção sem atraso continua o padrão.

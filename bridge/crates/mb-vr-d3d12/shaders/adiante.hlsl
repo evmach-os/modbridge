@@ -3,7 +3,7 @@
 // Para cada ponto da imagem nova, procura o ponto da antiga que cai ali. O movimento de cada um tem duas partes:
 //   - a do olho, que sai da profundidade e das posições de verdade: nada é adivinhado, nem quando a cabeça inverte;
 //   - a do resto (personagens, andar com o controle), que é o vetor de movimento do jogo menos o que a cabeça explica.
-// Só a segunda é continuada para a frente, ou levada para trás. Girar é com o runtime do headset; `gira` serve a quem precisa da
+// Só a segunda é continuada para a frente. Girar é com o runtime do headset; `gira` serve a quem precisa da
 // imagem vista de outra direção.
 //
 // Os .cso ao lado são este arquivo compilado. Depois de mudar (fxc do Windows SDK, nesta pasta):
@@ -80,26 +80,13 @@ float inverso(int2 p)
     return clamp(conta.x * d + conta.y, NADA, PERTO);
 }
 
-// Onde o ponto `q` da imagem antiga aparece na nova. O que está na frente leva junto a borda, já misturada com o fundo.
-float2 destino(float2 q, out float w)
+// Onde o ponto `t` (tangentes) da imagem antiga aparece na nova, se for do que está em `c`, à distância `w`.
+float2 levado(float2 t, int2 c, float w)
 {
-    static const int2 vizinhos[5] = { int2(0, 0), int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
-    int2 c = celula(q), melhor = c;
-    w = 0;
-    [unroll] for (int i = 0; i < 5; i++)
-    {
-        float v = inverso(c + vizinhos[i]);
-        if (v > w)
-        {
-            w = v;
-            melhor = c + vizinhos[i];
-        }
-    }
-    float2 t = lente.xy + q * lente.zw;
     float2 novo = (t - agora.xy * w) / max(1 + agora.z * w, 0.2);
     if (mexe > 0 && adiante != 0)
     {
-        float2 onde = clamp((melhor + 0.5) / fundo.zw * vetores.zw, 0, vetores.zw - 1);
+        float2 onde = clamp((c + 0.5) / fundo.zw * vetores.zw, 0, vetores.zw - 1);
         float2 v = movimento.Load(int3((int2)(vetores.xy + onde), 0)) * escala;
         // Onde este ponto estaria na imagem anterior se só a cabeça tivesse se mexido, e onde estava de verdade.
         float4 p = float4(t, -1, w);
@@ -116,8 +103,35 @@ float2 destino(float2 q, out float w)
     }
     float3 para = float3(novo, -1);
     para = float3(dot(gira[0].xyz, para), dot(gira[1].xyz, para), dot(gira[2].xyz, para));
-    novo = para.xy / max(-para.z, 0.2);
-    return (novo - lente.xy) / lente.zw;
+    return (para.xy / max(-para.z, 0.2) - lente.xy) / lente.zw;
+}
+
+// Onde o ponto `q` da imagem antiga aparece na nova. O que está na frente leva junto a borda, um ponto, já misturada com o fundo.
+float2 destino(float2 q, out float w)
+{
+    static const int2 vizinhos[5] = { int2(0, 0), int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+    int2 c = celula(q), melhor = c;
+    w = 0;
+    [unroll] for (int i = 0; i < 5; i++)
+    {
+        float v = inverso(c + vizinhos[i]);
+        if (v > w)
+        {
+            w = v;
+            melhor = c + vizinhos[i];
+        }
+    }
+    float2 t = lente.xy + q * lente.zw;
+    return levado(t, melhor, w);
+}
+
+// Quanto anda aqui o que está parado no mundo, à distância `w`.
+float2 parado(float2 q, float w)
+{
+    float2 t = lente.xy + q * lente.zw;
+    float3 para = float3((t - agora.xy * w) / max(1 + agora.z * w, 0.2), -1);
+    para = float3(dot(gira[0].xyz, para), dot(gira[1].xyz, para), dot(gira[2].xyz, para));
+    return (para.xy / max(-para.z, 0.2) - lente.xy) / lente.zw - q;
 }
 
 // Procura, a partir de `s`, o ponto que vai parar em `q`. Devolve o erro, em pontos da profundidade.
@@ -159,6 +173,53 @@ float4 pintar(float2 q)
     return max(soma, 0);
 }
 
+// Ninguém cai em `q`. Quem estava na frente saiu, e o buraco continua o que está do outro lado dele: a parede, ou as costas atrás do braço.
+// Procura no eixo do movimento o primeiro que cai de cada lado; o mais longe dos dois é o que continua.
+// `lados`: quanto andam quem está atrás, quem está na frente e o que está parado.
+float4 completar(float2 q, float2 lados[3], out float w)
+{
+    static const int PASSOS = 9;
+    static const float passos[PASSOS] = { 1, 2, 4, 7, 11, 17, 26, 40, 60 }; // pontos
+    float2 eixo = (lados[1] - lados[0]) * fundo.zw;
+    if (length(eixo) < 1)
+        eixo = (lados[1] - lados[2]) * fundo.zw;
+    eixo = length(eixo) > 0.01 ? normalize(eixo) : float2(1, 0);
+    float4 quem[2]; // de onde veio, a distância dele e a quantos pontos daqui
+    [loop] for (int l = 0; l < 2; l++)
+    {
+        quem[l] = 0;
+        [loop] for (uint k = 0; k < (uint)PASSOS * 3 && quem[l].w == 0; k++)
+        {
+            float r = passos[k / 3];
+            float2 n = q + eixo * (l ? r : -r) / fundo.zw;
+            if (any(n < 0) || any(n > 1))
+                break;
+            float2 s = n - lados[k % 3];
+            float wn;
+            if (procurar(n, s, wn) < 1 && all(s >= 0) && all(s <= 1))
+                quem[l] = float4(s, wn, r);
+        }
+    }
+    float2 ha = float2(quem[0].w, quem[1].w);
+    if (all(ha == 0))
+    {
+        w = inverso(celula(q));
+        // Nada se sabe daqui: fica parado, em vez de inventar.
+        return float4(pintar(q).rgb, 1);
+    }
+    if (all(ha > 0) && min(quem[0].z, quem[1].z) > 0.9 * max(quem[0].z, quem[1].z))
+    {
+        // À mesma distância dos dois lados: uma fresta que abriu.
+        float t = ha.x / (ha.x + ha.y);
+        w = lerp(quem[0].z, quem[1].z, t);
+        return float4(lerp(pintar(quem[0].xy), pintar(quem[1].xy), t).rgb, 1);
+    }
+    int atrasado = ha.x == 0 ? 1 : ha.y == 0 ? 0 : quem[0].z < quem[1].z ? 0 : 1;
+    float4 dele = quem[atrasado];
+    w = dele.z;
+    return float4(pintar(dele.xy).rgb, 1);
+}
+
 Saida fazer(float2 q)
 {
     float w, outro;
@@ -190,19 +251,14 @@ Saida fazer(float2 q)
             erro = erro2;
         }
     }
+    Saida r;
     [branch] if (erro > 1)
     {
-        // Ninguém cai aqui: é fundo que estava escondido. Continua o fundo do lado de lá.
-        s = q - ladoLonge;
-        float2 sentido = (ladoLonge - ladoPerto) * fundo.zw;
-        sentido = length(sentido) > 0.01 ? normalize(sentido) / fundo.zw : 0;
-        w = menor;
-        [loop] for (int k = 0; k < 24 && inverso(celula(s)) > menor * 1.1 + 0.01; k++)
-            s += sentido;
-        s += sentido;
+        float2 lados[3] = { ladoLonge, ladoPerto, parado(q, menor) };
+        r.cor = completar(q, lados, w);
     }
-    Saida r;
-    r.cor = pintar(s);
+    else
+        r.cor = pintar(s);
     r.inverso = clamp(w / max(1 + agora.z * w, 0.2), NADA, PERTO);
     return r;
 }

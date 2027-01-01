@@ -409,6 +409,7 @@ internal sealed record GameCardDto(string GameId, string DisplayName, GameStatus
 /// <param name="NotLoaded">O jogo está aberto, mas o ModBridge não entrou nele.</param>
 /// <param name="GameDlss">O jogo traz DLSS e Reflex próprios, que continuam como opção.</param>
 /// <param name="Built">O que foi montado na instalação e está no jogo, pelo nome (personagens, por exemplo).</param>
+/// <param name="MissingIntel">Arquivos do XeSS que faltam para os quadros gerados da Intel.</param>
 internal sealed record DllGameCardDto(
     string? GameDirectory,
     bool Chosen,
@@ -431,7 +432,8 @@ internal sealed record DllGameCardDto(
     DllGameVrDto? Vr = null,
     bool NotLoaded = false,
     bool GameDlss = false,
-    IReadOnlyList<string>? Built = null);
+    IReadOnlyList<string>? Built = null,
+    IReadOnlyList<string>? MissingIntel = null);
 
 /// <summary>O VR de um jogo que entra por DLL; nulo no cartão = o jogo não tem.</summary>
 /// <param name="Enabled">VR; senão, monitor.</param>
@@ -456,6 +458,18 @@ internal sealed record DllGameVrPlayParams(string GameId, bool? Performance = nu
 
 /// <summary><c>dllGame/setDirectory</c> (nulo = voltar a procurar na Steam) e <c>dllGame/findNvidia</c> (nulo = nos jogos da Steam).</summary>
 internal sealed record DllGameDirectoryParams(string GameId, string? Directory = null);
+
+/// <summary><c>dllGame/downloadVendor</c>.</summary>
+/// <param name="License">A soma da licença que a pessoa leu e aceitou (<see cref="VendorLicenseDto"/>).</param>
+internal sealed record DllGameVendorParams(string GameId, string Vendor, string License);
+
+/// <summary><c>dllGame/vendorLicense</c>.</summary>
+/// <param name="Vendor"><c>nvidia</c> (DLSS) ou <c>intel</c> (XeSS).</param>
+internal sealed record DllGameVendorLicenseParams(string GameId, string Vendor);
+
+/// <summary>A licença de um fabricante.</summary>
+/// <param name="Bytes">Quanto falta baixar para este jogo.</param>
+internal sealed record VendorLicenseDto(string Text, string Sha256, string Version, long Bytes);
 
 /// <summary><c>dllGame/setChoice</c>: uma escolha que só aquele jogo tem.</summary>
 internal sealed record DllGameChoiceParams(string GameId, string Key, string Value);

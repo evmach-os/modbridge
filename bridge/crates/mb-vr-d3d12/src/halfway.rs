@@ -242,12 +242,22 @@ fn times(a: &Matrix, b: &Matrix) -> Matrix {
 }
 
 pub(crate) fn half(a: Pose, b: Pose) -> Pose {
+    toward(a, b, 0.5)
+}
+
+/// De `a` para `b`, a parte `t` do caminho. Para giros pequenos, como os de uma imagem para outra.
+pub(crate) fn toward(a: Pose, b: Pose, t: f32) -> Pose {
     let (p, q) = (a.rotation, b.rotation);
-    // As duas metades do mesmo giro: soma do lado mais curto.
+    // Soma do lado mais curto do giro.
     let dot = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
-    let s = if dot < 0.0 { -1.0 } else { 1.0 };
-    let turn = Quat::new(p.x + s * q.x, p.y + s * q.y, p.z + s * q.z, p.w + s * q.w);
-    Pose::new(a.position.lerp(b.position, 0.5), turn.normalized())
+    let (m, n) = (1.0 - t, if dot < 0.0 { -t } else { t });
+    let turn = Quat::new(
+        m * p.x + n * q.x,
+        m * p.y + n * q.y,
+        m * p.z + n * q.z,
+        m * p.w + n * q.w,
+    );
+    Pose::new(a.position.lerp(b.position, t), turn.normalized())
 }
 
 /// De onde se vê o instante entre `old` e `new`. `None` = feitas de jeitos diferentes, ou com outra lente.

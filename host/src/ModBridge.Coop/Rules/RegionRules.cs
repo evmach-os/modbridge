@@ -9,9 +9,14 @@ public static class RegionRules
     /// <summary>Sai a esta (a folga evita entrar e sair na beira).</summary>
     public const double LeaveM = 72;
 
-    /// <summary>Metros entre os dois; infinito em mundos diferentes ou sem resposta do jogo.</summary>
+    /// <summary>O jogo desta pessoa tem este mapa agora? Também o vizinho, se os dois estão carregados no mesmo chão: um portão não separa a sala.</summary>
+    public static bool Sees(WhereNote? who, string? world) =>
+        who is { Ready: true } && world is { Length: > 0 }
+        && (who.World == world || (who.Near ?? "").Split(',').Contains(world, StringComparer.Ordinal));
+
+    /// <summary>Metros entre os dois; infinito em mapas que nenhum dos dois jogos tem juntos ou sem resposta do jogo.</summary>
     public static double Distance(WhereNote? a, WhereNote? b) =>
-        a is null || b is null || !a.Ready || !b.Ready || a.World.Length == 0 || a.World != b.World
+        a is null || b is null || !a.Ready || !b.Ready || !(Sees(a, b.World) || Sees(b, a.World))
             ? double.PositiveInfinity
             : Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2) + Math.Pow(a.Z - b.Z, 2));
 

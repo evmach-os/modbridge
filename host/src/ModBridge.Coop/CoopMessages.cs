@@ -35,7 +35,9 @@ public sealed record CompanionInfo(string Name, string Base, string Avatar);
 /// <param name="Downed">Caído.</param>
 /// <param name="Ready">O jogo respondeu (falso = carregando uma área).</param>
 /// <param name="Health">De 0 a 1.</param>
-public sealed record WhereNote(string World, string Place, double X, double Y, double Z, float Yaw, bool InCombat, bool Downed, bool Ready, double Health) : CoopNote;
+/// <param name="Near">Os outros mapas que o jogo dele tem carregados no mesmo chão, separados por vírgula.</param>
+public sealed record WhereNote(
+    string World, string Place, double X, double Y, double Z, float Yaw, bool InCombat, bool Downed, bool Ready, double Health, string Near = "") : CoopNote;
 
 /// <summary>O equipamento visível de uma entidade.</summary>
 public sealed record EquipNote(uint Key, IReadOnlyList<string> Worn, string MainHand, string OffHand) : CoopNote;
@@ -100,6 +102,9 @@ public sealed record LifeInfo(uint Key, double Health, double MaxHealth, bool De
 
 /// <summary>Host → todos: inimigos que saíram da região (<see cref="GoneNote.Keys"/>).</summary>
 public sealed record GoneNote(IReadOnlyList<uint> Keys) : CoopNote;
+
+/// <summary>Host → quem chega ou volta: os únicos inimigos e aliados que existem agora. Os outros saíram enquanto ele não ouvia.</summary>
+public sealed record OnlyNote(IReadOnlyList<uint> Keys) : CoopNote;
 
 /// <summary>Host → todos: os lugares que o jogo dele tem carregados, com todos os inimigos já anunciados, e os que ainda chegam.</summary>
 public sealed record PlacesNote(IReadOnlyList<string> Places, IReadOnlyList<string> Coming) : CoopNote;

@@ -174,7 +174,8 @@ white_nits = 200.0
 [monitor]
 # As mesmas escolhas para o jogo no monitor, com o VR desligado. Sem estas chaves nada muda no jogo.
 # Um quadro gerado para cada um do jogo: "game" (como no menu dele), "nvidia" (a geração da NVIDIA, com uma RTX 40 ou mais
-# nova) ou "reprojection" (a do ModBridge). Só em janela ou sem bordas.
+# nova), "reprojection" (a do ModBridge, sem atraso) ou "xess" (a da Intel, em qualquer placa com Shader Model 6.4: atrasa meio
+# intervalo e troca a baixa latência pela dela). Só em janela ou sem bordas.
 frames = "game"
 # O DLSS: como em `dlss.mode`.
 # dlss = "quality"
@@ -324,6 +325,12 @@ segundo e o headset mostra 120. Nos quadros sem imagem nova, a última é refeit
    por até três imagens. O que está ao alcance do braço segue menos, e abaixo de 22 imagens por segundo nada segue: um
    braço que dobra rápido se rasgaria;
 3. onde aparece o que estava escondido, continua o fundo.
+
+**XeSS** (`xess`, `src/intel.rs`, só no monitor). A swapchain da Intel gera o quadro do meio, dá o ritmo e mostra. Ela precisa de uma
+janela sem outra saída: é uma nossa, filha da do jogo e desativada, com uma thread só dela. Recebe a imagem com e sem o HUD, a
+profundidade, os vetores e a câmera. O XeLL é obrigatório e não aceita outra baixa latência junto: enquanto ele vale,
+`mb_latency::service::outside` para a nossa e a da NVIDIA. Cada imagem leva o número do quadro em que o jogo a entregou. Sem os arquivos
+(`libxell.dll` e `libxess_fg.dll`), ou se ela falha, vale a Reprojeção, e o log diz isso uma vez.
 
 **O ritmo** (`src/pace.rs`). O jogo é segurado para fazer sempre a mesma parte das imagens do headset (`[frames] ratio`), e cada
 imagem, do jogo ou gerada, é levada ao horário em que vai aparecer. Nunca há de propósito mais de uma gerada por imagem do

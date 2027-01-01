@@ -6,7 +6,7 @@
 //!                      ─► Present: junta tudo num lugar livre (entrega.hlsl) e avisa a placa ─► thread do monitor pega
 //! ```
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
@@ -803,6 +803,26 @@ pub fn refused() -> Option<String> {
     (REFUSED.lock().unwrap_or_else(PoisonError::into_inner)).take()
 }
 
+/// O último quadro que saiu do DLSS para a tela, em milésimos desde [`began`], mais um. 0 = nenhum.
+static ENLARGED: AtomicU64 = AtomicU64::new(0);
+/// Um quadro sem a cena, como o de um menu, não quer dizer que o DLSS parou.
+const STILL_MS: u64 = 1000;
+
+fn since_start() -> u64 {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+fn still(last: u64, now: u64) -> bool {
+    last != 0 && now.saturating_sub(last) <= STILL_MS
+}
+
+/// A imagem na tela sai mesmo do DLSS do mod. Falso com ele escolhido, mas parado: placa que não o tem, tela cheia exclusiva, falha.
+/// É por aqui que um adaptador decide se a suavização do próprio jogo fica desligada.
+pub fn enlarges() -> bool {
+    still(ENLARGED.load(Relaxed), since_start())
+}
+
 /// O DLSS do mod no jogo inteiro: a imagem mostrada fica maior que a do jogo, conforme o modo. Vale na próxima imagem.
 pub fn upscale(mode: Option<Mode>) {
     *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner) = mode;
@@ -897,14 +917,18 @@ fn look(bound: &Bound) -> Option<Answer> {
         return None;
     }
     // Só com a nossa saída na tela: na do jogo, o HUD sumiria.
-    let covered = mb_vr_d3d12::flat::takes_layer() && !crate::full::is_exclusive();
-    if !making.grown || !covered {
+    if !making.grown || !covers() {
         return None;
     }
     let answer = inner.work.as_ref()?.grow.as_ref()?.instead(bound)?;
     making.redirected = true;
     making.hud = Some(target);
     Some(answer)
+}
+
+/// A nossa imagem está por cima da do jogo.
+fn covers() -> bool {
+    mb_vr_d3d12::flat::takes_layer() && !crate::full::is_exclusive()
 }
 
 /// Onde está a cabeça de cada amigo nesta imagem. `seen`: a cena com que o quadro foi feito, se já a perguntamos.
@@ -965,6 +989,9 @@ fn on_present(swapchain: &IDXGISwapChain) {
     }
     mb_menu::perf::frame(Instant::now(), None);
     let making = std::mem::take(&mut inner.making);
+    if making.grown && covers() {
+        ENLARGED.store(since_start(), Relaxed);
+    }
     views::ours(|| inner.old.clear());
     inner.frames += 1;
     let grow = inner.work.as_ref().and_then(|w| w.grow.as_ref());
@@ -1283,6 +1310,13 @@ mod tests {
         );
         // O tamanho que o shader espera.
         assert_eq!(size_of::<Constants>(), 80 + 64 * BODIES);
+    }
+
+    #[test]
+    fn the_dlss_counts_only_while_its_image_is_on_screen() {
+        assert!(!still(0, 5)); // escolhido, e nunca apareceu
+        assert!(still(10, 10 + STILL_MS)); // um menu no meio
+        assert!(!still(10, 11 + STILL_MS)); // tela cheia exclusiva, falha
     }
 
     #[test]

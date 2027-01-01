@@ -231,6 +231,23 @@ public sealed class DarkSouls3InstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task IntelFiles_AreAskedFor_OnlyWhenThePersonChoosesXess()
+    {
+        Assert.True((await Install()).Success);
+        string[] both = ["libxell.dll", "libxess_fg.dll"];
+        Assert.Equal(both, New().Inspect().MissingIntel);
+        Assert.DoesNotContain(New().Detect().Notes, n => n.Text.Contains("libxell.dll", StringComparison.Ordinal));
+        Assert.True((await New().SetMonitorPlayAsync(frames: "xess", ct: TestUtil.Ct)).Success);
+        Assert.Contains(New().Detect().Notes, n => n.Text.Contains("libxell.dll e libxess_fg.dll", StringComparison.Ordinal));
+        foreach (var name in both)
+        {
+            Write(Path.Combine(Data, name), "3.0.2");
+        }
+
+        Assert.Empty(New().Inspect().MissingIntel);
+    }
+
+    [Fact]
     public void Saves_AreInTheModBridgeFolder_NeverTheNormalOnes()
     {
         Assert.Null(New().FindSaves());

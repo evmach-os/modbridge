@@ -2300,6 +2300,8 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 
 - `Hello.extra["plugins"]`: lista de nomes, na ordem de carga.
 - `EntityState.extra`: `dynamic` (criada na partida, o id não vale em outro computador), `in_combat`, e `appearance` (o avatar da companheira).
+- `EntityState.extra["worlds"]`, só em quem joga: os outros mapas que o jogo tem carregados no mesmo chão, com a mesma origem, separados por
+  vírgula. A sala os trata como um só com o `world` da pessoa.
 - `EntityState.extra["record"]`: a forma que cria outro igual (`CoopPuppetSpawn.base`), quando o `type` é só a classe. Sem ele, vale o
   `type`. Com `dynamic`, o host e o convidado só ligam o personagem de um ao do outro se o id e o `record` forem iguais e os dois
   estiverem a menos de 30 m; senão, nasce uma cópia.

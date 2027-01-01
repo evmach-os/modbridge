@@ -472,7 +472,9 @@ a conta. Remova o mod para voltar ao online.
 - O botão grande instala ou atualiza o mod, se faltar, e abre o jogo pela Steam.
 - **Tela, DLSS, quadros gerados e baixa latência** são do ModBridge e valem na hora. O que cada um faz:
   [guia do Dark Souls III](jogos/darksouls3/README.md#imagem).
-- **Arquivos do DLSS:** aparece quando faltam. **Procurar nos meus jogos** copia os de outro jogo seu.
+- **Arquivos do DLSS:** aparece quando faltam. **Baixar da NVIDIA** mostra a licença dela e, aceita, baixa direto do endereço dela
+  uma versão fixa, já conferida. **Procurar nos meus jogos** copia os de outro jogo seu.
+- **Arquivos do XeSS:** aparece quando faltam e a escolha de quadros gerados é XeSS. **Baixar da Intel** faz o mesmo, com a licença dela.
 
 ### Criar mod conversando (Criar com IA › Conversa)
 

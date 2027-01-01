@@ -44,6 +44,9 @@ public sealed record DllGameDetection(
 
     /// <summary>O que foi montado na instalação e está no jogo, pelo nome.</summary>
     public IReadOnlyList<string> Built { get; init; } = [];
+
+    /// <summary>Arquivos do XeSS que faltam para os quadros gerados da Intel.</summary>
+    public IReadOnlyList<string> MissingIntel { get; init; } = [];
 }
 
 /// <summary>Dependências trocáveis do <see cref="DllGameInstaller"/> (testes com pastas falsas).</summary>
@@ -88,6 +91,9 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
 {
     /// <summary>Id do único alvo (a pasta do jogo).</summary>
     public const string TargetId = "game";
+
+    /// <summary>Os quadros gerados da Intel e a baixa latência que eles exigem.</summary>
+    private static readonly string[] s_xess = ["libxell.dll", "libxess_fg.dll"];
 
     private readonly DllGameInstallerOptions _options;
     private readonly Lock _writing = new();
@@ -288,6 +294,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
             NotLoaded = notLoaded,
             OpenXr = HasVr ? OpenXrRuntimes.Describe(_options.OpenXrManifestReader is { } read ? read() : OpenXrRuntimes.ActiveManifest()) : null,
             Built = BuildIn(game) is { } place ? BuiltFiles.Ready(place) : [],
+            MissingIntel = [.. s_xess.Where(name => !File.Exists(Path.Combine(bin, name)) && !File.Exists(Path.Combine(DataDirectory, name)))],
         };
     }
 
@@ -388,6 +395,12 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
         {
             notes.Add(new("nvidia", $"{DisplayName}: DLSS",
                 $"Falta {string.Join(" e ", d.MissingNvidia)}, da NVIDIA. Sem isso, a Reprojeção e a baixa latência funcionam; o DLSS, não.", false));
+        }
+
+        if (d.MissingIntel.Count > 0 && MonitorPlay.Frames == "xess")
+        {
+            notes.Add(new("intel", $"{DisplayName}: XeSS",
+                $"Falta {string.Join(" e ", d.MissingIntel)}, da Intel. Até lá, a Reprojeção faz os quadros.", false));
         }
 
         notes.AddRange(others);

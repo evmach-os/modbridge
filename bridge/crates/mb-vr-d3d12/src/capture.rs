@@ -732,6 +732,11 @@ impl Capture {
                 return;
             }
         }
+        // SAFETY: swapchain viva, dentro do `Present` dela.
+        let window = || unsafe { swapchain.GetDesc() }.map(|d| d.OutputWindow);
+        if self.known.load(Acquire) != address && window().is_ok_and(crate::intel::is_ours) {
+            return;
+        }
         let now = Instant::now();
         let Ok(mut inner) = self.inner.try_lock() else {
             self.skipped.fetch_add(1, Relaxed);

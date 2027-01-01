@@ -425,7 +425,7 @@ public sealed record VrPlay(bool Performance, bool WalkByHand, string Hud, strin
 }
 
 /// <summary>O jogo no monitor, com o VR desligado. O padrão é tudo como o jogo faz.</summary>
-/// <param name="Frames">Um quadro gerado para cada um do jogo: pela NVIDIA, pela Reprojeção do ModBridge ou como no menu do jogo.</param>
+/// <param name="Frames">Um quadro gerado para cada um do jogo: pela NVIDIA, pela Reprojeção do ModBridge, por ele com a imagem anterior e a nova (<c>middle</c>), pelo XeSS da Intel ou como no menu do jogo.</param>
 /// <param name="Dlss">O modo do DLSS; <c>game</c> = o do menu do jogo.</param>
 /// <param name="OwnDlss">Quem amplia é o DLSS do ModBridge; senão, o do jogo.</param>
 /// <param name="Latency">Baixa latência: a do jogo, a do ModBridge, ela com Boost ou nenhuma.</param>
@@ -434,7 +434,7 @@ public sealed record VrPlay(bool Performance, bool WalkByHand, string Hud, strin
 public sealed record MonitorPlay(string Frames = "game", string Dlss = "game", bool OwnDlss = false, string Latency = "game", bool Fill = false, double? Sharpness = null)
 {
     /// <summary>O primeiro é o padrão.</summary>
-    public static IReadOnlyList<string> FrameChoices { get; } = ["game", "nvidia", "reprojection"];
+    public static IReadOnlyList<string> FrameChoices { get; } = ["game", "nvidia", "reprojection", "xess"];
 
     /// <summary>O primeiro é o padrão.</summary>
     public static IReadOnlyList<string> LatencyChoices { get; } = ["game", "on", "boost", "off"];

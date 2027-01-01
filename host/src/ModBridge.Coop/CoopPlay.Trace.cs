@@ -22,9 +22,10 @@ public sealed partial class CoopPlay
         }
 
         var here = (await _game.NpcsAsync(ct).ConfigureAwait(false)).ToDictionary(n => n.Id, StringComparer.Ordinal);
-        var world = _where.GetValueOrDefault(Self)?.World;
+        var me = _where.GetValueOrDefault(Self);
+        var world = me?.World + (me is { Near.Length: > 0 } ? " + " + me.Near : "");
         var enemies = _enemyInfo.Values.Where(e => !CoopKeys.IsAlly(e.Key) && !e.Dead).OrderBy(e => e.Key).ToList();
-        var why = enemies.Select(e => (e.Id, Why: WhyApart(e, here, world))).Where(e => e.Why is not null).ToList();
+        var why = enemies.Select(e => (e.Id, Why: WhyApart(e, here, me))).Where(e => e.Why is not null).ToList();
         var known = enemies.Select(e => e.Id).Concat(_enemyInfo.Keys.Select(k => _entities.GetValueOrDefault(k)).OfType<string>()).ToHashSet(StringComparer.Ordinal);
         var alone = here.Values.Where(n => n.IsHostile && n.Alive && !known.Contains(n.Id)).Select(n => n.Id).ToList();
         var text = $"inimigos: {enemies.Count} do host, {enemies.Count - why.Count} ligados, mapa '{world}', na região {(_near ? "sim" : "não")}"
@@ -37,14 +38,14 @@ public sealed partial class CoopPlay
         }
     }
 
-    private string? WhyApart(EnemyInfo e, Dictionary<string, EntityState> here, string? world)
+    private string? WhyApart(EnemyInfo e, Dictionary<string, EntityState> here, WhereNote? me)
     {
         if (_puppets.Contains(e.Key))
         {
             return _entities.GetValueOrDefault(e.Key) == e.Id ? null : "é uma cópia";
         }
 
-        return e.World != world ? $"no mapa '{e.World}'"
+        return !RegionRules.Sees(me, e.World) ? $"no mapa '{e.World}'"
             : !here.TryGetValue(e.Id, out var local) ? "não existe aqui"
             : !local.Alive ? "morto aqui"
             : e.Dynamic && !Same(local, e) ? "é outro"

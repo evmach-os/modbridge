@@ -1404,6 +1404,7 @@ dependencies = [
  "mb-menu",
  "mb-vr",
  "mb-vr-hands",
+ "mb-xess",
  "openxr",
  "toml",
  "tracing",
@@ -1437,6 +1438,13 @@ dependencies = [
  "mb-vr",
  "openxr",
  "png",
+ "windows",
+]
+
+[[package]]
+name = "mb-xess"
+version = "0.0.0"
+dependencies = [
  "windows",
 ]
 

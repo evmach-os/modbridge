@@ -714,7 +714,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
 
             now = new WhereNote(
                 p.World, _place, at.X, at.Y, at.Z, p.Rotation?.Yaw ?? 0, Flag(p.Extra, "in_combat") == true, _down.ContainsKey(Self), p.World.Length > 0,
-                p.MaxHealth > 0 ? Math.Clamp(p.Health / p.MaxHealth, 0, 1) : 1);
+                p.MaxHealth > 0 ? Math.Clamp(p.Health / p.MaxHealth, 0, 1) : 1, Text(p.Extra, "worlds"));
         }
         catch (ModBridgeException)
         {
@@ -722,12 +722,16 @@ public sealed partial class CoopPlay : IAsyncDisposable
         }
 
         var old = _sentWhere;
-        if (old is not null && old.World != now.World)
+        if (old is not null && old.World != now.World && !(RegionRules.Sees(old, now.World) && RegionRules.Sees(now, old.World)))
         {
             await WorldChangedAsync(ct).ConfigureAwait(false);
         }
+        else if (old is not null && old.Near != now.Near)
+        {
+            await UnlinkUnloadedAsync(now, ct).ConfigureAwait(false);
+        }
 
-        if (old is null || old.World != now.World || old.InCombat != now.InCombat || old.Downed != now.Downed || old.Ready != now.Ready || Due("onde", 1))
+        if (old is null || old.World != now.World || old.Near != now.Near || old.InCombat != now.InCombat || old.Downed != now.Downed || old.Ready != now.Ready || Due("onde", 1))
         {
             _sentWhere = now;
             await ToAllAsync(now, ct).ConfigureAwait(false);
@@ -750,6 +754,15 @@ public sealed partial class CoopPlay : IAsyncDisposable
         _called.Clear();
         _saidNo.Clear();
         _locked.Clear();
+    }
+
+    // Um mapa vizinho saiu da memória: os inimigos dele se foram com ele, e serão ligados de novo quando ele voltar.
+    private async Task UnlinkUnloadedAsync(WhereNote now, CancellationToken ct)
+    {
+        foreach (var e in _enemyInfo.Values.Where(e => _puppets.Contains(e.Key) && !RegionRules.Sees(now, e.World)).ToList())
+        {
+            await UnlinkEnemyAsync(e.Key, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task RegionAsync(CancellationToken ct)
@@ -813,7 +826,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         foreach (var (peer, profile) in _profiles.Where(p => p.Key != Self).ToList())
         {
             var at = _where.GetValueOrDefault(peer);
-            var together = me is { Ready: true } && at is { Ready: true } && at.World == me.World;
+            var together = me is { Ready: true } && at is { Ready: true } && RegionRules.Sees(me, at.World);
             var look = LookOf(peer, profile.Avatar);
             await RefreshLookAsync(peer, look, ct).ConfigureAwait(false);
             await PuppetAsync(CoopKeys.Player(peer), together && look is not null, profile.Name, "", look ?? "", at, ct).ConfigureAwait(false);
@@ -823,7 +836,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
 
         foreach (var (key, drop) in _dropped.ToList())
         {
-            if (drop.Owner != Self && me is { Ready: true } && drop.World == me.World && !_entities.ContainsKey(key))
+            if (drop.Owner != Self && RegionRules.Sees(me, drop.World) && !_entities.ContainsKey(key))
             {
                 Spawn(
                     "item no chão", new CoopPuppetSpawn { Key = key, Name = drop.Item.Name, Base = drop.Item.Id, Position = new Vec3(drop.X, drop.Y, drop.Z) },

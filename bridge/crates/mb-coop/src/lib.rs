@@ -12,7 +12,9 @@
 //! - O convidado só vê os inimigos que existem no jogo de quem hospeda ([`Engine::veil`]).
 
 mod acts;
+mod aim;
 mod ally;
+mod anchor;
 mod around;
 #[cfg(test)]
 mod arrive;
@@ -75,6 +77,7 @@ use mb_shim::v1::{
 };
 
 pub use acts::{Deed, Deeds};
+pub use aim::{Aims, Hunter, Rival, Weights};
 use ally::Allies;
 pub use ally::{Ally, AllyOrder, AllyState, captor};
 pub use around::{Pieces, around, changes as around_changes};
@@ -187,6 +190,9 @@ pub struct Someone {
     /// O que o jogo faz com o corpo da pessoa sem ser um pedido de luta: um gesto, sentar, abrir uma porta, pegar um item. No nome que o mesmo
     /// jogo entende; vazio = nada. O corpo do amigo só faz o movimento: nada muda no mundo daqui.
     pub scene: String,
+    /// O movimento em curso ([`Someone::scene`]) é preso a um ponto do mundo, onde o jogo pôs a pessoa: escada, alavanca, baú, fogueira. O
+    /// corpo do amigo vai ao mesmo lugar e à mesma direção ([`Engine::place`]) antes de o repetir.
+    pub fixed: bool,
 }
 
 impl Someone {
@@ -268,6 +274,10 @@ pub trait Engine {
     }
     /// Os lugares que o jogo tem carregados, com os inimigos deles já no mundo. Vazio = o jogo não sabe dizer.
     fn places(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Os outros mapas que o jogo tem carregados agora, no mesmo chão e com a mesma origem do da pessoa: quem está neles é visto daqui.
+    fn worlds(&mut self) -> Vec<String> {
         Vec::new()
     }
     /// A que lugar de [`Engine::places`] este inimigo pertence. `None` = não se sabe, e ele nunca some.
@@ -955,6 +965,10 @@ impl Coop {
                     game.veil(who.id, false);
                 }
                 self.forget(game, b.key);
+                // Uma ligação só por personagem: a de antes, que a sala já não usa, também mandaria nele.
+                for old in self.room.bound_to(who.id) {
+                    self.forget(game, old);
+                }
                 self.room.follow(b.key, who.id, Role::Bound, None);
                 self.fresh.insert(who.id);
             }
@@ -989,8 +1003,19 @@ impl Coop {
                 let what = [(ASK, What::Ask), (SCENE, What::Scene)];
                 let what = what.into_iter().find(|(name, _)| a.action == *name);
                 let body = self.room.puppet(a.key);
-                let new = what.is_none_or(|(_, w)| self.states.hear(a.key, w, &a.hand, body));
+                let (hand, spot) = match a.action == SCENE {
+                    true => anchor::split(&a.hand),
+                    false => (a.hand.as_str(), None),
+                };
+                let new = what.is_none_or(|(_, w)| self.states.hear(a.key, w, hand, body));
                 let who = self.puppet(a.key)?;
+                // Antes do movimento, e também quando só o ponto mudou.
+                let off = |s: &anchor::Spot| {
+                    find(who).is_none_or(|b| s.is_off(anchor::Spot::of(b), false))
+                };
+                if let Some(spot) = spot.filter(off) {
+                    game.place(who, spot.at, spot.yaw);
+                }
                 if !new {
                     return Ok(Data::new());
                 }
@@ -999,7 +1024,7 @@ impl Coop {
                 } else if a.action == ASK {
                     game.ask(who, &a.hand);
                 } else if a.action == SCENE {
-                    game.perform(who, &a.hand);
+                    game.perform(who, hand);
                 }
             }
             Action::Life(l) => self.life(game, l, all, now)?,
@@ -1489,6 +1514,7 @@ impl Coop {
             }
         }
         self.room.see(all, place, now);
+        self.room.near = game.worlds();
         for s in all.iter().filter(|s| s.foe && !self.room.is_friend(s.id)) {
             let ours = !self.room.is_puppet(s.id);
             let met = !ours && !self.fresh.contains(&s.id);
@@ -1546,10 +1572,10 @@ impl Coop {
             game.note(&line);
         }
         let again = self.room.is_open() && self.states.again(now);
-        for (action, which) in self.room.did(player, again) {
+        for (action, which) in self.room.did(player, again, now) {
             let data = HashMap::from([
                 ("action".to_string(), string_value(action)),
-                ("hand".into(), string_value(which)),
+                ("hand".into(), string_value(&which)),
             ]);
             out.events
                 .push(event(named, "coop.action", Some(player.id), None, data));

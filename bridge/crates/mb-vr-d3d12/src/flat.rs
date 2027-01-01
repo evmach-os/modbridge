@@ -22,7 +22,7 @@ use crate::Log;
 use crate::ahead::Ahead;
 use crate::capture::{Capture, Picture, Taken};
 use crate::config::MonitorFrames;
-use crate::halfway::{Halfway, half};
+use crate::halfway::{Halfway, toward};
 use crate::over::Over;
 use crate::stereo::Shot;
 use crate::window::Window;
@@ -34,20 +34,34 @@ const CALM_DOWN: Duration = Duration::from_secs(3);
 const MAX_FAILURES: u32 = 3;
 /// De quanto em quanto tempo ver se a sobreposição da Steam abriu.
 const STORE: Duration = Duration::from_millis(50);
-/// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
-const SLOWEST: Duration = Duration::from_millis(45);
+/// Imagens mais espaçadas que isto são uma tela carregando ou um engasgo: não há movimento a seguir. Um jogo a 30 por segundo passa de
+/// 45 ms a toda hora, e com esse limite ficava sem metade dos quadros gerados.
+const SLOWEST: Duration = Duration::from_millis(100);
 /// Quanto o último intervalo pesa na média: um engasgo não muda o ritmo.
 const WEIGHT: f32 = 0.15;
 
 /// A geração da NVIDIA já falhou neste computador: vale a Reprojeção até o jogo fechar.
 static NO_NVIDIA: AtomicBool = AtomicBool::new(false);
+/// E a da Intel também.
+static NO_INTEL: AtomicBool = AtomicBool::new(false);
 
 /// Quem faz os quadros de verdade, para o que a pessoa pediu.
-fn maker_for(asked: MonitorFrames, no_nvidia: bool) -> MonitorFrames {
+fn maker_for(asked: MonitorFrames, no_nvidia: bool, no_intel: bool) -> MonitorFrames {
     match asked {
         MonitorFrames::Nvidia if no_nvidia => MonitorFrames::Reprojection,
+        MonitorFrames::Intel if no_intel => MonitorFrames::Reprojection,
         other => other,
     }
+}
+
+/// Só para testes: por que uma imagem do jogo ficou sem a gerada dela: sem a anterior, espaçadas demais, sem o que a geração precisa, e a
+/// próxima do jogo chegou antes da hora dela.
+#[cfg(debug_assertions)]
+pub static WITHOUT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+
+fn went_without(_why: usize) {
+    #[cfg(debug_assertions)]
+    WITHOUT[_why].fetch_add(1, Relaxed);
 }
 
 /// Mostrados desde o começo: os do jogo e os gerados.
@@ -113,6 +127,8 @@ enum Maker {
     Nobody,
     Nvidia(Box<Halfway>),
     Reprojection(Box<Ahead>),
+    /// A saída dela gera e dá o ritmo. De quando é a última imagem entregue.
+    Intel(Option<Instant>),
 }
 
 enum Next {
@@ -136,6 +152,14 @@ fn smooth(mean: Option<Duration>, now: Duration) -> Duration {
     mean.map_or(now, |m| m.mul_f32(1.0 - WEIGHT) + now.mul_f32(WEIGHT))
 }
 
+/// A imagem levou `gap` para vir, e as do jogo vêm a cada `interval`: daqui a quanto tempo mostrar a gerada, e quanto continuar o movimento,
+/// que é o de `gap` inteiro.
+fn between(gap: Duration, interval: Duration) -> (Duration, f32) {
+    let wait = interval / 2;
+    let ahead = wait.as_secs_f32() / gap.as_secs_f32().max(1e-4);
+    (wait, ahead.min(1.0))
+}
+
 /// O HUD que o jogo entregou à parte. No monitor ele cobre a imagem inteira.
 fn layer_of(taken: &Taken) -> Option<&ID3D12Resource> {
     taken.overlay.as_ref().map(|o| &o.texture)
@@ -155,13 +179,13 @@ pub fn paints(format: DXGI_FORMAT) -> bool {
 pub use crate::over::BORN;
 pub use crate::over::{answer, covers};
 
-/// De onde a câmera vai estar vendo daqui a meio intervalo, se continuar como vinha.
-fn later(old: Shot, new: Shot) -> Option<Shot> {
+/// De onde a câmera vai estar vendo daqui a `ahead` do intervalo entre as duas, se continuar como vinha.
+pub(crate) fn later(old: Shot, new: Shot, ahead: f32) -> Option<Shot> {
     let ([a, _], [b, _]) = match (old, new) {
         (Shot::Same { views: a }, Shot::Same { views: b }) => (a, b),
         _ => return None,
     };
-    let step = half(Pose::IDENTITY, a.pose.inverse() * b.pose);
+    let step = toward(Pose::IDENTITY, a.pose.inverse() * b.pose, ahead);
     let view = View {
         pose: b.pose * step,
         ..b
@@ -174,9 +198,16 @@ impl Flat {
         let (Some(device), Some(window)) = (feed.device(), feed.window()) else {
             return Ok(None);
         };
-        let over = Over::new(&device, window.handle(), taken.image, taken.color)?;
+        let intel = frames == MonitorFrames::Intel;
+        if intel && taken.depth.as_ref().is_none_or(|d| d.motion.is_none()) {
+            // Ainda não se sabe como é a profundidade do jogo: por enquanto aparece a imagem dele.
+            return Ok(None);
+        }
+        let first = intel.then_some(taken);
+        let over = Over::new(&device, window.handle(), taken.image, taken.color, first)?;
         let maker = match frames {
             MonitorFrames::Game => Maker::Nobody,
+            MonitorFrames::Intel => Maker::Intel(None),
             MonitorFrames::Nvidia => Maker::Nvidia(Box::new(Halfway::new(&device, over.queue())?)),
             MonitorFrames::Reprojection => {
                 Maker::Reprojection(Box::new(Ahead::new(&device, over.queue())?))
@@ -196,7 +227,7 @@ impl Flat {
         // Sem resposta, o jogo está no meio de um `Present`, e não noutra placa.
         let device = feed.device().is_none_or(|d| d == self.device);
         let window = feed.window().map(|w| w.handle());
-        device && window.is_some_and(|w| self.over.fits(w, taken.image))
+        device && window.is_some_and(|w| self.over.fits(w, taken.image)) && self.over.suits(taken)
     }
 
     fn real(&mut self) -> Result<()> {
@@ -214,7 +245,12 @@ impl Flat {
     fn made(&mut self, texture: &ID3D12Resource) -> Result<()> {
         SHOWN[1].fetch_add(1, Relaxed);
         let layer = self.held.as_ref().and_then(|p| layer_of(&p.left));
-        self.over.show(texture, layer)?;
+        #[cfg(debug_assertions)]
+        crate::tape::MADE.store(true, Relaxed);
+        let shown = self.over.show(texture, layer);
+        #[cfg(debug_assertions)]
+        crate::tape::MADE.store(false, Relaxed);
+        shown?;
         mb_menu::pace::shown(true);
         #[cfg(debug_assertions)]
         if let Some(p) = &self.held {
@@ -223,36 +259,74 @@ impl Flat {
         Ok(())
     }
 
+    /// Entrega à Intel a imagem que está em `held`.
+    fn hand_over(&mut self) -> Result<()> {
+        let (Maker::Intel(last), Some(p)) = (&mut self.maker, &self.held) else {
+            return Ok(());
+        };
+        let taken = &p.left;
+        let before = taken.before.map(|(_, at)| at);
+        let gap = before.map(|at| taken.at.saturating_duration_since(at));
+        let near = gap.is_some_and(|g| g < SLOWEST);
+        let follows = near && before == *last;
+        let shown = (self.over).show_with_made(taken, layer_of(taken), follows)?;
+        if shown == 0 {
+            went_without(2);
+            return Ok(());
+        }
+        *last = Some(taken.at);
+        let now = Instant::now();
+        // A gerada vai primeiro, e a do jogo espera meio intervalo.
+        let wait = gap.filter(|_| shown > 1).unwrap_or_default() / 2;
+        SHOWN[0].fetch_add(1, Relaxed);
+        SHOWN[1].fetch_add(shown - 1, Relaxed);
+        (1..shown).for_each(|_| mb_menu::pace::shown(true));
+        mb_menu::pace::shown(false);
+        mb_menu::pace::answered(taken.at, before, now + wait);
+        #[cfg(debug_assertions)]
+        note(taken.at, true);
+        Ok(())
+    }
+
     /// Uma imagem nova do jogo.
     fn arrive(&mut self, feed: &dyn Feed, picture: Picture) -> Result<()> {
         // Atrasada: a nova vale mais.
-        self.next = None;
+        if matches!(self.next.take(), Some((_, Next::Made(_)))) {
+            went_without(3);
+        }
         self.give_back(feed)?;
+        if matches!(self.maker, Maker::Intel(_)) {
+            self.held = Some(picture);
+            return self.hand_over();
+        }
         let taken = &self.held.insert(picture).left;
         let now = Instant::now();
-        let gap = (taken.before)
-            .map(|(_, at)| taken.at.saturating_duration_since(at))
-            .filter(|gap| *gap < SLOWEST);
-        let Some(gap) = gap else {
+        let gap = (taken.before).map(|(_, at)| taken.at.saturating_duration_since(at));
+        let Some(gap) = gap.filter(|gap| *gap < SLOWEST) else {
+            went_without(usize::from(gap.is_some()));
             self.interval = None;
             return self.real();
         };
         let interval = smooth(self.interval, gap);
         self.interval = Some(interval);
-        let at = now + interval / 2;
+        let (wait, ahead) = between(gap, interval);
+        let at = now + wait;
         let made = match &mut self.maker {
-            Maker::Nobody => None,
+            Maker::Nobody | Maker::Intel(_) => None,
             Maker::Nvidia(m) => m.between(taken)?,
             Maker::Reprojection(m) => {
-                let to = (taken.before).and_then(|(old, _)| later(old, taken.shot?));
+                let to = (taken.before).and_then(|(old, _)| later(old, taken.shot?, ahead));
                 match to {
-                    Some(to) => m.seen_from(taken, to, 0.5)?.map(|t| t.texture),
+                    Some(to) => m.seen_from(taken, to, ahead)?.map(|t| t.texture),
                     None => None,
                 }
             }
         };
+        if made.is_none() {
+            went_without(2);
+        }
         match (made, &self.maker) {
-            (None, _) | (_, Maker::Nobody) => self.real(),
+            (None, _) | (_, Maker::Nobody | Maker::Intel(_)) => self.real(),
             (Some(texture), Maker::Nvidia(_)) => {
                 self.next = Some((at, Next::Real));
                 self.made(&texture)
@@ -267,6 +341,9 @@ impl Flat {
     /// Só a imagem do jogo aparece, até chegar outra.
     fn step_aside(&mut self, feed: &dyn Feed) -> Result<()> {
         (self.next, self.interval) = (None, None);
+        if let Maker::Intel(last) = &mut self.maker {
+            *last = None;
+        }
         self.over.step_aside();
         self.give_back(feed)
     }
@@ -356,7 +433,7 @@ impl Show {
             std::thread::sleep(STORE);
             return false;
         }
-        let frames = maker_for(frames, NO_NVIDIA.load(Relaxed));
+        let frames = maker_for(frames, NO_NVIDIA.load(Relaxed), NO_INTEL.load(Relaxed));
         match step(&mut self.flat, feed, frames) {
             Ok(next) => {
                 let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
@@ -368,6 +445,15 @@ impl Show {
                 mb_menu::pace::instead();
                 log.line(format!(
                     "sem a geração da NVIDIA ({}): a Reprojeção faz os quadros",
+                    e.message()
+                ));
+                stop(&mut self.flat, feed);
+            }
+            Err(e) if frames == MonitorFrames::Intel => {
+                NO_INTEL.store(true, Relaxed);
+                mb_menu::pace::instead();
+                log.line(format!(
+                    "sem a geração da Intel ({}): a Reprojeção faz os quadros",
                     e.message()
                 ));
                 stop(&mut self.flat, feed);
@@ -438,11 +524,11 @@ mod tests {
 
     #[test]
     fn the_camera_goes_on_as_it_was_going() {
-        let Some(Shot::Same { views }) = later(shot(1.0, 0.0), shot(1.2, 0.0)) else {
+        let Some(Shot::Same { views }) = later(shot(1.0, 0.0), shot(1.2, 0.0), 0.5) else {
             panic!()
         };
         assert!((views[0].pose.position.x - 1.3).abs() < 1e-5);
-        let Some(Shot::Same { views }) = later(shot(0.0, 0.1), shot(0.0, 0.2)) else {
+        let Some(Shot::Same { views }) = later(shot(0.0, 0.1), shot(0.0, 0.2), 0.5) else {
             panic!()
         };
         let turn = views[0].pose.rotation.heading() - Quat::from_yaw(0.25).heading();
@@ -452,9 +538,28 @@ mod tests {
     #[test]
     fn without_nvidia_the_reprojection_takes_over() {
         use MonitorFrames::*;
-        assert_eq!(maker_for(Nvidia, false), Nvidia);
-        assert_eq!(maker_for(Nvidia, true), Reprojection);
-        assert_eq!(maker_for(Game, true), Game);
+        assert_eq!(maker_for(Nvidia, false, true), Nvidia);
+        assert_eq!(maker_for(Nvidia, true, false), Reprojection);
+        assert_eq!(maker_for(Intel, true, false), Intel);
+        assert_eq!(maker_for(Intel, false, true), Reprojection);
+        assert_eq!(maker_for(Game, true, true), Game);
+    }
+
+    #[test]
+    fn at_thirty_frames_almost_every_image_gets_its_made_one() {
+        let ms = Duration::from_millis;
+        // Uns 27 por segundo, com os solavancos de um jogo de verdade.
+        let gaps = [33, 50, 28, 47, 34, 52, 30, 46, 36, 49, 31, 33].map(ms);
+        let mut mean = None;
+        for gap in gaps {
+            assert!(gap < SLOWEST);
+            let interval = smooth(mean, gap);
+            mean = Some(interval);
+            let (wait, ahead) = between(gap, interval);
+            // O movimento continua só pelo tempo que falta, e não por meia imagem de um engasgo.
+            assert!((ahead * gap.as_secs_f32() - wait.as_secs_f32()).abs() < 1e-4);
+            assert!(wait > ms(12) && wait < ms(26));
+        }
     }
 
     #[test]

@@ -309,6 +309,20 @@ public sealed class RulesTests
     }
 
     [Fact]
+    public void Region_IsOneWithTheNextMap_WhenBothAreLoaded()
+    {
+        var host = At("m30_00", 0);
+        var guest = At("m30_01", 20);
+        Assert.False(RegionRules.Inside(host, guest, true, wholeMap: true));
+        // Basta um dos jogos ter os dois.
+        Assert.True(RegionRules.Inside(host with { Near = "m31_00,m30_01" }, guest, false));
+        Assert.True(RegionRules.Inside(host, guest with { Near = "m30_00" }, false));
+        Assert.False(RegionRules.Sees(host with { Near = "m30_010" }, "m30_01"));
+        Assert.False(RegionRules.Sees(host with { Near = "m30_01", Ready = false }, "m30_01"));
+        Assert.False(RegionRules.Sees(host, ""));
+    }
+
+    [Fact]
     public void Visit_SaysWhyNot()
     {
         var ok = At("Tamriel", 0);

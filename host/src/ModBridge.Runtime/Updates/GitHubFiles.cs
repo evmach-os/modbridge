@@ -15,7 +15,7 @@ public sealed class UpdateException(string message, Exception? inner = null) : E
 }
 
 /// <summary>
-/// O único lugar que baixa e confere algo do GitHub: o programa, o catálogo e os conectores. Só https, só de um repositório nosso, e cada endereço é
+/// O único lugar que baixa e confere algo do GitHub: o programa, o catálogo, os conectores e, do repositório da NVIDIA, o DLSS. Só https, só do repositório pedido, e cada endereço é
 /// montado aqui, e não lido de uma resposta. Não manda nada da pessoa: o User-Agent é só "ModBridge".
 /// </summary>
 public sealed class GitHubFiles : IDisposable

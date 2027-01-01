@@ -22,6 +22,8 @@ pub const SHOWN: &str = "mostrada";
 const MOST: usize = 64;
 
 static ARMED: AtomicBool = AtomicBool::new(false);
+/// A imagem que vai ser apresentada é uma gerada.
+pub(crate) static MADE: AtomicBool = AtomicBool::new(false);
 static TAPE: Mutex<Option<Tape>> = Mutex::new(None);
 static NAMER: OnceLock<fn() -> usize> = OnceLock::new();
 
@@ -324,7 +326,8 @@ pub(crate) fn shown(queue: &ID3D12CommandQueue, buffer: &ID3D12Resource) {
     let frame = NAMER.get().map_or(0, |f| f());
     let mut held = lock();
     let Some(tape) = held.as_mut() else { return };
-    let Some((to, n)) = slot(tape, SHOWN, buffer, frame, String::new()) else {
+    let text = if MADE.load(Relaxed) { "gerada" } else { "" };
+    let Some((to, n)) = slot(tape, SHOWN, buffer, frame, text.into()) else {
         return;
     };
     let Some((allocator, list)) = tape.reels.get(SHOWN).and_then(|r| r.lists.get(n)) else {

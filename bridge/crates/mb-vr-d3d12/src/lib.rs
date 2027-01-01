@@ -72,6 +72,8 @@ pub mod hooks;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod hotkeys;
 #[cfg(all(windows, target_arch = "x86_64"))]
+mod intel;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod keep;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod layer;

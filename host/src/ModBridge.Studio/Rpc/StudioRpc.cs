@@ -254,6 +254,8 @@ internal sealed partial class StudioRpc
         _rpc.Handle<DllGameMonitorParams, InstallResultDto>("dllGame/setMonitorPlay", (p, ct) => _runtime.SetDllGameMonitorPlayAsync(p, ct));
         _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/setDirectory", (p, ct) => _runtime.SetDllGameDirectoryAsync(p, ct));
         _rpc.Handle<DllGameDirectoryParams, InstallResultDto>("dllGame/findNvidia", (p, ct) => _runtime.FindDllGameNvidiaAsync(p, ct));
+        _rpc.Handle<DllGameVendorLicenseParams, VendorLicenseDto>("dllGame/vendorLicense", (p, ct) => _runtime.DllGameVendorLicenseAsync(p, ct));
+        _rpc.Handle<DllGameVendorParams, InstallResultDto>("dllGame/downloadVendor", (p, ct) => _runtime.DownloadDllGameVendorAsync(p, ct));
         _rpc.Handle<GamepadStatusDto>("gamepad/status", ct => _runtime.GetGamepadStatusAsync(ct));
         _rpc.Handle<GamepadInstallResultDto>("gamepad/install", ct => _runtime.InstallGamepadDriverAsync(ct));
 

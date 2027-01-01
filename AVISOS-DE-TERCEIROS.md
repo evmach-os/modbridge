@@ -33,11 +33,23 @@ O que o ModBridge usa de outros autores. Os textos completos das licenças do qu
 | [REFramework](https://github.com/praydog/REFramework), (c) 2019 praydog | Resident Evil 4 (remake): o formato do sistema de tipos da RE Engine, as etapas do quadro e como desenhar o segundo olho; o código é nosso | MIT |
 | [re4uhd-modern-controls](https://github.com/TuxLux40/re4uhd-modern-controls), (c) 2026 TuxLux40, e [re4-boshjerns-sdk](https://github.com/boshjerns/re4-boshjerns-sdk), (c) 2026 boshjerns | Resident Evil 4 (2005): onde ficam funções e dados do jogo; o código é nosso | MIT |
 | [re4_tweaks](https://github.com/nipkownix/re4_tweaks), (c) 2021 nipkow | Resident Evil 4 (2005): nomes e lugares de dados do jogo; o código é nosso | zlib |
+| [XeSS SDK](https://github.com/intel/xess) 3.0.2, (c) Intel | `mb-xess`: nomes e formatos das funções dos quadros gerados e do XeLL; nenhum código nem DLL dele vai junto | [licença da Intel](https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt) |
 | Bibliotecas Rust | bridge | [LICENCAS-DEPENDENCIAS.txt](LICENCAS-DEPENDENCIAS.txt) |
 
 O pacote completo inclui também o [motor-llm](https://github.com/evmach-os/motor-llm), com os avisos dele.
 
 Os mods dos jogos, baixados à parte, têm os avisos deles no [modbridge-conectores](https://github.com/evmach-os/modbridge-conectores/blob/main/AVISOS-DE-TERCEIROS.md).
+
+## Baixados do fabricante, só quando a pessoa pede
+
+Não ficam no repositório nem vão nos pacotes. O ModBridge mostra a licença, e só depois do aceite baixa do endereço do próprio fabricante, sem mudar nada:
+
+| Item | Para quê | Licença |
+| --- | --- | --- |
+| [DLSS](https://github.com/NVIDIA/DLSS) (`nvngx_dlss.dll`, `nvngx_dlssg.dll`), (c) NVIDIA Corporation | ampliar a imagem e gerar quadros, em placas da NVIDIA | NVIDIA RTX SDKs License |
+| [XeSS](https://github.com/intel/xess) (`libxess_fg.dll`, `libxell.dll`), (c) Intel Corporation | gerar quadros, com a baixa latência dele | Intel Simplified Software License |
+
+NVIDIA, DLSS e Reflex são marcas da NVIDIA Corporation; Intel e XeSS, da Intel Corporation. Nenhuma das duas patrocina, aprova ou tem ligação com o ModBridge.
 
 ## Avatares de exemplo
 
