@@ -61,8 +61,10 @@ pub enum MonitorFrames {
     Game,
     /// A geração da NVIDIA, pedida por nós.
     Nvidia,
-    /// A do ModBridge.
+    /// A do ModBridge: a última imagem, levada para a frente. Não atrasa.
     Reprojection,
+    /// A da Intel, em qualquer placa recente. Traz a baixa latência dela, e nenhuma outra vale junto.
+    Intel,
 }
 
 impl Default for MonitorConfig {
@@ -772,6 +774,7 @@ impl VrConfig {
                         "game" => Some(MonitorFrames::Game),
                         "nvidia" => Some(MonitorFrames::Nvidia),
                         "reprojection" => Some(MonitorFrames::Reprojection),
+                        "xess" => Some(MonitorFrames::Intel),
                         _ => None,
                     })
                     .unwrap_or_default(),
@@ -1166,6 +1169,7 @@ mod tests {
         assert!(!read("[monitor]\ndlss = \"dlaa\"\n").follows_image());
         let m = read("[monitor]\nframes = \"reprojection\"\n");
         assert!(m.frames == MonitorFrames::Reprojection && m.follows_image());
+        assert!(read("[monitor]\nframes = \"xess\"\n").frames == MonitorFrames::Intel);
         assert!(!read("[monitor]\nframes = \"outro\"\n").any());
         assert!(read("[monitor]\nwindow = \"fill\"\n").fill);
         assert_eq!(read("").sharpness, None);

@@ -12,8 +12,9 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{Error, HRESULT, Interface, Result};
 
 use crate::board::Board;
-use crate::capture::Image;
+use crate::capture::{Image, Taken};
 use crate::color::Source as Color;
+use crate::intel::Intel;
 use crate::layer::{self, Layer};
 use crate::{gpu, guest, hooks, notice};
 
@@ -86,8 +87,11 @@ impl Attached {
 }
 
 pub struct Over {
-    queue: ID3D12CommandQueue,
     swapchain: IDXGISwapChain3,
+    /// Quem gera e mostra, quando é a da Intel: a saída acima é a dela. Depois dela, para acabar depois.
+    intel: Option<Intel>,
+    /// A geração da Intel também roda nela, e acaba antes.
+    queue: ID3D12CommandQueue,
     /// Só a partir da primeira imagem.
     place: Option<Attached>,
     layer: Option<Layer>,
@@ -118,7 +122,14 @@ pub(crate) fn paints(format: DXGI_FORMAT) -> bool {
 }
 
 impl Over {
-    pub fn new(device: &ID3D12Device, window: HWND, image: Image, color: Color) -> Result<Self> {
+    /// `intel`: os quadros são da Intel, e esta é a primeira imagem, com profundidade.
+    pub fn new(
+        device: &ID3D12Device,
+        window: HWND,
+        image: Image,
+        color: Color,
+        intel: Option<&Taken>,
+    ) -> Result<Self> {
         // SAFETY: device vivo; estruturas completas, vivas durante as chamadas.
         unsafe {
             let queue: ID3D12CommandQueue =
@@ -141,11 +152,26 @@ impl Over {
             };
             let factory =
                 hooks::factory().map_err(|e| Error::new(windows::Win32::Foundation::E_FAIL, e))?;
-            let swapchain: IDXGISwapChain3 =
-                hooks::quietly(|| factory.CreateSwapChainForComposition(&queue, &desc, None))?
-                    .cast()?;
-            // A primeira vez é aqui, vazia: uma sobreposição pode demorar nela. Só a partir de `show` ela fica na janela.
-            hooks::quietly(|| swapchain.Present(0, DXGI_PRESENT(0))).ok()?;
+            let intel = intel.map(|taken| {
+                let desc = DXGI_SWAP_CHAIN_DESC1 {
+                    AlphaMode: DXGI_ALPHA_MODE_UNSPECIFIED,
+                    ..desc
+                };
+                hooks::quietly(|| Intel::new(device, &queue, &factory, window, &desc, taken))
+            });
+            let intel = intel.transpose()?;
+            let swapchain: IDXGISwapChain3 = match &intel {
+                Some(i) => i.swapchain()?,
+                None => {
+                    let made = hooks::quietly(|| {
+                        factory.CreateSwapChainForComposition(&queue, &desc, None)
+                    })?;
+                    let made: IDXGISwapChain3 = made.cast()?;
+                    // A primeira vez é aqui, vazia: uma sobreposição pode demorar nela. Só a partir de `show` ela fica na janela.
+                    hooks::quietly(|| made.Present(0, DXGI_PRESENT(0))).ok()?;
+                    made
+                }
+            };
             if let Some(space) = color.declared {
                 hooks::quietly(|| swapchain.SetColorSpace1(space))?;
             }
@@ -166,6 +192,7 @@ impl Over {
                 fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
                 queue,
                 swapchain,
+                intel,
                 place: None,
                 layer: layer::blended(plain(image.format))
                     .map(|format| Layer::new(device, format, BUFFERS))
@@ -192,6 +219,42 @@ impl Over {
 
     /// Mostra já. `texture`: do tamanho e formato da imagem do jogo, em `COMMON`. `layer`: ver [`Layer::draw`].
     pub fn show(&mut self, texture: &ID3D12Resource, layer: Option<&ID3D12Resource>) -> Result<()> {
+        self.put(texture, layer, None).map(drop)
+    }
+
+    #[cfg(test)]
+    pub fn intel(&self) -> Option<&Intel> {
+        self.intel.as_ref()
+    }
+
+    /// Ela sabe receber esta imagem?
+    pub fn suits(&self, taken: &Taken) -> bool {
+        self.intel.as_ref().is_none_or(|i| i.fits(taken))
+    }
+
+    /// Entrega à Intel uma imagem do jogo. `follows`: a última entregue é a anterior a ela. Devolve quantas foram para a tela: com a
+    /// gerada, duas.
+    pub fn show_with_made(
+        &mut self,
+        taken: &Taken,
+        layer: Option<&ID3D12Resource>,
+        follows: bool,
+    ) -> Result<u32> {
+        let number = self.intel.as_mut().and_then(|i| i.frame_of(taken));
+        match number {
+            Some(number) => self.put(&taken.texture, layer, Some((number, taken, follows))),
+            // O jogo ainda não começou um quadro com a baixa latência dela.
+            None => Ok(0),
+        }
+    }
+
+    fn put(
+        &mut self,
+        texture: &ID3D12Resource,
+        layer: Option<&ID3D12Resource>,
+        made: Option<(u32, &Taken, bool)>,
+    ) -> Result<u32> {
+        let shown;
         // SAFETY: objetos deste device; cada lista só é reusada depois que a placa terminou com ela.
         unsafe {
             let i = self.swapchain.GetCurrentBackBufferIndex() as usize;
@@ -224,6 +287,9 @@ impl Over {
             let guests = guest::draw(list, i, &buffer, self.image);
             gpu::transition(list, &buffer, target, rest);
             gpu::transition(list, texture, from, rest);
+            if let Some((intel, (number, taken, follows))) = self.intel.as_ref().zip(made) {
+                intel.tag(list, number, taken, follows)?;
+            }
             list.Close()?;
             self.queue.ExecuteCommandLists(&[Some(frame.list.cast()?)]);
             if guests {
@@ -239,19 +305,30 @@ impl Over {
                     crate::tape::shown(&self.queue, &buffer);
                 }
             }
-            hooks::quietly(|| self.swapchain.Present(0, DXGI_PRESENT(0))).ok()?;
+            let present = || hooks::quietly(|| self.swapchain.Present(0, DXGI_PRESENT(0))).ok();
+            shown = match (&self.intel, made) {
+                (Some(intel), Some((number, ..))) => intel.present(number, present)?,
+                _ => {
+                    present()?;
+                    1
+                }
+            };
             self.sent += 1;
             self.queue.Signal(&self.fence, self.sent)?;
             frame.done = self.sent;
             frame.source = [Some(texture.clone()), layer.cloned()];
         }
         TAKES_LAYER.store(self.layer.is_some(), Release);
-        self.follow_window()
+        self.follow_window()?;
+        Ok(shown)
     }
 
     /// Sai da janela, e volta na próxima imagem. A saída continua viva: quando nascia e morria, a sobreposição da Steam piscava.
     pub fn step_aside(&mut self) {
         (self.place, self.fits) = (None, [0; 2]);
+        if let Some(i) = &mut self.intel {
+            i.step_aside();
+        }
         TAKES_LAYER.store(false, Release);
         COVERS.store(false, Release);
         guest::clear();
@@ -266,6 +343,12 @@ impl Over {
         unsafe { GetClientRect(self.window, &mut r) }?;
         let now = [r.right - r.left, r.bottom - r.top];
         if now == self.fits || now.contains(&0) {
+            return Ok(());
+        }
+        if let Some(intel) = &self.intel {
+            COVERS.store(true, Release);
+            intel.place(now)?;
+            self.fits = now;
             return Ok(());
         }
         let image = [self.image.width, self.image.height];
@@ -302,6 +385,7 @@ impl Drop for Over {
         }
         gpu::leak(&self.queue);
         gpu::leak(&self.swapchain);
+        self.intel.take().map(std::mem::forget).unwrap_or_default();
         gpu::leak(&self.fence);
         for f in &self.frames {
             gpu::leak(&f.allocator);

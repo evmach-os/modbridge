@@ -118,6 +118,35 @@ public sealed partial class PlayTests
         Assert.Null(party.Plays[0].View.Problem);
     }
 
+    /// <summary>A internet do convidado cai, e enquanto isso o inimigo sai do mundo do host e volta com outra chave.</summary>
+    [Fact]
+    public async Task Enemy_ThatLeftAndCameBackDuringADrop_IsLinkedOnce()
+    {
+        await using var party = await Party.OpenAsync(new());
+        party.Enemy("lobo", experience: 0);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o lobo ligado na Bia");
+        var old = party[2].Requests.First(r => r.PuppetBind?.EntityId == "lobo").PuppetBind.Key;
+
+        party.Deaf = 2;
+        party.HostReady(2, false);
+        party[1].Away = "lobo";
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        party.Time.Advance(TimeSpan.FromSeconds(4));
+        await party.Until(() => party[1].Did(r => r.Unshare?.Key == old), "saiu do mundo do host");
+        party[1].Away = "";
+        await party.Until(() => party[1].Requests.Count(r => r.Share?.EntityId == "lobo") == 2, "e voltou");
+        var now = party[1].Requests.Last(r => r.Share?.EntityId == "lobo").Share.Key;
+        Assert.NotEqual(old, now);
+
+        party.Deaf = 0;
+        party.HostReady(2, true);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.Key == now), "ligado de novo na Bia");
+        var asked = party[2].Requests.ToList();
+        var removed = asked.FindIndex(r => r.PuppetRemove?.Key == old);
+        Assert.True(removed >= 0 && removed < asked.FindIndex(r => r.PuppetBind?.Key == now), "a ligação velha sai antes de a nova entrar");
+        await party.Until(() => party[2].Requests.Last(r => r.Guard?.EntityId == "lobo").Guard.Enabled, "e ele segue protegido");
+    }
+
     [Fact]
     public async Task Enemy_AlreadyDeadAtTheHost_FallsHereToo_AndNeverGetsANewBody()
     {
@@ -333,6 +362,32 @@ public sealed partial class PlayTests
         await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "ligado quando o mapa dele aparece");
     }
 
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    public async Task GateBetweenLoadedMaps_KeepsBodiesAndEnemies_WhoeverCrossesFirst(uint first)
+    {
+        await using var party = await Party.OpenAsync(new(), new(WholeMap: true));
+        party[1].Near = party[2].Near = "depois";
+        party.Enemy("lobo", experience: 0);
+        party.Enemy("urso", experience: 0, set: (e, _) => e.World = "depois");
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo") && party[2].Did(r => r.PuppetBind?.EntityId == "urso"), "os inimigos dos dois mapas");
+        await party.Until(() => party[1].Did(r => r.PuppetSpawn?.Key == CoopKeys.Player(2)) && party[2].Did(r => r.PuppetSpawn?.Key == CoopKeys.Player(1)), "os dois corpos");
+        foreach (var who in new[] { first, 3 - first })
+        {
+            (party[who].World, party[who].Near) = ("depois", "mapa");
+            await Task.Delay(1500, TestContext.Current.CancellationToken);
+            Assert.False(party[1].Did(r => r.PuppetRemove is not null), $"depois de {who}, no jogo do host");
+            Assert.False(party[2].Did(r => r.PuppetRemove is not null), $"depois de {who}, no do convidado");
+        }
+
+        // O mapa de trás saiu da memória do convidado: só o que era de lá se solta.
+        party[2].Near = "";
+        await party.Until(() => party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(0)), "o inimigo do mapa que saiu");
+        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Enemy(1)));
+        Assert.False(party[2].Did(r => r.PuppetRemove?.Key == CoopKeys.Player(1)));
+    }
+
     [Fact]
     public async Task EnemyOfAPlaceNotLoadedYet_GetsNoCopy()
     {
@@ -426,6 +481,9 @@ public sealed partial class PlayTests
         public List<CoopPlay> Plays { get; } = [];
 
         public CoopRoomCard? Card { get; private set; }
+
+        /// <summary>O que se manda a este convidado se perde: a internet dele caiu.</summary>
+        public volatile uint Deaf;
 
         public Game this[uint peer] => Games[(int)peer - 1];
 
@@ -562,7 +620,7 @@ public sealed partial class PlayTests
             public Task SendAsync(uint peer, string topic, ReadOnlyMemory<byte> data, CancellationToken ct)
             {
                 Assert.True(self == 1 || peer == 1, "convidado só fala com o host");
-                foreach (var to in Enumerable.Range(1, 3).Where(n => n != self && (peer == 0 || n == peer)))
+                foreach (var to in Enumerable.Range(1, 3).Where(n => n != self && n != party.Deaf && self != party.Deaf && (peer == 0 || n == peer)))
                 {
                     party._inbox[to - 1].Writer.TryWrite(new CoopUpdate { Message = new CoopMessage { Peer = self, Topic = topic, Data = ByteString.CopyFrom(data.Span) } });
                 }
@@ -696,9 +754,15 @@ public sealed partial class PlayTests
             return reply;
         }
 
+        /// <summary>O mapa da pessoa, e os outros que o jogo dela tem carregados.</summary>
+        public string World { get; set; } = "mapa";
+
+        public string Near { get; set; } = "";
+
         public Task<EntityState> PlayerAsync(CancellationToken ct) => Task.FromResult(new EntityState
         {
-            Ref = new EntityRef { Id = "jogador" }, Position = new Vec3(0, 0, 0), World = "mapa", Health = 100, MaxHealth = 100, Alive = true,
+            Ref = new EntityRef { Id = "jogador" }, Position = new Vec3(0, 0, 0), World = World, Health = 100, MaxHealth = 100, Alive = true,
+            Extra = { ["worlds"] = Value.From(Near) },
         });
 
         // Uma cópia, como no jogo de verdade: o que muda depois da leitura só aparece na próxima.

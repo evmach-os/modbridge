@@ -131,7 +131,7 @@ public sealed partial class CoopPlay
         var npcs = await _game.NpcsAsync(ct).ConfigureAwait(false);
         _positions = npcs.Where(n => n.Position is not null).ToDictionary(n => n.Id, n => n.Position, StringComparer.Ordinal);
         var people = Players.Select(p => _where.GetValueOrDefault(p)).OfType<WhereNote>().Where(w => w.Ready).ToList();
-        double Nearest(EntityState n) => people.Where(w => w.World == n.World)
+        double Nearest(EntityState n) => people.Where(w => RegionRules.Sees(w, n.World))
             .Select(w => n.DistanceTo(new Vec3(w.X, w.Y, w.Z))).DefaultIfEmpty(double.PositiveInfinity).Min();
 
         List<EnemyInfo> added = [];
@@ -335,6 +335,8 @@ public sealed partial class CoopPlay
             await ToPeerAsync(peer, new LooksNote(_looks) { From = Self }, ct).ConfigureAwait(false);
         }
 
+        // Antes da lista: o mesmo inimigo pode ter saído e voltado com outra chave, e duas chaves mandariam nele ao mesmo tempo.
+        await ToPeerAsync(peer, new OnlyNote([.. _enemies.Values.Select(e => e.Key)]), ct).ConfigureAwait(false);
         await SendEnemiesAsync(peer, [.. _enemies.Values.Select(e => e.Info)], ct).ConfigureAwait(false);
         if (_places is not null)
         {
@@ -381,7 +383,7 @@ public sealed partial class CoopPlay
             return at;
         }
 
-        return _where.TryGetValue(CoopKeys.PeerOf(key), out var w) && w.Ready && w.World == _where.GetValueOrDefault(Self)?.World ? new Vec3(w.X, w.Y, w.Z) : null;
+        return _where.TryGetValue(CoopKeys.PeerOf(key), out var w) && w.Ready && RegionRules.Sees(_where.GetValueOrDefault(Self), w.World) ? new Vec3(w.X, w.Y, w.Z) : null;
     }
 
     private async Task JudgeAsync(HitNote n, CancellationToken ct)

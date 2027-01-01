@@ -672,6 +672,9 @@ impl Drop for Ahead {
 }
 
 #[cfg(test)]
+mod cena;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::capture::TakenMotion;
@@ -856,10 +859,14 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn gravar(nome: &str, rgba: &[u8]) {
+        gravar_de(COR, nome, rgba);
+    }
+
+    pub(crate) fn gravar_de((w, h): (u32, u32), nome: &str, rgba: &[u8]) {
         if let Some(pasta) = std::env::var_os("MB_VR_PNG") {
             let pasta = std::path::PathBuf::from(pasta);
             std::fs::create_dir_all(&pasta).unwrap();
-            mb_vr::png::write_rgb(&pasta.join(nome), COR.0, COR.1, rgba).unwrap();
+            mb_vr::png::write_rgb(&pasta.join(nome), w, h, rgba).unwrap();
         }
     }
 

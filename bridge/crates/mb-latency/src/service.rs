@@ -5,7 +5,7 @@
 //!  gpu(device) ──┴─► begin, a cada quadro ─► before_present / after_present
 //! ```
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,14 @@ pub enum Place {
     AfterPresent,
 }
 
+/// Uma baixa latência de fora, que vem com quem gera os quadros. Enquanto ela vale, a nossa e a do driver ficam paradas.
+pub trait Outside: Send + Sync {
+    /// Segura o começo do quadro.
+    fn begin(&self);
+    /// O jogo vai entregar o quadro.
+    fn before_present(&self);
+}
+
 enum Kind {
     Driver(Driver),
     Own(Own),
@@ -48,6 +56,7 @@ struct State {
     /// A espera própria mesmo com o Reflex do driver.
     own: bool,
     ready: Option<Arc<Ready>>,
+    outside: Option<Arc<dyn Outside>>,
     /// Por que não há nenhum para esta placa.
     failed: Option<String>,
     /// Por que não é o do driver.
@@ -62,9 +71,12 @@ static STATE: Mutex<State> = Mutex::new(State {
     gpu: None,
     own: false,
     ready: None,
+    outside: None,
     failed: None,
     not_driver: None,
 });
+/// Alguém chama [`begin`]: é ali que o quadro começa, também para quem vem de fora.
+static GAME_BEGINS: AtomicBool = AtomicBool::new(false);
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static WAITS: AtomicU64 = AtomicU64::new(0);
 static WAITED_US: AtomicU64 = AtomicU64::new(0);
@@ -147,6 +159,29 @@ pub fn choose(choice: Option<(Mode, Place)>) {
     }
 }
 
+/// Troca a nossa pela de fora, com qualquer escolha, ou volta à escolha (`None`).
+pub fn outside(theirs: Option<Arc<dyn Outside>>) {
+    let mut s = state();
+    if theirs.is_some()
+        && let Some(ready) = &s.ready
+    {
+        ready.leave();
+    }
+    s.outside = theirs;
+}
+
+/// A de fora, se o quadro começa em `place`.
+fn theirs(place: Option<Place>) -> Option<Arc<dyn Outside>> {
+    let s = state();
+    let usual = if GAME_BEGINS.load(Relaxed) {
+        Place::Game
+    } else {
+        Place::AfterPresent
+    };
+    let at = s.choice.map_or(usual, |(_, at)| at);
+    s.outside.clone().filter(|_| place.is_none_or(|p| p == at))
+}
+
 /// Por onde o jogo desenha. Repetir não faz mal; `None` solta o device.
 pub fn gpu(gpu: Option<Gpu>) {
     let mut s = state();
@@ -176,6 +211,9 @@ pub fn prefer_own(yes: bool) {
 fn current(place: Option<Place>) -> Option<(Arc<Ready>, Mode)> {
     let mut s = state();
     let (mode, at) = s.choice?;
+    if s.outside.is_some() {
+        return None;
+    }
     if place.is_some_and(|p| p != at) || s.failed.is_some() {
         return None;
     }
@@ -208,6 +246,10 @@ fn use_own_instead(refused: &Arc<Ready>) {
 
 fn start(place: Place) -> u64 {
     let frame = FRAME.fetch_add(1, AcqRel) + 1;
+    if let Some(theirs) = theirs(Some(place)) {
+        theirs.begin();
+        return frame;
+    }
     // Fora da trava: a espera é longa, e o `Present` anda em outra thread.
     if let Some((ready, mode)) = current(Some(place)) {
         let from = Instant::now();
@@ -222,6 +264,7 @@ fn start(place: Place) -> u64 {
 
 /// Uma vez por quadro, na thread do jogo, antes de ele ler os comandos. Devolve o número do quadro, para [`mark`].
 pub fn begin() -> u64 {
+    GAME_BEGINS.store(true, Relaxed);
     start(Place::Game)
 }
 
@@ -236,6 +279,9 @@ pub fn mark(frame: u64, marker: Marker) {
 
 /// Antes de cada `Present` do jogo, na thread dele.
 pub fn before_present() {
+    if let Some(theirs) = theirs(None) {
+        return theirs.before_present();
+    }
     if let Some((ready, _)) = current(None)
         && let Kind::Own(own) = &ready.kind
     {
@@ -245,10 +291,10 @@ pub fn before_present() {
 
 /// Depois de cada `Present` do jogo, na thread dele.
 pub fn after_present() {
-    if state()
+    let chosen = state()
         .choice
-        .is_some_and(|(_, p)| p == Place::AfterPresent)
-    {
+        .is_some_and(|(_, p)| p == Place::AfterPresent);
+    if chosen || theirs(Some(Place::AfterPresent)).is_some() {
         start(Place::AfterPresent);
     }
 }
@@ -265,6 +311,9 @@ pub fn times() -> Option<Times> {
 pub fn summary() -> String {
     let (n, us) = (WAITS.swap(0, Relaxed), WAITED_US.swap(0, Relaxed));
     let s = state();
+    if s.outside.is_some() {
+        return "baixa latência: a de quem gera os quadros".into();
+    }
     let Some((mode, _)) = s.choice else {
         return "baixa latência do mod: fora de uso".into();
     };
@@ -318,6 +367,47 @@ mod tests {
         Gpu::D3d11(device.unwrap())
     }
 
+    /// O estado é do processo: um teste por vez.
+    static ONE: Mutex<()> = Mutex::new(());
+
+    #[derive(Default)]
+    struct Counts([AtomicU32; 2]);
+
+    impl Outside for Counts {
+        fn begin(&self) {
+            self.0[0].fetch_add(1, Relaxed);
+        }
+
+        fn before_present(&self) {
+            self.0[1].fetch_add(1, Relaxed);
+        }
+    }
+
+    #[test]
+    fn the_one_from_outside_is_the_only_one_while_it_is_there() {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        choose(Some((Mode::On, Place::AfterPresent)));
+        gpu(Some(simulated()));
+        assert!(current(None).is_some());
+        let theirs = Arc::new(Counts::default());
+        outside(Some(theirs.clone()));
+        assert!(current(None).is_none());
+        before_present();
+        after_present();
+        // Não é aqui que este jogo começa o quadro.
+        begin();
+        assert_eq!(theirs.0.each_ref().map(|n| n.load(Relaxed)), [1, 1]);
+        outside(None);
+        assert!(current(None).is_some());
+        // Sem escolha nenhuma da pessoa, ela vale do mesmo jeito.
+        choose(None);
+        outside(Some(theirs.clone()));
+        begin();
+        assert_eq!(theirs.0[0].load(Relaxed), 2);
+        outside(None);
+        gpu(None);
+    }
+
     #[test]
     fn the_driver_is_asked_once_after_enough_frames() {
         let ready = Ready::open(&simulated(), false).0.unwrap();
@@ -330,6 +420,7 @@ mod tests {
 
     #[test]
     fn a_driver_that_does_not_keep_its_word_gives_place_to_our_wait() {
+        let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         choose(Some((Mode::On, Place::Game)));
         gpu(Some(simulated()));
         let (first, _) = current(None).unwrap();

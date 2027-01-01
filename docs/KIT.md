@@ -95,7 +95,12 @@
 | Quem morre espera e assiste um amigo por uma câmera atrás dele; volta quando um vivo descansa, ou quando todos morrem, onde o host nascer. O adaptador só segura a volta, move a câmera, diz onde a pessoa descansou e a faz nascer num lugar (`hold`, `watch`, `resting`, `release`), e declara `respawn` | `mb-coop` (`fallen`), `CoopPlay.Respawn` e `RespawnRules` (host) |
 | O tiro de um amigo: cada bala vira um tiro só, contado pela munição da arma dele, e nenhum se perde no caminho | `mb-coop` (`Gun`) |
 | O inimigo sente o golpe de um amigo, sem ficar preso apanhando | `mb-coop` (`Hurt`) |
-| Inimigo que vai atrás de quem está mais perto, e não só de quem joga aqui; quem está distraído nota o amigo ao lado; e quem já persegue alguém só o larga por outro a menos da metade da distância | `mb-coop` (`prey`, `notices`) |
+| De quem cada inimigo vai atrás, por importância: perto, dano recente, quem está na frente, quem se cura, e a vez de quem espera na luta, sem ficar trocando. Só o jogo de quem hospeda decide; cada jogo pode dar os seus pesos, com um perfil para chefe (`Weights`) | `mb-coop` (`Aims`) |
+| A regra antiga, só pela distância: vai atrás do mais perto, e só larga por outro a menos da metade da distância. Jogo novo usa `Aims` | `mb-coop` (`prey`) |
+| Quem está distraído nota o amigo ao lado | `mb-coop` (`notices`) |
+| Movimento preso a um ponto do mundo (escada, alavanca, baú, fogueira): o corpo do amigo vai ao mesmo lugar e à mesma direção antes de o repetir, e de novo enquanto o jogo dele ainda o leva ao ponto. O adaptador só marca `Someone::fixed` e cumpre `Engine::place` | `mb-coop` (`anchor`) |
+| Mapas vizinhos que o jogo mantém carregados juntos valem como um só: passar o portão não tira os amigos nem solta os inimigos. O adaptador diz quais são em `Engine::worlds` e em `extra["worlds"]` da pessoa, e o mapa de cada inimigo no `world` dele | `mb-coop` (`room`), `RegionRules.Sees` (host) |
+| Depois de uma queda da rede, quem volta recebe a lista dos inimigos que existem, solta os que saíram e liga cada um uma vez só | `OnlyNote` (host), `mb-coop` (`bound_to`) |
 | O convidado só vê os inimigos que existem no jogo de quem hospeda: quando some, quando volta, quem nunca some, a queda da rede, o que um gatilho do convidado faz nascer e quem hospeda morto enquanto o amigo avança. O adaptador diz os lugares carregados (`Engine::places`, `place_of`), quem poupar (`spares`, `sees`), esconde e devolve (`veil`) e faz nascer pelo mapa (`summon`), diz de onde cada um nasceu (`birth`, `stands`, no tipo `Nest`: lugar, giro e um texto só do jogo; quem recebe confere mapa e chão), e declara `confirmed` | `mb-coop` (`veil`), `CoopPlay.Confirmed` (host) |
 | O inimigo que espera num armário, atrás de uma porta ou num monte sai nos dois jogos quando qualquer um chega perto, e a morte dele ali vale nos dois. O adaptador diz quem uma peça segura (`Someone::waits`, `extra["waiting"]`) e o solta pelo caminho do jogo (`Engine::rouse`) | `mb-coop` (`wake`, `veil`), `CoopPlay.Confirmed` (host) |
 | O inimigo que sobra no jogo do convidado, longe dele, sai do mundo pelo caminho do próprio jogo, sem morrer, e volta com a mesma vida quando quem hospeda o anuncia. Todos voltam no fim da sala, na queda da rede e antes de um save. O adaptador diz se dá para tirar aquele (`Engine::retire`); quando não dá, ele só fica escondido | `mb-coop` (`veil`) |
@@ -133,6 +138,7 @@
 | Imagem no headset, tela grande, painel, conforto, atalhos, centralizar ao entrar no mundo | `mb-vr-d3d12` |
 | Segundo olho a partir da profundidade (modo desempenho) | `mb-vr-d3d12` (`rebuild`) |
 | Reprojeção: quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
+| XeSS-FG e XeLL, da Intel: quadros gerados em qualquer placa com Shader Model 6.4, no monitor | `mb-xess`; encaixe em `mb-vr-d3d12` (`intel`) |
 | Geração de quadros da NVIDIA (o modelo dela, chamado pelo ModBridge), um gerador por olho, sem a do jogo | `mb-dlss` (`middle`), `mb-vr-d3d12` (`halfway`) |
 | DLSS do ModBridge num jogo de DirectX 12 que só traz o FSR 2: lê cor, profundidade e movimento, entra no lugar dele e corrige o movimento de cada olho | `mb-fsr2` |
 | DLSS do ModBridge, com Ray Reconstruction, um histórico por olho e nitidez ajustável, em DirectX 11 e 12 | `mb-dlss` |
@@ -233,6 +239,9 @@ Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e
 | Reprojeção (quadros gerados, sem o modelo da NVIDIA) | pronto | pronto | pronto com profundidade e câmera; melhor com vetores de movimento |
 | Geração da NVIDIA (DLSS Frame Generation) | pronto; placa RTX 40 ou mais nova | pronto: a NVIDIA só a oferece em DirectX 12, então o `mb-d3d11` leva a imagem para lá | pronto, com `nvngx_dlssg.dll` |
 | Baixa latência (o que o Reflex faz) | pronto | pronto | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
+
+DLSS **escolhido** não é DLSS **na tela**: a placa pode não o ter, e a tela cheia exclusiva o para. Em DirectX 11, o adaptador pergunta a `mb-d3d11`: `feed::enlarges`
+(a imagem sai dele agora?), antes de tirar a suavização do jogo; e `service::expected` (dá para contar com ele?), antes de escolher a resolução ao abrir.
 
 ## O corpo da pessoa no VR
 

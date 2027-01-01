@@ -360,6 +360,8 @@ pub struct Room {
     place: String,
     /// O amigo que a pessoa caída assiste.
     pub watched: Option<u32>,
+    /// Os mapas vizinhos que o jogo tem carregados ([`crate::Engine::worlds`]).
+    pub near: Vec<String>,
     streaming: Option<i64>,
     delay_ms: u32,
     beat: Beat,
@@ -372,6 +374,7 @@ pub struct Room {
     asked: String,
     /// O movimento que já foi contado ([`Someone::scene`]).
     scene: String,
+    anchor: crate::anchor::Anchor,
     clocks: HashMap<u32, Clock>,
     following: HashMap<u32, Following>,
     guards: HashMap<u32, Guard>,
@@ -654,9 +657,13 @@ impl Room {
 
     pub fn see(&mut self, all: &[Someone], place: &str, now: i64) {
         if self.place != place {
+            // Passar para um mapa que já estava aqui não é ir a outro lugar: o chão é o mesmo.
+            let joined = !self.place.is_empty() && self.near.iter().any(|w| w == place);
             self.place = place.into();
-            self.clocks.clear();
-            for f in self.following.values_mut() {
+            if !joined {
+                self.clocks.clear();
+            }
+            for f in self.following.values_mut().filter(|_| !joined) {
                 f.track = Track::new(UP);
                 f.shown = Shown::default();
                 f.trail.clear();
@@ -691,20 +698,23 @@ impl Room {
 
     /// O que a pessoa acaba de fazer, com a sala aberta: um golpe, e o que ela pede ao corpo, quando muda. `again` = o que ela já disse e
     /// ainda vale vai de novo ([`crate::state`]).
-    pub fn did<'a>(&mut self, player: &'a Someone, again: bool) -> Vec<(&'static str, &'a str)> {
+    pub fn did(&mut self, player: &Someone, again: bool, now: i64) -> Vec<(&'static str, String)> {
         let was = std::mem::replace(&mut self.striking, player.striking);
         if !self.is_open() {
             return Vec::new();
         }
-        let blow = (player.striking && !was).then_some(("attack", player.blow.as_str()));
+        let blow = (player.striking && !was).then_some(("attack", player.blow.clone()));
         let old = |said: &str| again && !said.is_empty();
         let ask = (self.asked != player.asks || old(&self.asked)).then(|| {
             self.asked.clone_from(&player.asks);
-            (crate::ASK, player.asks.as_str())
+            (crate::ASK, player.asks.clone())
         });
-        let scene = (self.scene != player.scene || old(&self.scene)).then(|| {
+        let new = self.scene != player.scene;
+        let said = self.anchor.tell(player, new, now);
+        let said = said.or_else(|| old(&self.scene).then(|| player.scene.clone()));
+        let scene = said.map(|text| {
             self.scene.clone_from(&player.scene);
-            (crate::SCENE, player.scene.as_str())
+            (crate::SCENE, text)
         });
         blow.into_iter().chain(ask).chain(scene).collect()
     }
@@ -784,7 +794,8 @@ impl Room {
     }
 
     pub fn incoming(&mut self, frame: &CoopPoseFrame, now: i64) {
-        if frame.world != self.place || self.place.is_empty() {
+        let here = frame.world == self.place || self.near.contains(&frame.world);
+        if !here || self.place.is_empty() {
             return;
         }
         let clock = self.clocks.entry(frame.peer).or_default();
@@ -877,6 +888,13 @@ impl Room {
             rest_ms: i64::MIN / 2,
         };
         self.following.insert(key, new);
+    }
+
+    /// As chaves ligadas a este personagem do jogo daqui.
+    pub fn bound_to(&self, id: u32) -> Vec<u32> {
+        let all = self.following.iter();
+        let bound = all.filter(|(_, f)| f.id == id && f.kind == Kind::Bound);
+        bound.map(|(key, _)| *key).collect()
     }
 
     pub fn unfollow(&mut self, key: u32) -> Option<(u32, Kind)> {
@@ -1873,6 +1891,35 @@ mod tests {
         assert_eq!(r.outgoing(1100).unwrap().poses[0].body, None);
     }
 
+    /// Um portão entre dois mapas que o jogo mantém juntos: quem passa primeiro continua a ser visto, e quem passa depois não perde ninguém.
+    #[test]
+    fn a_gate_between_two_loaded_maps_does_not_part_the_friends() {
+        let sees = |near: &[&str], crosses: bool| {
+            let mut r = open();
+            r.follow(9, 5, Kind::Friend, Some(CoopPuppetSpawn::default()));
+            let all = [someone(1, 0.0, 100), someone(5, 0.0, 100)];
+            r.see(&all, "m30_00", 30);
+            r.near = near.iter().map(|w| (*w).to_string()).collect();
+            if crosses {
+                // A pessoa daqui passou, e o amigo ficou.
+                r.see(&all, "m30_01", 45);
+                r.near = near.iter().map(|_| "m30_00".to_string()).collect();
+            }
+            let mut friend = open();
+            friend.share(9, None, 1);
+            friend.see(
+                &[someone(1, 3.0, 100)],
+                if crosses { "m30_00" } else { "m30_01" },
+                1000,
+            );
+            r.incoming(&friend.outgoing(1000).unwrap(), 60);
+            !r.steps(&all, 300, rules(false), None).is_empty()
+        };
+        assert!(sees(&["m30_01"], false), "o amigo passou primeiro");
+        assert!(sees(&["m30_01"], true), "a pessoa daqui passou primeiro");
+        assert!(!sees(&[], false) && !sees(&[], true), "mapas à parte");
+    }
+
     #[test]
     fn a_friend_walks_and_only_jumps_when_far() {
         let mut r = open();
@@ -2542,7 +2589,7 @@ mod tests {
                 asks: asks.into(),
                 ..someone(1, 0.0, 100)
             };
-            let all = r.did(&me, false);
+            let all = r.did(&me, false, 0);
             all.into_iter()
                 .map(|(a, w)| format!("{a} {w}"))
                 .collect::<Vec<_>>()
@@ -2562,7 +2609,7 @@ mod tests {
                 scene: scene.into(),
                 ..someone(1, 0.0, 100)
             };
-            let all = r.did(&me, false);
+            let all = r.did(&me, false, 0);
             all.into_iter()
                 .map(|(a, w)| format!("{a} {w}"))
                 .collect::<Vec<_>>()

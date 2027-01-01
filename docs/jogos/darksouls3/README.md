@@ -29,7 +29,7 @@ As escolhas ficam na tela **Jogar** e valem na hora, mesmo com o jogo aberto; s�
 | Tela | "Cheia, sem bordas": o jogo abre na resolução do monitor, e a do Windows não muda. A tela cheia exclusiva do jogo fica fechada |
 | DLSS | O jogo desenha menor, e a NVIDIA amplia. **DLAA** mantém a resolução e deixa a imagem mais limpa. Pede uma placa RTX |
 | Nitidez | Realça os detalhes depois do DLSS, sem mexer no HUD. O padrão é 30% |
-| Quadros gerados | Um a mais para cada um do jogo, que para em 60 por segundo. **NVIDIA** pede uma RTX 40 ou mais nova; **Reprojeção** é do ModBridge e serve a qualquer placa |
+| Quadros gerados | Um a mais para cada um do jogo, que para em 60 por segundo. **NVIDIA** pede uma RTX 40 ou mais nova; **Reprojeção** é do ModBridge, serve a qualquer placa e não atrasa; **XeSS**, da Intel, também, erra menos em volta do que se mexe e atrasa meio intervalo |
 | Baixa latência | O jogo lê os comandos mais tarde, e eles aparecem mais cedo. Ajuda quando a placa está no limite. "Automática" liga com os quadros gerados |
 
 Com "Cheia, sem bordas", o ModBridge escolhe a resolução do jogo quando ele abre: a do monitor ou, com o DLSS ampliando, a mais próxima do
@@ -44,14 +44,18 @@ Sem ela, que resolução escolher no jogo, com o DLSS ligado:
 | 2560x1440 | 2560x1440 | 1706x960 (o jogo não oferece; use 1920x1080 com DLAA ou 1280x720 em Desempenho) | 1280x720 |
 | 3840x2160 | 3840x2160 | 2560x1440 | 1920x1080 |
 
-**Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. **Procurar nos meus jogos** copia os de outro jogo
-seu que tenha DLSS, sem mudar nada nele. Sem eles, a Reprojeção e a baixa latência funcionam.
+**Arquivos do DLSS.** O jogo não os traz, e eles são da NVIDIA: não vêm com o ModBridge. **Baixar da NVIDIA** traz os dois do endereço dela, depois
+de você aceitar a licença. **Procurar nos meus jogos** copia os de outro jogo seu que tenha DLSS, sem mudar nada nele. Sem eles, a
+Reprojeção e a baixa latência funcionam.
+
+**Arquivos do XeSS.** O mesmo, com a Intel: escolha XeSS em Quadros gerados, e aparece **Baixar da Intel**. Enquanto ele gera, a baixa latência
+é a da Intel, sozinha. Até os arquivos chegarem, a Reprojeção faz os quadros.
 
 Os quadros gerados e o DLSS aparecem só em janela ou sem bordas, nunca na tela cheia exclusiva do jogo. Nela, o ModBridge
 os deixa parados, e o HUD continua onde sempre esteve.
 
-Com o DLSS ligado, o ModBridge desliga a suavização de bordas do jogo, que briga com a dele. A sua escolha volta quando você desliga o
-DLSS e abre o jogo de novo.
+Enquanto a imagem na tela sai do DLSS, o ModBridge deixa de fora a suavização de bordas do jogo, que briga com a dele. Se o DLSS parar (tela
+cheia exclusiva, placa sem DLSS), a do jogo volta sozinha, na hora. O menu de opções do jogo continua com a sua escolha.
 
 ## Jogar com amigos
 

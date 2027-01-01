@@ -36,6 +36,7 @@ macro_rules! every {
             act provoke(id: u32, by: u32);
             act blow(id: u32, which: &str);
             see places() -> Vec<String> = Vec::new();
+            see worlds() -> Vec<String> = Vec::new();
             peek place_of(id: u32) -> Option<String> = None;
             peek spares(id: u32) -> bool = true;
             peek sees(id: u32) -> bool = true;

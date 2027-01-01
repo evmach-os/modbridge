@@ -1,4 +1,6 @@
+using System.IO;
 using ModBridge.Installers;
+using ModBridge.Runtime.Updates;
 using ModBridge.Scripting;
 using ModBridge.Studio.Rpc;
 
@@ -57,6 +59,51 @@ internal sealed partial class RuntimeService
     public async Task<InstallResultDto> FindDllGameNvidiaAsync(DllGameDirectoryParams p, CancellationToken ct) =>
         await LoggedAsync(await DllGame(p.GameId).FindNvidiaAsync(p.Directory, ct));
 
+    /// <summary>O que falta de um fabricante neste jogo, e de onde vem.</summary>
+    private static (VendorDownload From, IReadOnlyList<string> Missing) Vendor(DllGameInstaller installer, string vendor) => vendor switch
+    {
+        "nvidia" => (VendorDownload.Nvidia(), installer.Inspect().MissingNvidia),
+        "intel" => (VendorDownload.Intel(), installer.Inspect().MissingIntel),
+        _ => throw new StudioException("Fabricante desconhecido."),
+    };
+
+    /// <summary><c>dllGame/vendorLicense</c>: nada é baixado além dela.</summary>
+    public async Task<VendorLicenseDto> DllGameVendorLicenseAsync(DllGameVendorLicenseParams p, CancellationToken ct)
+    {
+        var (from, missing) = Vendor(DllGame(p.GameId), p.Vendor);
+        using var _ = from;
+        try
+        {
+            var (text, sha256) = await from.LicenseAsync(ct);
+            return new VendorLicenseDto(text, sha256, from.Version, from.SizeOf(missing));
+        }
+        catch (UpdateException ex)
+        {
+            throw new StudioException(ex.Message);
+        }
+    }
+
+    /// <summary><c>dllGame/downloadVendor</c>.</summary>
+    public async Task<InstallResultDto> DownloadDllGameVendorAsync(DllGameVendorParams p, CancellationToken ct)
+    {
+        var installer = DllGame(p.GameId);
+        var (from, missing) = Vendor(installer, p.Vendor);
+        using var _ = from;
+        try
+        {
+            await from.BringAsync(installer.DataDirectory, missing, p.License, ct);
+            return await LoggedAsync(new InstallResult(true, "Arquivos prontos. Se o jogo estiver aberto, abra-o de novo.", installer.DataDirectory));
+        }
+        catch (UpdateException ex)
+        {
+            return await LoggedAsync(new InstallResult(false, ex.Message, null));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return await LoggedAsync(new InstallResult(false, "Não foi possível guardar os arquivos: " + ex.Message, null));
+        }
+    }
+
     /// <summary>Guarda a pasta escolhida (nula = voltar a procurar na Steam).</summary>
     public async Task<InstallResultDto> SetDllGameDirectoryAsync(DllGameDirectoryParams p, CancellationToken ct)
     {
@@ -102,7 +149,8 @@ internal sealed partial class RuntimeService
                 VrOf(installer),
                 d.NotLoaded,
                 installer.GameDlss,
-                d.Built);
+                d.Built,
+                d.MissingIntel);
         }
         catch (Exception ex)
         {

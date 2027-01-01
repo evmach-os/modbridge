@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use mb_shim::v1::coop_request::Action;
 use mb_shim::v1::{
     Command, CoopGuard, CoopLife, CoopPoseFrame, CoopPuppetAction, CoopPuppetBind,
-    CoopPuppetRemove, CoopPuppetSpawn, CoopRequest, CoopShare, CoopStream, CoopTerms, Event,
-    value::Kind,
+    CoopPuppetRemove, CoopPuppetSpawn, CoopRequest, CoopShare, CoopStream, CoopTerms, CoopUnshare,
+    Event, value::Kind,
 };
 
 use crate::*;
@@ -40,6 +40,9 @@ struct Game {
     host: bool,
     /// Uma versão antiga do conector não conhece o empréstimo.
     old: bool,
+    /// O jogo anda por ordens ([`Rules::guided`] falso): o rumo do inimigo, até quando vale, e o golpe pedido.
+    walks: bool,
+    course: Option<([f32; 2], Instant)>,
     all: BTreeMap<u32, Body>,
     twins: HashMap<u32, Twin>,
     wanted: HashMap<u32, (u32, Option<Tempo>)>,
@@ -76,7 +79,16 @@ impl Engine for Game {
     fn remove(&mut self, id: u32) {
         self.all.remove(&id);
     }
-    fn place(&mut self, _: u32, _: [f32; 3], _: f32) {}
+    fn place(&mut self, id: u32, at: [f32; 3], _: f32) {
+        if self.walks && id != 1 {
+            self.all.get_mut(&id).unwrap().at = at;
+        }
+    }
+    fn steer(&mut self, id: u32, way: Way) {
+        if id == FOE {
+            self.course = Some((way.ahead, self.now + Duration::from_millis(300)));
+        }
+    }
     fn strike(&mut self, _: u32) {}
     fn guide(&mut self, id: u32, pose: &Pose) {
         if self.all.get(&id).is_some_and(|b| b.friend) {
@@ -86,6 +98,11 @@ impl Engine for Game {
         }
     }
     fn blow(&mut self, id: u32, which: &str) {
+        if self.walks {
+            let foe = self.all.get_mut(&id).unwrap();
+            (foe.blow, foe.frame) = (which.parse().unwrap(), 0.0);
+            return;
+        }
         self.wanted.insert(id, (which.parse().unwrap(), None));
     }
     fn tempo(&mut self, id: u32, tempo: Tempo) {
@@ -176,7 +193,7 @@ impl Body {
 impl Game {
     fn read(&self) -> Vec<Someone> {
         let one = |(id, b): (&u32, &Body)| {
-            let moves = matches!(*id, FOE | PAL);
+            let moves = matches!(*id, FOE | PAL) && (!self.walks || in_a_blow(self));
             Someone {
                 id: *id,
                 player: *id == 1,
@@ -190,7 +207,7 @@ impl Game {
                 } else {
                     String::new()
                 },
-                phase: moves.then_some(b.frame),
+                phase: (moves && !self.walks).then_some(b.frame),
                 alert: (*id == FOE).then_some(true),
                 ..Someone::default()
             }
@@ -213,8 +230,40 @@ impl Game {
         }
     }
 
+    /// Um quadro do jogo que anda por ordens: com um rumo, o inimigo só anda; sem nenhum, a inteligência daqui persegue e golpeia.
+    fn walk(&mut self) {
+        let step = FRAME_MS as f32 / 1000.0;
+        let mut foe = self.all[&FOE].clone();
+        if foe.health <= 0 {
+            return;
+        }
+        let course = self.course.filter(|(_, until)| self.now < *until);
+        self.ours = course.is_none();
+        let near = |b: &Body| (apart(foe.at, b.at), b.at);
+        let people = self.all.iter().filter(|(id, _)| **id != FOE);
+        let near = people.map(|(_, b)| near(b));
+        let (far, to) = near.min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        foe.frame += 60.0 * step;
+        if foe.frame >= 75.0 {
+            let ahead = match course {
+                Some((ahead, _)) => ahead,
+                None if far > 1.5 => [0, 2].map(|i| (to[i] - foe.at[i]) / far),
+                None => [0.0; 2],
+            };
+            foe.at[0] += ahead[0] * 3.0 * step;
+            foe.at[2] += ahead[1] * 3.0 * step;
+            if course.is_none() && far <= 2.0 && foe.frame >= 100.0 {
+                (foe.blow, foe.frame) = (3_000 + (foe.blow + 1) % 4, 0.0);
+            }
+        }
+        self.all.insert(FOE, foe);
+    }
+
     /// O jogo anda um quadro: 60 quadros de animação por segundo.
     fn live(&mut self) {
+        if self.walks {
+            return self.walk();
+        }
         let step = FRAME_MS as f32 / 1000.0;
         let me = self.all[&1].at;
         let friends: Vec<(u32, [f32; 3])> = (self.all.iter())
@@ -321,14 +370,18 @@ impl Net {
     }
 
     fn with(old: &[usize], tape: impl Fn(usize) -> Option<tape::Tape>) -> Self {
+        Self::of(old, tape, true)
+    }
+
+    fn of(old: &[usize], tape: impl Fn(usize) -> Option<tape::Tape>, guided: bool) -> Self {
         let base = Instant::now();
         let rules = Rules {
             game: "teste",
             saves: "",
             unlisted: |_| false,
-            guided: true,
+            guided,
             mirrored: true,
-            around: 0.0,
+            around: if guided { 0.0 } else { 35.0 },
             fastest: 0.0,
         };
         let pcs = (0..3).map(|i| {
@@ -345,6 +398,8 @@ impl Net {
                     now: base,
                     host: i == 0,
                     old: old.contains(&i),
+                    walks: !guided,
+                    course: None,
                     all,
                     twins: HashMap::new(),
                     wanted: HashMap::new(),
@@ -1156,6 +1211,111 @@ fn after_a_fall_the_foe_strikes_the_same_blow_in_both_games() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// O mesmo, no jogo em que o corpo anda por ordens e só quem hospeda move os inimigos. Devolve, de 2 a 8 s depois da volta, a maior distância,
+/// quantos golpes o de lá deu e quantos deles o daqui repetiu logo.
+fn after_a_fall_on_foot(near: usize, lost: f32, ms: i64, slower: i64) -> (f32, usize, usize) {
+    let mut net = Net::of(&[], |_| None, false);
+    (net.loss, net.delay_ms) = (0.005, 38);
+    let play = |now: i64, i: usize, g: &mut Game| {
+        g.all.get_mut(&1).unwrap().at = match i {
+            _ if i == near => circle(now),
+            _ => [40.0 * i as f32 - 20.0, 0.0, 30.0],
+        };
+    };
+    // O corpo de cada amigo, onde ele está: neste teste ele não precisa andar.
+    let mut there = [[0.0; 3]; 3];
+    let mut step = |net: &mut Net| {
+        for (i, at) in there.iter_mut().enumerate() {
+            *at = net.pcs[i].game.all[&1].at;
+        }
+        for (i, pc) in net.pcs.iter_mut().enumerate() {
+            let friends = pc.game.all.iter_mut().filter(|(_, b)| b.friend);
+            let others = (0..3).filter(|j| *j != i);
+            for ((_, b), j) in friends.zip(others) {
+                b.at = there[j];
+            }
+        }
+        net.frame(&mut { play });
+    };
+    let mut run = |net: &mut Net, ms: i64| {
+        let end = net.now + ms;
+        while net.now < end {
+            step(net);
+        }
+    };
+    run(&mut net, 5_000);
+    net.pcs[1].cut = lost >= 1.0;
+    (net.loss, net.delay_ms) = (lost, 38 + slower * 3);
+    run(&mut net, ms);
+    net.pcs[1].cut = false;
+    (net.loss, net.delay_ms) = (0.005, 38 + slower);
+    run(&mut net, 2_000);
+    let from = net.now;
+    let mut blows: [Vec<(i64, u32)>; 2] = Default::default();
+    let mut last = [0, 1].map(|i: usize| net.pcs[i].game.all[&FOE].frame);
+    while net.now < from + 6_000 {
+        run(&mut net, FRAME_MS);
+        for i in 0..2 {
+            let foe = &net.pcs[i].game.all[&FOE];
+            if foe.frame < last[i] {
+                blows[i].push((net.now, foe.blow));
+            }
+            last[i] = foe.frame;
+        }
+    }
+    // Os últimos ainda podem estar a caminho.
+    let given = blows[0].iter().filter(|(at, _)| *at < net.now - 700);
+    let given: Vec<_> = given.collect();
+    let same = |(at, which): &&&(i64, u32)| {
+        let soon = |(when, other): &(i64, u32)| other == which && (0..700).contains(&(when - at));
+        blows[1].iter().any(soon)
+    };
+    (
+        net.worst(1, from),
+        given.len(),
+        given.iter().filter(same).count(),
+    )
+}
+
+#[test]
+fn after_a_fall_a_foe_on_foot_strikes_the_same_blow_in_both_games() {
+    let mut bad = Vec::new();
+    let falls = [500, 1_000, 2_500, 3_000, 10_000, 30_000].map(|ms| (1.0, ms));
+    for near in [0, 1] {
+        for (lost, ms) in falls.into_iter().chain([(0.4, 15_000), (0.9, 15_000)]) {
+            for slower in [0, 80, 200, 400] {
+                let (far, given, same) = after_a_fall_on_foot(near, lost, ms, slower);
+                let told = format!(
+                    "perto de {near}, perda {lost} por {ms} ms, +{slower} ms: {far:.2} m, {same} de {given} golpes"
+                );
+                println!("{told}");
+                if given < 2 || same < given || far > 2.5 {
+                    bad.push(told);
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Ele saiu e voltou no jogo de quem hospeda enquanto o convidado não ouvia: a ligação velha não pode sobrar ao lado da nova.
+#[test]
+fn a_foe_bound_again_with_another_key_has_one_leader() {
+    const AGAIN: u32 = FOE_KEY + 1;
+    for guided in [true, false] {
+        let mut net = Net::of(&[], |_| None, guided);
+        net.run(1_000, |_, _, _| {});
+        net.ask(0, Action::Unshare(CoopUnshare { key: FOE_KEY }));
+        net.share(0, AGAIN, Some(FOE));
+        net.bind(1, AGAIN, FOE);
+        let room = &net.pcs[1].coop.room;
+        assert_eq!(room.bound_to(FOE), [AGAIN]);
+        // Um aviso atrasado da chave velha não solta a nova.
+        net.ask(1, Action::PuppetRemove(CoopPuppetRemove { key: FOE_KEY }));
+        assert_eq!(net.pcs[1].coop.room.bound_to(FOE), [AGAIN]);
+    }
 }
 
 /// Quantas baixas cada jogo contou.

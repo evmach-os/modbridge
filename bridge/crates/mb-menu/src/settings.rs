@@ -237,6 +237,7 @@ pub fn monitor(image: Image) -> Vec<Setting> {
             ("game", none),
             ("nvidia", "NVIDIA"),
             ("reprojection", "Reprojeção (ModBridge)"),
+            ("xess", "XeSS (Intel)"),
         ],
     ));
     if image.latency {
