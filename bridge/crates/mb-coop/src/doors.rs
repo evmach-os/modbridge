@@ -5,8 +5,10 @@
 //!
 //! A porta trancada fica fora disso: aberta num jogo (os inimigos passando, uma cena) e trancada no outro, este a fecharia e a sala a
 //! reabriria sem parar. Quem a destranca é a marca que o jogo guarda, e não a porta aberta do outro lado.
+//!
+//! O portão que se abre uma vez para uma área nova é outra regra: ele fica aberto ([`Stays`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Quem está a esta distância ainda pode estar passando.
 pub const NEAR_M: f32 = 2.5;
@@ -222,6 +224,67 @@ impl Doors {
             .into_iter()
             .filter_map(held)
             .collect()
+    }
+}
+
+/// Os portões: aberto por uma pessoa, um fica aberto para a sala, também para quem ainda vai chegar a ele. Só se fecha se a história o trancar.
+/// O que dizer deles aos amigos continua com [`Doors`].
+#[derive(Debug, Default)]
+pub struct Stays {
+    /// Os que têm de estar abertos, carregados aqui ou não.
+    open: HashSet<u32>,
+    /// Abertos aqui na última olhada.
+    seen: HashSet<u32>,
+    /// Os que a sala abriu aqui: quando foi o último pedido, e quantos já foram.
+    asked: HashMap<u32, (i64, u8)>,
+}
+
+impl Stays {
+    /// O que os amigos têm aberto agora. Vêm todas as portas: só os portões passam por [`Self::look`].
+    pub fn hear(&mut self, told: &[Told]) {
+        self.open.extend(told.iter().map(|t| t.door));
+    }
+
+    /// Uma olhada num portão carregado.
+    pub fn look(&mut self, seen: Seen, now: i64) -> Option<Do> {
+        let (id, shut) = (seen.door, seen.value < seen.shut);
+        let was_open = if shut {
+            self.seen.remove(&id)
+        } else {
+            !self.seen.insert(id)
+        };
+        if seen.locked {
+            self.open.remove(&id);
+            // O que a própria história abriu, ela mesma fecha.
+            return (self.asked.remove(&id).is_some() && !shut).then_some(Do::Close);
+        }
+        if !shut {
+            self.open.insert(id);
+            return None;
+        }
+        if was_open && !self.asked.contains_key(&id) {
+            // Aberto por alguém daqui, e o jogo o fechou mesmo seguro: ele tem motivo. Se um amigo o tiver aberto, volta na próxima.
+            self.open.remove(&id);
+            return None;
+        }
+        if !self.open.contains(&id) {
+            return None;
+        }
+        let (at, tries) = self.asked.get(&id).copied().unwrap_or((now - AGAIN_MS, 0));
+        if now - at < AGAIN_MS || tries > TRIES {
+            return None;
+        }
+        self.asked.insert(id, (now, tries + 1));
+        Some(if tries < TRIES {
+            Do::Open(None)
+        } else {
+            Do::GiveUp
+        })
+    }
+
+    /// Este fica aberto: quem conta o tempo para se fechar não deve chegar ao fim.
+    pub fn holds(&self, id: u32) -> bool {
+        self.open.contains(&id)
     }
 }
 
@@ -572,5 +635,65 @@ mod tests {
             read("d:7 l:1 e:9.0.4.x.8"),
             [told(7, Some(1)), alone(9, Some(0)), alone(4, None)]
         );
+    }
+
+    fn gate(open: bool, locked: bool) -> Seen {
+        Seen {
+            door: 7,
+            value: if open { 100.0 } else { 0.0 },
+            shut: 5.0,
+            side: 0,
+            near: false,
+            locked,
+        }
+    }
+
+    /// Relato de 31/12/2026: o amigo abriu o portão e passou; quem hospeda chegou segundos depois e o encontrou fechado.
+    #[test]
+    fn a_gate_opened_by_a_friend_is_open_for_who_arrives_later() {
+        let mut gates = Stays::default();
+        gates.hear(&read("d:7 l:0"));
+        // O do amigo já se fechou, e só agora o daqui carrega.
+        gates.hear(&[]);
+        assert_eq!(gates.look(gate(false, false), 9_000), Some(Do::Open(None)));
+        assert_eq!(gates.look(gate(true, false), 9_100), None);
+        assert!(gates.holds(7));
+        assert_eq!(gates.look(gate(true, false), 60_000), None);
+    }
+
+    #[test]
+    fn a_gate_opened_here_stays_open_and_one_nobody_opened_stays_shut() {
+        let mut gates = Stays::default();
+        assert_eq!(gates.look(gate(false, false), 0), None);
+        assert!(!gates.holds(7));
+        assert_eq!(gates.look(gate(true, false), 100), None);
+        assert!(gates.holds(7));
+        // O jogo o fecha mesmo assim: ninguém briga com ele.
+        assert_eq!(gates.look(gate(false, false), 200), None);
+        assert_eq!(gates.look(gate(false, false), 9_000), None);
+    }
+
+    #[test]
+    fn a_gate_the_story_locks_is_shut_again() {
+        let mut gates = Stays::default();
+        gates.hear(&read("d:7 l:0"));
+        assert_eq!(gates.look(gate(false, true), 0), None, "trancado aqui");
+        gates.hear(&read("d:7 l:0"));
+        assert_eq!(gates.look(gate(false, false), 100), Some(Do::Open(None)));
+        assert_eq!(gates.look(gate(true, false), 200), None);
+        assert_eq!(gates.look(gate(true, true), 300), Some(Do::Close));
+        assert_eq!(gates.look(gate(true, true), 400), None, "uma vez só");
+        assert!(!gates.holds(7));
+    }
+
+    #[test]
+    fn a_gate_that_never_opens_is_left_alone() {
+        let mut gates = Stays::default();
+        gates.hear(&read("d:7 l:0"));
+        let all: Vec<_> = (0..200)
+            .filter_map(|i| gates.look(gate(false, false), i * 100))
+            .collect();
+        assert_eq!(all.len(), usize::from(TRIES) + 1);
+        assert_eq!(all.last(), Some(&Do::GiveUp));
     }
 }
