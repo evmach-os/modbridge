@@ -15,7 +15,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 
 | Jogo | VR | Co-op |
 | --- | --- | --- |
-| **Resident Evil 4 (remake)** | quase tudo; falta o que está abaixo | o mais completo, com história; faltam 2 defeitos e 2 partes |
+| **Resident Evil 4 (remake)** | quase tudo; falta o que está abaixo | o mais completo, com história; resta 1 defeito sem causa |
 | **Cyberpunk 2077** | feito, com partes por terminar | corpos, combate e saque; sem missões nem escolhas |
 | **Dark Souls III** | não tem (DirectX 11) | quase tudo; missões feitas, nunca vistas no jogo |
 | **Skyrim SE** | não tem (DirectX 11) | escrito, nunca visto no jogo; sem missões |
@@ -34,7 +34,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 
 | # | Jogo | O que falta fazer |
 | --- | --- | --- |
-| **1** | **RE4 remake** | Os defeitos do co-op: a escada da torre (há uma suspeita, sem prova) e os inimigos que demoraram uns 3 minutos (causa desconhecida). O fim de jogo pedido pelo próprio jogo (trilho errado, Del Lago, tempo esgotado). A campanha inteira no headset (abaixo) |
+| **1** | **RE4 remake** | No co-op, os inimigos que demoraram uns 3 minutos (causa desconhecida; o registro agora diz o que eles esperam). A campanha inteira no headset (abaixo) |
 | **2** | **Cyberpunk 2077** | Missões e escolhas no co-op. No VR: as armas de projétil seguirem a mão, e levantar o que o RE4 já tem e ele não |
 | **3** | **Dark Souls III** | VR, com a K3. Conferir se as missões andam juntas |
 | **4** | **Skyrim SE** | Provar o co-op que já está escrito; até lá, o manifesto não deve anunciá-lo. Dividir as missões. VR, aproveitando o do Dark Souls III |
@@ -51,7 +51,7 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 
 Falta, em cada jogo:
 
-1. **RE4 remake:** já chama a pontuação, sem a percepção, e não foi visto no jogo. Ligar `Senses`: parede, agachado, tiros, e o perfil de cada inimigo.
+1. **RE4 remake:** a pontuação e a percepção estão ligadas desde a 1.1.5, vistas com uma amiga simulada. Falta o perfil de cada inimigo: hoje só comum e chefe.
 2. **Cyberpunk e Skyrim:** ligar as duas, junto com o co-op de cada um.
 3. **A escolha** entre a do jogo e a do ModBridge, na tela Jogar, com o padrão de cada jogo.
 
@@ -85,8 +85,8 @@ Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão
 
 "Em desenvolvimento", desligado na tela Jogar. **Todo trecho em que a pessoa controla o personagem é jogável no headset**, sem ir ao monitor. A lista está em [LISTAS-RE4.md](LISTAS-RE4.md).
 
-1. Del Lago: a vista está errada.
-2. Ler no código os 36 itens em que não se sabe se há algo feito, e fazer o que faltar. Primeiro o que pode impedir de avançar: botões sem gesto, lasers, guindaste, enigmas, arpão.
+1. Achar que peça pede o gatilho direito de mãos vazias, e se a câmera do El Gigante, do Verdugo e do Saddler deixa os botões passarem.
+2. Ver no headset o que já tem código: a Ashley sozinha, o vagonete, o jet ski e as peças que prendem o corpo.
 3. Comparar o cabelo granulado de perto, e consertar se for defeito.
 
 ## Metas de desempenho
