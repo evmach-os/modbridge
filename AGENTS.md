@@ -125,7 +125,7 @@ A principal é a IA que fala com a pessoa. **O normal é ela fazer direto:** cad
    pequena, texto, tela simples e ajuste de imagem não pedem teste novo. Os que já existem rodam sozinhos no GitHub: aqui, rode só os do que mudou, uma vez.
 3. **Abra o jogo uma vez**, veja se funciona e tire uma foto. Não precisa de roteiro, ensaio, bilhete nem lista. Um roteiro automático só quando sair mais barato do que
    abrir e olhar. Se não der para abrir, ou a pessoa preferir jogar ela mesma, siga e diga que não foi visto.
-4. **Publique como beta**, quando a pessoa pedir, com as notas dizendo o que não foi testado. Depois que ela e os amigos jogarem, vira versão normal.
+4. **Publique quando a pessoa pedir**, somando 1 ao último número da versão, sem `-beta`. As notas dizem o que não foi testado.
 5. **Deu errado jogando?** A pessoa manda o log, e se conserta. Quem quiser volta à versão anterior do mod, na tela Jogar.
 
 **O que não pode falhar**, e por isso merece cuidado mesmo que demore: não perder nem alterar saves, não derrubar o jogo, instalar e remover sem estragar a pasta, atualizar sem
