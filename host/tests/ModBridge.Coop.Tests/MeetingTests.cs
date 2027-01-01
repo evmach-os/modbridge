@@ -44,9 +44,9 @@ public sealed class MeetingTests
             Assert.DoesNotContain(s_keyText, link.ToString());
         }
 
-        var whole = InviteLink.FromPasted(InviteLink.ToShare($"https://a/jogo#c.{Code}", s_key, "0.8.0-beta.2", "re4-2005", "1.0.6.x"));
-        Assert.Equal(new InviteLink(Code, s_keyText, "0.8.0-beta.2", "re4-2005", "1.0.6.x"), whole);
-        Assert.Equal($"modbridge://convite/{Code}/{s_keyText}/v0.8.0-beta.2/jre4-2005/k1.0.6.x", whole!.ToProtocol());
+        var whole = InviteLink.FromPasted(InviteLink.ToShare($"https://a/jogo#c.{Code}", s_key, "0.8.0-beta.2", "jogo-antigo", "1.0.6.x"));
+        Assert.Equal(new InviteLink(Code, s_keyText, "0.8.0-beta.2", "jogo-antigo", "1.0.6.x"), whole);
+        Assert.Equal($"modbridge://convite/{Code}/{s_keyText}/v0.8.0-beta.2/jjogo-antigo/k1.0.6.x", whole!.ToProtocol());
         Assert.Equal(whole, InviteLink.FromProtocol(whole.ToProtocol()));
         Assert.Equal(whole with { Game = "", GameVersion = "" }, InviteLink.FromPasted(InviteLink.ToShare($"https://a/jogo#c.{Code}", s_key, "0.8.0-beta.2", "Um <b>", "1")));
         Assert.Equal("", InviteLink.FromPasted(InviteLink.ToShare($"https://a/jogo#c.{Code}", s_key, "0.0.0-dev"))!.Version);

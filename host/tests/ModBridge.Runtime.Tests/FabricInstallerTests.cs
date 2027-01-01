@@ -275,7 +275,7 @@ public sealed class FabricInstallerTests : IDisposable
     public void GameInstallers_All_HasMinecraftAndComingSoonGames()
     {
         Assert.Equal(
-            new[] { "cyberpunk", "darksouls3", "minecraft", "re4-2005", "re4", "skyrim", "vrchat", "bg3", "witcher3" },
+            new[] { "cyberpunk", "darksouls3", "jogo-antigo", "minecraft", "re4", "skyrim", "vrchat", "bg3", "witcher3" },
             GameInstallers.All.Select(i => i.GameId).ToArray());
         Assert.IsType<FabricInstaller>(GameInstallers.Find("MINECRAFT"));
         Assert.IsType<SkseInstaller>(GameInstallers.Find("skyrim"));

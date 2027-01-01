@@ -107,7 +107,7 @@ public sealed class ResidentEvil4RemakeInstallerTests : IDisposable
     [Fact]
     public async Task AGameWithoutVr_RefusesIt()
     {
-        var old = new ConnectorInstaller(Connectors.Find("re4-2005")!, Options);
+        var old = new ConnectorInstaller(Connectors.Find("jogo-antigo")!, Options);
         Assert.False(old.HasVr);
         await Assert.ThrowsAsync<InvalidOperationException>(() => old.SetVrAsync(true, TestUtil.Ct));
         Assert.False(File.Exists(old.ConfigFile));
