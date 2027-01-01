@@ -1,6 +1,6 @@
 # Plano — Resident Evil 4 (remake, 2023): monitor, VR e mods
 
-> Aprovado em 2026-12-28, em implementação. **(hipótese)** = ainda precisa ser provado no jogo.
+> Aprovado em 2026-12-28. **Publicado:** monitor, co-op e instalação. **Falta:** o VR (R4 a R8) e os extras (R10), na ordem do [plano](PLANO-UNIFICADO.md). **(hipótese)** = ainda precisa ser provado no jogo.
 > O jogo de 2005 tem plano próprio: [PLANO-RE4-2005.md](PLANO-RE4-2005.md).
 
 ## Resumo
@@ -125,20 +125,15 @@ Mesmo nível dos outros jogos, pela API que já existe:
 
 ## 6. Etapas
 
-Cada uma termina com algo que dá para ver. A seguinte só começa com a anterior provada.
+R0 a R3 e R9 estão feitas e saíram da tabela.
 
 | | Entrega | Prova |
 | --- | --- | --- |
-| **R0** | A DLL entra e sai sem mudar nada; versão conferida; saves separados | 10 minutos de jogo sem queda; save original idêntico byte a byte |
-| **R1** | Sistema de tipos: posição, vida, arma, inimigos | Valores iguais aos da tela em três lugares |
-| **R2** | **3D dos dois olhos: prova que decide o VR** | Imagem dos dois olhos do mesmo instante, com folhagem, cabelo e água |
-| **R3** | Monitor: DLSS, quadros gerados, baixa latência, nitidez, telas em Jogar | Comparação em três cenas, com e sem |
 | **R4** | VR básico: cabeça, HUD na mão, menus em tela, cenas em 3D, conforto | Do menu ao vilarejo sem teclado |
 | **R5** | Mãos: coldres, mira pelo cano, duas mãos, **recarga manual por arma** (e a simples), faca, granada, cura | O cerco do vilarejo inteiro |
 | **R6** | Aparar, finalizar, golpes corpo a corpo, portas, itens, escadas | Capítulos 1 a 5 |
 | **R7** | Veículos, lunetas, Ashley por gestos | Uma passada por cena especial |
 | **R8** | Mods e IA: ler, agir, comandar | Os exemplos do projeto rodando neste jogo |
-| **R9** | Guia do jogo, instalação e remoção pelo Studio | Instalar, jogar e remover sem sobrar arquivo |
 | **R10** | Extras, em entrega separada: Caminhos Distintos (com o gancho da Ada) e Mercenários | Os dois jogados em VR do começo ao fim |
 
 **R2 e R4 só fecham com a lista de VR do [KIT](../KIT.md) cumprida**, a mesma do Cyberpunk: cada olho desenhado na resolução

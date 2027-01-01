@@ -1,75 +1,6 @@
-# Listas do Resident Evil 4 remake (30/12)
+# Resident Evil 4 remake em VR: o que falta
 
-**A situação de cada item, hoje, está em [ESTADO-RE4.md](ESTADO-RE4.md)**, feito pela ferramenta. Aqui ficam as regras, as provas e a origem da lista.
-
-As fotos e os registros citados ficam no computador dos testes. O que mudou depois está em [CONTINUAR-RE4.md](CONTINUAR-RE4.md).
-
-## Co-op do Resident Evil 4: o que está provado, falhou e falta (30/12, 15:38)
-
-**Regra da pessoa (30/12): o que já foi provado não se repete, a não ser que o código daquela parte mude depois da prova.** Antes de cada abertura, tire do roteiro o que já está em "provado" e confira com `git diff` se o código da parte mudou. Mudou: volta para "por provar", dizendo o quê.
-
-Uma linha por item. **Provado** = visto no jogo, com foto, vídeo ou contagem do próprio jogo. A segunda pessoa é sempre simulada, com 75 ms e 0,5% de perda; duas pessoas de verdade ainda não jogaram. As pastas ficam em `modbridge-testes/`.
-
-### Provado
-
-| Item | Prova |
-|---|---|
-| A amiga entra na sala no lugar, agachada e com a arma certas (5 de 5) | `trancas/provas/rodada1-entradas.png` |
-| Portas não tremem com a amiga no vão ou na folha: 0 voltas (na 0.9.2, 27 e 35) | `trancas/provas/rodada3-portas.png`, `rodada4-porta.png` |
-| Insígnia: a amiga destranca com a porta fechada; o Leon abre e passa | `trancas/provas/rodada4-resto.png` |
-| Insígnia: o Leon, convidado, usa a chave no buraco; o jogo dela recebe; ela passa | `trancas/provas/2a/` k0 a k6 |
-| Insígnia: o Leon segue até as áreas seguintes, 40212 e 40213 | `trancas/provas/1c/` |
-| Escada de mão, ela subindo e descendo, sem pulo | vídeo `trancas/quadros-1c` 15:02:57 e `quadros-1a` 14:57:58 |
-| Mortes da amiga contam no jogo do Leon e soltam item | `trancas/provas/d23-mortes.png`, 13:13 |
-| Sino só com mortes da amiga: 15 golpes, 15 contados, sino 10 s depois | `trancas/provas/2c/` |
-| Sino com o Leon matando e a amiga na sala | `trancas/provas/sino-15/` |
-| Sino com quem hospeda morta e o convidado lutando | `trancas/provas/2b/sino-video.png` |
-| Cena do Dr. Salvador e cena do sino começam com os dois na sala | `trancas/provas/2c/`, `2b/` |
-| Leon cai, assiste a luta, a casa e a rua, e volta no lugar certo, também longe e como convidado | `trancas/provas/1b/`, `1c/`, `2b/` |
-| Quem assiste não vê mais a tela vermelha | `trancas/provas/2b/c1-telhado.png` |
-| O que sobra e está longe sai do mundo e volta com a mesma vida | `trancas/v-r3a/roteiro.txt` |
-| Aldeão do armário (0x18041d) saindo igual nos dois jogos, pela leitura do jogo | `trancas/v-r3d/roteiro.txt` |
-| Pular a janela, de dentro para o telhado | `trancas/v-r3d/junta.png` |
-| Inimigo que falta nasce com o mesmo número, e morre junto | `trancas/v-r1a/`, `provas/2a/` |
-| 30 inimigos: 54 a 60 quadros por segundo; o mod gasta 1,8 ms na média e 3,5 no pior quadro | `trancas/provas/2a/registro-inteiro.txt` |
-| 5 cópias morrem uma a uma, 0,4 s cada | `trancas/provas/2a/roteiro.txt` |
-| Quadros assistindo ou no telhado, com o computador quieto: 66 | `trancas/provas/2b/`, `2d/` |
-| Painel da Steam com quadros gerados, fora de cena | `rodada/steam-livre.png` |
-| Os dois morrem e o Leon volta | `trancas/provas/rodada4-resto.png` |
-
-### Falhou, ainda sem conserto visto no jogo
-
-| Item | Estado |
-|---|---|
-| Inimigo que nasce longe não vai para onde a outra pessoa o tem (25 m) | conserto escrito pela "inimigos"; causa ainda é suspeita |
-| Com quem hospeda morta, até 8 inimigos mortos pelo Leon seguiam vivos no jogo dela, e 5 vivos ficaram escondidos | sem causa; pode ser do simulador |
-| Corpo da amiga parado longe da câmera por mais de 10 s | consertado (prazo de 2 s), com teste; falta ver no jogo |
-| Aviso "O lugar não carregou" empilhado | consertado, com teste; falta compilar tudo e ver |
-
-### Falta provar
-
-| Item | Por que não foi visto |
-|---|---|
-| Porta se abrindo pela amiga com o Leon parado | na 1c ele empurrava; na 2c o roteiro errou |
-| Aldeões perseguindo a amiga no telhado | nem com o Leon vivo foram: precisam estar acordados |
-| Quem hospeda volta depois do sino | o tempo acabou durante a cena |
-| Inimigos depois do sino no jogo dela (19 vivos; no dele, 0) | o simulador não toca a cena |
-| Atirar, recarregar, trocar de arma e faca, julgados de frente | escuro e de costas; a faca nova já está no código, falta a foto |
-| Ser agarrada e se soltar, chute, pegar item e chave do chão, apertar botões | o simulador não faz |
-| Porta 537658099 solta por 15 s; portão 537658119; porta aberta por inimigo ou por cena | não couberam |
-| Armadilha, água (D13), chão da torre (D9) | não couberam |
-| Custo do medidor da Steam na placa; mapa pelo controle | caronas da próxima abertura |
-| Duas pessoas de verdade, em dois computadores | nunca feito |
-
-### Sem causa provada
-
-- Quedas para 20 a 40 quadros por segundo às 14:50, 14:59, 15:03, 15:04 e 15:20: só apareceram com outras frentes usando a placa, o processador ou o disco. Com tudo quieto, não se repetiram.
-
-### Aberturas e quedas
-
-- Da frente trancas, em 30/12 até as 15:36: 40 vezes com o jogo e 1 queda (11:13:25, golpe montado à mão pelo roteiro).
-- De todas as frentes, em 30/12: 4 quedas no registro do Windows (07:14:08, 07:19:09, 11:13:25 e 11:53:59, re4.exe+0x1096bad). A das 11:53:59 não foi desta frente.
-
+Só o VR. O co-op foi publicado, e o que falta dele está no [plano](PLANO-UNIFICADO.md). As fotos e os registros citados ficam no computador dos testes.
 
 ## A campanha do RE4 em VR: a lista inteira
 
@@ -422,3 +353,249 @@ O código começa por R1, R2 e R3, como foi pedido.
 | 216 | Capítulo 14 (5_2) | começo | sem prova | R0 |
 | 217 | Capítulo 15 (5_3) | começo | sem prova | R0 |
 | 218 | Capítulo 16 (5_4) | começo | provado | R0: por salto direto (s10); a pausa da s8 e da s9 vinha de saltar no meio de uma cena |
+
+## Onde ficam as peças raras (lido do jogo em 31/12)
+
+Pela árvore de cenas: `Environments/stNN_NNN/gimmick_stNN_NNN`. Vale para o salto de capítulo mais `leva` até o lugar.
+
+| Peça | Ambiente | Lugar |
+| --- | --- | --- |
+| Jet ski (`GmJetSki`) | st59_900 | -304; 23; -186 |
+| Peça em dupla (`GmDoubleInteract`) | st52_202 | 122; 24; 16 |
+| Barcos do lago (`GmBoat`) | st46_900 | 286; -8; 134 e 232; -8; 57 |
+| Vagonetes (`GmRailCar`) | st55_900 | 448; -33; -314 e outros 35 |
+
+Outros lugares: Del Lago no capítulo 1_3, barco em 232; -8; 57 e chefe (código 4063232) nascendo em 279; -8; -16, a 86 m; canhão em -230; 2; 62, entrando por 50300; vagonete do
+capítulo 4_2 em 198; -23; -167, entrando por 55202, com a barreira aos 915 m, os barris aos 1371 m e a chegada aos 2482 m.
+
+**Lições do roteiro:** a ordem da lista de peças muda quando uma área carrega, então não se guarda o número da posição (o vagonete de quem joga vem de
+`RailCarManager.getPlayerRailCar`); o inimigo da pessoa simulada só vale depois de anunciado com o tipo certo; o chefe do lago engole quem não dirige em uns 58 s.
+
+## Mods que servem de guia (nunca de dependência)
+
+| Mod | O que se sabe | Serve para |
+| --- | --- | --- |
+| [REFramework](https://github.com/praydog/REFramework) (MIT) | Já é o nosso guia do sistema de tipos e do segundo olho | Motor e VR |
+| [Multiplayer Mod, de claybtv](https://www.nexusmods.com/residentevil42023/mods/6539) | Co-op da campanha para dois. Notícias falam em inimigo que trava, inventário que pausa o jogo do outro e Del Lago instável. Código, licença e o que ele exige: não conferidos, a página recusa leitura automática | Comparar o que é difícil no co-op |
+
+## A situação de cada item em 31/12/2026
+
+Vale sobre as tabelas acima. Os 17 já vistos no jogo saíram da lista.
+
+### Recusado (1)
+
+| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
+| --- | --- | --- | --- | --- | --- |
+| vr-112 | Del Lago | Chefes e lutas com ação própria | visivel | recusado 1 vez | R1 |
+
+### Feito, falta testar (166)
+
+| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
+| --- | --- | --- | --- | --- | --- |
+| vr-pecas-12 | VR: bola do 1_2, segurar, papel, armadilha, canhão e binóculo do 3_1 |  | visivel | 1 abertura perdida | campanha-vr/v-s12/saida.txt 17:18:03: a placa parou ao entrar no 3D |
+| vr-placa | entrar no VR completo e ficar 45 s sem a placa parar |  | visivel | já foi provado, e o código mudou depois | trancas/v-r3f: VR 48 s em 2064x2208 entrando com o jogo já andando; desde o título não foi visto |
+| vr-1 | 0 Player | Câmeras (CameraControlType) | visivel | visto numa versão anterior | R0 |
+| vr-2 | 1 Action | Câmeras (CameraControlType) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-3 | 2 Vehicle | Câmeras (CameraControlType) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-4 | 3 GimmickFix | Câmeras (CameraControlType) | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-5 | 4 GimmickMotion | Câmeras (CameraControlType) | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-6 | 5 GimmickOperate | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-7 | 6 Merchant | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-8 | 7 PhotoMode | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-9 | 8 Inventory | Câmeras (CameraControlType) | acabamento | visto numa versão anterior | R7 |
+| vr-10 | 9 KeyTreasure | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-11 | 10 Event | Câmeras (CameraControlType) | acabamento | visto numa versão anterior | R6 |
+| vr-12 | 11 MainMenu | Câmeras (CameraControlType) | acabamento | visto numa versão anterior | R7 |
+| vr-13 | 12 ItemSearch | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-14 | 13 GameOver | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-15 | 14 ItemGet | Câmeras (CameraControlType) | acabamento | visto numa versão anterior | R7 |
+| vr-16 | 15 FigureWindow | Câmeras (CameraControlType) | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-17 | Hold e variantes de arma | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel | visto numa versão anterior | R0 |
+| vr-18 | OpticalScope | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel | visto numa versão anterior | R0 |
+| vr-19 | Gimmick (GimmickType) | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-20 | Grappled | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel | visto numa versão anterior | R0 |
+| vr-21 | PartnerRescue | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-22 | TerrainUpWithPartner (2 estados) | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-23 | TerrainAction_2m e parentes | Estados da câmera do jogador que mudam a vista (os de andar, mirar e agachar contam na linha 0 Player) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-24 | CAMERA_1 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-25 | CAMERA_10 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-26 | CAMERA_11 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-27 | CAMERA_12 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-28 | CAMERA_20 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-29 | CAMERA_21 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-30 | CAMERA_22 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-31 | CAMERA_24 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-32 | CAMERA_25 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-33 | CAMERA_50 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-34 | CAMERA_51 | Tipos de câmera de veículo (VehicleCameraController.TYPE) | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-35 | FallenShelf | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-37 | BarricadeShelf | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-38 | ForwardCrawl | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-39 | Crouch | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-40 | InstalledMachineGun | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R3, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:320 |
+| vr-41 | RunSequence2 | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-42 | CorrelatedShutter | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-43 | FloorBoard | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-44 | GondolaL e GondolaR | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-45 | ElevatorTrouble | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-46 | DoorInAshleyHold | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-47 | StaggerWithCarriedPartner | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-48 | SteamAndValve | Peças que o jogador opera por dentro (GimmickType) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-49 | Andar e correr | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-50 | Agachar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-52 | Mirar e atirar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-53 | Recarregar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-54 | Trocar de arma | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-55 | Granada | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-56 | Faca: golpe | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-57 | Faca: aparar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-58 | Faca: cravada pelas costas | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-59 | Faca: golpe final no caído | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-60 | Desviar (Avoid) | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-61 | Chute e golpe corporal | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-62 | Quebrar caixa | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-63 | Curar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-64 | Agarrado: soltar | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-65 | Agarrado: ser solto por outro | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-66 | Dano e queda | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-67 | Queimado, congelado, eletrocutado | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-68 | Morrer | Ações do jogador (Leon) | acabamento |  | regra geral R6, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/scenes.rs:28 |
+| vr-69 | Porta comum | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-70 | Porta chutada | Ações do jogador (Leon) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-71 | Porta trancada | Ações do jogador (Leon) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-72 | Escada de mão | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-73 | Escada: escorregar | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-75 | Saltar, descer e subir degrau | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-76 | Pular janela | Ações do jogador (Leon) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-77 | Pegar item | Ações do jogador (Leon) | visivel | visto numa versão anterior | R0 |
+| vr-78 | Baú e caixa | Ações do jogador (Leon) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-80 | Ordem de perto e longe | Leon com a Ashley | visivel | visto numa versão anterior | R0 |
+| vr-82 | Erguer e receber a Ashley | Leon com a Ashley | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-83 | Socorrer a Ashley caída | Leon com a Ashley | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-84 | Tirar a Ashley de quem a leva | Leon com a Ashley | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-85 | Porta a dois (GmDoubleInteract) | Leon com a Ashley | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-86 | Carregar a Ashley no colo | Leon com a Ashley | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-87 | Ajudar o Luis | Leon com a Ashley | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-93 | Relógio, cubos e portas dela | Ashley sozinha (cap. 9) | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-94 | Barco: embarcar e sair | Veículos | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-95 | Barco: dirigir pelos controles do headset | Veículos | visivel |  | ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 (a vista foi vista em v-s5) |
+| vr-97 | Vagonete: subir e descer | Veículos | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-98 | Vagonete: atirar | Veículos | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-100 | Jet ski | Veículos | visivel |  | regra geral R1, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:323 |
+| vr-101 | Teleférico | Veículos | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-102 | Gôndola de carga | Veículos | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-103 | Elevadores (GmElevator) | Veículos | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-104 | Metralhadora fixa (GmInstalledMachineGun) | Armas fixas e máquinas | visivel |  | regra geral R3, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:320 |
+| vr-105 | Canhão do castelo (GmCannonV2) | Armas fixas e máquinas | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-106 | Elevador do canhão (GmCannonLift) | Armas fixas e máquinas | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-108 | Torres automáticas do Krauser (GmMiniAutoTurret) | Armas fixas e máquinas | visivel | visto numa versão anterior | nada a operar |
+| vr-109 | Catapultas | Armas fixas e máquinas | visivel | visto numa versão anterior | nada a operar |
+| vr-111 | Interruptores com tempo | Armas fixas e máquinas | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-114 | Dois Gigantes e o alçapão | Chefes e lutas com ação própria | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-115 | Méndez, duas formas | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-116 | Garrador: cravada nas costas | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-118 | Krauser: luta de faca | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-119 | Krauser transformado | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-120 | Salazar | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-121 | Regeneradores e luneta térmica | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-123 | Saddler: último trecho e lança-foguetes | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-125 | Fuga com tempo | Chefes e lutas com ação própria | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-126 | GmChurchEmblemHolder: emblema da igreja | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-133 | GmShieldPuzzle: espadas e escudos | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-134 | GmPuzzleBooks: livros | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-135 | GmPuzzleChair2 e GmPuzzleLantern2 | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-136 | GmMarkMatchingPuzzle e GmPictMatchingPuzzle | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-137 | GmHoneyCombPuzzle | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-139 | GmCubeCase: caixa quadrada | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-140 | GmWeighingWeight: pesos | Enigmas com câmera ou corpo próprios | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-142 | GmHandDrill | Enigmas com câmera ou corpo próprios | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-143 | GmKeyHole e GmPadlock: chaves | Enigmas com câmera ou corpo próprios | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-144 | GmElectricDynamo e GmPowerSupplyLever: energia | Enigmas com câmera ou corpo próprios | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-145 | GmPainting e GmPeekThrough: olhar por | Enigmas com câmera ou corpo próprios | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-146 | GmInterstice (4 peças): frestas | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-147 | GmPushMove: empurrar | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-148 | GmFallingFloor (4 peças) e GmDrawbridge: chão que cede | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-149 | GmRollingStone: pedra | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-150 | GmRunSequence (2 e 3) | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-151 | GmWindow, GmKickDoor, GmMotionDoor, GmLatchDoorLock, GmDoorBar, GmBigDoor | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-152 | GmCoopMoveUp | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-153 | GmHidingLocker | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-154 | GmHoldHandle, GmLeverKeep | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-155 | GmChandelier | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-156 | GmTentacleAvoid | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-157 | GmBlastFurnace (3 peças) | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-158 | GmGrabbedCrane, GmLiftActing | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-159 | GmSensorBomb: desarmar | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-160 | GmPrincessCatchForce (3 peças) | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-161 | GmLoopMotion, GmSimpleMotion, GmPlayerMoveMotion: cenas curtas | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-162 | GmThrone, GmChair: sentar | Outras peças que prendem o corpo (MotionJackSupplier, da campanha) | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-163 | Maleta | Telas próprias | acabamento | visto numa versão anterior | R7 |
+| vr-164 | Mapa | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-165 | Mercador: comprar, vender, melhorar, trocar | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-166 | Máquina de escrever (GmSavePoint) | Telas próprias | visivel |  | regra geral R2, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:345 |
+| vr-167 | Tiro ao alvo | Telas próprias | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-168 | Exame de item e encaixe de pedras | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-169 | Leitura de arquivo | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-170 | Binóculo (GmViewPoint) | Telas próprias | trava |  | regra geral R4, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:316 |
+| vr-171 | Fim de capítulo | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-172 | Fim de jogo e continuar | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-173 | Pausa e opções | Telas próprias | acabamento | visto numa versão anterior | R7 |
+| vr-174 | Tutoriais | Telas próprias | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-175 | Aviso de item obtido | Telas próprias | acabamento | visto numa versão anterior | R7 |
+| vr-176 | Cena da história (Event/Timeline) | Cenas | acabamento | visto numa versão anterior | R6 |
+| vr-177 | Cena curta de peça (Gimmick/Portrayal) | Cenas | trava |  | regra geral R6, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/scenes.rs:28 |
+| vr-179 | Vídeo (Movie): final | Cenas | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-180 | Olhar para um ponto (LookAt, GmCamera1Shot) | Cenas | acabamento |  | regra geral R6, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/scenes.rs:28 |
+| vr-183 | Créditos | Cenas | acabamento |  | regra geral R7, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/menus.rs:62 |
+| vr-184 | Interact | Botões da interação (InputKeyType) e comandos sem gesto | visivel | visto numa versão anterior | R0 |
+| vr-189 | Shot | Botões da interação (InputKeyType) e comandos sem gesto | visivel |  | regra geral R3, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/player.rs:320 |
+| vr-191 | Repetir (ButtonRapid) | Botões da interação (InputKeyType) e comandos sem gesto | visivel | visto numa versão anterior | R0: sacudir |
+| vr-195 | O mesmo com a Ashley e o Luis colados na câmera | Defeitos de imagem achados nas fotos | visivel |  | regra geral RC, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/others.rs:78 |
+| vr-198 | O mesmo: Leon, mercador e inimigos com rosto | Defeitos de imagem achados nas fotos | visivel |  | ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:630 (o mesmo conserto da Ashley e do Luis) |
+| vr-201 | Capítulo Prólogo (0_1) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-202 | Capítulo 1, começo (1_0) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-205 | Capítulo 3 (1_3) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-206 | Capítulo 4 (2_1) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-216 | Capítulo 14 (5_2) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+| vr-217 | Capítulo 15 (5_3) | Começo de cada capítulo, por salto (só a chegada, e não o capítulo) | visivel |  | regra geral R0, ../modbridge-conectores/conectores/residentevil4remake/rust/dll/src/camera.rs:1 |
+
+### Não se sabe (36)
+
+| Item | O quê | Família | Peso | Tentativas | Prova, causa ou lugar |
+| --- | --- | --- | --- | --- | --- |
+| vr-36 | LegHoldTrap | Peças que o jogador opera por dentro (GimmickType) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-51 | Virar de costas (QuickTurn) | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-74 | Derrubar escada | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-79 | Correr de algo (pedra, boi) | Ações do jogador (Leon) | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-81 | Esconder no armário | Leon com a Ashley | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-88 | Vista e cabeça escondida | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
+| vr-89 | Mãos sem arma (coldres vazios) | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
+| vr-90 | Lanterna azul que para armaduras (GmAshleyLantern) | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
+| vr-91 | Passar por baixo e esconder | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
+| vr-92 | Agarrada por armadura | Ashley sozinha (cap. 9) | visivel |  | a lista diz "o mesmo código, sem armas"; ninguém conferiu com a Ashley sozinha |
+| vr-96 | Barco: arpão | Veículos | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-99 | Vagonete: inclinar, frear, pular | Veículos | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-107 | Guindaste com bola (GmIronBallCrane) | Armas fixas e máquinas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-110 | Lasers (GmQTELaserTrap, 3 peças) | Armas fixas e máquinas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-113 | El Gigante: subir e cravar | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-117 | Verdugo: chuveiros e desvio | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-122 | Saddler e o olho cravado | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-124 | Motosserra: aparar segurando | Chefes e lutas com ação própria | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-127 | GmDialLock e GmOneShotDialLock: discos | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-128 | GmCodePuzzle: esferas e símbolos | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-129 | GmHeptaPuzzle | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-130 | GmUnlockNumberPuzzle: senhas | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-131 | GmCommunicationPanel e GmCardKeyRewriteDevice: painel e cartão | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-132 | GmLetterpress: prensa | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-138 | GmWallClock: relógio | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-141 | GmCrank e GmToggleLever: manivela e alavanca | Enigmas com câmera ou corpo próprios | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-181 | Botão no meio da cena | Cenas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-182 | Pular cena | Cenas | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-185 | Partner | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-186 | LadderKick | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-187 | Decide e Cancel | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-188 | TerrainAction | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-190 | StickAny, StickZP, ZM, XP, XM | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-192 | Segurar (HoldDown, HoldCustom) | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-193 | Atalhos do direcional | Botões da interação (InputKeyType) e comandos sem gesto | trava |  | a vista tem regra; ninguém conferiu se há botão ou gesto para o que o jogo pede |
+| vr-199 | O cabelo granulado de perto | Defeitos de imagem achados nas fotos | visivel |  | falta comparar antes de saber se há o que consertar |

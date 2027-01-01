@@ -1,6 +1,6 @@
 # Plano — Resident Evil 4 (2005): terceira pessoa moderna e imagem completa
 
-> Aprovado em 2026-12-28, em implementação. **(hipótese)** = ainda precisa ser provado no jogo.
+> Aprovado em 2026-12-28. **Publicado:** controles modernos, inimigos adaptados, imagem e instalação. **Falta:** a campanha inteira (C5) e o medidor da Steam. **(hipótese)** = ainda precisa ser provado no jogo.
 > O remake tem plano próprio: [PLANO-RE4-REMAKE.md](PLANO-RE4-REMAKE.md).
 
 ## Resumo
@@ -162,28 +162,9 @@ Novos golpes ou conteúdos ficam para depois, como mods.
 
 | | Entrega | Prova |
 | --- | --- | --- |
-| **C0** | Base de 32 bits: compilar a parte comum em x86, entrar e sair, conferir a versão, saves separados | 10 minutos sem queda; save original idêntico |
-| **C1** | Câmera livre e andar em relação a ela | Vilarejo inteiro sem prender em parede, com mouse e com controle |
-| **C2** | Mouse direto, andar mirando, recarregar andando, retículo que acerta, pernas | Tiros no centro do retículo em 5 distâncias; o mesmo movimento do mouse gira igual a 30, 60 e 120 quadros |
-| **C3** | Desvio, faca rápida, atalhos, itens diretos, troca de teclas e menus com o mouse | Capítulo 1 inteiro só com teclado e mouse, e de novo só com o controle |
-| **C4** | Inimigos adaptados | Tempo e dano das lutas perto dos do original |
-| **I0** | **Prova que decide a imagem:** textura do jogo no programa ao lado e na tela | 10 minutos a 60, sem quadro fora de ordem |
-| **I1** | Profundidade, câmera, movimento e HUD separados | Imagens conferidas em três cenas |
-| **I2** | DLSS, DLAA e nitidez | Comparação com e sem |
-| **I3** | Quadros gerados (NVIDIA e Reprojeção) e baixa latência (as duas) | 120 na tela, com o atraso medido |
 | **C5** | Chefes, trechos especiais e outros personagens | Campanha completa |
-| **F** | Tela em Jogar, guia, instalar e remover; mods | Remover sem sobrar arquivo |
 
-As linhas **C** e **I** só dependem de C0 e podem andar ao mesmo tempo.
-
-**Se I0 falhar**, sobra o DirectX 9Ex com cópia pela memória comum, com alguns milissegundos a mais por quadro. Paro e trago a medida antes de seguir.
-
-## 7. Ordem entre os dois jogos
-
-Os dois andam **ao mesmo tempo** (decisão de 2026-12-28). Dentro de cada um, a etapa seguinte só começa com a anterior provada.
-
-- **2005:** C0 a C3, depois I0 a I3, C4, C5 e F.
-- **Remake:** R0 a R9 em ordem; os extras (R10) por último.
+As outras etapas (C0 a C4, I0 a I3 e F) estão feitas e saíram da tabela.
 
 ## 8. Decisões tomadas (2026-12-28)
 
