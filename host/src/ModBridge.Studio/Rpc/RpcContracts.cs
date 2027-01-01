@@ -410,6 +410,7 @@ internal sealed record GameCardDto(string GameId, string DisplayName, GameStatus
 /// <param name="GameDlss">O jogo traz DLSS e Reflex próprios, que continuam como opção.</param>
 /// <param name="Built">O que foi montado na instalação e está no jogo, pelo nome (personagens, por exemplo).</param>
 /// <param name="MissingIntel">Arquivos do XeSS que faltam para os quadros gerados da Intel.</param>
+/// <param name="Gpu">A placa de vídeo e o que ela aceita; nulo = não deu para saber.</param>
 internal sealed record DllGameCardDto(
     string? GameDirectory,
     bool Chosen,
@@ -433,7 +434,8 @@ internal sealed record DllGameCardDto(
     bool NotLoaded = false,
     bool GameDlss = false,
     IReadOnlyList<string>? Built = null,
-    IReadOnlyList<string>? MissingIntel = null);
+    IReadOnlyList<string>? MissingIntel = null,
+    ModBridge.Installers.GraphicsCard? Gpu = null);
 
 /// <summary>O VR de um jogo que entra por DLL; nulo no cartão = o jogo não tem.</summary>
 /// <param name="Enabled">VR; senão, monitor.</param>
@@ -461,11 +463,13 @@ internal sealed record DllGameDirectoryParams(string GameId, string? Directory =
 
 /// <summary><c>dllGame/downloadVendor</c>.</summary>
 /// <param name="License">A soma da licença que a pessoa leu e aceitou (<see cref="VendorLicenseDto"/>).</param>
-internal sealed record DllGameVendorParams(string GameId, string Vendor, string License);
+/// <param name="File">Só este arquivo; nulo = todos os que faltam.</param>
+internal sealed record DllGameVendorParams(string GameId, string Vendor, string License, string? File = null);
 
 /// <summary><c>dllGame/vendorLicense</c>.</summary>
 /// <param name="Vendor"><c>nvidia</c> (DLSS) ou <c>intel</c> (XeSS).</param>
-internal sealed record DllGameVendorLicenseParams(string GameId, string Vendor);
+/// <param name="File">Só este arquivo; nulo = todos os que faltam.</param>
+internal sealed record DllGameVendorLicenseParams(string GameId, string Vendor, string? File = null);
 
 /// <summary>A licença de um fabricante.</summary>
 /// <param name="Bytes">Quanto falta baixar para este jogo.</param>

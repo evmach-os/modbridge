@@ -7,6 +7,7 @@
 //! | --- | --- |
 //! | [`tap`] | toque ou segurar: só as contas do tempo |
 //! | [`menu`] | as páginas e o que cada linha faz |
+//! | [`card`] | o que a placa e os arquivos baixados permitem |
 //! | [`settings`] | as escolhas do `vr.toml`, e as do `manifest.json` do conector |
 //! | [`pace`] | quantas imagens do jogo e geradas vão para a tela, por segundo |
 //! | [`perf`] | o painel de desempenho, com F8 + S |
@@ -16,6 +17,7 @@
 //!
 //! Há um menu só por processo. Fechado, custa a leitura de um número por quadro.
 
+pub mod card;
 pub mod code;
 #[cfg(feature = "link")]
 pub mod link;
@@ -104,8 +106,22 @@ fn with<T>(change: impl FnOnce(&mut Shared) -> T) -> Option<T> {
 }
 
 /// O que este jogo tem, onde ficam as escolhas, e quem cumpre os pedidos. `tell` roda em qualquer thread: não pode esperar nem voltar
-/// a chamar este crate.
-pub fn setup(file: PathBuf, catalog: Catalog, tell: impl Fn(Event) + Send + Sync + 'static) {
+/// a chamar este crate. As escolhas de vídeo que não funcionam nesta placa, ou que pedem um arquivo que não está na pasta de `file` nem na
+/// do jogo, saem daqui.
+pub fn setup(file: PathBuf, mut catalog: Catalog, tell: impl Fn(Event) + Send + Sync + 'static) {
+    let can = card::here(file.parent().unwrap_or(&file));
+    settings::limit(&mut catalog.monitor, can);
+    settings::limit(&mut catalog.headset, can);
+    setup_with_all(file, catalog, tell);
+}
+
+/// Como [`setup`], sem olhar a placa nem os arquivos: para testes, que rodam em qualquer computador.
+#[doc(hidden)]
+pub fn setup_with_all(
+    file: PathBuf,
+    catalog: Catalog,
+    tell: impl Fn(Event) + Send + Sync + 'static,
+) {
     *lock() = Some(Shared {
         menu: Menu::new(catalog),
         file,
@@ -344,7 +360,7 @@ mod tests {
             room: true,
             ..Catalog::default()
         };
-        setup(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
+        setup_with_all(file.clone(), catalog, move |e| to.lock().unwrap().push(e));
         assert!(!any() && on_monitor([1920, 1080]).is_none());
         toggle_by_hand();
         assert!(any() && wanted() && is_open());

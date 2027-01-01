@@ -81,4 +81,4 @@ a vida dele em zero.
 ## Imagem
 
 DLSS, DLAA, nitidez, quadros gerados (NVIDIA, XeSS ou Reprojeção) e baixa latência ficam na tela **Jogar**. O jogo não traz DLSS: desligado, vale o FSR
-do menu dele. Os arquivos da NVIDIA não vêm com o ModBridge: **Procurar nos meus jogos** copia os de outro jogo seu.
+do menu dele. Os arquivos da NVIDIA não vêm com o ModBridge: **Baixar** os traz do endereço dela, e **Já tenho em outro jogo** copia os de outro jogo seu.

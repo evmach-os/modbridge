@@ -60,17 +60,19 @@ internal sealed partial class RuntimeService
         await LoggedAsync(await DllGame(p.GameId).FindNvidiaAsync(p.Directory, ct));
 
     /// <summary>O que falta de um fabricante neste jogo, e de onde vem.</summary>
-    private static (VendorDownload From, IReadOnlyList<string> Missing) Vendor(DllGameInstaller installer, string vendor) => vendor switch
+    private static (VendorDownload From, IReadOnlyList<string> Missing) Vendor(DllGameInstaller installer, string vendor, string? file) => vendor switch
     {
-        "nvidia" => (VendorDownload.Nvidia(), installer.Inspect().MissingNvidia),
-        "intel" => (VendorDownload.Intel(), installer.Inspect().MissingIntel),
+        "nvidia" => (VendorDownload.Nvidia(), Only(installer.Inspect().MissingNvidia, file)),
+        "intel" => (VendorDownload.Intel(), Only(installer.Inspect().MissingIntel, file)),
         _ => throw new StudioException("Fabricante desconhecido."),
     };
+
+    private static IReadOnlyList<string> Only(IReadOnlyList<string> missing, string? file) => file is null ? missing : [.. missing.Where(name => name == file)];
 
     /// <summary><c>dllGame/vendorLicense</c>: nada é baixado além dela.</summary>
     public async Task<VendorLicenseDto> DllGameVendorLicenseAsync(DllGameVendorLicenseParams p, CancellationToken ct)
     {
-        var (from, missing) = Vendor(DllGame(p.GameId), p.Vendor);
+        var (from, missing) = Vendor(DllGame(p.GameId), p.Vendor, p.File);
         using var _ = from;
         try
         {
@@ -87,7 +89,7 @@ internal sealed partial class RuntimeService
     public async Task<InstallResultDto> DownloadDllGameVendorAsync(DllGameVendorParams p, CancellationToken ct)
     {
         var installer = DllGame(p.GameId);
-        var (from, missing) = Vendor(installer, p.Vendor);
+        var (from, missing) = Vendor(installer, p.Vendor, p.File);
         using var _ = from;
         try
         {
@@ -150,7 +152,8 @@ internal sealed partial class RuntimeService
                 d.NotLoaded,
                 installer.GameDlss,
                 d.Built,
-                d.MissingIntel);
+                d.MissingIntel,
+                installer.Card);
         }
         catch (Exception ex)
         {
