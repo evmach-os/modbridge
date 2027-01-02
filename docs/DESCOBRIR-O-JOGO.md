@@ -31,6 +31,7 @@ Do mais barato ao mais caro. As três primeiras não precisam do jogo aberto nem
 
 1. **Dados que o jogo já descreve:** arquivos de texto, tabelas, e o registro de tipos do motor, quando ele tem um. Com ele, classes e campos
    saem pelo nome, e não por endereço (Cyberpunk: [rtti-notes.md](https://github.com/evmach-os/modbridge-conectores/blob/main/conectores/cyberpunk2077/docs/rtti-notes.md); RE Engine: `mb-re-types`).
+   **Já há leitor** dos arquivos da RE Engine, da FromSoftware e do Creation Engine em `tools/leitores`: textos, tabelas e cada peça posta no mapa, sem abrir o jogo.
 2. **O executável no disco:** nomes de classe, textos de depuração e o código das funções. Veja o passo 4.
 3. **Os roteiros do jogo:** quem abre porta, acorda inimigo, começa luta e liga marcas.
 4. **A memória, só lendo, com o jogo aberto:** para confirmar o que já se leu, e não para descobrir do zero.
