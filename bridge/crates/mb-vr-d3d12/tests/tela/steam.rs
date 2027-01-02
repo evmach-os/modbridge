@@ -192,6 +192,12 @@ fn a_sobreposicao_ve_todas_as_imagens_do_jogo() {
                     "{vistas} de 30; {primeiro:?} {caso:?} {refeita}"
                 );
                 assert_eq!(falsa::LACOS.load(SeqCst), 0);
+                // Nada volta a entrar depois da troca.
+                assert_eq!(hooks::installed() > 0, ligado, "{primeiro:?} {caso:?}");
+            }
+            if caso == LIGADO {
+                // Um recado que só o headset mostrou não prende os ganchos depois de o VR desligar.
+                mb_menu::note("só no headset");
             }
         }
         drop(vr);
