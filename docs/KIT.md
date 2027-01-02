@@ -248,7 +248,8 @@ Quando o jogo tem o dele e ele funciona, a pessoa escolhe entre o do ModBridge e
 | Baixa latência (o que o Reflex faz) | pronto | pronto | pronto; o adaptador diz onde o quadro começa, ou a espera fica depois do `Present` |
 
 DLSS **escolhido** não é DLSS **na tela**: a placa pode não o ter, e a tela cheia exclusiva o para. Em DirectX 11, o adaptador pergunta a `mb-d3d11`: `feed::enlarges`
-(a imagem sai dele agora?), antes de tirar a suavização do jogo; e `service::expected` (dá para contar com ele?), antes de escolher a resolução ao abrir.
+(a imagem sai dele agora?), antes de tirar a suavização do jogo; e `service::expected` (dá para contar com ele?), antes de escolher a resolução ao abrir. Em VR a escolha
+é outra (`[dlss]` no `vr.toml`): `service::expected_in_vr` diz com que modo contar, e `full::for_headset` diz até que tamanho ampliar.
 
 ## O corpo da pessoa no VR
 

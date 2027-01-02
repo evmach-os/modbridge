@@ -36,6 +36,8 @@ static WANT: AtomicBool = AtomicBool::new(false);
 static LARGER: AtomicBool = AtomicBool::new(false);
 /// O tamanho do monitor que a janela ocupa: largura nos 32 bits altos. Zero = ela não ocupa.
 static FILLED: AtomicU64 = AtomicU64::new(0);
+/// O tamanho que o headset pede, como em [`FILLED`]. Zero = o jogo não disse.
+static EYES: AtomicU64 = AtomicU64::new(0);
 /// A janela em que o Alt+Enter do DXGI já foi desligado.
 static KEYED: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
@@ -74,6 +76,16 @@ pub fn claim() {
 pub fn claim_larger() {
     LARGER.store(true, Release);
     claim();
+}
+
+/// O tamanho da imagem que o headset pede: é até ele que o DLSS amplia em VR, seja qual for o tamanho em que o jogo desenha.
+pub fn for_headset(size: [u32; 2]) {
+    EYES.store(u64::from(size[0]) << 32 | u64::from(size[1]), Release);
+}
+
+pub(crate) fn headset_size() -> Option<[u32; 2]> {
+    let size = EYES.load(Acquire);
+    (size != 0).then_some([(size >> 32) as u32, size as u32])
 }
 
 /// O tamanho do monitor que a janela do jogo ocupa por escolha da pessoa.
