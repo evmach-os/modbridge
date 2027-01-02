@@ -955,6 +955,12 @@ impl Room {
         true
     }
 
+    /// O corpo que o amigo tem agora, se não é mais este: ele trocou de arma ou de roupa enquanto o daqui renascia.
+    pub fn changed(&self, key: u32, born: &str) -> Option<String> {
+        let now = &self.following.get(&key)?.spawn.as_ref()?.body;
+        (now != born).then(|| now.clone())
+    }
+
     /// Os inimigos daqui que viram um amigo no jogo dele e aqui ainda não: quem, e o corpo do amigo.
     pub fn noticed(&mut self, all: &[Someone], now: i64) -> Vec<(u32, u32)> {
         let mut seen = Vec::new();

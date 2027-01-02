@@ -39,6 +39,8 @@ pub(crate) struct Game {
     making: Option<(String, i64)>,
     pub now: i64,
     count: u32,
+    /// O corpo novo fica com o número do que sumiu.
+    same_id: bool,
     /// Quanto o jogo demora para levantar quem a sala soltou, e quando ele o levanta.
     pub slow_ms: i64,
     rises: Option<i64>,
@@ -75,7 +77,8 @@ impl Engine for Game {
     }
     fn made(&mut self) -> Option<u32> {
         let (clothes, _) = self.making.take_if(|(_, at)| self.now >= *at)?;
-        self.count += 1;
+        // Há jogo que dá a todo corpo novo o número do que sumiu.
+        self.count += u32::from(!self.same_id);
         let id = 100 + self.count;
         let given = Given {
             clothes,
@@ -102,6 +105,10 @@ impl Engine for Game {
         if let Some(body) = self.bodies.get_mut(&id) {
             (body.at, body.crouched) = (pose.at, pose.flags & CROUCHED != 0);
         }
+    }
+    fn dress(&mut self, id: u32, body: &str) -> bool {
+        let his = self.bodies.get_mut(&id);
+        his.map(|b| b.clothes = body.into()).is_some()
     }
     fn body(&mut self) -> Option<String> {
         Some(self.clothes.clone())
@@ -328,7 +335,18 @@ impl Pair {
                             self.equip();
                         }
                     }
-                    "coop.body" => self.clothes = take("body"),
+                    "coop.body" => {
+                        self.clothes = take("body");
+                        let bruno = self.bruno.as_mut().filter(|_| self.born);
+                        if let Some(bruno) = bruno {
+                            let equip = CoopPuppetEquip {
+                                key: KEY,
+                                body: self.clothes.clone(),
+                                ..CoopPuppetEquip::default()
+                            };
+                            bruno.ask(Action::PuppetEquip(equip), now);
+                        }
+                    }
                     "coop.action" if self.born => {
                         let action = CoopPuppetAction {
                             key: KEY,
@@ -408,6 +426,31 @@ fn a_body_that_comes_back_is_right_before_its_owner_moves() {
     p.ana.game.me.at[0] += 1.0;
     p.run(600);
     p.is_right("andou");
+}
+
+/// Viajar refaz o corpo do amigo, às vezes com o mesmo número; e a pessoa pode trocar de arma nessa hora.
+#[test]
+fn a_body_that_comes_back_with_the_same_number_is_right_too() {
+    let mut p = Pair::new();
+    p.enters();
+    p.run(200);
+    p.bruno.as_mut().unwrap().game.same_id = true;
+    p.spawn();
+    p.run(4_000);
+    let travel = |p: &mut Pair| p.bruno.as_mut().unwrap().game.bodies.clear();
+    travel(&mut p);
+    p.run(5_000);
+    p.is_right("renasceu com o mesmo número");
+    travel(&mut p);
+    // Com o corpo novo já pedido ao jogo, e ainda não pronto.
+    while p.bruno.as_ref().unwrap().game.making.is_none() {
+        p.run(50);
+    }
+    p.ana.game.clothes = "armadura".into();
+    p.run(6_000);
+    let his = &p.bruno.as_ref().unwrap().game.bodies;
+    let worn: Vec<_> = his.values().map(|b| b.clothes.as_str()).collect();
+    assert_eq!(worn, ["armadura"], "trocou enquanto renascia");
 }
 
 /// Ana chega andando à escada, e o jogo dela a põe de frente para os degraus. Sem o ponto, o corpo no jogo de Bruno subiria virado para onde
