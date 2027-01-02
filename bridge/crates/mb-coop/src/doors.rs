@@ -231,8 +231,8 @@ impl Doors {
 /// O que dizer deles aos amigos continua com [`Doors`].
 #[derive(Debug, Default)]
 pub struct Stays {
-    /// Os que têm de estar abertos, carregados aqui ou não.
-    open: HashSet<u32>,
+    /// Os que têm de estar abertos, carregados aqui ou não, e para que lado um amigo abriu cada um.
+    open: HashMap<u32, Option<i32>>,
     /// Abertos aqui na última olhada.
     seen: HashSet<u32>,
     /// Os que a sala abriu aqui: quando foi o último pedido, e quantos já foram.
@@ -242,7 +242,10 @@ pub struct Stays {
 impl Stays {
     /// O que os amigos têm aberto agora. Vêm todas as portas: só os portões passam por [`Self::look`].
     pub fn hear(&mut self, told: &[Told]) {
-        self.open.extend(told.iter().map(|t| t.door));
+        for t in told {
+            let side = self.open.entry(t.door).or_default();
+            *side = t.side.or(*side);
+        }
     }
 
     /// Uma olhada num portão carregado.
@@ -259,7 +262,7 @@ impl Stays {
             return (self.asked.remove(&id).is_some() && !shut).then_some(Do::Close);
         }
         if !shut {
-            self.open.insert(id);
+            self.open.entry(id).or_default();
             return None;
         }
         if was_open && !self.asked.contains_key(&id) {
@@ -267,16 +270,14 @@ impl Stays {
             self.open.remove(&id);
             return None;
         }
-        if !self.open.contains(&id) {
-            return None;
-        }
+        let side = *self.open.get(&id)?;
         let (at, tries) = self.asked.get(&id).copied().unwrap_or((now - AGAIN_MS, 0));
         if now - at < AGAIN_MS || tries > TRIES {
             return None;
         }
         self.asked.insert(id, (now, tries + 1));
         Some(if tries < TRIES {
-            Do::Open(None)
+            Do::Open(side)
         } else {
             Do::GiveUp
         })
@@ -284,7 +285,12 @@ impl Stays {
 
     /// Este fica aberto: quem conta o tempo para se fechar não deve chegar ao fim.
     pub fn holds(&self, id: u32) -> bool {
-        self.open.contains(&id)
+        self.open.contains_key(&id)
+    }
+
+    /// Para que lado um amigo o abriu, se ele já disse.
+    pub fn side(&self, id: u32) -> Option<i32> {
+        self.open.get(&id).copied().flatten()
     }
 }
 
@@ -652,10 +658,14 @@ mod tests {
     #[test]
     fn a_gate_opened_by_a_friend_is_open_for_who_arrives_later() {
         let mut gates = Stays::default();
-        gates.hear(&read("d:7 l:0"));
+        gates.hear(&read("d:7 l:1"));
         // O do amigo já se fechou, e só agora o daqui carrega.
         gates.hear(&[]);
-        assert_eq!(gates.look(gate(false, false), 9_000), Some(Do::Open(None)));
+        assert_eq!(
+            gates.look(gate(false, false), 9_000),
+            Some(Do::Open(Some(1))),
+            "para o lado do amigo"
+        );
         assert_eq!(gates.look(gate(true, false), 9_100), None);
         assert!(gates.holds(7));
         assert_eq!(gates.look(gate(true, false), 60_000), None);
@@ -679,7 +689,7 @@ mod tests {
         gates.hear(&read("d:7 l:0"));
         assert_eq!(gates.look(gate(false, true), 0), None, "trancado aqui");
         gates.hear(&read("d:7 l:0"));
-        assert_eq!(gates.look(gate(false, false), 100), Some(Do::Open(None)));
+        assert_eq!(gates.look(gate(false, false), 100), Some(Do::Open(Some(0))));
         assert_eq!(gates.look(gate(true, false), 200), None);
         assert_eq!(gates.look(gate(true, true), 300), Some(Do::Close));
         assert_eq!(gates.look(gate(true, true), 400), None, "uma vez só");
