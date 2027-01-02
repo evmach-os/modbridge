@@ -10,14 +10,14 @@ use mb_dlss::keep;
 use mb_loader::hooks::VtableHook;
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::*;
-use windows::core::{GUID, HRESULT, Interface};
+use windows::core::{GUID, HRESULT, Interface, PCWSTR};
 
 use crate::lack::{self, Lack};
 use crate::uploads;
 use crate::views::{self, Texture, View};
 use crate::{feed, layout, programs};
 
-const COUNT: usize = 12;
+const COUNT: usize = 14;
 static ORIGINALS: [AtomicUsize; COUNT] = [const { AtomicUsize::new(0) }; COUNT];
 static HOOKS: Mutex<Vec<VtableHook>> = Mutex::new(Vec::new());
 
@@ -33,6 +33,8 @@ const COMMITTED: usize = 8;
 const PLACED: usize = 9;
 const STREAM: usize = 10;
 const DISPATCH: usize = 11;
+const LOAD: usize = 12;
+const LOAD_STREAM: usize = 13;
 
 type Cpu = D3D12_CPU_DESCRIPTOR_HANDLE;
 type Compute = unsafe extern "system" fn(
@@ -43,6 +45,20 @@ type Compute = unsafe extern "system" fn(
 ) -> HRESULT;
 type Stream = unsafe extern "system" fn(
     *mut c_void,
+    *const D3D12_PIPELINE_STATE_STREAM_DESC,
+    *const GUID,
+    *mut *mut c_void,
+) -> HRESULT;
+type Load = unsafe extern "system" fn(
+    *mut c_void,
+    PCWSTR,
+    *const D3D12_COMPUTE_PIPELINE_STATE_DESC,
+    *const GUID,
+    *mut *mut c_void,
+) -> HRESULT;
+type LoadStream = unsafe extern "system" fn(
+    *mut c_void,
+    PCWSTR,
     *const D3D12_PIPELINE_STATE_STREAM_DESC,
     *const GUID,
     *mut *mut c_void,
@@ -134,11 +150,56 @@ unsafe extern "system" fn on_compute(
 ) -> HRESULT {
     unsafe {
         let result = original::<Compute>(COMPUTE)(device, desc, kind, out);
-        if result.is_ok() && !out.is_null() && !(*desc).CS.pShaderBytecode.is_null() {
-            let code = (*desc).CS;
-            let code =
-                std::slice::from_raw_parts(code.pShaderBytecode.cast::<u8>(), code.BytecodeLength);
-            quietly(|| programs::made(*out as usize, code));
+        if result.is_ok() {
+            note_compute(desc, out);
+        }
+        result
+    }
+}
+
+/// # Safety
+/// Os argumentos de uma criação que deu certo, ainda vivos.
+unsafe fn note_compute(desc: *const D3D12_COMPUTE_PIPELINE_STATE_DESC, out: *mut *mut c_void) {
+    // SAFETY: contrato desta função.
+    unsafe {
+        if out.is_null() || (*desc).CS.pShaderBytecode.is_null() {
+            return;
+        }
+        let code = (*desc).CS;
+        let code =
+            std::slice::from_raw_parts(code.pShaderBytecode.cast::<u8>(), code.BytecodeLength);
+        quietly(|| programs::made(*out as usize, code));
+    }
+}
+
+/// O jogo guarda em disco os programas prontos, e da segunda vez em diante os tira de lá em vez de criar.
+unsafe extern "system" fn on_load(
+    library: *mut c_void,
+    name: PCWSTR,
+    desc: *const D3D12_COMPUTE_PIPELINE_STATE_DESC,
+    kind: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
+    unsafe {
+        let result = original::<Load>(LOAD)(library, name, desc, kind, out);
+        if result.is_ok() {
+            note_compute(desc, out);
+        }
+        result
+    }
+}
+
+unsafe extern "system" fn on_load_stream(
+    library: *mut c_void,
+    name: PCWSTR,
+    desc: *const D3D12_PIPELINE_STATE_STREAM_DESC,
+    kind: *const GUID,
+    out: *mut *mut c_void,
+) -> HRESULT {
+    unsafe {
+        let result = original::<LoadStream>(LOAD_STREAM)(library, name, desc, kind, out);
+        if result.is_ok() {
+            note_stream(desc, out);
         }
         result
     }
@@ -152,20 +213,30 @@ unsafe extern "system" fn on_stream(
 ) -> HRESULT {
     unsafe {
         let result = original::<Stream>(STREAM)(device, desc, kind, out);
-        if result.is_ok() && !out.is_null() {
-            let all = std::slice::from_raw_parts(
-                (*desc).pPipelineStateSubobjectStream.cast::<u8>(),
-                (*desc).SizeInBytes,
-            );
-            if let Some(code) = programs::compute_in(all) {
-                let code = std::slice::from_raw_parts(
-                    std::ptr::with_exposed_provenance::<u8>(code.0),
-                    code.1,
-                );
-                quietly(|| programs::made(*out as usize, code));
-            }
+        if result.is_ok() {
+            note_stream(desc, out);
         }
         result
+    }
+}
+
+/// # Safety
+/// Como em [`note_compute`].
+unsafe fn note_stream(desc: *const D3D12_PIPELINE_STATE_STREAM_DESC, out: *mut *mut c_void) {
+    // SAFETY: contrato desta função.
+    unsafe {
+        if out.is_null() {
+            return;
+        }
+        let all = std::slice::from_raw_parts(
+            (*desc).pPipelineStateSubobjectStream.cast::<u8>(),
+            (*desc).SizeInBytes,
+        );
+        if let Some(code) = programs::compute_in(all) {
+            let code =
+                std::slice::from_raw_parts(std::ptr::with_exposed_provenance::<u8>(code.0), code.1);
+            quietly(|| programs::made(*out as usize, code));
+        }
     }
 }
 
@@ -520,6 +591,26 @@ pub fn install() -> Result<bool, String> {
             on_stream as *const () as usize,
         ),
     ];
+    // Sem ela na placa, o jogo também não a usa.
+    // SAFETY: device vivo; uma biblioteca vazia não lê nada.
+    let library = unsafe {
+        let one = device.cast::<ID3D12Device1>();
+        one.and_then(|d| d.CreatePipelineLibrary::<ID3D12PipelineLibrary1>(&[]))
+    };
+    let library = library.ok();
+    let loads = [
+        (
+            LOAD,
+            index!(ID3D12PipelineLibrary_Vtbl, LoadComputePipeline),
+            on_load as *const () as usize,
+        ),
+        (
+            LOAD_STREAM,
+            index!(ID3D12PipelineLibrary1_Vtbl, LoadPipeline),
+            on_load_stream as *const () as usize,
+        ),
+    ];
+    let loads = (library.iter()).flat_map(|l| loads.map(|one| (l.as_raw(), one)));
     let mut made = Vec::with_capacity(COUNT);
     let dispatch = (
         DISPATCH,
@@ -527,7 +618,7 @@ pub fn install() -> Result<bool, String> {
         on_dispatch as *const () as usize,
     );
     let all = all.map(|one| (d, one)).into_iter();
-    for (object, (slot, index, detour)) in all.chain([(list.as_raw(), dispatch)]) {
+    for (object, (slot, index, detour)) in all.chain([(list.as_raw(), dispatch)]).chain(loads) {
         // SAFETY: os objetos têm estas tabelas, da biblioteca do Direct3D, que fica até o processo fechar.
         let hook = unsafe { VtableHook::new(object, index, detour) }.map_err(|e| e.to_string())?;
         ORIGINALS[slot].store(hook.original(), Release);
@@ -540,7 +631,49 @@ pub fn install() -> Result<bool, String> {
     // O jogo também pode ter chegado enquanto os ganchos entravam: o que ele criou nesse meio não foi visto.
     let first = first && alone();
     // A tabela fica viva enquanto a biblioteca estiver no processo; o device do jogo é outro objeto, ou este mesmo.
-    std::mem::forget((device, list));
+    std::mem::forget((device, list, library));
     *hooks = made;
     Ok(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::ManuallyDrop;
+    use windows::core::w;
+
+    /// O que aconteceu com quem já tinha jogado: nenhum programa do jogo era visto, e nada era gerado.
+    #[test]
+    fn a_program_from_the_games_cache_is_seen_too() {
+        install().unwrap();
+        let code = include_bytes!("../shaders/entre.cso");
+        // SAFETY: tudo vive até o fim; o conteúdo da biblioteca é solto depois dela.
+        unsafe {
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device).unwrap();
+            let device = device.unwrap();
+            let one: ID3D12Device1 = device.cast().unwrap();
+            let Ok(new) = one.CreatePipelineLibrary::<ID3D12PipelineLibrary>(&[]) else {
+                return println!("esta placa não guarda programas prontos");
+            };
+            let signature: ID3D12RootSignature = device.CreateRootSignature(0, code).unwrap();
+            let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                pRootSignature: ManuallyDrop::new(Some(signature)),
+                CS: D3D12_SHADER_BYTECODE {
+                    pShaderBytecode: code.as_ptr().cast(),
+                    BytecodeLength: code.len(),
+                },
+                ..Default::default()
+            };
+            let made: ID3D12PipelineState = device.CreateComputePipelineState(&desc).unwrap();
+            new.StorePipeline(w!("um"), &made).unwrap();
+            let mut saved = vec![0u8; new.GetSerializedSize()];
+            new.Serialize(&mut saved).unwrap();
+            let again: ID3D12PipelineLibrary = one.CreatePipelineLibrary(&saved).unwrap();
+            let loaded: ID3D12PipelineState = again.LoadComputePipeline(w!("um"), &desc).unwrap();
+            assert_ne!(loaded.as_raw(), made.as_raw());
+            assert!(programs::of(loaded.as_raw() as usize).is_some());
+            ManuallyDrop::drop(&mut desc.pRootSignature);
+        }
+    }
 }

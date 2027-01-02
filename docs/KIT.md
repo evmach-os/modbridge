@@ -143,7 +143,7 @@
 | Reprojeção: quadros gerados pelo ModBridge, na fila de cálculo da placa, sem parar o desenho do jogo | `mb-vr-d3d12` (`ahead`, `pace`) |
 | XeSS-FG e XeLL, da Intel: quadros gerados em qualquer placa com Shader Model 6.4, no monitor | `mb-xess`; encaixe em `mb-vr-d3d12` (`intel`) |
 | Geração de quadros da NVIDIA (o modelo dela, chamado pelo ModBridge), um gerador por olho, sem a do jogo | `mb-dlss` (`middle`), `mb-vr-d3d12` (`halfway`) |
-| DLSS do ModBridge num jogo de DirectX 12 que só traz o FSR 2: lê cor, profundidade e movimento, entra no lugar dele e corrige o movimento de cada olho | `mb-fsr2` |
+| DLSS do ModBridge num jogo de DirectX 12 que só traz o FSR 2: lê cor, profundidade e movimento, entra no lugar dele e corrige o movimento de cada olho. Acha os programas do FSR 2 também quando o jogo os tira do cache dele, da segunda vez que abre em diante | `mb-fsr2` |
 | DLSS do ModBridge, com Ray Reconstruction, um histórico por olho e nitidez ajustável, em DirectX 11 e 12 | `mb-dlss` |
 | Soltar só depois de a placa terminar o que foi gravado numa lista do jogo, sem conhecer a fila e sem esperar: vale a hora em que o jogo limpa a memória daquela lista e, sem isso à vista, um número que a própria placa escreve. Para texturas, descritores, programas e o DLSS, em DirectX 12 | `mb-dlss` (`later`), usado por `mb-fsr2` e `mb-vr-d3d12` (`keep`) |
 | Uma vaga por vista quando o jogo desenha a cena e, por exemplo, um modelo de menu no mesmo quadro: histórico, texturas e câmera de cada uma, sem recriar nada a cada troca | `mb-dlss` (`seats`), usado por `mb-fsr2` |

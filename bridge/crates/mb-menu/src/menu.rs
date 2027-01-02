@@ -181,6 +181,10 @@ impl Menu {
         self.note = Some((text.into(), now + NOTE));
     }
 
+    pub(crate) fn unnote(&mut self) {
+        self.note = None;
+    }
+
     pub fn page(&self) -> Option<Page> {
         self.page
     }

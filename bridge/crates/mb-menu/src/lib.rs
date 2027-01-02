@@ -96,11 +96,14 @@ fn with<T>(change: impl FnOnce(&mut Shared) -> T) -> Option<T> {
     let done = change(shared);
     let any = shared.menu.any(Instant::now());
     let was = SHOWING.swap(any, AcqRel);
-    if any && !was {
+    if any && !WORN.load(Acquire) {
         WANTED.store(true, Release);
-        if let Some(tell) = &shared.tell {
-            tell(Event::Show);
-        }
+    }
+    if any
+        && !was
+        && let Some(tell) = &shared.tell
+    {
+        tell(Event::Show);
     }
     Some(done)
 }
@@ -159,7 +162,7 @@ pub fn any() -> bool {
     SHOWING.load(Acquire) && !WORN.load(Acquire)
 }
 
-/// O menu já apareceu alguma vez: vale acompanhar a imagem do jogo.
+/// O menu já apareceu no monitor alguma vez: vale acompanhar a imagem do jogo.
 pub fn wanted() -> bool {
     WANTED.load(Acquire)
 }
@@ -195,8 +198,12 @@ pub fn set_room(room: Option<Room>) {
 
 /// Onde o jogo está: em VR, na tela parada, e se a pessoa está vendo o headset.
 pub fn place(vr: bool, flat: bool, worn: bool) {
-    WORN.store(vr && worn, Release);
+    let was = WORN.swap(vr && worn, AcqRel);
     with(|s| {
+        if was && !(vr && worn) {
+            // O recado era de quem estava no headset.
+            s.menu.unnote();
+        }
         if s.menu.vr != vr && s.menu.is_open() {
             // As páginas de um não são as do outro.
             s.menu.close();
