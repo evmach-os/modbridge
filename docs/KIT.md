@@ -166,7 +166,7 @@
 | Cada modo do DLSS com o tamanho certo, mesmo com um ajuste por jogo no driver da NVIDIA | `mb-framegen::scale` |
 | Câmera do jogo com a cabeça, sem o balanço da respiração, e com que cabeça cada imagem foi feita | `mb-vr` (`camera`, `history`) |
 | Contas das lentes, um aviso do jogo na distância do objeto (`lens::mark`), painel do HUD e marcadores, e de que quadro é cada HUD | `mb-vr` (`lens`, `hud`, `pairs`) |
-| Trocar entre qualidade e desempenho sem misturar imagens. No jogo que só tem lentes centradas, `OneEye::centred` | `mb-vr-d3d12` (`two_eyes`, `one_eye`) |
+| Trocar entre qualidade e desempenho sem misturar imagens. No jogo que só desenha na proporção da tela, `OneEye::on_screen` | `mb-vr-d3d12` (`two_eyes`, `one_eye`) |
 | Recusar uma imagem com partes de quadros diferentes | `mb-vr-d3d12` (`whole`) |
 | Luneta que amplia só no vidro | `mb-vr-d3d12` (`scope`) |
 | No VR, o jogo não espera o monitor (num de 60 Hz, a sincronização vertical daria só 30 imagens por olho); a opção do jogo não muda | `mb-vr-d3d12` (`hooks::OwnPace`), sozinho |
