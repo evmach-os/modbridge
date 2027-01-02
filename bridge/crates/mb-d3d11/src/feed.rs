@@ -837,7 +837,7 @@ pub fn upscale(mode: Option<Mode>) {
     *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner) = mode;
 }
 
-/// O DLSS pedido, e o tamanho do monitor se a janela o ocupa.
+/// O DLSS pedido, e o tamanho a que ele leva a imagem: o que o headset pede ou, sem ele, o do monitor se a janela o ocupa.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 struct Wish {
     mode: Option<Mode>,
@@ -846,9 +846,14 @@ struct Wish {
 
 fn wanted() -> Wish {
     let mode = *UPSCALE.lock().unwrap_or_else(PoisonError::into_inner);
+    let to = if crate::headset::is_ours() {
+        crate::full::headset_size()
+    } else {
+        crate::full::filled()
+    };
     Wish {
         mode,
-        screen: crate::full::filled().filter(|_| mode.is_some()),
+        screen: to.filter(|_| mode.is_some()),
     }
 }
 
@@ -1013,7 +1018,7 @@ fn on_present(swapchain: &IDXGISwapChain) {
     }
     mb_menu::perf::frame(Instant::now(), None);
     let making = std::mem::take(&mut inner.making);
-    if making.grown && covers() {
+    if making.grown && (covers() || crate::headset::is_ours()) {
         ENLARGED.store(since_start(), Relaxed);
     }
     views::ours(|| inner.old.clear());

@@ -70,7 +70,7 @@ struct Wish {
 
 impl Wish {
     /// As escolhas, se o arquivo mudou. Sem arquivo, tudo fica como o jogo faz.
-    fn news(&mut self, log: &Log) -> Option<MonitorConfig> {
+    fn news(&mut self, log: &Log) -> Option<VrConfig> {
         let first = self.looked.is_none();
         if self.looked.is_some_and(|at| at.elapsed() < LOOK_AGAIN) {
             return None;
@@ -84,12 +84,12 @@ impl Wish {
         }
         self.changed = changed;
         let Ok(text) = std::fs::read_to_string(&self.path) else {
-            return Some(MonitorConfig::default());
+            return Some(VrConfig::default());
         };
         match VrConfig::parse(&text) {
             Ok((config, warnings)) => {
                 warnings.iter().for_each(|w| log.line(w));
-                Some(config.monitor)
+                Some(config)
             }
             Err(e) => {
                 log.line(format!("vr.toml: {e}"));
@@ -99,17 +99,30 @@ impl Wish {
     }
 }
 
-/// As escolhas de agora, para quem precisa delas antes de o jogo abrir a janela.
-pub fn chosen(dir: &Path) -> MonitorConfig {
+fn all_chosen(dir: &Path) -> VrConfig {
     std::fs::read_to_string(dir.join("vr.toml"))
         .ok()
         .and_then(|text| VrConfig::parse(&text).ok())
-        .map_or_else(MonitorConfig::default, |(config, _)| config.monitor)
+        .map_or_else(VrConfig::default, |(config, _)| config)
+}
+
+/// As escolhas de agora, para quem precisa delas antes de o jogo abrir a janela.
+pub fn chosen(dir: &Path) -> MonitorConfig {
+    all_chosen(dir).monitor
 }
 
 /// O DLSS do mod. O jogo em DirectX 11 raramente tem o dele, mas a escolha é a mesma.
 pub fn upscale(c: &MonitorConfig) -> Option<Dlss> {
-    Some(match c.dlss.filter(|_| c.own_dlss)? {
+    mode(c.dlss.filter(|_| c.own_dlss))
+}
+
+/// O mesmo, com o headset: lá a escolha é outra.
+pub fn upscale_in_vr(c: &VrConfig) -> Option<Dlss> {
+    mode(c.dlss.filter(|_| c.own_dlss))
+}
+
+fn mode(chosen: Option<config::Dlss>) -> Option<Dlss> {
+    Some(match chosen? {
         config::Dlss::Dlaa => Dlss::Dlaa,
         config::Dlss::Quality => Dlss::Quality,
         config::Dlss::Balanced => Dlss::Balanced,
@@ -138,10 +151,19 @@ fn remember(dir: &Path, folders: &[PathBuf], why: &str) {
 /// O DLSS com que se pode contar antes de o jogo abrir: o escolhido, se há o arquivo da NVIDIA e se ele não foi recusado da outra vez.
 /// É o que decide a resolução em que o jogo desenha: sem ninguém para ampliar, é a do monitor.
 pub fn expected(dir: &Path, folders: &[PathBuf]) -> Option<Dlss> {
+    usable(dir, folders, upscale(&chosen(dir)))
+}
+
+/// O mesmo que [`expected`], para o jogo que abre com o VR ligado.
+pub fn expected_in_vr(dir: &Path, folders: &[PathBuf]) -> Option<Dlss> {
+    usable(dir, folders, upscale_in_vr(&all_chosen(dir)))
+}
+
+fn usable(dir: &Path, folders: &[PathBuf], mode: Option<Dlss>) -> Option<Dlss> {
     let size = library(folders)?;
     let refused = std::fs::read_to_string(dir.join(REFUSED)).ok();
     let same = refused.is_some_and(|t| t.lines().next() == Some(&*size.to_string()));
-    upscale(&chosen(dir)).filter(|_| !same)
+    mode.filter(|_| !same)
 }
 
 /// Com quadros gerados a placa trabalha mais, e uma fila cheia atrasa os dois: sem escolha da pessoa, a espera liga junto.
@@ -215,11 +237,36 @@ fn follow(dir: &Path, game: feed::Game, log: Log) -> Result<(), String> {
     let run = move || {
         let mut worked = false;
         let mut now = MonitorConfig::default();
+        let mut all = VrConfig::default();
+        // O DLSS e a nitidez em uso: os do monitor ou os do headset.
+        let mut picture = None;
         let mut show = Show::default();
         let mut window = Full::default();
         let mut watch = Watch::new();
         loop {
-            if let Some(new) = wish.news(&log).filter(|n| *n != now) {
+            if let Some(new) = wish.news(&log) {
+                all = new;
+            }
+            let turn = headset::turn();
+            let in_vr = turn == Turn::Headset;
+            let (mode, sharp) = if in_vr {
+                (upscale_in_vr(&all), all.sharpness)
+            } else {
+                let usual = mb_dlss::crisp::USUAL;
+                (
+                    upscale(&all.monitor),
+                    all.monitor.sharpness.unwrap_or(usual),
+                )
+            };
+            if picture != Some((mode, sharp)) {
+                picture = Some((mode, sharp));
+                feed::upscale(mode);
+                mb_dlss::service::sharpen(sharp);
+                if in_vr {
+                    log.line(format!("DLSS do mod no headset: {mode:?}"));
+                }
+            }
+            if let Some(new) = Some(all.monitor).filter(|n| *n != now) {
                 log.line(format!(
                     "DLSS do mod: {:?}; quadros gerados: {:?}; baixa latência: {}",
                     upscale(&new),
@@ -227,14 +274,22 @@ fn follow(dir: &Path, game: feed::Game, log: Log) -> Result<(), String> {
                     new.latency.name()
                 ));
                 latency::choose(waits(&new).map(|m| (m, Place::AfterPresent)));
-                feed::upscale(upscale(&new));
-                mb_dlss::service::sharpen(new.sharpness.unwrap_or(mb_dlss::crisp::USUAL));
                 if new.frames != now.frames || upscale(&new) != upscale(&now) {
                     show.stop(&game);
                 }
                 now = new;
             }
-            match headset::turn() {
+            if let Some(why) = feed::refused() {
+                log.line(format!("sem o DLSS do mod: {why}"));
+                if !worked {
+                    remember(&data, &mb_dlss::service::folders(), &why);
+                }
+            }
+            if !worked && feed::enlarges() {
+                worked = true;
+                let _ = std::fs::remove_file(data.join(REFUSED));
+            }
+            match turn {
                 Turn::Monitor => {}
                 Turn::Leave => {
                     show.stop(&game);
@@ -247,16 +302,6 @@ fn follow(dir: &Path, game: feed::Game, log: Log) -> Result<(), String> {
                 Turn::Back => show.stop(&game),
             }
             window.turn(now.fill, &log);
-            if let Some(why) = feed::refused() {
-                log.line(format!("sem o DLSS do mod: {why}"));
-                if !worked {
-                    remember(&data, &mb_dlss::service::folders(), &why);
-                }
-            }
-            if !worked && feed::enlarges() {
-                worked = true;
-                let _ = std::fs::remove_file(data.join(REFUSED));
-            }
             if let Some(why) = crate::notice::trouble() {
                 log.line(format!(
                     "os avisos do ModBridge não aparecem na tela: {why}"
@@ -312,6 +357,16 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Cada um tem a sua escolha, e a do monitor não vale no headset.
+    #[test]
+    fn the_headset_has_its_own_dlss() {
+        let text = "[dlss]\nmode = \"quality\"\nfrom = \"mod\"\n[monitor]\ndlss = \"dlaa\"\ndlss_from = \"mod\"\n";
+        let c = VrConfig::parse(text).unwrap().0;
+        assert_eq!(upscale(&c.monitor), Some(Dlss::Dlaa));
+        assert_eq!(upscale_in_vr(&c), Some(Dlss::Quality));
+        assert_eq!(upscale_in_vr(&VrConfig::default()), None);
+    }
+
     #[test]
     fn made_frames_bring_the_wait_unless_refused() {
         let with = |text: &str| waits(&VrConfig::parse(text).unwrap().0.monitor);
@@ -346,11 +401,11 @@ mod tests {
             looked: None,
         };
         let first = wish.news(&log).unwrap();
-        assert_eq!(first.frames, MonitorFrames::Reprojection);
+        assert_eq!(first.monitor.frames, MonitorFrames::Reprojection);
         wish.looked = Some(Instant::now() - 2 * LOOK_AGAIN);
         assert_eq!(wish.news(&log), None);
         std::fs::remove_file(&path).unwrap();
         wish.looked = Some(Instant::now() - 2 * LOOK_AGAIN);
-        assert_eq!(wish.news(&log), Some(MonitorConfig::default()));
+        assert_eq!(wish.news(&log), Some(VrConfig::default()));
     }
 }
