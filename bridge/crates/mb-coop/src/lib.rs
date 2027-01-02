@@ -33,6 +33,7 @@ pub mod doors;
 mod echo;
 pub mod ends;
 mod fallen;
+mod fight;
 mod fights;
 mod foe;
 mod grab;
@@ -42,6 +43,7 @@ pub mod locks;
 mod looks;
 mod loot;
 mod mates;
+mod mood;
 mod nest;
 mod progress;
 mod pulse;
@@ -55,6 +57,7 @@ mod sense;
 #[cfg(test)]
 mod shared;
 mod shots;
+mod sides;
 mod spot;
 mod stand;
 mod state;
@@ -97,6 +100,7 @@ use defeats::Defeats;
 pub use echo::Echo;
 use fallen::{Fallen, News};
 pub use fallen::{Gaze, View};
+pub use fight::{FightRules, Target};
 pub use fights::{Fighter, Fights};
 pub use foe::{Back, Lead, Led, Twin, notices, prey};
 pub use grab::{Grab, Hold, Holding, nearest};
@@ -106,6 +110,7 @@ use loot::{Loot, Want};
 pub use mates::Mate;
 use mates::Mates;
 pub use mb_coop_pose::{Body, Ease, Eased, Hand, Limb, Pose};
+pub use mood::{Knows, Mood, Moods, Plan, Seeker};
 pub use nest::Nest;
 use progress::Progress;
 pub use progress::{Act, Mark};
@@ -115,6 +120,7 @@ use room::{Kind as Role, Room, Step};
 pub use scenes::{Pull, SCENE_WAITS, SceneId, Scenes, calls as scene_calls, in_reach, scene_key};
 pub use sense::{Feels, Nature, Noise, Senses, Walker, Watcher};
 pub use shots::{Gun, Hurt};
+pub use sides::{Act as SideAct, Sides, Stance};
 pub use spot::{Ground, loaded};
 pub use stand::{Moves as StandMoves, Stand};
 use state::{States, What};
@@ -176,6 +182,9 @@ pub struct Someone {
     pub hand: String,
     /// Um inimigo do jogo. Só a vida destes pode mudar com o número de pessoas ([`Engine::toughen`]).
     pub foe: bool,
+    /// E é um chefe: a vida extra dele é outra.
+    #[serde(default)]
+    pub boss: bool,
     /// Um inimigo: já viu alguém para atacar? `None` = o jogo não diz.
     pub alert: Option<bool>,
     /// Um inimigo que o jogo já criou e que ainda não entrou no mundo: num armário, atrás de uma porta ([`Engine::rouse`]).
@@ -1430,6 +1439,11 @@ impl Coop {
             self.room.resized(r);
         }
         all
+    }
+
+    /// As regras da luta que a sala escolheu. Sem sala, as do jogo.
+    pub fn fight(&self) -> FightRules {
+        self.terms.fight()
     }
 
     /// A sala acabou, mas há inimigos que ainda têm a vida que ela lhes deu: [`Coop::settle`] a devolve.

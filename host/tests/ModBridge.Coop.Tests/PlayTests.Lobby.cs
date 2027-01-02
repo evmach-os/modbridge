@@ -229,8 +229,8 @@ public sealed partial class PlayTests
         await using var house = new House(2);
         await house.Until(() => house.Card?.About?.Game == "jogo", "o convite sem jogo aberto");
         house.Lobby(1).SetOptions(new() { FriendlyFire = true });
-        house.Lobby(2).SetOptions(new() { DownedSeconds = 11 });
-        await house.Until(() => house.Card?.Options?.FriendlyFire == true && house.View(2).Options is { FriendlyFire: true, DownedSeconds: 60 }, "só as do host valem");
+        house.Lobby(2).SetOptions(new() { FallenSeconds = 11 });
+        await house.Until(() => house.Card?.Options?.FriendlyFire == true && house.View(2).Options is { FriendlyFire: true, FallenSeconds: 45 }, "só as do host valem");
     }
 
     [Theory]

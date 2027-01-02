@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::fight::REST;
+
 /// A arma de quem joga: cada bala que sai é um tiro, mesmo com o gatilho preso.
 #[derive(Default)]
 pub struct Gun {
@@ -41,21 +43,23 @@ impl Gun {
     }
 }
 
-/// Uma rajada não o deixa preso no susto.
-const REST: Duration = Duration::from_millis(900);
-
 /// Quando cada um se assustou pela última vez.
 #[derive(Default)]
-pub struct Hurt(HashMap<u32, Instant>);
+pub struct Hurt(HashMap<u32, (Instant, Duration)>);
 
 impl Hurt {
     /// `helps` = ele segura alguém, e o golpe é para soltar: esse vale sempre.
     pub fn may(&mut self, id: u32, helps: bool, now: Instant) -> bool {
-        self.0.retain(|_, at| now - *at < REST);
+        self.may_for(id, helps, REST, now)
+    }
+
+    /// O mesmo, com o descanso que a sala dá a este inimigo ([`crate::FightRules::rest`]).
+    pub fn may_for(&mut self, id: u32, helps: bool, rest: Duration, now: Instant) -> bool {
+        self.0.retain(|_, (at, rest)| now - *at < *rest);
         if !helps && self.0.contains_key(&id) {
             return false;
         }
-        self.0.insert(id, now);
+        self.0.insert(id, (now, rest));
         true
     }
 }
@@ -87,5 +91,10 @@ mod tests {
         assert!(all.may(1, true, start + REST / 2), "ele agarrou alguém");
         assert!(all.may(2, false, start + REST / 2), "o outro também sente");
         assert!(all.may(1, false, start + REST * 2));
+        assert!(all.may_for(3, false, REST * 3, start));
+        assert!(
+            !all.may_for(3, false, REST * 3, start + REST * 2),
+            "um chefe aguenta mais"
+        );
     }
 }

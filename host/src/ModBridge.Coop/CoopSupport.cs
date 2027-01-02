@@ -18,11 +18,13 @@ namespace ModBridge.Coop;
 /// <param name="Allies"><c>allies</c>, em <c>coop.puppet</c>: o aliado que o jogo dá a quem joga (marca <c>ally</c>) é um só na sala.</param>
 /// <param name="FoeHealth"><c>foe_health</c>: sabe dar outra vida aos inimigos com mais gente na sala.</param>
 /// <param name="Difficulty"><c>difficulty</c>: o convidado joga na dificuldade do host, sem mudar o save dele.</param>
+/// <param name="Target"><c>target</c>: obedece a quem a sala diz que o inimigo ataca, e à luta difícil.</param>
+/// <param name="OwnTarget"><c>own_target</c>: o próprio jogo sabe escolher entre várias pessoas.</param>
 /// <param name="Confirmed"><c>confirmed</c>: o convidado só vê os inimigos que existem no jogo do host.</param>
 public sealed record CoopSupport(
     bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false,
     bool Respawn = false, bool HostBase = false, bool WholeMap = false, bool Allies = false,
-    bool FoeHealth = false, bool Difficulty = false, bool Confirmed = false)
+    bool FoeHealth = false, bool Difficulty = false, bool Confirmed = false, bool Target = false, bool OwnTarget = false)
 {
     /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
     public static CoopSupport Of(CapabilitySet capabilities)
@@ -36,7 +38,7 @@ public sealed record CoopSupport(
             capabilities.GetParam(CapabilityNames.CoopProgress, "host_base") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
             Flag("whole_map", false),
             capabilities.GetParam(CapabilityNames.CoopPuppet, "allies") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
-            Flag("foe_health", false), Flag("difficulty", false), Flag("confirmed", false));
+            Flag("foe_health", false), Flag("difficulty", false), Flag("confirmed", false), Flag("target", false), Flag("own_target", false));
     }
 
     /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>
@@ -49,7 +51,9 @@ public sealed record CoopSupport(
             Loot = SingleLoot ? clean.Loot : LootShare.Each,
             Money = SingleLoot || clean.Money != MoneyShare.First ? clean.Money : MoneyShare.Each,
             Xp = Experience ? clean.Xp : XpShare.Fighters,
-            EnemyHealth = FoeHealth ? clean.EnemyHealth : CoopOptions.DefaultEnemyHealth,
+            FoeLife = FoeHealth ? clean.FoeLife : null,
+            Target = Target && (OwnTarget || clean.Target != FoeTarget.Game) ? clean.Target : FoeTarget.Balanced,
+            Level = FoeHealth || Target ? clean.Level : FightLevel.Normal,
         };
     }
 }

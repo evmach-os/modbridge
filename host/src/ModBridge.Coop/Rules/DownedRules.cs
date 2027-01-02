@@ -35,7 +35,7 @@ public sealed class DownedRules
 
     /// <summary>Caiu. Falso = já estava.</summary>
     public bool Fell(uint peer, CoopOptions options, DateTimeOffset now) =>
-        _down.TryAdd(peer, new Fall(now + TimeSpan.FromSeconds(options.DownedSeconds), 0, default));
+        _down.TryAdd(peer, new Fall(now + TimeSpan.FromSeconds(options.FallenSeconds), 0, default));
 
     /// <summary>Começa a ajudar. Devolve por que não, ou nulo.</summary>
     public string? Help(uint helper, uint peer, double distance, DateTimeOffset now)

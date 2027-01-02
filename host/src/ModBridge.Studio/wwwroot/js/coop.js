@@ -309,7 +309,7 @@ function startView() {
     if (address.value !== s.address) address.value = '';
     const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
     open.disabled = blocked || !state.game;
-    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), advanceRow(), ...progressFields(), noticesRow(), combat ? pick : '', copy),
+    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), ...fightFields(), advanceRow(), ...progressFields(), noticesRow(), combat ? pick : '', copy),
       more('Regras e rede', [h('p', { class: 'muted', text: `Quem abre a sala é o host${combat ? ': o jogo dele decide combate, itens, hora e clima' : ''}. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.` }),
         ...ruleFields(), setRow('Rede dos amigos', '', address), ...linkFields()]),
       saveCopies(),
@@ -482,7 +482,7 @@ function roomView() {
     ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), compared, scenes, recover, isHost ? advanceRow() : '', ...progressFields(), topics, goBack.row, numbers, shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
-  body.append(isHost ? more('Regras da sala', ruleFields()) : rules, diagnosis());
+  body.append(isHost ? more('Regras da sala', [...fightFields(), ...ruleFields()]) : rules, diagnosis());
   body.append(h('div', { class: 'coop-row' }, isHost ? '' : visit, button(isHost ? 'Encerrar a sala' : 'Sair da sala', async () => {
     const sure = !isHost || state.room.players.length < 2
       || await confirmDialog({ title: 'Encerrar a sala', message: 'A sala acaba para todos.', okLabel: 'Encerrar', danger: true });
@@ -608,26 +608,31 @@ function offer(o) {
     }, 'primary')));
 }
 
+const saveRule = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
+const choiceRow = (c) => setRow(c.label, c.hint, select({ options: c.options.map((x) => [x.value, x.text]), value: chosen(c, state.settings.options), label: c.label, onChange: (v) => saveRule({ [c.key]: v }) }));
+
+// Quem o inimigo ataca e a dificuldade: à vista, sem abrir as outras regras.
+const fightFields = () => choicesFor(state.support).filter((c) => c.fight).map(choiceRow);
+
 // As regras que têm efeito no jogo aberto. Valem ao abrir a sala e podem mudar com ela aberta.
 function ruleFields() {
-  const save = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
+  const save = saveRule;
   const o = state.settings.options;
   const check = (key, label, hint = '') => toggleRow(label, hint, o[key], (on) => save({ [key]: on }));
   const number = (key, label, hint, min, max, step) => {
     const input = h('input', { type: 'number', class: 'input', min, max, step, value: o[key], attrs: { 'aria-label': label }, onchange: () => save({ [key]: Math.min(max, Math.max(min, Number(input.value) || min)) }) });
     return setRow(label, hint, input);
   };
-  const choice = (c) => setRow(c.label, '', select({ options: c.options.map((x) => [x.value, x.text]), value: chosen(c, o), label: c.label, onChange: (v) => save({ [c.key]: v }) }));
   const visit = check('askBeforeVisit', 'Perguntar antes de alguém vir até mim');
   if (!dividesCombat(state.support)) return [visit];
   const life = () => {
     const label = 'Vida extra dos inimigos';
-    const input = h('input', { type: 'number', class: 'input', min: -50, max: 400, step: 5, value: extraLife(o.enemyHealth), attrs: { 'aria-label': label }, onchange: () => save({ enemyHealth: lifeOf(input.value) }) });
-    return setRow(label, 'Em %, só com mais alguém na sala. 0 é a do jogo', input);
+    const input = h('input', { type: 'number', class: 'input', min: -50, max: 400, step: 5, value: extraLife(o.foeLife), placeholder: 'Automática', attrs: { 'aria-label': label }, onchange: () => save({ foeLife: lifeOf(input.value) }) });
+    return setRow(label, 'Em %, igual para todos. Vazio: cresce com o número de pessoas, e mais nos chefes', input);
   };
-  return [...choicesFor(state.support).map(choice),
+  return [...choicesFor(state.support).filter((c) => !c.fight).map(choiceRow),
     check('friendlyFire', 'Fogo amigo'), visit,
     number('playerDamage', 'Dano dos convidados', '1 é o normal', 0.1, 5, 0.1), number('enemyDamage', 'Dano dos inimigos nos convidados', '1 é o normal', 0, 5, 0.1),
     ...(state.support && state.support.foeHealth ? [life()] : []),
-    number('downedSeconds', 'Tempo caído até desistir', 'Em segundos', 10, 600, 5)];
+    number('fallenSeconds', 'Tempo caído até desistir', 'Em segundos', 10, 600, 5)];
 }

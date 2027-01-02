@@ -17,16 +17,27 @@ public sealed partial class CoopPlay
     private async Task TermsAsync(CancellationToken ct)
     {
         var support = _game.About.Support;
-        if (!support.FoeHealth && !support.Difficulty)
+        if (!support.FoeHealth && !support.Difficulty && !support.Target)
         {
             return;
         }
 
+        // As regras do convidado são as do host: antes de chegarem, nada muda.
+        var known = IsHost || _rulesKnown;
+        var players = Math.Max(1, Players.Count());
+        var life = support.FoeHealth && known ? players : 1;
         var terms = new CoopTerms
         {
-            // As regras do convidado são as do host: antes de chegarem, nada muda.
-            FoeHealth = support.FoeHealth && (IsHost || _rulesKnown) ? _options.EnemyHealth : 1,
-            Players = (uint)Math.Max(1, Players.Count()),
+            FoeHealth = _options.Life(life, boss: false),
+            BossHealth = _options.Life(life, boss: true),
+            Target = !known ? CoopTarget.Balanced : _options.Target switch
+            {
+                FoeTarget.Nearest => CoopTarget.Nearest,
+                FoeTarget.Game => CoopTarget.Game,
+                _ => CoopTarget.Balanced,
+            },
+            Hard = known && _options.Level == FightLevel.Hard,
+            Players = (uint)players,
             Difficulty = IsHost || !support.Difficulty ? "" : _difficulty,
         };
         if (!terms.Equals(_terms))

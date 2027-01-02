@@ -2326,6 +2326,8 @@ não vale volta ao padrão. Todos são booleanos.
 | `guest_quest_items` | verdadeiro | O convidado recebe da sala os itens de missão do próprio save. Falso: a história é só a do host, e o item de missão do convidado fica no corpo ou baú dele |
 | `whole_map` | falso | A região do host é o mapa inteiro em que ele está. Falso: só até 60 m dele |
 | `foe_health` | falso | Sabe dar outra vida aos inimigos, ou tem equilíbrio próprio para mais de um jogador (§26.13) |
+| `target` | falso | Obedece a quem a sala diz que o inimigo ataca, e à luta difícil (§26.13) |
+| `own_target` | falso | O próprio jogo sabe escolher entre várias pessoas: libera a opção "Do jogo" |
 | `difficulty` | falso | Conta a dificuldade daqui e sabe jogar na de quem hospeda sem mudar o save da pessoa (§26.13) |
 | `confirmed` | falso | Sabe dizer que lugares tem carregados, esconder um inimigo por inteiro e fazer nascer um do mapa pelo número (§26.3.3) |
 
@@ -2343,7 +2345,7 @@ até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`.
   enquanto houver uma livre. Cada um pode pedir outra. O host conta a todos (`LooksNote`), e cada jogo mostra a mesma: no boneco,
   `CoopPuppetSpawn.appearance`; em quem joga, `CoopShare.appearance`.
 - **Fogo amigo**: desligado por padrão, e vale também para as companheiras.
-- **Queda**: 60 s para um amigo ativar o caído e ficar 4 s ao lado; volta com 30% da vida. Todos caídos, ou o tempo acabou: morre.
+- **Queda**: 45 s para um amigo ativar o caído e ficar 4 s ao lado; volta com 30% da vida. Todos caídos, ou o tempo acabou: morre.
 - **Loot**: o host anota o conteúdo na morte ou na primeira abertura. Cada jogador (código aleatório por computador) recebe a sua
   cópia, uma vez só; a entrega se repete até ser confirmada e vale uma vez. O livro fica em `coop/loot-<save>.json` por 30 dias de
   jogo. Item de missão só sai do próprio save: o do host fica sempre com ele, e o do convidado segue `guest_quest_items` (§26.5).
@@ -2356,7 +2358,11 @@ até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`.
   | `money` | **`Each`** o valor inteiro para cada um · `Split` dividido · `First` quem pegar primeiro leva |
   | `xp` | **`Fighters`** todos que participaram do combate · `Killer` só quem deu o último golpe |
 
-  `enemyHealth` (padrão **1,15**, de 0,5 a 5): quanto da própria vida cada inimigo tem com mais alguém na sala (§26.13).
+  | `target` | **`Balanced`** a pontuação do ModBridge · `Nearest` só a distância · `Game` a do próprio jogo, com `own_target` |
+  | `level` | **`Normal`** · `Hard` |
+
+  `foeLife` (padrão **vazio**, ou de 0,5 a 5): um número só para a vida de todo inimigo, no lugar da conta por pessoas (§26.13).
+  `fallenSeconds` (padrão **45**): o tempo caído. Os nomes antigos, `enemyHealth` e `downedSeconds`, só são lidos.
 
   - Participou: acertou o inimigo, ou estava em combate na região do host quando ele morreu. Num baú, quem está na região.
   - O sorteio é feito quando alguém abre. O que era de quem saiu da sala é sorteado de novo na próxima abertura.
@@ -2589,11 +2595,21 @@ e o convite por código continua. Uma instância de teste começa sem endereço:
 
 ### 26.13 A luta com mais gente
 
-`terms { foe_health, players, difficulty }`, só para o jogo que declara `foe_health` ou `difficulty` em `coop.combat`. Vai a cada jogo da
+`terms { foe_health, boss_health, players, difficulty, target, hard }`, só para o jogo que declara `foe_health`, `target` ou `difficulty` em `coop.combat`. Vai a cada jogo da
 sala quando algo muda, e `reset` desfaz tudo.
 
 - **O equilíbrio do próprio jogo vem primeiro.** O adaptador recebe quantos jogam juntos em `Engine::balance` e responde se o jogo tem um
   equilíbrio e se ele está valendo. Se está, `foe_health` não vale. Nunca os dois.
+- **A vida cresce com as pessoas, e o dano nunca muda.** O comum cresce pouco, para continuar caindo depressa; o chefe, mais:
+
+  | Por pessoa a mais (limite) | `Normal` | `Hard` |
+  | --- | --- | --- |
+  | Comum (`foe_health`) | 10% (40%) | 15% (60%) |
+  | Chefe (`boss_health`, em quem o adaptador marca `Someone::boss`) | 40% (150%) | 60% (220%) |
+
+- **`target`**: só o jogo de quem hospeda decide. `Aims::obey(coop.fight())` basta: com `GAME`, a lista volta vazia e o adaptador não mexe.
+- **`hard`**: `FightRules::weights`, `nature` e `rest` devolvem o que usar com cada inimigo: percebe antes, avisa de mais longe, procura por mais
+  tempo, troca de pessoa mais vezes, e chefes e fortes aguentam melhor o golpe que os interromperia.
 - **`foe_health`**: 1,15 = 15% a mais. Vale com duas pessoas ou mais, uma vez para cada inimigo, também nos que nascem depois, e mantém a
   proporção da vida que ele tem. Um chefe que recebe outra vida cheia no meio da luta cresce a partir dela. Jogadores, amigos e aliados, não.
 - **Todos os jogos aumentam os seus**, e só quem hospeda decide quanto e quem morreu. O golpe de um convidado vai como uma parte da vida cheia:

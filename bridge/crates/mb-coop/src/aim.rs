@@ -9,6 +9,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::{FightRules, Target};
+
 /// Um golpe vale para quem golpeava até este tempo antes de o inimigo perder vida.
 const STRUCK: Duration = Duration::from_millis(1_000);
 /// Quem ganhou vida há menos do que isto está se curando.
@@ -26,8 +28,10 @@ const ALONE_M: f32 = 10.0;
 /// Quanto vale cada coisa. A referência é 1: a nota de quem está encostado nele, contra zero de quem está em `reach_m`.
 #[derive(Clone, Copy, Debug)]
 pub struct Weights {
-    /// Além disto, a pessoa não é alvo.
+    /// Além disto, a pessoa não é alvo, a não ser de quem persegue.
     pub reach_m: f32,
+    /// Persegue a qualquer distância quem ele sabe onde está.
+    pub chases: bool,
     pub near: f32,
     /// Todo o dano recente veio dela.
     pub hurt: f32,
@@ -61,6 +65,7 @@ impl Weights {
     /// Um inimigo comum.
     pub const COMMON: Self = Self {
         reach_m: 30.0,
+        chases: false,
         near: 1.0,
         hurt: 0.6,
         front: 0.15,
@@ -84,6 +89,26 @@ impl Weights {
         tired: 1.3,
         tires_s: 20.0,
         holds: Duration::from_secs(4),
+        ..Self::COMMON
+    };
+    /// Não desiste por causa da distância, e fica mais tempo com cada um. Com [`crate::Nature::CHASER`].
+    pub const CHASER: Self = Self {
+        chases: true,
+        hurt: 0.8,
+        keep: 0.5,
+        holds: Duration::from_secs(4),
+        ..Self::COMMON
+    };
+    /// Só a distância, com uma folga para não ficar trocando.
+    pub const NEAREST: Self = Self {
+        hurt: 0.0,
+        front: 0.0,
+        keep: 0.07,
+        healing: 0.0,
+        tired: 0.0,
+        first: 0.0,
+        sight: 0.0,
+        armour: 0.0,
         ..Self::COMMON
     };
     /// Vai atrás de quem bate mais nele.
@@ -170,6 +195,7 @@ pub struct Aims {
     people: HashMap<u32, Person>,
     minds: HashMap<u64, Mind>,
     seen: Option<Instant>,
+    rules: FightRules,
 }
 
 pub(crate) fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -185,6 +211,11 @@ pub(crate) fn ahead(from: [f32; 3], yaw: f32, at: [f32; 3]) -> f32 {
 }
 
 impl Aims {
+    /// O que a sala escolheu ([`crate::Coop::fight`]). Chame antes de cada escolha.
+    pub fn obey(&mut self, rules: FightRules) {
+        self.rules = rules;
+    }
+
     /// O alvo de cada inimigo; quem não aparece na resposta não tem ninguém ao alcance. Aqui todos sabem de todos.
     pub fn choose(&mut self, foes: &[Hunter], rivals: &[Rival], now: Instant) -> HashMap<u64, u32> {
         self.choose_noticed(foes, rivals, |_, _| Some(Notice::default()), |_| 0.0, now)
@@ -200,6 +231,11 @@ impl Aims {
         armour: impl Fn(u32) -> f32,
         now: Instant,
     ) -> HashMap<u64, u32> {
+        if self.rules.target == Target::Game {
+            (self.people, self.minds) = Default::default();
+            return HashMap::new();
+        }
+        let rules = self.rules;
         let since = |at: Instant| now.saturating_duration_since(at);
         let passed = self
             .seen
@@ -227,7 +263,7 @@ impl Aims {
         let recent = |at: Option<Instant>, for_: Duration| at.is_some_and(|at| since(at) < for_);
         let mut aims = HashMap::new();
         for foe in foes {
-            let w = foe.weights;
+            let w = rules.weights(foe.weights);
             let mind = self.minds.entry(foe.id).or_insert_with(|| Mind {
                 post: foe.at,
                 health: foe.health,
@@ -268,7 +304,7 @@ impl Aims {
             let score = |r: &Rival| {
                 let far = apart(foe.at, r.at);
                 let part = |of: &HashMap<u32, f32>| of.get(&r.id).copied().unwrap_or_default();
-                let close = 1.0 - far / w.reach_m;
+                let close = (1.0 - far / w.reach_m).max(-1.0);
                 // Quem espera longe da luta não é chamado para ela.
                 let tired = part(&mind.tired);
                 let tired = if tired < 0.0 {
@@ -284,7 +320,7 @@ impl Aims {
                 let mut others = rivals.iter().filter(|o| o.id != r.id);
                 let alone = rivals.len() > 1 && others.all(|o| apart(o.at, r.at) > ALONE_M);
                 let inside = (1.0 - apart(mind.post, r.at) / w.reach_m).max(0.0);
-                (far <= w.reach_m).then(|| {
+                (far <= w.reach_m || w.chases).then(|| {
                     w.near * close
                         + w.hurt * part(&mind.hurt) / all.max(1.0)
                         + w.front * ahead(foe.at, foe.yaw, r.at)
@@ -509,6 +545,50 @@ mod tests {
         let pair = [rival(1, 3.0, 0.0), rival(2, -3.0, 0.0)];
         assert_eq!(first_pick(Weights::COMMON, pair, 100, [0.0, 1.0]), 2);
         assert_eq!(first_pick(Weights::STALKER, pair, 100, [0.0, 1.0]), 1);
+    }
+
+    #[test]
+    fn a_chaser_follows_from_afar_and_a_common_foe_does_not() {
+        let (now, far) = (Instant::now(), [rival(1, 0.0, 90.0), rival(2, 0.0, 200.0)]);
+        let pick = |w| {
+            let all = Aims::default().choose(&[foe(w, 100)], &far, now);
+            all.get(&FOE).copied()
+        };
+        assert_eq!(pick(Weights::COMMON), None);
+        assert!(pick(Weights::CHASER).is_some());
+    }
+
+    #[test]
+    fn the_room_chooses_the_rule() {
+        let begin = Instant::now();
+        let with = |target| {
+            let mut aims = Aims::default();
+            aims.obey(FightRules {
+                target,
+                ..FightRules::default()
+            });
+            // O de trás bate sem parar; o da frente só está mais perto.
+            let all = [
+                rival(1, 0.0, 4.0),
+                Rival {
+                    striking: true,
+                    ..rival(2, 0.0, 7.0)
+                },
+            ];
+            let mut last = None;
+            let mut turns = 0;
+            for i in 0..1_200 {
+                let now = begin + Duration::from_millis(i * STEP_MS);
+                let foes = [foe(Weights::COMMON, 100_000 - i as i32 * 10)];
+                let new = aims.choose(&foes, &all, now).get(&FOE).copied();
+                turns += usize::from(new != last && last.is_some());
+                last = new;
+            }
+            (last, turns)
+        };
+        assert_eq!(with(Target::Nearest), (Some(1), 0));
+        assert!(with(Target::Balanced).1 > 1, "os dois têm a sua vez");
+        assert_eq!(with(Target::Game), (None, 0), "quem escolhe é o jogo");
     }
 
     #[test]
