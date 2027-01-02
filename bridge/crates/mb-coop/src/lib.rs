@@ -110,7 +110,7 @@ pub use progress::{Act, Mark};
 use pulse::Pulse;
 pub use room::LOAD_MS;
 use room::{Kind as Role, Room, Step};
-pub use scenes::{SCENE_WAITS, SceneId, Scenes, calls as scene_calls, in_company, scene_key};
+pub use scenes::{Pull, SCENE_WAITS, SceneId, Scenes, calls as scene_calls, in_reach, scene_key};
 pub use sense::{Feels, Nature, Noise, Senses, Walker, Watcher};
 pub use shots::{Gun, Hurt};
 pub use spot::{Ground, loaded};

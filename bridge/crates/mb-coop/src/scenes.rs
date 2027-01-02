@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use crate::{Line, Now, To, Topic, Write};
 
-/// Até onde um amigo ainda chega a tempo. Por quem está mais longe não se espera: ele vê a cena quando passar por lá.
+/// Noutra área, até onde se leva um amigo à cena. Por quem está mais longe não se espera: ele vê a cena quando passar por lá. Na mesma área,
+/// ele é levado de qualquer distância.
 const NEAR_M: f32 = 60.0;
 /// A sala espera um minuto. Passou disto, ninguém vai responder.
 const LONGEST: Duration = Duration::from_secs(65);
@@ -23,7 +24,7 @@ const CHANGE: Duration = Duration::from_secs(2);
 /// O jogo leva um instante para se dizer em cena. Fora de cena há mais do que isto, ela acabou sem avisar.
 const STARTS: Duration = Duration::from_secs(3);
 
-/// A esta distância de onde um amigo a acionou, a pessoa já chegou: ela vai para o lugar exato, e o jogo dela aciona a mesma cena.
+/// Daqui até o lugar exato é um passo, e não precisa escurecer a tela.
 const ARRIVED_M: f32 = 3.0;
 /// Levada ao lugar, ela precisa de um instante para pousar antes de o jogo daqui acionar a mesma cena.
 const LANDS: Duration = Duration::from_millis(300);
@@ -101,6 +102,20 @@ pub fn calls(text: &str) -> Option<(SceneId, [f32; 3])> {
     Some((which, at))
 }
 
+/// Para onde levar a pessoa daqui.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    pub which: SceneId,
+    pub at: [f32; 3],
+    /// Ela não está a poucos passos: a tela escurece por um instante (menos de 100 ms ao todo), para o salto não assustar.
+    pub far: bool,
+}
+
+/// Quem está em `from` pode ser levado a uma cena em `to`? `same_area`: o jogo os tem na mesma área.
+pub fn in_reach(from: [f32; 3], to: [f32; 3], same_area: bool) -> bool {
+    same_area || (0..3).map(|k| (to[k] - from[k]).powi(2)).sum::<f32>() < NEAR_M * NEAR_M
+}
+
 impl Scenes {
     /// Uma vez por quadro, com o lugar da pessoa daqui: o da cena é o de quando ela a acionou.
     pub fn stands(&mut self, me: [f32; 3]) {
@@ -116,26 +131,38 @@ impl Scenes {
         Some(format!("{CALLS}{kind}:{id}:{x:.2}:{y:.2}:{z:.2}"))
     }
 
-    /// Um amigo espera numa cena a poucos passos daqui: para onde levar a pessoa. Uma vez por cena, e nunca a uma que ela já viu ou acionou.
-    /// Dali, o jogo daqui a aciona sozinho ([`Scenes::fires`]).
+    /// Um amigo acionou uma cena: a pessoa daqui vai para junto dele. Uma vez por cena, e nunca a uma que ela já viu ou acionou. `friends`: só
+    /// os que [`in_reach`] aceita. O jogo a leva quando o lugar tiver chão, diz [`Scenes::landed`], e a cena se aciona sozinha
+    /// ([`Scenes::fires`]).
     pub fn joins(
         &mut self,
         me: [f32; 3],
         friends: &[(SceneId, [f32; 3])],
         now: Instant,
-    ) -> Option<[f32; 3]> {
-        if self.held.is_some() {
+    ) -> Option<Pull> {
+        if self.held.is_some() || self.firing.is_some() {
             return None;
         }
-        let near = |at: &[f32; 3]| {
-            (at[0] - me[0]).hypot(at[2] - me[2]) <= ARRIVED_M && (at[1] - me[1]).abs() <= FLOOR_M
-        };
         let known = [&self.seen, &self.begun, &self.theirs, &self.joined];
         let new = |which: &SceneId| !known.iter().any(|all| all.contains(which));
-        let (which, at) = *friends.iter().find(|(w, at)| near(at) && new(w))?;
+        let (which, at) = *friends.iter().find(|(w, _)| new(w))?;
         self.joined.insert(which);
         self.firing = Some((which, now, now + LANDS));
-        Some(at)
+        let far =
+            (at[0] - me[0]).hypot(at[2] - me[2]) > ARRIVED_M || (at[1] - me[1]).abs() > FLOOR_M;
+        Some(Pull { which, at, far })
+    }
+
+    /// Ela chegou ao lugar agora: o tempo de acionar a cena conta daqui, e não do pedido.
+    pub fn landed(&mut self, now: Instant) {
+        if let Some((_, since, next)) = self.firing.as_mut() {
+            (*since, *next) = (now, now + LANDS);
+        }
+    }
+
+    /// O jogo não a pôde levar: ninguém aciona nada por ela, de longe.
+    pub fn stays(&mut self) {
+        self.firing = None;
     }
 
     /// Uma vez por quadro. A cena que o jogo daqui deve acionar agora, pelo mesmo caminho que o amigo usou. Para de pedir quando ela foi
@@ -334,12 +361,6 @@ impl Scenes {
     }
 }
 
-/// Há um amigo perto o bastante para chegar a tempo?
-pub fn in_company(me: [f32; 3], friends: &[[f32; 3]]) -> bool {
-    let far = |f: &[f32; 3]| (0..3).map(|k| (f[k] - me[k]).powi(2)).sum::<f32>();
-    friends.iter().any(|f| far(f) < NEAR_M * NEAR_M)
-}
-
 /// O que dizer à pessoa. Só vale enquanto se espera: some da tela quando a cena começa, ou quando não se espera mais.
 pub const SCENE_WAITS: &str =
     "Uma cena da história começa quando os amigos chegarem aqui, ou em um minuto.";
@@ -491,16 +512,20 @@ mod tests {
         first.stands([50.0, 2.0, 0.0]);
         let told = calls(&format!("5,1 {} area:3", first.text().unwrap())).unwrap();
         assert_eq!(told, (CART, spot));
-        // O outro é levado uma vez só, e no mesmo andar.
-        let mut other = together(t);
-        assert_eq!(other.joins([14.0, 2.0, -3.5], &[told], t), None, "longe");
-        assert_eq!(
-            other.joins([10.0, 5.0, -3.5], &[told], t),
-            None,
-            "outro andar"
-        );
-        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told], t), Some(spot));
-        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told], t), None);
+        // O outro é levado de onde estiver, uma vez só. A poucos passos, e no mesmo andar, a tela nem escurece.
+        let pull = |far| {
+            let (which, at) = told;
+            Some(Pull { which, at, far })
+        };
+        for (me, far) in [
+            ([12.5, 2.3, -3.5], false),
+            ([10.0, 5.0, -3.5], true),
+            ([300.0, 2.0, 80.0], true),
+        ] {
+            let mut other = together(t);
+            assert_eq!(other.joins(me, &[told], t), pull(far));
+            assert_eq!(other.joins(me, &[told], t), None);
+        }
         // Quem já a viu, ou já a acionou, fica onde está.
         let mut seen = together(t);
         seen.lines(&[CART].into(), FIRST, t);
@@ -536,6 +561,18 @@ mod tests {
         let mut alone = taken();
         assert_eq!(alone.fires(&[], after(t, 900)), None);
         assert_eq!(alone.fires(&told, after(t, 1_500)), None);
+    }
+
+    /// Um lugar longe pode levar segundos para carregar.
+    #[test]
+    fn the_time_to_start_counts_from_the_landing() {
+        let t = Instant::now();
+        let told = [(CART, [10.0, 2.0, -3.5])];
+        let mut s = together(t);
+        assert!(s.joins([300.0, 2.0, 0.0], &told, t).is_some());
+        s.landed(after(t, 7_000));
+        assert_eq!(s.fires(&told, after(t, 7_100)), None, "ainda pousando");
+        assert_eq!(s.fires(&told, after(t, 7_300)), Some(CART));
     }
 
     #[test]
@@ -583,10 +620,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_friend_who_can_arrive_in_time_is_waited_for() {
+    fn in_the_same_area_no_distance_is_too_far() {
         let me = [10.0, 0.0, 0.0];
-        assert!(in_company(me, &[[500.0, 0.0, 0.0], [60.0, 0.0, 0.0]]));
-        assert!(!in_company(me, &[[75.0, 0.0, 0.0]]));
-        assert!(!in_company(me, &[]));
+        assert!(in_reach(me, [500.0, 0.0, 0.0], true));
+        assert!(in_reach(me, [60.0, 0.0, 0.0], false));
+        assert!(!in_reach(me, [75.0, 0.0, 0.0], false));
     }
 }
