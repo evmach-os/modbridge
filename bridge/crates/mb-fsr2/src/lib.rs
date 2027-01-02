@@ -17,6 +17,7 @@ pub mod between;
 pub mod dlss;
 mod feed;
 mod hooks;
+mod lack;
 mod layout;
 mod own;
 mod passes;
@@ -27,6 +28,7 @@ mod uploads;
 mod views;
 
 pub use feed::{Frame, Scene, Upscale, count, hand_to};
+pub use lack::{tell, told};
 pub use passes::Constants;
 pub use programs::name_scene;
 #[cfg(debug_assertions)]

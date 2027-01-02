@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+mb-detail = { workspace = true }
 mb-loader = { workspace = true }
 mb-menu = { workspace = true }
 mb-vr = { workspace = true }

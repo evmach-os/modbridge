@@ -9,9 +9,10 @@
 //! não tinha como ver (atrás do que se mexe) é preenchido.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 
+use mb_menu::pace::Lack;
 use mb_vr::View;
 use mb_vr::math::Pose;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
@@ -62,6 +63,60 @@ pub static WITHOUT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 fn went_without(_why: usize) {
     #[cfg(debug_assertions)]
     WITHOUT[_why].fetch_add(1, Relaxed);
+}
+
+/// O que aconteceu com a última imagem: nada novo, saiu a gerada, ou o número de um [`Lack`] mais [`MADE`].
+static LAST: AtomicU8 = AtomicU8::new(0);
+const MADE: u8 = 1;
+
+fn lacks(what: Lack) {
+    LAST.store(what as u8 + MADE, Relaxed);
+}
+
+/// O que falta em `taken` para gerar. `motion`: a geração escolhida precisa do movimento.
+fn lack_of(taken: &Taken, motion: bool) -> Lack {
+    match (&taken.shot, &taken.depth, &taken.before) {
+        (None, ..) => Lack::Camera,
+        (_, None, _) => Lack::Depth,
+        (_, Some(d), _) if motion && d.motion.is_none() => Lack::Motion,
+        (.., None) => Lack::Before,
+        _ => Lack::Maker,
+    }
+}
+
+/// Há quanto tempo não sai nenhum quadro gerado, e por quê.
+#[derive(Default)]
+struct Quiet {
+    since: Option<Instant>,
+    told: Vec<u8>,
+}
+
+/// Menos que isto é uma troca de cena, ou a geração se preparando.
+const QUIET: Duration = Duration::from_secs(3);
+
+impl Quiet {
+    /// `last`: ver [`LAST`]. Devolve o que dizer agora: no menu, e se é a primeira vez no log.
+    fn step(&mut self, last: u8, now: Instant) -> Option<(Option<Lack>, bool)> {
+        match last {
+            0 => None,
+            MADE => {
+                self.since = None;
+                Some((None, false))
+            }
+            _ => {
+                let since = *self.since.get_or_insert(now);
+                let lack = Lack::ALL.into_iter().find(|l| *l as u8 + MADE == last)?;
+                if now.saturating_duration_since(since) < QUIET {
+                    return None;
+                }
+                let first = !self.told.contains(&last);
+                if first {
+                    self.told.push(last);
+                }
+                Some((Some(lack), first))
+            }
+        }
+    }
 }
 
 /// Mostrados desde o começo: os do jogo e os gerados.
@@ -201,6 +256,7 @@ impl Flat {
         let intel = frames == MonitorFrames::Intel;
         if intel && taken.depth.as_ref().is_none_or(|d| d.motion.is_none()) {
             // Ainda não se sabe como é a profundidade do jogo: por enquanto aparece a imagem dele.
+            lacks(lack_of(taken, true));
             return Ok(None);
         }
         let first = intel.then_some(taken);
@@ -252,6 +308,7 @@ impl Flat {
         crate::tape::MADE.store(false, Relaxed);
         shown?;
         mb_menu::pace::shown(true);
+        LAST.store(MADE, Relaxed);
         #[cfg(debug_assertions)]
         if let Some(p) = &self.held {
             note(p.left.at, false);
@@ -270,6 +327,14 @@ impl Flat {
         let near = gap.is_some_and(|g| g < SLOWEST);
         let follows = near && before == *last;
         let shown = (self.over).show_with_made(taken, layer_of(taken), follows)?;
+        if shown > 1 {
+            LAST.store(MADE, Relaxed);
+        } else {
+            lacks(match lack_of(taken, true) {
+                Lack::Maker if !near => Lack::Slow,
+                other => other,
+            });
+        }
         if shown == 0 {
             went_without(2);
             return Ok(());
@@ -305,6 +370,12 @@ impl Flat {
         let Some(gap) = gap.filter(|gap| *gap < SLOWEST) else {
             went_without(usize::from(gap.is_some()));
             self.interval = None;
+            if !matches!(self.maker, Maker::Nobody) {
+                lacks(match lack_of(taken, false) {
+                    Lack::Maker => Lack::Slow,
+                    other => other,
+                });
+            }
             return self.real();
         };
         let interval = smooth(self.interval, gap);
@@ -324,6 +395,9 @@ impl Flat {
         };
         if made.is_none() {
             went_without(2);
+            if !matches!(self.maker, Maker::Nobody) {
+                lacks(lack_of(taken, matches!(self.maker, Maker::Nvidia(_))));
+            }
         }
         match (made, &self.maker) {
             (None, _) | (_, Maker::Nobody | Maker::Intel(_)) => self.real(),
@@ -418,9 +492,34 @@ pub struct Show {
     failures: u32,
     /// Quando a sobreposição da Steam foi vista pela última vez, e se estava aberta.
     store: Option<(Instant, bool)>,
+    quiet: Quiet,
+    /// Só para o registro detalhado: desde quando, e quantos já tinham sido mostrados.
+    counted: Option<(Instant, [u32; 2])>,
 }
 
+/// De quanto em quanto tempo o registro detalhado conta os quadros.
+const COUNT: Duration = Duration::from_secs(20);
+
 impl Show {
+    /// No registro detalhado, quantos quadros foram para a tela.
+    fn count(&mut self, frames: MonitorFrames, log: &Log) {
+        if !mb_detail::on() {
+            self.counted = None;
+            return;
+        }
+        let now = SHOWN.each_ref().map(|n| n.load(Relaxed));
+        let (since, before) = *self.counted.get_or_insert((Instant::now(), now));
+        if since.elapsed() < COUNT {
+            return;
+        }
+        let [game, made] = [0, 1].map(|i| now[i].wrapping_sub(before[i]));
+        let seconds = since.elapsed().as_secs();
+        log.line(format!(
+            "quadros gerados ({frames:?}): em {seconds} s, {game} do jogo e {made} gerados"
+        ));
+        self.counted = Some((Instant::now(), now));
+    }
+
     /// Um passo, e a espera até o próximo. `false` = só aparece a imagem do jogo: falhou demais, ou a sobreposição da Steam, que
     /// desenha nela, está aberta.
     pub fn turn(&mut self, feed: &dyn Feed, frames: MonitorFrames, log: &Log) -> bool {
@@ -434,8 +533,17 @@ impl Show {
             return false;
         }
         let frames = maker_for(frames, NO_NVIDIA.load(Relaxed), NO_INTEL.load(Relaxed));
+        self.count(frames, log);
         match step(&mut self.flat, feed, frames) {
             Ok(next) => {
+                let last = LAST.swap(0, Relaxed);
+                if let Some((lack, first)) = self.quiet.step(last, Instant::now()) {
+                    mb_menu::pace::lacks(lack);
+                    if let Some(lack) = lack.filter(|_| first) {
+                        let why = lack.words();
+                        log.line(format!("nenhum quadro gerado ({frames:?}): {why}"));
+                    }
+                }
                 let rest = next.map_or(TICK, |at| at.saturating_duration_since(Instant::now()));
                 std::thread::sleep(rest.min(TICK));
             }
@@ -456,6 +564,9 @@ impl Show {
                     "sem a geração da Intel ({}): a Reprojeção faz os quadros",
                     e.message()
                 ));
+                for said in mb_xess::said() {
+                    log.line(format!("a Intel avisou: {said}"));
+                }
                 stop(&mut self.flat, feed);
             }
             Err(e) => {
@@ -533,6 +644,20 @@ mod tests {
         };
         let turn = views[0].pose.rotation.heading() - Quat::from_yaw(0.25).heading();
         assert!(turn.abs() < 1e-4, "{turn}");
+    }
+
+    #[test]
+    fn the_reason_is_told_once_and_forgotten_when_frames_come() {
+        let (mut q, zero) = (Quiet::default(), Instant::now());
+        let at = |ms| zero + Duration::from_millis(ms);
+        let camera = Lack::Camera as u8 + MADE;
+        assert_eq!(q.step(camera, at(0)), None);
+        assert_eq!(q.step(0, at(2000)), None);
+        assert_eq!(q.step(camera, at(3000)), Some((Some(Lack::Camera), true)));
+        assert_eq!(q.step(camera, at(3010)), Some((Some(Lack::Camera), false)));
+        assert_eq!(q.step(MADE, at(3020)), Some((None, false)));
+        assert_eq!(q.step(camera, at(3030)), None, "recomeça a contar");
+        assert_eq!(q.step(camera, at(7000)), Some((Some(Lack::Camera), false)));
     }
 
     #[test]

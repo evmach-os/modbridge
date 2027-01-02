@@ -723,6 +723,7 @@ mod tests {
                 answer: Some(14),
             }),
             instead: false,
+            lack: None,
         });
         assert_eq!(now(&m), None, "desligados");
         m.file = settings::table("[monitor]\nframes = \"reprojection\"\n");

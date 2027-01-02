@@ -5,6 +5,7 @@ use std::sync::{OnceLock, PoisonError, RwLock};
 
 use windows::Win32::Graphics::Direct3D12::D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS;
 
+use crate::lack;
 use crate::passes::{Pass, contains};
 
 static ALL: RwLock<Option<HashMap<usize, Program>>> = RwLock::new(None);
@@ -42,6 +43,7 @@ pub fn made(pipeline: usize, code: &[u8]) {
     };
     #[cfg(debug_assertions)]
     crate::proof::program(new.number, code);
+    lack::program(new.pass.is_some(), new.scene);
     let mut all = ALL.write().unwrap_or_else(PoisonError::into_inner);
     all.get_or_insert_default().insert(pipeline, new);
 }

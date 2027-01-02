@@ -11,6 +11,7 @@ use mb_dlss::{keep, later};
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
 
+use crate::lack::{self, Lack};
 use crate::layout::{self, Kind};
 use crate::own::Own;
 use crate::passes::{Constants, Pass};
@@ -87,7 +88,7 @@ struct Slots {
 
 impl Slots {
     fn of(bound: keep::Bound) -> Option<Self> {
-        let layout = layout::of(bound.signature)?;
+        let layout = lack::or(layout::of(bound.signature), Lack::Signature)?;
         Some(Self { layout, bound })
     }
 
@@ -120,14 +121,18 @@ impl Slots {
         let at = direct.or_else(|| match self.seen(Kind::Constants, 0)? {
             View::Constants { at, .. } => Some(at),
             View::Texture { .. } => None,
-        })?;
+        });
+        let at = lack::or(at, Lack::Address)?;
         let mut words = [0; N];
         // SAFETY: o jogo acabou de ligar esta memória.
-        unsafe { uploads::read(at, &mut words) }.then_some(words)
+        lack::or(
+            unsafe { uploads::read(at, &mut words) }.then_some(words),
+            Lack::Memory,
+        )
     }
 
     fn constants(&self) -> Option<Constants> {
-        Constants::read(&self.first_constants()?)
+        lack::or(Constants::read(&self.first_constants()?), Lack::Constants)
     }
 }
 
@@ -167,6 +172,7 @@ pub unsafe fn dispatch(list: &ID3D12GraphicsCommandList, groups: [u32; 3]) -> bo
     let Some(pass) = program.pass else {
         return false;
     };
+    lack::ran(pass);
     // SAFETY: contrato desta função.
     unsafe { state.get_or_insert_default().step(list, pass) }.unwrap_or(false)
 }
@@ -181,7 +187,7 @@ impl State {
             Pass::Luminance | Pass::Prepare => {
                 let slots = slots()?;
                 let constants = slots.constants()?;
-                let color = slots.texture(Kind::Read, 0)?;
+                let color = lack::or(slots.texture(Kind::Read, 0), Lack::Color)?;
                 if !big_enough(&color, constants.render) {
                     return None;
                 }
@@ -235,12 +241,17 @@ impl State {
         list: &ID3D12GraphicsCommandList,
         slots: &Slots,
     ) -> Option<ID3D12Resource> {
-        let going = self.going.get(&(list.as_raw() as usize))?;
+        let going = lack::or(self.going.get(&(list.as_raw() as usize)), Lack::Start)?;
         let constants = slots.constants()?;
         // O começo foi de outro quadro?
-        (constants.frame == going.constants.frame && self.format != 0).then_some(())?;
+        lack::or(
+            (constants.frame == going.constants.frame).then_some(()),
+            Lack::Start,
+        )?;
+        lack::or((self.format != 0).then_some(()), Lack::Format)?;
         let [motion, depth] = [0, 1].map(|r| slots.texture(Kind::Read, r));
-        let (motion, depth) = (motion?, depth?);
+        let motion = lack::or(motion, Lack::Motion)?;
+        let depth = lack::or(depth, Lack::Depth)?;
         let fits = [&motion, &depth]
             .iter()
             .all(|t| big_enough(t, constants.render));
@@ -256,6 +267,7 @@ impl State {
             )
         };
         let scene = self.scenes.get(&(list.as_raw() as usize)).map(|s| &**s);
+        let scene = lack::or(scene, Lack::Scene);
         #[cfg(debug_assertions)]
         crate::proof::frame(
             list,
@@ -264,7 +276,8 @@ impl State {
         );
         let work = UPSCALE.read().unwrap_or_else(PoisonError::into_inner);
         let work = work.as_ref()?;
-        let output = (self.own).texture(list, color, constants.display, self.format)?;
+        let output = (self.own).texture(list, color, constants.display, self.format);
+        let output = lack::or(output, Lack::Texture)?;
         let frame = Frame {
             list,
             color,
@@ -274,6 +287,7 @@ impl State {
             constants,
             scene,
         };
+        lack::delivered();
         work(&frame).then_some(output)
     }
 }

@@ -1,7 +1,7 @@
 //! Quantas imagens por segundo chegam à tela de quem joga: as do jogo e as geradas. O medidor da Steam só vê as do jogo; aqui a pessoa
 //! confere se os quadros gerados funcionam. Conta quem põe a imagem na tela ([`shown`]), depois de ela ter ido.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::*};
 use std::time::{Duration, Instant};
 
 static SHOWN: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
@@ -11,6 +11,46 @@ static ANSWERS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static EXACT: AtomicBool = AtomicBool::new(false);
 static COUNTS: AtomicBool = AtomicBool::new(false);
 static INSTEAD: AtomicBool = AtomicBool::new(false);
+/// O número de [`Lack`], ou zero.
+static LACK: AtomicU8 = AtomicU8::new(0);
+
+/// O que falta para haver quadros gerados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lack {
+    Camera = 1,
+    Depth,
+    Motion,
+    Before,
+    Slow,
+    Maker,
+}
+
+impl Lack {
+    pub const ALL: [Self; 6] = [
+        Self::Camera,
+        Self::Depth,
+        Self::Motion,
+        Self::Before,
+        Self::Slow,
+        Self::Maker,
+    ];
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Camera => "Não achei a câmera do jogo nesta imagem",
+            Self::Depth => "Não achei a profundidade da imagem do jogo",
+            Self::Motion => "Não achei o movimento da imagem do jogo",
+            Self::Before => "As imagens do jogo não chegam em sequência",
+            Self::Slow => "O jogo está lento demais para gerar quadros",
+            Self::Maker => "A geração recebeu tudo e não fez o quadro",
+        }
+    }
+}
+
+/// Há um tempo não sai nenhum quadro gerado, por isto. `None` = voltou a sair.
+pub fn lacks(what: Option<Lack>) {
+    LACK.store(what.map_or(0, |w| w as u8), Relaxed);
+}
 
 /// De quanto em quanto tempo o número muda.
 const EVERY: Duration = Duration::from_secs(1);
@@ -65,6 +105,8 @@ pub(crate) struct Rate {
 pub(crate) struct Pace {
     pub now: Option<Rate>,
     pub instead: bool,
+    /// Por que não sai nenhum gerado.
+    pub lack: Option<Lack>,
 }
 
 #[derive(Default)]
@@ -89,6 +131,7 @@ impl Meter {
                 [&SHOWN[0], &SHOWN[1], &ANSWERS[0], &ANSWERS[1]].map(|s| s.load(Relaxed)),
             ),
             instead: INSTEAD.load(Relaxed),
+            lack: (Lack::ALL.into_iter()).find(|l| *l as u8 == LACK.load(Relaxed)),
         })
     }
 
@@ -128,6 +171,7 @@ impl Pace {
         };
         let hint = match made {
             0 if vr => "O jogo já acompanha o headset, ou a geração está parada",
+            0 if self.lack.is_some() => self.lack.map_or("", Lack::words),
             0 => "Os quadros gerados não estão funcionando agora",
             _ if nvidia && self.instead => {
                 "A da NVIDIA não funcionou neste PC: a Reprojeção assumiu"
@@ -185,7 +229,10 @@ mod tests {
 
     #[test]
     fn the_words_say_if_it_works() {
-        let say = |now, instead, nvidia, vr| Pace { now, instead }.words(nvidia, vr);
+        let say = |now, instead, nvidia, vr| {
+            let lack = None;
+            Pace { now, instead, lack }.words(nvidia, vr)
+        };
         assert_eq!(say(None, false, true, false).0, "Medindo");
         let on = rate(60, 60, Some(14));
         assert_eq!(say(on, false, true, false).0, "60 / 120 fps, 14 ms");
@@ -198,6 +245,12 @@ mod tests {
         let (value, hint) = say(rate(60, 0, Some(14)), false, true, false);
         assert_eq!(value, "60 / 60 fps, nenhum gerado");
         assert!(hint.contains("não estão funcionando"));
+        let why = Pace {
+            now: rate(60, 0, None),
+            instead: false,
+            lack: Some(Lack::Camera),
+        };
+        assert!(why.words(true, false).1.contains("câmera"));
         assert!(
             say(rate(90, 0, None), false, true, true)
                 .1
