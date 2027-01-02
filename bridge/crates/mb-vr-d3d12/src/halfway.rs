@@ -42,6 +42,8 @@ const SETTLED: u32 = 2;
 const ROOM: f32 = 1.25;
 /// Imagens mais espaçadas que isto (22 por segundo) não têm um meio que valha a pena.
 const SLOWEST: Duration = Duration::from_millis(45);
+/// A lente que abre ou fecha mais que isto de uma imagem para a outra, em radianos, é de outra cena. Um zoom rápido a 30 por segundo fica abaixo.
+const OTHER_LENS: f32 = 0.1;
 
 /// Quadros do headset com a imagem do meio e com a do jogo, para o console de desenvolvimento.
 #[cfg(debug_assertions)]
@@ -187,8 +189,34 @@ fn flip(v: Vec3) -> [f32; 3] {
     [v.x, v.y, -v.z]
 }
 
-/// A câmera de um olho, e `step`, que leva um ponto dos eixos dela para os da imagem anterior.
-fn lens(View { pose, fov }: View, step: Pose, inverse_metres: [f32; 2], far: Option<f32>) -> Lens {
+/// Dos eixos da câmera para a imagem, e a volta.
+fn projection(fov: Fov, [a, b]: [f32; 2]) -> [Matrix; 2] {
+    let [l, r, u, d] = [fov.left, fov.right, fov.up, fov.down].map(f32::tan);
+    let (x, y) = (2.0 / (r - l), 2.0 / (u - d));
+    [
+        [
+            [x, 0.0, 0.0, 0.0],
+            [0.0, y, 0.0, 0.0],
+            [-(r + l) / (r - l), -(u + d) / (u - d), -b / a, 1.0],
+            [0.0, 0.0, 1.0 / a, 0.0],
+        ],
+        [
+            [1.0 / x, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / y, 0.0, 0.0],
+            [0.0, 0.0, 0.0, a],
+            [(r + l) / 2.0, (u + d) / 2.0, 1.0, b],
+        ],
+    ]
+}
+
+/// A câmera de um olho, `step`, que leva um ponto dos eixos dela para os da imagem anterior, e `old`, a abertura que a anterior tinha.
+fn lens(
+    View { pose, fov }: View,
+    step: Pose,
+    old: Fov,
+    inverse_metres: [f32; 2],
+    far: Option<f32>,
+) -> Lens {
     let Fov {
         left,
         right,
@@ -197,35 +225,24 @@ fn lens(View { pose, fov }: View, step: Pose, inverse_metres: [f32; 2], far: Opt
     } = fov;
     let [l, r, u, d] = [left, right, up, down].map(f32::tan);
     let [a, b] = inverse_metres;
-    let (x, y) = (2.0 / (r - l), 2.0 / (u - d));
-    let view_to_clip = [
-        [x, 0.0, 0.0, 0.0],
-        [0.0, y, 0.0, 0.0],
-        [-(r + l) / (r - l), -(u + d) / (u - d), -b / a, 1.0],
-        [0.0, 0.0, 1.0 / a, 0.0],
-    ];
-    let clip_to_view = [
-        [1.0 / x, 0.0, 0.0, 0.0],
-        [0.0, 1.0 / y, 0.0, 0.0],
-        [0.0, 0.0, 0.0, a],
-        [(r + l) / 2.0, (u + d) / 2.0, 1.0, b],
-    ];
-    let through = |step: Pose| {
+    let [view_to_clip, clip_to_view] = projection(fov, inverse_metres);
+    let [old_to_clip, clip_to_old] = projection(old, inverse_metres);
+    let through = |from: &Matrix, step: Pose, to: &Matrix| {
         let axes = [Vec3::RIGHT, Vec3::UP, Vec3::FORWARD].map(|v| flip(step.rotation.rotate(v)));
         let mut m = [[0.0, 0.0, 0.0, 1.0]; 4];
         for (row, [x, y, z]) in m.iter_mut().zip(axes) {
             *row = [x, y, z, 0.0];
         }
         m[3][..3].copy_from_slice(&flip(step.position));
-        times(&times(&clip_to_view, &m), &view_to_clip)
+        times(&times(from, &m), to)
     };
     let axis = |v| flip(pose.rotation.rotate(v));
     let nearest = 1.0 / (a + b).max(b);
     Lens {
         view_to_clip,
         clip_to_view,
-        clip_to_before: through(step),
-        before_to_clip: through(step.inverse()),
+        clip_to_before: through(&clip_to_view, step, &old_to_clip),
+        before_to_clip: through(&clip_to_old, step.inverse(), &view_to_clip),
         at: flip(pose.position),
         up: axis(Vec3::UP),
         right: axis(Vec3::RIGHT),
@@ -260,12 +277,26 @@ pub(crate) fn toward(a: Pose, b: Pose, t: f32) -> Pose {
     Pose::new(a.position.lerp(b.position, t), turn.normalized())
 }
 
-/// De onde se vê o instante entre `old` e `new`. `None` = feitas de jeitos diferentes, ou com outra lente.
+/// A abertura no meio de um zoom. `None` = é outra lente.
+fn half_fov(a: Fov, b: Fov) -> Option<Fov> {
+    let mid = |a: f32, b: f32| {
+        ((a - b).abs() < OTHER_LENS).then_some(if a == b { b } else { (a + b) / 2.0 })
+    };
+    Some(Fov {
+        left: mid(a.left, b.left)?,
+        right: mid(a.right, b.right)?,
+        up: mid(a.up, b.up)?,
+        down: mid(a.down, b.down)?,
+    })
+}
+
+/// De onde se vê o instante entre `old` e `new`. `None` = feitas de jeitos diferentes, ou com outra lente. Um jogo abre e fecha a lente aos
+/// poucos, ao mirar ou ao entrar num lugar apertado: isso não é um corte, e a geração segue.
 fn between(old: Shot, new: Shot) -> Option<Shot> {
     let mid = |a: View, b: View| {
-        (a.fov == b.fov).then(|| View {
+        Some(View {
             pose: half(a.pose, b.pose),
-            ..b
+            fov: half_fov(a.fov, b.fov)?,
         })
     };
     let both = |a: [View; 2], b: [View; 2]| Some([mid(a[0], b[0])?, mid(a[1], b[1])?]);
@@ -441,11 +472,11 @@ impl Halfway {
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let old = old
-                    .as_ref()
-                    .map(|old| old[i].view.pose.inverse() * p.view.pose);
+                let old = old.as_ref().map(|old| old[i].view);
+                let fov = old.map_or(p.view.fov, |old| old.fov);
+                let old = old.map(|old| old.pose.inverse() * p.view.pose);
                 let step = old.map_or(Pose::IDENTITY, |head| walked.unwrap_or(head));
-                lens(p.view, step, depth.inverse_metres(), depth.far)
+                lens(p.view, step, fov, depth.inverse_metres(), depth.far)
             })
             .collect();
 
@@ -685,7 +716,7 @@ mod tests {
     fn the_lens_goes_and_comes_back() {
         let step = Pose::new(Vec3::new(0.01, 0.0, 0.02), Quat::from_yaw(0.03));
         for metres in [[50.0, 0.0], [20.0 - 0.001, 0.001], [0.001 - 20.0, 20.0]] {
-            let l = lens(view(), step, metres, None);
+            let l = lens(view(), step, view().fov, metres, None);
             close(&times(&l.view_to_clip, &l.clip_to_view), &IDENTITY);
             close(&times(&l.clip_to_before, &l.before_to_clip), &IDENTITY);
         }
@@ -695,18 +726,23 @@ mod tests {
     #[test]
     fn a_point_is_found_in_the_image_before() {
         let now = view();
-        let old = Pose::new(Vec3::new(0.95, 2.0, 3.1), Quat::from_yaw(0.35));
-        let l = lens(now, old.inverse() * now.pose, [50.0, 0.0], None);
+        // A lente também abriu um pouco.
+        let mut old = view();
+        old.pose = Pose::new(Vec3::new(0.95, 2.0, 3.1), Quat::from_yaw(0.35));
+        (old.fov.left, old.fov.up) = (-0.77, 0.58);
+        let step = old.pose.inverse() * now.pose;
+        let l = lens(now, step, old.fov, [50.0, 0.0], None);
+        let before = projection(old.fov, [50.0, 0.0])[0];
         let world = now.pose.transform_point(Vec3::new(0.3, -0.2, -2.0));
-        let on = |pose: Pose| {
+        let on = |pose: Pose, clip: &Matrix| {
             let p = flip(pose.inverse().transform_point(world));
             let row = [[p[0], p[1], p[2], 1.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-            let [x, y, z, w] = times(&row, &l.view_to_clip)[0];
+            let [x, y, z, w] = times(&row, clip)[0];
             [x / w, y / w, z / w, 1.0]
         };
-        let row = [on(now.pose), [0.0; 4], [0.0; 4], [0.0; 4]];
+        let row = [on(now.pose, &l.view_to_clip), [0.0; 4], [0.0; 4], [0.0; 4]];
         let [x, y, z, w] = times(&row, &l.clip_to_before)[0];
-        for (a, b) in [x / w, y / w, z / w].into_iter().zip(on(old)) {
+        for (a, b) in [x / w, y / w, z / w].into_iter().zip(on(old.pose, &before)) {
             assert!((a - b).abs() < 1e-3, "{a} e {b}");
         }
     }
@@ -726,6 +762,21 @@ mod tests {
         assert!(views[1].pose.position.distance(Vec3::new(2.0, 2.0, 3.0)) < 1e-5);
         assert!((views[0].pose.rotation.heading() - Quat::from_yaw(0.3).heading()).abs() < 1e-4);
         assert!(between(both(old), Shot::Same { views: [new; 2] }).is_none());
+    }
+
+    #[test]
+    fn a_zoom_is_not_a_cut() {
+        let new = view();
+        let both = |v| Shot::Same { views: [v; 2] };
+        let mut old = new;
+        old.fov.up += 0.02;
+        let Some(Shot::Same { views }) = between(both(old), both(new)) else {
+            panic!("a lente só abriu um pouco")
+        };
+        assert!((views[0].fov.up - new.fov.up - 0.01).abs() < 1e-6);
+        assert_eq!(views[0].fov.left, new.fov.left);
+        old.fov.up += 0.2;
+        assert!(between(both(old), both(new)).is_none(), "outra cena");
     }
 
     /// A cena da Reprojeção, com a caixa andando: a imagem do meio é a de verdade naquele instante.

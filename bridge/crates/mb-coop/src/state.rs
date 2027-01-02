@@ -62,14 +62,14 @@ impl States {
         new
     }
 
-    /// O amigo tem este corpo agora: o que falta dar a ele.
+    /// O amigo tem um corpo novo: tudo o que dar a ele. O número não diz se é novo: há jogo que dá a todos o do corpo que sumiu.
     pub fn born(&mut self, key: u32, body: u32) -> Vec<(What, String)> {
         let Some(all) = self.all.get_mut(&key) else {
             return Vec::new();
         };
         let give = |what: What| {
             let last = &mut all[what as usize];
-            let text = last.text.clone().filter(|_| last.given != Some(body))?;
+            let text = last.text.clone()?;
             last.given = Some(body);
             Some((what, text))
         };
@@ -95,7 +95,8 @@ mod tests {
         assert!(!s.hear(9, What::Scene, "80100", Some(100)), "repetida");
         assert!(s.hear(9, What::Scene, "", Some(100)));
         assert!(s.hear(9, What::Scene, "80100", Some(100)), "outra vez");
-        assert!(s.born(9, 100).is_empty());
+        assert_eq!(s.born(9, 100), first, "outro corpo, com o mesmo número");
+        assert!(!s.hear(9, What::Scene, "80100", Some(100)), "já a tem");
         assert_eq!(s.born(9, 101), first, "o corpo que volta");
         s.leave(9);
         assert!(s.born(9, 102).is_empty());

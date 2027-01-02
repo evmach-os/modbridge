@@ -1964,6 +1964,10 @@ impl Coop {
                 self.room.follow(birth.spawn.key, id, role, Some(spawn));
             } else if !self.room.replace(birth.spawn.key, id) {
                 game.remove(id);
+            } else if let Some(new) = self.room.changed(birth.spawn.key, &birth.spawn.body)
+                && !game.dress(id, &new)
+            {
+                self.redo.push(id);
             }
             for (what, text) in self.states.born(birth.spawn.key, id) {
                 match what {

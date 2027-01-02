@@ -73,6 +73,30 @@ fn lacks(what: Lack) {
     LAST.store(what as u8 + MADE, Relaxed);
 }
 
+/// Geradas que não chegaram à tela: a próxima do jogo veio antes da hora delas.
+static LATE: AtomicU32 = AtomicU32::new(0);
+
+/// Quantas imagens ficaram sem a gerada, por motivo, para o registro.
+#[derive(Default)]
+struct Without([u32; Lack::ALL.len()]);
+
+impl Without {
+    /// `last`: ver [`LAST`].
+    fn add(&mut self, last: u8) {
+        if let Some(i) = Lack::ALL.iter().position(|l| *l as u8 + MADE == last) {
+            self.0[i] += 1;
+        }
+    }
+
+    fn words(&self, late: u32) -> String {
+        let all = Lack::ALL.iter().zip(self.0).map(|(l, n)| (l.words(), n));
+        all.chain([("A próxima imagem do jogo chegou antes", late)])
+            .filter(|(_, n)| *n > 0)
+            .map(|(why, n)| format!("; {n} sem: {why}"))
+            .collect()
+    }
+}
+
 /// O que falta em `taken` para gerar. `motion`: a geração escolhida precisa do movimento.
 fn lack_of(taken: &Taken, motion: bool) -> Lack {
     match (&taken.shot, &taken.depth, &taken.before) {
@@ -358,6 +382,7 @@ impl Flat {
         // Atrasada: a nova vale mais.
         if matches!(self.next.take(), Some((_, Next::Made(_)))) {
             went_without(3);
+            LATE.fetch_add(1, Relaxed);
         }
         self.give_back(feed)?;
         if matches!(self.maker, Maker::Intel(_)) {
@@ -493,6 +518,7 @@ pub struct Show {
     /// Quando a sobreposição da Steam foi vista pela última vez, e se estava aberta.
     store: Option<(Instant, bool)>,
     quiet: Quiet,
+    without: Without,
     /// Só para o registro detalhado: desde quando, e quantos já tinham sido mostrados.
     counted: Option<(Instant, [u32; 2])>,
 }
@@ -505,6 +531,8 @@ impl Show {
     fn count(&mut self, frames: MonitorFrames, log: &Log) {
         if !mb_detail::on() {
             self.counted = None;
+            self.without = Without::default();
+            LATE.store(0, Relaxed);
             return;
         }
         let now = SHOWN.each_ref().map(|n| n.load(Relaxed));
@@ -514,8 +542,9 @@ impl Show {
         }
         let [game, made] = [0, 1].map(|i| now[i].wrapping_sub(before[i]));
         let seconds = since.elapsed().as_secs();
+        let why = std::mem::take(&mut self.without).words(LATE.swap(0, Relaxed));
         log.line(format!(
-            "quadros gerados ({frames:?}): em {seconds} s, {game} do jogo e {made} gerados"
+            "quadros gerados ({frames:?}): em {seconds} s, {game} do jogo e {made} gerados{why}"
         ));
         self.counted = Some((Instant::now(), now));
     }
@@ -537,6 +566,7 @@ impl Show {
         match step(&mut self.flat, feed, frames) {
             Ok(next) => {
                 let last = LAST.swap(0, Relaxed);
+                self.without.add(last);
                 if let Some((lack, first)) = self.quiet.step(last, Instant::now()) {
                     mb_menu::pace::lacks(lack);
                     if let Some(lack) = lack.filter(|_| first) {
@@ -658,6 +688,17 @@ mod tests {
         assert_eq!(q.step(MADE, at(3020)), Some((None, false)));
         assert_eq!(q.step(camera, at(3030)), None, "recomeça a contar");
         assert_eq!(q.step(camera, at(7000)), Some((Some(Lack::Camera), false)));
+    }
+
+    #[test]
+    fn the_record_says_how_many_went_without_and_why() {
+        let mut w = Without::default();
+        for last in [0, MADE, Lack::Maker as u8 + MADE, Lack::Maker as u8 + MADE] {
+            w.add(last);
+        }
+        assert_eq!(w.words(0), format!("; 2 sem: {}", Lack::Maker.words()));
+        assert_eq!(Without::default().words(0), "");
+        assert!(Without::default().words(3).starts_with("; 3 sem: "));
     }
 
     #[test]
