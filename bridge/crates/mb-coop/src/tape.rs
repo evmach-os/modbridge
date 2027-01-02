@@ -61,6 +61,10 @@ macro_rules! every {
             act place(id: u32, at: [f32; 3], yaw: f32);
             flow nudge(id: u32, by: [f32; 3], at: [f32; 3], yaw: f32);
             act strike(id: u32);
+            see throws() -> Vec<Throw> = Vec::new();
+            see held() -> Vec<Held> = Vec::new();
+            act toss(by: u32, throw: &Throw);
+            flow arm(held: &Held);
             peek may_bind(id: u32) -> Result<(), String> = Ok(());
             see guard(id: u32, on: bool) -> Result<bool, String> = Ok(false);
             peek striker(id: u32) -> Option<u32> = None;
