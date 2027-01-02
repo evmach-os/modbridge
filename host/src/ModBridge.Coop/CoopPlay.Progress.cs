@@ -309,18 +309,19 @@ public sealed partial class CoopPlay
         // Só diz que mudou o que mudou mesmo: a pessoa olharia, e estaria tudo igual.
         foreach (var entry in later)
         {
-            await SayAsync(Words(entry, later: true), ct).ConfigureAwait(false);
+            await TellAsync(entry, later: true, ct).ConfigureAwait(false);
         }
 
         if (done.Count > 3)
         {
-            await SayAsync($"{done.Count} coisas feitas pelos amigos agora valem no seu mundo também.", ct).ConfigureAwait(false);
+            var text = $"{done.Count} coisas feitas pelos amigos agora valem no seu mundo também.";
+            await (done.Any(e => DeedWords.Matters(e.Info)) ? SayAsync(text, ct) : InformAsync(text, ct)).ConfigureAwait(false);
         }
         else
         {
             foreach (var entry in done)
             {
-                await SayAsync(Words(entry, later: false), ct).ConfigureAwait(false);
+                await TellAsync(entry, later: false, ct).ConfigureAwait(false);
             }
         }
 

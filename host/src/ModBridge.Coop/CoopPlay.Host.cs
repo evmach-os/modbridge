@@ -313,7 +313,7 @@ public sealed partial class CoopPlay
 
         _tokens[n.From] = token;
         await SyncAsync(n.From, ct).ConfigureAwait(false);
-        await SayAsync($"{NameOf(n.From)} está na partida.", ct).ConfigureAwait(false);
+        await InformAsync($"{NameOf(n.From)} está na partida.", ct).ConfigureAwait(false);
     }
 
     /// <summary>Tudo que um convidado precisa saber agora.</summary>

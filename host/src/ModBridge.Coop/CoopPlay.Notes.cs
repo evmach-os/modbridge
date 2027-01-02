@@ -385,7 +385,9 @@ public sealed partial class CoopPlay
         foreach (var peer in before.Keys.Union(_down.Keys).Where(p => p != Self && before.ContainsKey(p) != _down.ContainsKey(p)))
         {
             var down = _down.ContainsKey(peer);
-            await SayAsync(down ? $"{NameOf(peer)} caiu: chegue perto e ative para levantar." : $"{NameOf(peer)} não está mais caído.", ct).ConfigureAwait(false);
+            await (down
+                ? SayAsync($"{NameOf(peer)} caiu: chegue perto e ative para levantar.", ct)
+                : InformAsync($"{NameOf(peer)} não está mais caído.", ct)).ConfigureAwait(false);
             if (_entities.TryGetValue(CoopKeys.Player(peer), out var entity))
             {
                 await LockAsync(entity, down, ct).ConfigureAwait(false); // ativar um caído = ajudar

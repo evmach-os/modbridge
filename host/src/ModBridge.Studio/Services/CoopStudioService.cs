@@ -34,6 +34,9 @@ internal sealed record CoopSettings
 
     public bool TakeAll { get; init; } = true;
 
+    /// <summary>Mostrar no jogo também os avisos informativos.</summary>
+    public bool AllNotices { get; init; } = true;
+
     /// <summary>Endereço a pôr no convite (vazio = o melhor).</summary>
     public string Address { get; init; } = "";
 
@@ -948,7 +951,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         var s = _settings;
         var me = new CoopSelf
         {
-            Name = PlayerName, Avatar = Wearing(id, game.Looks), TakeAll = s.TakeAll, Token = s.Token,
+            Name = PlayerName, Avatar = Wearing(id, game.Looks), TakeAll = s.TakeAll, AllNotices = s.AllNotices, Token = s.Token,
             ShareWorld = s.ShareWorld, ShareMilestones = s.ShareMilestones, TopicsOff = s.TopicsOff ?? [],
         };
         var play = new CoopPlay(game, link, room, me, options, LedgerPath(save), saves: new CoopSaveFolder(id, CopiesFolder),
@@ -1097,6 +1100,7 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         {
             play.SetSharing(_settings.ShareWorld, _settings.ShareMilestones);
             play.SetTopicsOff(_settings.TopicsOff);
+            play.SetNotices(_settings.AllNotices);
             play.Wear(Wearing(_game, play.Looks));
             play.UseSkin(SkinOf(_game));
         }

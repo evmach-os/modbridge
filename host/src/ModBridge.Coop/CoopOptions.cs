@@ -148,6 +148,9 @@ public sealed record CoopSelf
     /// <summary>Pegar a sua cópia do loot inteira ao abrir. Desligado: escolha na tela Jogar com amigos.</summary>
     public bool TakeAll { get; init; } = true;
 
+    /// <summary>Mostrar no jogo também os avisos informativos (item pego, porta aberta). Os importantes aparecem sempre.</summary>
+    public bool AllNotices { get; init; } = true;
+
     /// <summary>Dividir portas, atalhos e alavancas: contar as suas e receber as dos amigos (§26.8).</summary>
     public bool ShareWorld { get; init; } = true;
 
