@@ -64,7 +64,8 @@ internal static partial class VrConfig
     /// <summary>Como se joga em VR. Sem arquivo ou sem a chave, o padrão da DLL.</summary>
     /// <param name="file">O <c>vr.toml</c> do jogo.</param>
     /// <param name="bodyItems">O padrão do jogo para mostrar os equipamentos no corpo.</param>
-    public static VrPlay GetPlay(string file, bool bodyItems = false)
+    /// <param name="palmByLook">O padrão do jogo para abrir o painel da palma.</param>
+    public static VrPlay GetPlay(string file, bool bodyItems = false, bool palmByLook = false)
     {
         try
         {
@@ -76,12 +77,12 @@ internal static partial class VrConfig
                 ReadKey(lines, "comfort", "body_tracking") != "false", Strength(ReadKey(lines, "dlss", "sharpness")) ?? 0,
                 ReadKey(lines, "comfort", "reload") is not ("\"simple\"" or "'simple'"),
                 ReadKey(lines, "comfort", "body_items") is { } shown ? shown == "true" : bodyItems,
-                ReadKey(lines, "comfort", "palm") is "\"look\"" or "'look'",
+                ReadKey(lines, "comfort", "palm") is { } palm ? palm is "\"look\"" or "'look'" : palmByLook,
                 ReadKey(lines, "comfort", "hold_weapon") is "\"keep\"" or "'keep'");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
-            return new VrPlay(false, false, VrPlay.HudChoices[0], VrPlay.FrameChoices[0], VrPlay.DlssChoices[0], true, VrPlay.LatencyChoices[0], BodyItems: bodyItems);
+            return new VrPlay(false, false, VrPlay.HudChoices[0], VrPlay.FrameChoices[0], VrPlay.DlssChoices[0], true, VrPlay.LatencyChoices[0], BodyItems: bodyItems, PalmByLook: palmByLook);
         }
     }
 

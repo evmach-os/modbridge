@@ -443,7 +443,7 @@ mod tests {
                     own: true,
                     ..Default::default()
                 }),
-                comfort: settings::comfort(false, None),
+                comfort: settings::comfort(false, None, "button"),
                 ..Catalog::default()
             };
             mb_menu::setup_with_all(file.clone(), catalog, move |e| to.lock().unwrap().push(e));

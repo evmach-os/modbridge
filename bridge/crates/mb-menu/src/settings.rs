@@ -351,8 +351,9 @@ pub fn limit(all: &mut Vec<Setting>, can: crate::card::Can) {
     }
 }
 
-/// O conforto em VR. `body_items`: o padrão do jogo; `None` = ele não mostra equipamentos no corpo.
-pub fn comfort(laser: bool, body_items: Option<bool>) -> Vec<Setting> {
+/// O conforto em VR. `body_items`: o padrão do jogo; `None` = ele não mostra equipamentos no corpo. `palm`: o padrão do jogo, `button` ou
+/// `look`.
+pub fn comfort(laser: bool, body_items: Option<bool>, palm: &str) -> Vec<Setting> {
     let one = |key, name, hint, choices: &[(&str, &str)]| {
         Setting::one("comfort", key, name, hint, choices)
     };
@@ -420,7 +421,8 @@ pub fn comfort(laser: bool, body_items: Option<bool>) -> Vec<Setting> {
             "Abrir o painel da palma",
             "Escolha se precisa segurar o botão para abrir",
             &[("button", "Segurando o botão"), ("look", "Só olhar")],
-        ),
+        )
+        .usually("palm", palm),
         one(
             "vignette",
             "Bordas ao andar",
@@ -643,7 +645,7 @@ mod tests {
 
     #[test]
     fn odd_values_fall_on_the_nearest_or_the_first() {
-        let all = comfort(true, Some(false));
+        let all = comfort(true, Some(false), "button");
         let said = |file: &str, name: &str| value(&all, file, name).unwrap();
         assert_eq!(said("", "Mostrar equipamentos no corpo"), "Não");
         assert_eq!(said("[comfort]\nturn_step = 40\n", "Giro"), "45° por toque");
@@ -656,7 +658,7 @@ mod tests {
             "Você olha"
         );
         assert_eq!(said("[comfort]\nlaser = true\n", "Laser na arma"), "Ligado");
-        assert_eq!(comfort(false, None).len(), all.len() - 2);
+        assert_eq!(comfort(false, None, "button").len(), all.len() - 2);
     }
 
     #[test]
@@ -666,7 +668,7 @@ mod tests {
              "values": [{"value": "3d", "name": "Em volta"}, "screen"]},
             {"key": "laser", "name": "Laser", "section": "comfort", "values": ["false", "true"]},
             {"key": "key_knife", "name": "Faca", "usualKey": 70}]}"#;
-        let all = of_manifest(manifest, &comfort(true, None));
+        let all = of_manifest(manifest, &comfort(true, None, "button"));
         assert_eq!(
             all.len(),
             1,

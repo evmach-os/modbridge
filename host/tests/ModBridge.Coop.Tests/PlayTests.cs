@@ -172,6 +172,41 @@ public sealed partial class PlayTests
         await party.Until(() => party[1].Did(r => r.Share?.EntityId == "lobo"), "a pose dele volta a sair");
     }
 
+    /// <summary>A morte dele se perdeu com a ligação caída: no jogo do host, ele segue de pé.</summary>
+    [Fact]
+    public async Task Enemy_ThatFellOnlyHere_GetsANewBody()
+    {
+        await using var party = await Party.OpenAsync(new());
+        EntityState? here = null;
+        party.Enemy("lobo", experience: 0, set: (e, host) => here = host ? null : here ?? e);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o lobo ligado na Bia");
+        (here!.Alive, here.Health) = (false, 0);
+        await Task.Delay(3_000, TestContext.Current.CancellationToken);
+        Assert.False(party[2].Did(r => r.PuppetSpawn?.Name == "Lobo"), "o golpe ainda pode estar a caminho");
+        party.Time.Advance(TimeSpan.FromSeconds(8));
+        await party.Until(() => party[2].Did(r => r.PuppetSpawn?.Name == "Lobo"), "o lobo do host com um corpo novo");
+    }
+
+    /// <summary>Com alguém caído, a ordem que se perdeu se repete; quem já caiu aqui e voltou num descanso fica de pé.</summary>
+    [Fact]
+    public async Task Enemy_WhoseDeathWasLost_IsKilledAgain_EvenWhileSomeoneWaits()
+    {
+        await using var party = await Party.OpenAsync(new(), new(Respawn: true));
+        EntityState? here = null;
+        var enemy = party.Enemy("lobo", experience: 0, set: (e, host) => here = host ? null : here ?? e);
+        await party.Until(() => party[2].Did(r => r.PuppetBind?.EntityId == "lobo"), "o lobo ligado na Bia");
+        party[3].Emit(EventTypes.CoopFell, "jogador", "", ("place", "casa3"));
+        await party.Until(() => party[2].Did(r => r.Respawn?.Fallen.Count == 1), "a Bia soube do Caio");
+        (enemy.Alive, enemy.Health) = (false, 0);
+        await party.Until(() => party[2].Requests.Count(r => r.Life is { Dead: true }) >= 3, "a ordem se repete enquanto ele está de pé");
+        (here!.Alive, here.Health) = (false, 0);
+        await Task.Delay(3_000, TestContext.Current.CancellationToken);
+        var told = party[2].Requests.Count(r => r.Life is { Dead: true });
+        (here.Alive, here.Health) = (true, 100);
+        await Task.Delay(3_000, TestContext.Current.CancellationToken);
+        Assert.Equal(told, party[2].Requests.Count(r => r.Life is { Dead: true }));
+    }
+
     [Fact]
     public async Task Enemy_ThatComesBackOnlyHere_FallsAgain_ButNotWhileSomeoneWaits()
     {

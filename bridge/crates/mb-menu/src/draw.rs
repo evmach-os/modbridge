@@ -343,7 +343,7 @@ mod tests {
                     mods: settings::of_manifest(manifest, &[]),
                     monitor,
                     headset: settings::headset(image),
-                    comfort: settings::comfort(true, Some(true)),
+                    comfort: settings::comfort(true, Some(true), "button"),
                 });
                 let asks = vec![crate::Asks {
                     peer: "1".into(),

@@ -138,8 +138,8 @@ reload = "manual"
 # aparência na mão, "hologram" (vire a palma para você e olhe para ela) ou "watch" (relógio, nas costas da mão vazia, parada e olhada por um instante). "wrist" usa a que combina com o jogo.
 hud = "wrist"
 # Como abre o holograma na palma: "button" (vire a palma, olhe para ela e segure o botão de cima da mesma mão, Y ou B; ao
-# soltar, ele fecha) ou "look" (só olhar, com a mão parada e perto do rosto).
-palm = "button"
+# soltar, ele fecha) ou "look" (só olhar, com a mão parada e perto do rosto). Sem esta linha, vale o que combina com o jogo.
+# palm = "button"
 # "Segurar a arma": "grip" (enquanto aperta o lateral; ao soltar, ela volta para o lugar dela no corpo) ou "keep" (fica na mão até
 # ser levada ao lugar dela). Nos dois, nada cai no chão, e a mão de apoio solta à vontade.
 hold_weapon = "grip"

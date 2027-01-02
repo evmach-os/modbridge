@@ -62,6 +62,8 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private DateTimeOffset _problemAt;                         // a última vez: o que já passou sai da tela
     private bool _near;
     private HashSet<uint> _risen = [];                         // vivos aqui e mortos no jogo do host, na última olhada
+    private readonly HashSet<uint> _fellToo = [];              // mortos no do host que também foram vistos mortos aqui
+    private readonly Dictionary<uint, DateTimeOffset> _fallenHere = []; // mortos aqui e vivos no jogo do host, e desde quando
     private DateTimeOffset _worldsMeet;                        // até aqui o mundo do host pode estar recomeçando
     private bool _begun;
     private Task _running = Task.CompletedTask;

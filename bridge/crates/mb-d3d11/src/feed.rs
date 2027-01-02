@@ -1261,7 +1261,7 @@ impl Feed for Game {
         left.overlay = about.has_hud.then(|| Overlay {
             texture: slot.hud.there.clone(),
             place: hud_place(headset && left.shot.is_some()),
-            wrist: None,
+            wrist: crate::headset::wrist().filter(|_| headset && left.shot.is_some()),
         });
         Some(Picture { left, right: None })
     }

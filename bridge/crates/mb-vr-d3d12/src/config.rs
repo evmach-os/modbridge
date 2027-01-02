@@ -329,7 +329,8 @@ pub struct ComfortConfig {
     pub reload: Reload,
     /// Onde ficam vida, minimapa, munição e atalhos.
     pub hud: Hud,
-    pub palm: Palm,
+    /// `None` = o padrão do jogo ([`crate::Options::palm`]); quem recebe por `on_comfort` já o recebe resolvido.
+    pub palm: Option<Palm>,
     pub hold_weapon: HoldWeapon,
     pub seated: bool,
     /// Multiplicam as medidas de um corpo comum.
@@ -358,7 +359,7 @@ impl Default for ComfortConfig {
             walk: Walk::Head,
             reload: Reload::Manual,
             hud: Hud::Wrist,
-            palm: Palm::Button,
+            palm: None,
             hold_weapon: HoldWeapon::Grip,
             seated: false,
             body_height: 1.0,
@@ -842,7 +843,7 @@ impl VrConfig {
                             .into_iter()
                             .find(|p| p.name() == name)
                     })
-                    .unwrap_or(comfort.palm),
+                    .or(comfort.palm),
                 hold_weapon: r
                     .get(("comfort", "hold_weapon"), |v| {
                         let name = v.as_str()?;
@@ -1045,7 +1046,7 @@ mod tests {
             walk: Walk::Hand,
             reload: Reload::Simple,
             hud: Hud::Screen,
-            palm: Palm::Look,
+            palm: Some(Palm::Look),
             hold_weapon: HoldWeapon::Keep,
             seated: true,
             body_height: 0.9,

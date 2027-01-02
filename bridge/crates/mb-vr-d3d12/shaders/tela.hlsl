@@ -19,7 +19,7 @@ cbuffer Cor : register(b0)
 {
     uint modo;    // InputColor, em color.rs
     float branco; // nits que viram o branco do headset
-    float holograma; // 0 = relógio; 1 mais a hora, de 0 a 1 = holograma
+    float holograma; // 0 = relógio; 1 mais a hora, de 0 a 1 = holograma; 3 = a folha traz o próprio fundo
     uint dedo;       // onde a ponta do dedo está no mostrador, em 16 bits por eixo; 0 = longe
     // Over, em painter.rs. Direções em tangentes: x para a direita, y para cima.
     float4 lente; // esquerda, cima, e quanto anda por ponto
@@ -365,6 +365,14 @@ float3 no_pulso(float3 c, float2 uv, float2 por_x, float2 por_y)
     return cobrir(c, cima * relogio[0].w);
 }
 
+// A folha de um jogo com estilo próprio: o fundo e a moldura já vêm nela.
+float3 na_placa(float3 c, float2 uv, float2 por_x, float2 por_y)
+{
+    float4 cima = os_pedacos(uv, por_x, por_y);
+    cima.rgb += float3(1, 0.85, 0.55) * toque(uv, max(length(por_x), length(por_y))) * cima.a;
+    return cobrir(c, cima * relogio[0].w);
+}
+
 float4 ps(Ponto p) : SV_Target
 {
     float3 c = jogo.Sample(filtro, p.uv).rgb;
@@ -409,7 +417,9 @@ float4 ps(Ponto p) : SV_Target
         float2 por_y = (float2(relogio[0].y, relogio[1].y) - uv * relogio[2].y) * lente.w / q.z;
         if (q.z > 0 && usado.x > 0 && (holograma > 0 || dentro(uv, float4(0, 0, 1, 1))))
         {
-            [branch] if (holograma > 0)
+            [branch] if (holograma > 2.5)
+                c = na_placa(c, uv, por_x, por_y);
+            else [branch] if (holograma > 0)
                 c = no_holograma(c, uv, por_x, por_y);
             else
                 c = no_pulso(c, uv, por_x, por_y);

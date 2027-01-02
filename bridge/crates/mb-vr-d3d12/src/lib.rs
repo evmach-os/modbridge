@@ -120,6 +120,8 @@ pub use gpu::wait;
 #[cfg(windows)]
 pub use window::Window;
 
+pub mod bars;
+pub mod style;
 pub mod wrist;
 
 #[cfg(all(windows, target_arch = "x86_64"))]

@@ -172,6 +172,9 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
     /// <summary>Em VR, os equipamentos aparecem no corpo se a pessoa não escolheu.</summary>
     protected virtual bool ShowsBodyItems => true;
 
+    /// <summary>Em VR, o painel da palma abre só com o olhar se a pessoa não escolheu.</summary>
+    protected virtual bool PalmByLook => false;
+
     /// <summary>Em VR, aceita desenhar um olho e refazer o outro.</summary>
     public virtual bool VrOneEye => false;
 
@@ -530,7 +533,7 @@ public abstract class DllGameInstaller : IGameModInstaller, IGameSaves
     public bool VrEnabled => HasVr && VrConfig.Get(ConfigFile) == true;
 
     /// <summary>Como se joga em VR.</summary>
-    public VrPlay VrPlay => VrConfig.GetPlay(ConfigFile, ShowsBodyItems);
+    public VrPlay VrPlay => VrConfig.GetPlay(ConfigFile, ShowsBodyItems, PalmByLook);
 
     /// <summary>Como o VR começa.</summary>
     public VrStart VrStart => VrConfig.GetStart(ConfigFile);

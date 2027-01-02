@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::aim;
 use crate::capture::Capture;
 use crate::config::{
-    ComfortConfig, Mode, MonitorConfig, StereoMode, VrConfig, has_main_eye, with_main_eye,
+    ComfortConfig, Mode, MonitorConfig, Palm, StereoMode, VrConfig, has_main_eye, with_main_eye,
     with_value,
 };
 use crate::flat::Feed;
@@ -41,6 +41,7 @@ use crate::source::Source;
 use crate::stereo::{ImageDepth, ImageOverlay, ImageShot, OnStereo, StereoLocked};
 use crate::whole::ImageWhole;
 use crate::window::Window;
+use crate::wrist::Slate;
 use crate::{
     Active, Connect, Ground, ImageHead, ImageRead, Log, MoreFrames, OnChange, Status, hooks,
 };
@@ -121,6 +122,10 @@ pub struct Options {
     pub laser: bool,
     /// O jogo segue [`ComfortConfig::body_items`]: a escolha aparece no painel, e aqui vai o padrão. `None` = não segue.
     pub body_items: Option<bool>,
+    /// Como o HUD na palma abre, para quem não escolheu.
+    pub palm: Palm,
+    /// Barras que aparecem embaixo da vista: ver [`crate::bars`].
+    pub under: Option<&'static Slate>,
     /// Preencher os quadros do headset em que o jogo não entregou imagem. Precisa de `image_shot` e `image_depth`.
     pub more_frames: MoreFrames,
     /// As imagens de um jogo que não é em DirectX 12, entregues por quem o acompanha. Sem isto, a captura daqui as tira do jogo. Quem as
@@ -177,6 +182,8 @@ impl Options {
             image_spot: Arc::new(|_| None),
             laser: false,
             body_items: None,
+            palm: Palm::default(),
+            under: None,
             more_frames: Arc::new(|| false),
             feed: None,
             dlss: false,
@@ -202,7 +209,7 @@ fn catalog(o: &Options) -> mb_menu::Catalog {
         one_eye: o.depth_mode,
         panel: true,
     };
-    let comfort = settings::comfort(o.laser, o.body_items);
+    let comfort = settings::comfort(o.laser, o.body_items, o.palm.name());
     mb_menu::Catalog {
         vr: true,
         room: o.room,
@@ -1031,6 +1038,7 @@ impl Control {
         }
         let shown = config.comfort.body_items.or(self.options.body_items);
         config.comfort.body_items = shown;
+        config.comfort.palm = config.comfort.palm.or(Some(self.options.palm));
         if config.comfort != self.config.comfort {
             (self.options.on_comfort)(config.comfort);
         }
@@ -1068,6 +1076,7 @@ impl Control {
             switching: AtomicBool::new(false),
             aim: Mutex::new(None),
             ground: self.options.ground.clone(),
+            under: self.options.under,
             scope: self.options.image_scope.clone(),
             spot: self.options.image_spot.clone(),
             more_frames: self.options.more_frames.clone(),

@@ -75,7 +75,7 @@ pub struct Over {
 #[derive(Debug, Clone, Copy, Default)]
 #[repr(C)]
 pub struct Glow {
-    /// 0 = relógio. Holograma: 1 mais a hora, de 0 a 1, para as linhas dele andarem.
+    /// 0 = relógio. Holograma: 1 mais a hora, de 0 a 1, para as linhas dele andarem. 3 = a folha traz o próprio fundo.
     pub hologram: f32,
     /// Onde o dedo está: ver `wrist::spot`.
     pub finger: u32,

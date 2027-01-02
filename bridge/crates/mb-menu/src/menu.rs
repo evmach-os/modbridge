@@ -547,7 +547,7 @@ mod tests {
             mods: settings::of_manifest(manifest, &[]),
             monitor: settings::monitor(image),
             headset: settings::headset(image),
-            comfort: settings::comfort(true, Some(true)),
+            comfort: settings::comfort(true, Some(true), "button"),
         }
     }
 
