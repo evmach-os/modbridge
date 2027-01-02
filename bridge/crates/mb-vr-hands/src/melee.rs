@@ -9,6 +9,7 @@
 //! | balança sem parar | um golpe a cada ida e a cada volta; o ritmo e a energia são os do jogo |
 //! | ergue o escudo atravessado à frente | [`Shield::guards`] |
 //! | dá com o escudo para o lado, a partir dali | [`Shield::parries`], uma vez |
+//! | empurra com o escudo para a frente, a partir dali | [`Shield::bashes`], uma vez |
 //!
 //! Tudo em metros, a partir da **cabeça da pessoa** (sem girar com ela): no espaço do mundo, andar pareceria mexer a arma.
 
@@ -296,6 +297,8 @@ const GUARD_SLACK: f32 = 0.08;
 const PARRY: f32 = 1.7;
 const PARRY_FROM: Duration = Duration::from_millis(250);
 const PARRY_APART: Duration = Duration::from_millis(600);
+/// O empurrão: velocidade da mão para a frente (m/s), que é mais do que se usa para erguer o escudo.
+const BASH: f32 = 1.5;
 
 /// O escudo no braço de uma das mãos.
 #[derive(Debug, Default)]
@@ -305,8 +308,11 @@ pub struct Shield {
     up: bool,
     /// Até quando ele esteve erguido.
     seen: Option<Instant>,
+    /// Até quando ele esteve erguido e parado.
+    still: Option<Instant>,
     gave: Option<Instant>,
     parried: bool,
+    bashed: bool,
 }
 
 impl Shield {
@@ -319,6 +325,11 @@ impl Shield {
         self.parried
     }
 
+    /// Nesta leitura, a pessoa empurrou com o escudo.
+    pub fn bashes(&self) -> bool {
+        self.bashed
+    }
+
     /// Uma vez por leitura. `right` = o escudo está na mão direita; `None` = sem escudo.
     pub fn step(
         &mut self,
@@ -328,7 +339,7 @@ impl Shield {
         front: Vec3,
         right: bool,
     ) {
-        self.parried = false;
+        (self.parried, self.bashed) = (false, false);
         let found = input.and_then(|i| {
             let front = Vec3::new(front.x, 0.0, front.z).normalized()?;
             Some((i.grip?.pose.position - head.position, i.aim?, front))
@@ -358,6 +369,11 @@ impl Shield {
         self.up = at.dot(front) > GUARD_AHEAD - slack
             && (low - slack..high + slack).contains(&at.y)
             && across > GUARD_ACROSS - slack * 2.0;
+        // Erguer o escudo depressa também leva a mão à frente: o empurrão só vale com ele já parado ali.
+        let steady = self.up && self.hand.speed.length() < WOUND_STILL;
+        if steady {
+            self.still = Some(now);
+        }
         if self.up {
             self.seen = Some(now);
         }
@@ -368,6 +384,12 @@ impl Shield {
         if swats && from && rested {
             self.gave = Some(now);
             self.parried = true;
+        }
+        let shoves = speed.dot(front) > BASH && speed.dot(front) > speed.length() * 0.7;
+        let from = self.still.is_some_and(|t| now - t < PARRY_FROM);
+        if shoves && from && rested && !self.parried {
+            self.gave = Some(now);
+            self.bashed = true;
         }
     }
 }
@@ -593,5 +615,37 @@ mod tests {
             })
             .count();
         assert_eq!(parried, 1);
+    }
+
+    #[test]
+    fn a_shove_ahead_from_the_guard_bashes_once_and_raising_it_does_not() {
+        let (start, mut shield) = (Instant::now(), Shield::default());
+        let mut at = 0;
+        let mut go = |shield: &mut Shield, ahead: f32, low: f32| {
+            at += 14;
+            let now = start + Duration::from_millis(at);
+            let hand = held([-0.05, -0.25 - low, -ahead], -60.0);
+            shield.step(now, Some(&hand), Pose::IDENTITY, Vec3::FORWARD, false);
+            (shield.bashes(), shield.parries())
+        };
+        // Ergue depressa, e para.
+        for i in 0..40 {
+            let part = (i as f32 / 12.0).min(1.0);
+            let did = go(&mut shield, 0.05 + 0.25 * part, 0.4 * (1.0 - part));
+            assert_eq!(did, (false, false), "erguer não empurra");
+        }
+        assert!(shield.guards());
+        // Andar com ele devagar também não.
+        for i in 0..40 {
+            assert!(!go(&mut shield, 0.3 - 0.05 * i as f32 / 40.0, 0.0).0);
+        }
+        let shoves = (0..40)
+            .map(|i| go(&mut shield, 0.25 + 0.3 * (i as f32 / 9.0).min(1.0), 0.0))
+            .filter(|(bashed, parried)| {
+                assert!(!parried);
+                *bashed
+            })
+            .count();
+        assert_eq!(shoves, 1);
     }
 }
