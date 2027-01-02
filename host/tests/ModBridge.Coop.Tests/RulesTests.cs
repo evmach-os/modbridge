@@ -161,14 +161,36 @@ public sealed class RulesTests
     }
 
     [Fact]
-    public void EnemyHealth_IsFifteenPercentMore_WithinReason_AndOnlyWhereItWorks()
+    public void FoeLife_GrowsWithThePeople_MoreForBosses_AndStops()
     {
-        Assert.Equal(1.15, new CoopOptions().EnemyHealth);
-        Assert.Equal((0.5, 5, 1.15), (Clean(0), Clean(99), Clean(double.NaN)));
-        Assert.Equal(1.4, new CoopSupport(FoeHealth: true).Fit(new() { EnemyHealth = 1.4 }).EnemyHealth);
-        Assert.Equal(new CoopOptions(), new CoopSupport().Fit(new() { EnemyHealth = 1.4 }));
+        static double[] Of(FightLevel level, bool boss) => [.. new[] { 1, 2, 3, 4, 8 }.Select(n => new CoopOptions { Level = level }.Life(n, boss))];
+        Assert.Equal([1, 1.1, 1.2, 1.3, 1.4], Of(FightLevel.Normal, false));
+        Assert.Equal([1, 1.4, 1.8, 2.2, 2.5], Of(FightLevel.Normal, true));
+        Assert.Equal([1, 1.15, 1.3, 1.45, 1.6], Of(FightLevel.Hard, false));
+        Assert.Equal([1, 1.6, 2.2, 2.8, 3.2], Of(FightLevel.Hard, true));
+        Assert.Equal((1.5, 1.5, 1), (new CoopOptions { FoeLife = 1.5 }.Life(4, true), new CoopOptions { FoeLife = 1.5 }.Life(4, false), new CoopOptions { FoeLife = 1.5 }.Life(1, true)));
+    }
 
-        static double Clean(double health) => new CoopOptions { EnemyHealth = health }.Clean().EnemyHealth;
+    [Fact]
+    public void FoeLife_IsWithinReason_AndOnlyWhereItWorks()
+    {
+        Assert.Equal((0.5, 5, null), (Clean(0), Clean(99), Clean(double.NaN)));
+        Assert.Equal(1.4, new CoopSupport(FoeHealth: true).Fit(new() { FoeLife = 1.4 }).FoeLife);
+        Assert.Equal(new CoopOptions(), new CoopSupport().Fit(new() { FoeLife = 1.4, Level = FightLevel.Hard, Target = FoeTarget.Nearest }));
+        Assert.Equal(FoeTarget.Balanced, new CoopSupport(Target: true).Fit(new() { Target = FoeTarget.Game }).Target);
+        Assert.Equal(FoeTarget.Game, new CoopSupport(Target: true, OwnTarget: true).Fit(new() { Target = FoeTarget.Game }).Target);
+
+        static double? Clean(double life) => new CoopOptions { FoeLife = life }.Clean().FoeLife;
+    }
+
+    [Fact]
+    public void OldSettings_TheDefaultsFollowTheNewOnes_AndAChoiceStays()
+    {
+        static CoopOptions Read(string json) => ((RulesNote)CoopWire.Read("rules", System.Text.Encoding.UTF8.GetBytes($$"""{"options":{{json}}}"""))!).Options.Clean();
+        Assert.Equal(new CoopOptions(), Read("""{"enemyHealth":1.15,"downedSeconds":60}"""));
+        Assert.Equal((1.5, 90), (Read("""{"enemyHealth":1.5,"downedSeconds":90}""").FoeLife, Read("""{"downedSeconds":90}""").FallenSeconds));
+        var kept = new CoopOptions { FoeLife = 1.15, FallenSeconds = 60, Level = FightLevel.Hard };
+        Assert.Equal(kept, ((RulesNote)CoopWire.Read("rules", CoopRoomCard.Write(kept))!).Options);
     }
 
     [Fact]
@@ -214,6 +236,7 @@ public sealed class RulesTests
         Assert.Equal(new CoopSupport(true, true, false, Bodies: false), Of(("loot_remove", true), ("experience", true), ("guest_quest_items", false)));
         Assert.Equal(combat with { WholeMap = true }, Of(("whole_map", true)));
         Assert.Equal(combat with { FoeHealth = true, Difficulty = true }, Of(("foe_health", true), ("difficulty", true)));
+        Assert.Equal(combat with { Target = true, OwnTarget = true }, Of(("target", true), ("own_target", true)));
         var puppet = new Capability { Name = CapabilityNames.CoopPuppet };
         puppet.Params["allies"] = Value.From(true);
         Assert.True(CoopSupport.Of(new CapabilitySet([puppet])).Allies);
@@ -290,7 +313,7 @@ public sealed class RulesTests
     public void Downed_TimeOutOrAllDown_IsLost()
     {
         var rules = new DownedRules();
-        rules.Fell(2, new() { DownedSeconds = 10 }, T0);
+        rules.Fell(2, new() { FallenSeconds = 10 }, T0);
         Assert.Equal(DownedEnd.Lost, Assert.Single(rules.Tick((_, _) => 99, [1u, 2u], T0.AddSeconds(11))).End);
         rules.Fell(1, new(), T0);
         rules.Fell(2, new(), T0);

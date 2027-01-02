@@ -42,18 +42,20 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 
 ### A decisão do inimigo (K1)
 
-É padrão de todo jogo com co-op, e cada um usa uma das duas:
+Quem abre a sala escolhe, e vale para todos:
 
-- **A do jogo:** quem ele viu primeiro ou está mais perto. É a do Dark Souls III, que já nasceu para vários jogadores.
-- **A do ModBridge** (`Aims`, no Kit), por pontuação. É a dos outros.
+- **Quem o inimigo ataca:** Equilibrada, a pontuação do ModBridge (padrão em todo jogo, também no Dark Souls III); Mais perto; ou Do jogo, só onde ele sabe escolher entre várias pessoas.
+- **Dificuldade do co-op:** Normal ou Difícil. O dano é sempre o do jogo. Os números estão no [contrato](../CONTRACTS.md), §26.13.
 
-**Pronto no Kit, com teste:** a pontuação (distância, dano recente, na frente, à vista, visto primeiro, armadura, curando-se, ferido, sozinho, vez de quem espera), os perfis comum, chefe, bruto, caçador, atirador e guarda, e a percepção por pessoa (não notou, desconfia ou viu; `Senses`).
+**Pronto no Kit e na tela, com teste:** as duas escolhas, a vida por pessoas (comum e chefe), os estados (normal, alerta, atacando, procurando, fugindo), o perseguidor que não desiste, a resistência ao susto, e os grupos com pontos por pessoa.
 
 Falta, em cada jogo:
 
-1. **RE4 remake:** a pontuação e a percepção estão ligadas desde a 1.1.5, vistas com uma amiga simulada. Falta o perfil de cada inimigo: hoje só comum e chefe.
-2. **Cyberpunk e Skyrim:** ligar as duas, junto com o co-op de cada um.
-3. **A escolha** entre a do jogo e a do ModBridge, na tela Jogar, com o padrão de cada jogo.
+1. **RE4 remake:** marcar os chefes, obedecer às duas escolhas, ligar os estados, tornar perseguidores os da motosserra, e dar o perfil de cada inimigo (hoje só comum e chefe).
+2. **Dark Souls III:** marcar os chefes, obedecer às duas escolhas e oferecer a do jogo.
+3. **Cyberpunk e Skyrim:** ligar tudo, com os grupos e a reputação do próprio jogo, junto com o co-op de cada um.
+
+Depois, se fizer falta: mais inimigos no mapa com mais gente.
 
 Sempre: só o jogo do host decide, ninguém troca de alvo no meio de um agarrão ou de uma cena, e sozinho o jogo fica igual ao original. **Ponto incerto:** como cada jogo calcula se viu o jogador dele; para o amigo, a conta é nossa.
 

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use mb_shim::v1::CoopTerms;
 
-use crate::{Engine, Someone};
+use crate::{Engine, FightRules, Someone};
 
 /// Fora disto o pedido está errado.
 const SANE: std::ops::RangeInclusive<f64> = 0.1..=10.0;
@@ -28,6 +28,8 @@ pub struct Resized {
 
 pub struct Terms {
     health: f64,
+    boss: f64,
+    fight: FightRules,
     players: u32,
     /// A de quem hospeda; vazia = cada um na sua.
     difficulty: String,
@@ -42,6 +44,8 @@ impl Default for Terms {
     fn default() -> Self {
         Self {
             health: 1.0,
+            boss: 1.0,
+            fight: FightRules::default(),
             players: 1,
             difficulty: String::new(),
             lives: HashMap::new(),
@@ -62,15 +66,24 @@ impl Terms {
             0.0 => 1.0,
             n => n,
         };
-        if !SANE.contains(&health) {
+        let boss = match asked.boss_health {
+            0.0 => health,
+            n => n,
+        };
+        if !SANE.contains(&health) || !SANE.contains(&boss) {
             return Err("vida dos inimigos inválida");
         }
         if asked.difficulty.len() > NAME_MAX {
             return Err("dificuldade inválida");
         }
         (self.health, self.players) = (health, asked.players.max(1));
+        (self.boss, self.fight) = (boss, FightRules::of(asked));
         self.difficulty.clone_from(&asked.difficulty);
         Ok(())
+    }
+
+    pub fn fight(&self) -> FightRules {
+        self.fight
     }
 
     /// Fim da sala. O que já mudou é desfeito em [`Terms::step`], quando cada inimigo estiver à vista.
@@ -112,11 +125,7 @@ impl Terms {
         let players = if open { self.players } else { 1 };
         // O equilíbrio do próprio jogo vem primeiro, e nunca se soma ao nosso.
         let native = game.balance(players);
-        let by = if players > 1 && !native {
-            self.health
-        } else {
-            1.0
-        };
+        let ours = players > 1 && !native;
         let mut all = Cow::Borrowed(all);
         let mut changed = Vec::new();
         for i in 0..all.len() {
@@ -129,6 +138,11 @@ impl Terms {
             // Outra vida cheia, que não a nossa, foi o jogo quem deu: ele nasceu de novo, ou é um chefe em outra fase.
             let known = self.lives.get(&id).filter(|l| l.now == most);
             let own = known.map_or(most, |l| l.own);
+            let by = match (ours, who.boss) {
+                (false, _) => 1.0,
+                (_, true) => self.boss,
+                _ => self.health,
+            };
             let full = part(own, by, i32::MAX);
             if full == most {
                 if full == own {
@@ -249,6 +263,7 @@ mod tests {
             foe_health: 1.15,
             players,
             difficulty: "dificil".into(),
+            ..CoopTerms::default()
         };
         t.set(&asked).unwrap();
         t
@@ -315,6 +330,29 @@ mod tests {
         .unwrap();
         step(&mut t, &mut g, true);
         assert_eq!(g.lives[&7], [600, 1000]);
+    }
+
+    #[test]
+    fn a_boss_grows_more_than_the_others() {
+        let one = |id, boss| Someone {
+            id,
+            boss,
+            foe: true,
+            health: [1000, 1000],
+            ..Someone::default()
+        };
+        let (mut g, mut t) = (world(&[]), Terms::default());
+        let mut asked = CoopTerms {
+            foe_health: 1.1,
+            boss_health: 1.4,
+            players: 2,
+            ..CoopTerms::default()
+        };
+        t.set(&asked).unwrap();
+        t.step(&mut g, &[one(7, false), one(8, true)], true, |_| false);
+        assert_eq!((g.lives[&7], g.lives[&8]), ([1100; 2], [1400; 2]));
+        asked.boss_health = 99.0;
+        assert!(t.set(&asked).is_err());
     }
 
     #[test]

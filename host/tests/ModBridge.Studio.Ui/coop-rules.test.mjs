@@ -58,18 +58,26 @@ test('valores, grupo e cenas em palavras', () => {
 });
 
 test('a vida extra e a dificuldade só aparecem onde o jogo as cumpre', () => {
-  const tough = { ...rules, enemyHealth: 1.15 };
+  const tough = { ...rules, foeLife: 1.15 };
   assert.equal(describeRules(tough, none).length, 2);
-  const lines = describeRules(tough, { ...none, foeHealth: true, difficulty: true }).slice(2);
+  const lines = describeRules(tough, { ...none, foeHealth: true, difficulty: true }).slice(-2);
   assert.deepEqual(lines, ['Vida dos inimigos com mais gente: 15% a mais', 'Dificuldade: a de quem abriu a sala, para todos']);
-  assert.equal(describeRules({ ...tough, enemyHealth: 1 }, { ...none, foeHealth: true }).length, 2);
-  assert.match(describeRules({ ...tough, enemyHealth: 0.8 }, { ...none, foeHealth: true })[2], /20% a menos/);
+  for (const foeLife of [1, null]) assert.ok(!describeRules({ ...tough, foeLife }, { ...none, foeHealth: true }).some((l) => /Vida dos/.test(l)));
+  assert.match(describeRules({ ...tough, foeLife: 0.8 }, { ...none, foeHealth: true }).at(-1), /20% a menos/);
+  assert.ok(describeRules({ ...rules, level: 'Hard' }, { ...none, foeHealth: true }).includes('Dificuldade do co-op: difícil'));
+});
+
+test('quem o inimigo ataca: a escolha do jogo só onde ele sabe escolher', () => {
+  const values = (support) => choicesFor({ ...none, ...support }).find((c) => c.key === 'target')?.options.map((o) => o.value);
+  assert.equal(values({}), undefined);
+  assert.deepEqual(values({ target: true }), ['Balanced', 'Nearest']);
+  assert.deepEqual(values({ target: true, ownTarget: true }), ['Balanced', 'Nearest', 'Game']);
 });
 
 test('a porcentagem da tela vai e volta sem perder nada', () => {
-  assert.equal(extraLife(undefined), 15);
+  assert.equal(extraLife(undefined), '');
   for (const p of [-50, 0, 15, 30, 400]) assert.equal(extraLife(lifeOf(p)), p);
-  assert.deepEqual([lifeOf('x'), lifeOf(9999), lifeOf(-90)], [1, 5, 0.5]);
+  assert.deepEqual([lifeOf('x'), lifeOf(''), lifeOf(9999), lifeOf(-90)], [null, null, 5, 0.5]);
 });
 
 test('cada linha do progresso diz quem fez e o que houve no save', () => {
