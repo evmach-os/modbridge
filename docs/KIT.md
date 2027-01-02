@@ -226,7 +226,7 @@
 | Regras de gestos feitas em C# | `mb-vr-rules` |
 | Headset simulado para os testes | `mb-vr-sim` |
 | Num jogo em DirectX 11, no monitor: entregar a imagem ao DLSS e à geração, com o HUD separado e nítido, a janela sem bordas e avisos na tela. Na tela cheia exclusiva ele para, e o registro diz por que algo não aparece | `mb-d3d11` |
-| Cena do jogo em co-op: espera os outros até um prazo, diz quem falta e, se alguém não vem, segue sem ele. Quem está a 3 metros de onde o amigo a acionou já chegou: o adaptador o leva ao lugar exato, uma vez, e aciona a mesma cena por ele, sem botão (`stands`, `text`, `scene_calls`, `joins`, `fires`) | `mb-coop` (`Scenes`) |
+| Cena do jogo em co-op: espera os outros até um prazo, diz quem falta e, se alguém não vem, segue sem ele. Quem está na mesma área do amigo que a acionou, a qualquer distância, ou noutra a até 60 metros (`in_reach`), é levado ao lugar exato, uma vez, e a mesma cena é acionada por ele, sem botão. Se vem de longe (`Pull::far`), a tela escurece e clareia em menos de 100 ms (`stands`, `text`, `scene_calls`, `joins`, `landed`, `stays`, `fires`) | `mb-coop` (`Scenes`) |
 | O fracasso da missão (tempo esgotado, veículo perdido, quem se protegia levado) num jogo recomeça a sala inteira, cada um no seu último ponto, uma vez só. O jogo diz que acabou e sabe pedir o fim | `mb-coop` (`ends`) |
 | Os bichos do cenário que fogem de quem chega perto (corvos, galinhas, peixes): o que foge num jogo foge nos outros, sem eco. O jogo só diz quais fogem agora e assusta os que a regra mandar | `mb-coop` (`herd`) |
 | Ler milhares de coisas do jogo aos poucos, sem atrasar um quadro: em fatias de tempo, ou área por área conforme carregam | `mb-coop` (`turns::Slices`, `turns::Sweep`) |
