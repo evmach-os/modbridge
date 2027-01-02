@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::Knows;
 use crate::aim::{GAP_S, Notice, ahead, apart};
 
 /// A partir daqui ele desconfia.
@@ -31,6 +32,12 @@ pub struct Nature {
     pub forgets: Duration,
     /// Até onde avisa os outros de quem viu. Zero = não avisa.
     pub tells_m: f32,
+    /// Por quanto tempo procura quem perdeu de vista ([`crate::Moods`]).
+    pub seeks: Duration,
+    /// Não desiste: a busca vai aos poucos para o lado da pessoa.
+    pub chases: bool,
+    /// Foge com menos que esta parte da vida. Zero = nunca.
+    pub flees_below: f32,
 }
 
 impl Nature {
@@ -41,6 +48,16 @@ impl Nature {
         quick_s: 0.5,
         forgets: Duration::from_secs(12),
         tells_m: 5.0,
+        seeks: Duration::from_secs(30),
+        chases: false,
+        flees_below: 0.0,
+    };
+    /// Pode perder a pessoa de vista, mas nunca deixa de procurar. Com [`crate::Weights::CHASER`].
+    pub const CHASER: Self = Self {
+        sees_m: 40.0,
+        seeks: Duration::MAX,
+        chases: true,
+        ..Self::COMMON
     };
     /// Um chefe vê a arena toda e não esquece ninguém.
     pub const BOSS: Self = Self {
@@ -233,6 +250,19 @@ impl Senses {
             in_sight: t.in_sight,
             first,
         })
+    }
+
+    /// O mesmo, para [`crate::Moods`]: sabe de alguém, desconfia de um lugar, ou nada.
+    #[must_use]
+    pub fn knows(&self, foe: u64) -> Knows {
+        let all = self.tracks.iter().filter(|((f, _), _)| *f == foe);
+        let saw = all.filter(|(_, t)| t.saw.is_some());
+        let last = saw.max_by_key(|((_, person), t)| (t.told, std::cmp::Reverse(*person)));
+        match (last, self.searches(foe)) {
+            (Some((_, t)), _) => Knows::Someone(t.place),
+            (None, Some(place)) => Knows::Suspects(place),
+            _ => Knows::Nothing,
+        }
     }
 
     /// Onde ele deve ir procurar: o último lugar de que soube. Vazio se está vendo alguém, ou se não desconfia de nada.

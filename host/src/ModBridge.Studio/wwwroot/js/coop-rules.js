@@ -16,17 +16,39 @@ export const sizeHint = (size) => (size > 4 ? 'Com mais de 4, quem abre a sala p
 /** O jogo divide combate e itens? Os que só dividem o progresso, não. */
 export const dividesCombat = (support) => !support || support.combat !== false;
 
-/** O padrão da vida dos inimigos com mais gente na sala. */
-const TOUGHER = 1.15;
+/** Quanto a mais, em porcentagem, para a tela: 1,15 é 15. Vazio = a conta da sala. */
+export const extraLife = (health) => (Number.isFinite(health) ? Math.round((health - 1) * 100) : '');
 
-/** Quanto a mais, em porcentagem, para a tela: 1,15 é 15. */
-export const extraLife = (health) => Math.round(((Number.isFinite(health) ? health : TOUGHER) - 1) * 100);
-
-/** O contrário: o que a pessoa escreveu, dentro do que a sala aceita. */
-export const lifeOf = (percent) => (100 + Math.min(400, Math.max(-50, Math.round(Number(percent) || 0)))) / 100;
+/** O contrário: o que a pessoa escreveu, dentro do que a sala aceita. Nada escrito = a conta da sala. */
+export const lifeOf = (percent) => (String(percent).trim() === '' || !Number.isFinite(Number(percent)) ? null : (100 + Math.min(400, Math.max(-50, Math.round(Number(percent))))) / 100);
 
 // `needs`: o que o jogo precisa declarar para a escolha ter efeito.
 const CHOICES = [
+  {
+    key: 'target',
+    fight: true,
+    label: 'Quem o inimigo ataca',
+    hint: 'Equilibrada: conta a distância, os golpes e quem ele viu, e cada um tem a sua vez',
+    needs: 'target',
+    options: [
+      { value: 'Balanced', text: 'Equilibrada' },
+      { value: 'Nearest', text: 'Mais perto' },
+      { value: 'Game', text: 'Do jogo', needs: 'ownTarget' },
+    ],
+  },
+  {
+    key: 'level',
+    fight: true,
+    label: 'Dificuldade do co-op',
+    hint: 'O dano é sempre o do jogo. Difícil: inimigos com mais vida',
+    // Só onde o jogo obedece às regras da luta.
+    fuller: { needs: 'target', hint: 'O dano é sempre o do jogo. Difícil: mais vida, e inimigos que insistem mais e dividem a atenção' },
+    needs: 'foeHealth',
+    options: [
+      { value: 'Normal', text: 'Normal' },
+      { value: 'Hard', text: 'Difícil' },
+    ],
+  },
   {
     key: 'loot',
     label: 'Itens de corpos e baús',
@@ -61,7 +83,7 @@ const CHOICES = [
 export function choicesFor(support) {
   if (!dividesCombat(support)) return [];
   const has = (needs) => !needs || Boolean(support && support[needs]);
-  return CHOICES.filter((c) => has(c.needs)).map((c) => ({ key: c.key, label: c.label, options: c.options.filter((o) => has(o.needs)) }));
+  return CHOICES.filter((c) => has(c.needs)).map((c) => ({ key: c.key, fight: Boolean(c.fight), label: c.label, hint: (c.fuller && has(c.fuller.needs) ? c.fuller.hint : c.hint) || '', options: c.options.filter((o) => has(o.needs)) }));
 }
 
 /** O valor a marcar na lista: o guardado, ou o padrão se este jogo não o oferece. */
@@ -86,8 +108,8 @@ export function describeRules(options, support) {
   if (options.playerDamage !== 1) lines.push(`Dano dos convidados: ${times(options.playerDamage)}`);
   if (options.enemyDamage !== 1) lines.push(`Dano dos inimigos nos convidados: ${times(options.enemyDamage)}`);
   if (support && support.foeHealth) {
-    const extra = extraLife(options.enemyHealth);
-    if (extra !== 0) lines.push(`Vida dos inimigos com mais gente: ${Math.abs(extra)}% a ${extra > 0 ? 'mais' : 'menos'}`);
+    const extra = extraLife(options.foeLife);
+    if (extra) lines.push(`Vida dos inimigos com mais gente: ${Math.abs(extra)}% a ${extra > 0 ? 'mais' : 'menos'}`);
   }
   if (support && support.difficulty) lines.push('Dificuldade: a de quem abriu a sala, para todos');
   return lines;

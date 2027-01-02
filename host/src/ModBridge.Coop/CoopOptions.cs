@@ -52,6 +52,30 @@ public enum CoopAdvance
     HelpHost,
 }
 
+/// <summary>Quem o inimigo ataca (§26.13).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FoeTarget>))]
+public enum FoeTarget
+{
+    /// <summary>A pontuação do ModBridge: distância, golpes, quem foi visto, e a vez de cada um.</summary>
+    Balanced,
+
+    /// <summary>Quem está mais perto.</summary>
+    Nearest,
+
+    /// <summary>A escolha do próprio jogo, onde ele sabe escolher entre várias pessoas.</summary>
+    Game,
+}
+
+/// <summary>Quanto a luta pesa com mais gente na sala (§26.13). O dano nunca muda.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FightLevel>))]
+public enum FightLevel
+{
+    Normal,
+
+    /// <summary>Mais vida, e inimigos que percebem antes, procuram por mais tempo e dividem a atenção.</summary>
+    Hard,
+}
+
 /// <summary>Quantos cabem numa sala, contando o host. Quem escolhe é ele, ao abrir.</summary>
 public static class CoopRoomSizes
 {
@@ -77,14 +101,46 @@ public sealed record CoopOptions
     /// <summary>Quanto vale o dano dos inimigos nos convidados.</summary>
     public double EnemyDamage { get; init; } = 1;
 
-    /// <summary>
-    /// Quanto da própria vida cada inimigo tem com mais alguém na sala. Só em jogo sem equilíbrio próprio para mais de um jogador: onde há um,
-    /// vale o dele, e nunca os dois juntos.
-    /// </summary>
-    public double EnemyHealth { get; init; } = DefaultEnemyHealth;
+    /// <summary>Quem o inimigo ataca.</summary>
+    public FoeTarget Target { get; init; }
 
-    /// <summary>15% a mais.</summary>
-    public const double DefaultEnemyHealth = 1.15;
+    /// <summary>Luta normal ou difícil.</summary>
+    public FightLevel Level { get; init; }
+
+    /// <summary>
+    /// Quanto da própria vida todo inimigo tem com mais alguém na sala, chefe ou não, se o host quis um número. Vazio = a conta de
+    /// <see cref="Life"/>. Só em jogo sem equilíbrio próprio para mais de um jogador: onde há um, vale o dele, e nunca os dois juntos.
+    /// </summary>
+    public double? FoeLife { get; init; }
+
+    /// <summary>O nome antigo de <see cref="FoeLife"/>, só para ler um <c>coop.json</c> antigo. 1,15 era o padrão, e não uma escolha.</summary>
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal double? EnemyHealth
+    {
+        get => null;
+        init => FoeLife = value is null or 1.15 ? FoeLife : value;
+    }
+
+    /// <summary>
+    /// Quanto da própria vida um inimigo tem com <paramref name="players"/> pessoas. O comum cresce pouco, para continuar caindo depressa; o
+    /// chefe, mais, porque todos batem nele ao mesmo tempo.
+    /// </summary>
+    public double Life(int players, bool boss)
+    {
+        if (players < 2)
+        {
+            return 1;
+        }
+
+        var (each, most) = (Level, boss) switch
+        {
+            (FightLevel.Hard, true) => (0.6, 2.2),
+            (FightLevel.Hard, false) => (0.15, 0.6),
+            (_, true) => (0.4, 1.5),
+            _ => (0.1, 0.4),
+        };
+        return FoeLife ?? Math.Round(1 + Math.Min(most, each * (players - 1)), 2);
+    }
 
     /// <summary>De quem é o loot. Vale para o próximo corpo ou baú, não para os que já foram abertos.</summary>
     public LootShare Loot { get; init; }
@@ -106,7 +162,15 @@ public sealed record CoopOptions
     }
 
     /// <summary>Quanto tempo um caído espera ajuda, em segundos.</summary>
-    public int DownedSeconds { get; init; } = 60;
+    public int FallenSeconds { get; init; } = 45;
+
+    /// <summary>O nome antigo de <see cref="FallenSeconds"/>, só para ler um <c>coop.json</c> antigo. 60 era o padrão, e não uma escolha.</summary>
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal int? DownedSeconds
+    {
+        get => null;
+        init => FallenSeconds = value is null or 60 ? FallenSeconds : value.Value;
+    }
 
     /// <summary>O avanço vale para todos, ou só para o host.</summary>
     public CoopAdvance Advance { get; init; }
@@ -125,8 +189,10 @@ public sealed record CoopOptions
     {
         PlayerDamage = Range(PlayerDamage, 0.1, 5),
         EnemyDamage = Range(EnemyDamage, 0, 5),
-        EnemyHealth = double.IsFinite(EnemyHealth) ? Math.Clamp(EnemyHealth, 0.5, 5) : DefaultEnemyHealth,
-        DownedSeconds = Math.Clamp(DownedSeconds, 10, 600),
+        Target = Enum.IsDefined(Target) ? Target : FoeTarget.Balanced,
+        Level = Enum.IsDefined(Level) ? Level : FightLevel.Normal,
+        FoeLife = FoeLife is { } life && double.IsFinite(life) ? Math.Clamp(life, 0.5, 5) : null,
+        FallenSeconds = Math.Clamp(FallenSeconds, 10, 600),
         Loot = Enum.IsDefined(Loot) ? Loot : LootShare.Each,
         Money = Enum.IsDefined(Money) ? Money : MoneyShare.Each,
         Xp = Enum.IsDefined(Xp) ? Xp : XpShare.Fighters,

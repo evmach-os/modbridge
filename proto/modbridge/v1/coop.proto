@@ -163,6 +163,21 @@ message CoopTerms {
   // A dificuldade de quem hospeda, no nome que o mesmo jogo deu no evento coop.difficulty. Vazia = a da própria pessoa. Vale só com a sala
   // aberta e nunca vai para o save dela.
   string difficulty = 3;
+  // O mesmo que `foe_health`, para os chefes. Zero = igual aos outros.
+  double boss_health = 4;
+  // Quem o inimigo ataca. Só o jogo de quem hospeda decide.
+  CoopTarget target = 5;
+  // A luta difícil: o inimigo percebe antes, procura por mais tempo, divide a atenção e aguenta melhor ser interrompido. O dano não muda.
+  bool hard = 6;
+}
+
+enum CoopTarget {
+  // A pontuação do ModBridge: distância, golpes, quem foi visto, e a vez de cada um.
+  COOP_TARGET_BALANCED = 0;
+  // Só a distância.
+  COOP_TARGET_NEAREST = 1;
+  // A do próprio jogo. Só em jogo que declara `own_target` em "coop.combat".
+  COOP_TARGET_GAME = 2;
 }
 
 // Quem morre espera pela sala. Eventos: coop.fell (place), coop.rested (place) e coop.returned.
