@@ -318,6 +318,13 @@ struct Held {
     away: bool,
 }
 
+impl Held {
+    fn free(&mut self) {
+        self.let_go.free();
+        self.away = false;
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Moves {
     pub off: Off,
@@ -500,7 +507,7 @@ impl Moves {
                 Some(Thing::Weapon | Thing::Knife) => {
                     self.calm = Some(now + CALM);
                     out.fire(weapon(item), h, place);
-                    self.held = Held::default();
+                    self.held.free();
                     if weapon(item) == Gesture::Draw {
                         self.held.let_go.drew(now);
                     }
@@ -654,7 +661,7 @@ impl Moves {
                     if part >= 1.0 {
                         self.hands[h].grab = Grab::Done;
                         // Já largada: este aperto não a larga nem a guarda de novo.
-                        self.held = Held::default();
+                        self.held.free();
                         self.calm = Some(now + CALM);
                         out.fire(Gesture::Drop, h, None);
                         out.pulse[h] = 0.9;
@@ -747,7 +754,7 @@ impl Moves {
         out: &mut Out,
     ) {
         if around.spot != Spot::OnFoot || self.off.has(Gesture::Holster) {
-            self.held = Held::default();
+            self.held.free();
             return;
         }
         let s = &self.hands[armed];
@@ -773,7 +780,7 @@ impl Moves {
             && s.since.is_some_and(|t| now - t >= PUT_BACK);
         if back || let_go {
             let place = s.place;
-            self.held = Held::default();
+            self.held.free();
             self.calm = Some(now + CALM);
             if s.closed {
                 self.hands[armed].grab = Grab::Done;
@@ -1058,6 +1065,7 @@ mod tests {
     /// Abre a mão num lugar e a fecha: o que saiu.
     fn grab(item: Item, spot: Spot, at: [f32; 3], ms: u64) -> Vec<Fired> {
         let (mut moves, start) = (Moves::new(), Instant::now());
+        moves.keep = true;
         let around = Around {
             item,
             spot,

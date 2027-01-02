@@ -1,6 +1,7 @@
 //! "Segurar a arma": quando a arma na mão volta para o lugar dela no corpo.
 //!
 //! - **Enquanto aperto** (o padrão de todo jogo): soltar o lateral guarda, de qualquer ponto. Nada cai no chão.
+//!   A arma com que o jogo começa também vai para o lugar dela, se a mão está aberta.
 //! - **Até eu guardar** (`keep`): um aperto pega, e ela fica na mão até ser levada ao lugar: apertando ali, ou parando ali.
 //!
 //! [`LetGo`] é só a regra de soltar; [`crate::moves::Moves`] a usa. [`Hold`] é a decisão inteira de pegar, guardar e sacar de novo, para um
@@ -21,8 +22,10 @@ const COMES: Duration = Duration::from_secs(2);
 /// Soltar o lateral guarda a arma?
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LetGo {
-    /// O lateral segura a arma. A que veio de outro jeito (roda, botão, começo do jogo) espera o primeiro aperto.
+    /// O lateral segura a arma. A que veio de outro jeito (roda, botão) espera o primeiro aperto.
     holds: bool,
+    /// Já houve uma arma na mão. A primeira é a do começo do jogo: com a mão aberta, ela vai para o lugar dela.
+    begun: bool,
     /// Como o lateral estava. `None` = ainda não se viu.
     closed: Option<bool>,
     opened: Option<Instant>,
@@ -31,9 +34,18 @@ pub struct LetGo {
 }
 
 impl LetGo {
+    /// Nada mais na mão. O começo do jogo não volta.
+    pub fn free(&mut self) {
+        *self = Self {
+            begun: self.begun,
+            ..Self::default()
+        };
+    }
+
     /// Este aperto pediu uma arma.
     pub fn drew(&mut self, now: Instant) {
-        (self.holds, self.closed, self.opened) = (true, Some(true), None);
+        (self.holds, self.begun) = (true, true);
+        (self.closed, self.opened) = (Some(true), None);
         self.coming = Some(now);
     }
 
@@ -49,7 +61,9 @@ impl LetGo {
             self.opened = None;
             return false;
         };
-        self.holds |= has && closed && self.closed == Some(false);
+        let first = has && !self.begun;
+        self.begun |= has;
+        self.holds |= first || has && closed && self.closed == Some(false);
         self.closed = Some(closed);
         if closed {
             self.opened = None;
@@ -157,7 +171,8 @@ pub struct Hold {
 impl Hold {
     /// O jogo tirou a arma de propósito, ou ela acabou: não a traga de volta.
     pub fn forget(&mut self) {
-        (self.let_go, self.back) = (LetGo::default(), Back::default());
+        self.let_go.free();
+        self.back = Back::default();
     }
 
     /// A arma que o jogo tirou ainda vai voltar?
@@ -193,7 +208,7 @@ impl Hold {
         let has = real.is_some_and(|t| t.kind != Kind::Grenade);
         let closed = seen.hand.map(|_| self.closed);
         if real.is_some_and(|t| t.kind == Kind::Grenade) {
-            self.let_go = LetGo::default();
+            self.let_go.free();
         } else if self.let_go.step(now, seen.keep, has, closed) || has && self.rested(now, seen) {
             self.put(&mut did);
             return did;
@@ -445,13 +460,14 @@ mod tests {
     }
 
     #[test]
-    fn a_weapon_that_came_another_way_waits_for_the_first_squeeze() {
+    fn only_the_first_weapon_of_the_game_goes_away_before_a_squeeze() {
         let mut p = Player::new(false, Some(GUN));
+        assert_eq!(p.wait(500), [Ask::PutAway], "a do começo do jogo");
+        p.has = Some(LONG);
         assert_eq!(p.wait(5000), [], "não some sozinha");
         assert_eq!(p.squeezes(true), []);
         assert_eq!(p.squeezes(false), [Ask::PutAway]);
         // Já apertado quando ela aparece: ainda não é um aperto nela.
-        let mut p = Player::new(false, None);
         p.squeezes(true);
         p.has = Some(GUN);
         p.wait(500);

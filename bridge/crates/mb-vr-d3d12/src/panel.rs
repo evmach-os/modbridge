@@ -1,6 +1,6 @@
 //! O painel do ModBridge dentro do headset: o mesmo menu do monitor ([`mb_menu`]), com as mesmas linhas, pelos controles.
 //!
-//! - Menu segurado por [`OPEN`]: abre ou fecha. Antes disso o botão é do jogo, e também se já serviu para outra coisa.
+//! - Menu segurado por [`OPEN`] e solto antes de [`LATE`]: abre ou fecha. Mais que isso é de quem liga o headset ao PC. Antes disso o botão é do jogo, e também se já serviu para outra coisa.
 //! - Menu segurado + apertar o analógico da mão que não atira: abre ou fecha.
 //! - A mesma combinação por [`LEAVE`]: sai do VR. Soltar antes cancela.
 //! - No painel: o analógico escolhe, A confirma, B volta. Apontar e puxar o gatilho também vale.
@@ -16,12 +16,14 @@ use mb_vr::math::{Pose, Quat, Vec3};
 
 use crate::hotkeys::Command;
 
-/// O botão de menu segurado sozinho por este tempo abre ou fecha o painel.
+/// O botão de menu segurado sozinho por este tempo vibra; solto depois disso, abre ou fecha o painel.
 pub const OPEN: Duration = Duration::from_secs(1);
+/// Segurado por mais que isto, o aperto não é nosso: o Virtual Desktop abre o menu dele com o mesmo botão.
+const LATE: Duration = Duration::from_secs(2);
 /// Com o menu segurado, o analógico mais longe que isto é o direcional do jogo (`mb-vr-hands`, `pad`).
 const DIRECTION: f32 = 0.5;
 /// Dito uma vez, ao entrar no VR, depois de [`CALM`] sem outro recado.
-const HINT: &str = "Segure o botão de menu para abrir o ModBridge";
+const HINT: &str = "Segure o botão de menu até vibrar e solte para abrir o ModBridge";
 const CALM: Duration = Duration::from_secs(1);
 /// A combinação segurada por este tempo sai do VR.
 pub const LEAVE: Duration = Duration::from_secs(2);
@@ -94,6 +96,17 @@ struct Press {
     since: Instant,
     /// Já serviu para alguma coisa.
     used: bool,
+    /// Já passou de [`OPEN`]: falta soltar.
+    ready: bool,
+}
+
+/// O que o menu, sozinho, fez nesta leitura.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Alone {
+    Nothing,
+    /// Pode soltar.
+    Ready,
+    Toggle,
 }
 
 /// O que a combinação fez nesta leitura.
@@ -167,10 +180,13 @@ impl Panel {
                 out.rumble = 1.0;
             }
         }
-        if self.held(now, &read, other) {
-            (self.place, self.pointed, self.releasing) = (None, None, true);
-            mb_menu::toggle_by_hand();
-            out.rumble = 0.6;
+        match self.held(now, &read, other) {
+            Alone::Nothing => {}
+            Alone::Ready => (self.releasing, out.rumble) = (true, 0.6),
+            Alone::Toggle => {
+                (self.place, self.pointed, self.releasing) = (None, None, true);
+                mb_menu::toggle_by_hand();
+            }
         }
         // O painel que a pessoa abriu vem antes da pergunta, que espera por ele.
         let open = mb_menu::is_open();
@@ -276,28 +292,34 @@ impl Panel {
         }
     }
 
-    /// O menu, sozinho, acabou de completar [`OPEN`]?
-    fn held(&mut self, now: Instant, input: &InputState, other: usize) -> bool {
+    /// O menu, sozinho: completou [`OPEN`], ou foi solto depois disso e a tempo.
+    fn held(&mut self, now: Instant, input: &InputState, other: usize) -> Alone {
         if !input.hands.iter().any(|h| h.menu) {
-            self.menu = None;
-            return false;
+            let ours = |p: &Press| p.ready && !p.used && now - p.since < LATE;
+            return match self.menu.take().filter(ours) {
+                Some(_) => Alone::Toggle,
+                None => Alone::Nothing,
+            };
         }
         let busy = self.combo.is_some()
-            || self.releasing
             || input.hands.iter().any(|h| h.stick_click)
             || input.hands[other].stick.iter().any(|v| v.abs() > DIRECTION);
         let fresh = self.menu.is_none();
         let press = self.menu.get_or_insert(Press {
             since: now,
             used: false,
+            ready: false,
         });
         if fresh {
             self.taken = false;
         }
-        press.used |= busy;
-        let opens = !press.used && now - press.since >= OPEN;
-        press.used |= opens;
-        opens
+        // Pronto, somos nós que escondemos os botões até soltar.
+        press.used |= busy || self.releasing && !press.ready;
+        if press.used || press.ready || now - press.since < OPEN {
+            return Alone::Nothing;
+        }
+        press.ready = true;
+        Alone::Ready
     }
 
     /// Algum gatilho acabou de ser puxado.
@@ -576,27 +598,37 @@ mod tests {
     fn segurar_um_segundo_abre_e_de_novo_fecha() {
         both_sides(|t| {
             t.hold(990, menu());
-            assert_eq!(t.row(), None);
-            let out = t.hold(3000, menu());
+            let out = t.hold(900, menu());
             assert_eq!(out.len(), 1, "uma vibração só: {out:?}");
             assert!(out[0].rumble > 0.0 && out[0].command.is_none());
-            assert_eq!(t.selected(), "Centralizar a vista");
+            assert_eq!(t.row(), None, "só ao soltar");
             let game = t.game.hands[0];
             assert!(!game.menu && game.menu_taken);
             t.hold(100, InputState::default());
+            assert_eq!(t.selected(), "Centralizar a vista");
             assert!(t.game.hands[0].menu_taken, "vale até o próximo aperto");
 
             // Um toque com ele aberto não é do jogo, nem fecha.
             t.tap(menu());
             assert!(t.game.hands[0].menu_taken && t.row().is_some());
-            let out = t.hold(3000, menu());
+            let out = t.hold(1500, menu());
             assert_eq!(out.len(), 1);
-            assert_eq!(t.row(), None);
             assert!(!t.game.hands[0].menu && t.game.hands[0].menu_taken);
             t.hold(100, InputState::default());
+            assert_eq!(t.row(), None);
             assert!(t.game.hands[0].menu_taken);
             t.hold(20, menu());
             assert!(t.game.hands[0].menu && !t.game.hands[0].menu_taken);
+        });
+    }
+
+    #[test]
+    fn segurar_mais_e_do_virtual_desktop() {
+        both_sides(|t| {
+            t.hold(2500, menu());
+            t.hold(100, InputState::default());
+            assert_eq!(t.row(), None);
+            assert!(t.game.hands[0].menu_taken, "nem do jogo");
         });
     }
 
