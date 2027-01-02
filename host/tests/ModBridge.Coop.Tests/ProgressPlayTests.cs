@@ -40,6 +40,30 @@ public sealed partial class PlayTests
         Assert.Equal("J2: chefe. No seu mundo, acontece quando você chegar lá.", Assert.Single(Told(3)));
     }
 
+    [Fact]
+    public async Task Notices_TurnedDown_OnlyTheImportantReachTheGame_AndTheRoomKeepsAll()
+    {
+        await using var party = await Party.OpenProgressAsync();
+        party.Plays[2].SetNotices(all: false);
+        party[2].Does("porta", 1);
+        await party.Until(() => party[1].Notices.Any(t => t.StartsWith("J2: porta", StringComparison.Ordinal)), "quem quer todos vê a porta");
+        await party.Until(() => party.Plays[2].View.Lines.Any(l => l.Text.StartsWith("J2: porta", StringComparison.Ordinal)), "a porta na tela da sala");
+        party[2].Does("chefe", 1);
+        await party.Until(() => party[3].Notices.Any(t => t.StartsWith("J2: chefe", StringComparison.Ordinal)), "o chefe aparece sempre");
+        Assert.DoesNotContain(party[3].Notices, t => t.StartsWith("J2: porta", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("boss", CoopProgressKinds.Milestone, true)]
+    [InlineData("", CoopProgressKinds.Milestone, true)]
+    [InlineData("death", CoopProgressKinds.World, true)]
+    [InlineData("rest", CoopProgressKinds.Milestone, false)]
+    [InlineData("door", CoopProgressKinds.World, false)]
+    [InlineData("key", CoopProgressKinds.World, false)]
+    [InlineData("", CoopProgressKinds.Loot, false)]
+    public void Notices_WhatIsImportant(string act, string kind, bool matters) =>
+        Assert.Equal(matters, DeedWords.Matters(new("k", kind, "Nome", 0, 1) { Act = act }));
+
     [Theory]
     [InlineData("door", "Muralha", false, "Ana abriu uma porta (Muralha). Está aberta no seu mundo também.")]
     [InlineData("wall", "", false, "Ana abriu uma parede falsa. Está aberta no seu mundo também.")]

@@ -325,6 +325,12 @@ public sealed partial class CoopPlay
 
     private static string PathName(ProgressBook.Entry e) => e.Info.Paths.FirstOrDefault(p => p.Id == e.Choice)?.Name ?? e.Choice;
 
+    private Task TellAsync(ProgressBook.Entry entry, bool later, CancellationToken ct)
+    {
+        var text = Words(entry, later);
+        return DeedWords.Matters(entry.Info) ? SayAsync(text, ct) : InformAsync(text, ct);
+    }
+
     private string Words(ProgressBook.Entry entry, bool later)
     {
         var info = entry.Info;

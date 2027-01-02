@@ -27,6 +27,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private readonly ICoopGame _game;
     private readonly ICoopLink _link;
     private readonly CoopSelf _me;
+    private volatile bool _allNotices;
     private readonly string? _ledgerPath;
     private readonly TimeProvider _clock;
     private readonly CancellationTokenSource _stop = new();
@@ -84,6 +85,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
         ICoopGame game, ICoopLink link, CoopRoom room, CoopSelf me, CoopOptions options, string? ledgerPath = null, TimeProvider? clock = null, ICoopSaves? saves = null, string? campaignPath = null)
     {
         (_saves, _shareWorld, _shareMilestones) = (saves, me.ShareWorld, me.ShareMilestones);
+        _allNotices = me.AllNotices;
         _avatar = me.Avatar;
         (_game, _link, _room, _me, _options, _ledgerPath, _clock) = (game, link, room, me, game.About.Support.Fit(options), ledgerPath, clock ?? TimeProvider.System);
         IsHost = room.Role == CoopRole.Host;
@@ -564,7 +566,7 @@ public sealed partial class CoopPlay : IAsyncDisposable
             // O host avisa quando o convidado se apresenta.
             if (!IsHost && peer.Id != Self)
             {
-                await SayAsync($"{NameOf(peer.Id)} está na partida.", ct).ConfigureAwait(false);
+                await InformAsync($"{NameOf(peer.Id)} está na partida.", ct).ConfigureAwait(false);
             }
         }
     }
@@ -778,7 +780,9 @@ public sealed partial class CoopPlay : IAsyncDisposable
         _near = near;
         if (!IsHost && _game.About.Support.Combat)
         {
-            await SayAsync(near ? _game.About.Support.WholeMap ? "No mapa do host: inimigos, combate e loot divididos." : "Na região do host: combate e loot divididos." : "Fora da região do host: aqui você joga sozinho.", ct).ConfigureAwait(false);
+            await (near
+                ? InformAsync(_game.About.Support.WholeMap ? "No mapa do host: inimigos, combate e loot divididos." : "Na região do host: combate e loot divididos.", ct)
+                : SayAsync("Fora da região do host: aqui você joga sozinho.", ct)).ConfigureAwait(false);
             if (!near)
             {
                 await UnlockLootAsync(ct).ConfigureAwait(false);
@@ -939,6 +943,24 @@ public sealed partial class CoopPlay : IAsyncDisposable
     private static double Number(IDictionary<string, Value> extra, string name) => extra.TryGetValue(name, out var v) ? v.AsDouble() ?? 0 : 0;
 
     private string NameOf(uint peer) => _room.Peers.FirstOrDefault(p => p.Id == peer)?.Name is { Length: > 0 } name ? name : $"Jogador {peer}";
+
+    /// <summary>A pessoa mudou se quer ver no jogo os avisos informativos.</summary>
+    public void SetNotices(bool all) => _allNotices = all;
+
+    /// <summary>
+    /// Um aviso que só conta o que houve, sem nada a fazer: um item pego, uma porta aberta. Fica sempre na tela da sala; no jogo, só se a pessoa quiser.
+    /// O que pede algo dela, ou que ela não pode perder (queda, morte, chefe, recusa), vai por <see cref="SayAsync"/>.
+    /// </summary>
+    private Task InformAsync(string text, CancellationToken ct)
+    {
+        if (_allNotices)
+        {
+            return SayAsync(text, ct);
+        }
+
+        Line("", text);
+        return Task.CompletedTask;
+    }
 
     private async Task SayAsync(string text, CancellationToken ct)
     {

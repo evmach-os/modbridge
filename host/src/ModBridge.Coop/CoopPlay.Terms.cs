@@ -59,7 +59,7 @@ public sealed partial class CoopPlay
         _difficulty = name;
         if (_game.About.Support.Difficulty && name.Length > 0 && name != _ownDifficulty)
         {
-            await SayAsync("Na sala vale a dificuldade do host. A sua volta quando você sair, e o seu save não muda.", ct).ConfigureAwait(false);
+            await InformAsync("Na sala vale a dificuldade do host. A sua volta quando você sair, e o seu save não muda.", ct).ConfigureAwait(false);
         }
     }
 }

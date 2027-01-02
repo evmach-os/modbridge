@@ -23,6 +23,15 @@ public static class DeedWords
         ["rest"] = ("liberou o ponto de descanso", "Está liberado no seu mundo também.", "No seu, ele libera quando você chegar lá."),
     };
 
+    /// <summary>Muda a história ou a luta: um chefe, a morte de alguém, uma escolha. O resto (item, porta, ponto de descanso) só informa.</summary>
+    /// <param name="info">O que foi.</param>
+    public static bool Matters(CoopProgressInfo info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return info.Shape == CoopProgressShapes.Choice || info.Act is "boss" or "woke" or "death"
+            || (info.Kind == CoopProgressKinds.Milestone && info.Act != "rest"); // o jogo não disse a ação: pode ser um chefe
+    }
+
     /// <summary>O aviso para a pessoa.</summary>
     /// <param name="who">O nome de quem fez.</param>
     /// <param name="info">O que foi. Uma ação que o programa não conhece usa só o nome.</param>

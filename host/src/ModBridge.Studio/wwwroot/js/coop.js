@@ -139,6 +139,11 @@ function progressFields() {
   ];
 }
 
+// Os avisos dentro do jogo. Vale para qualquer jogo, e muda na hora.
+const noticesRow = () => toggleRow('Mostrar no jogo os avisos menos importantes',
+  'Item pego, porta aberta, ponto de descanso. Desligado, ficam só aqui na janela. Quedas, mortes, chefes e pedidos aparecem sempre',
+  state.settings.allNotices, (on) => saveSettings({ allNotices: on }));
+
 const saveOptions = (patch) => saveSettings({ options: { ...state.settings.options, ...patch } });
 
 // De quem é o avanço na história: quem hospeda escolhe, antes ou com a sala aberta.
@@ -304,7 +309,7 @@ function startView() {
     if (address.value !== s.address) address.value = '';
     const open = button(state.busy === 'opening' ? 'Abrindo…' : 'Abrir sala', () => call('coop/host'), 'primary');
     open.disabled = blocked || !state.game;
-    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), advanceRow(), ...progressFields(), combat ? pick : '', copy),
+    body.append(h('div', { class: 'sec' }, setRow('Jogo', running ? '' : 'Pode estar fechado: a sala espera cada um abrir o seu', game), setRow('Tamanho da sala', hint, size), advanceRow(), ...progressFields(), noticesRow(), combat ? pick : '', copy),
       more('Regras e rede', [h('p', { class: 'muted', text: `Quem abre a sala é o host${combat ? ': o jogo dele decide combate, itens, hora e clima' : ''}. O ModBridge abre uma porta só enquanto a sala existir, e o Windows pode pedir para liberar.` }),
         ...ruleFields(), setRow('Rede dos amigos', '', address), ...linkFields()]),
       saveCopies(),
@@ -319,7 +324,7 @@ function startView() {
   }, 'primary');
   join.disabled = blocked;
   body.append(h('label', { class: 'field sec' }, h('span', { class: 'field-label', text: 'Convite ou link' }), invite), card,
-    h('div', { class: 'sec' }, ...progressFields(), combat ? pick : '', copy),
+    h('div', { class: 'sec' }, ...progressFields(), noticesRow(), combat ? pick : '', copy),
     h('p', { class: 'muted', text: 'Todos precisam da mesma versão do jogo, do ModBridge e dos mods. Se algo for diferente, a tela diz o quê.' }),
     more('Convites por link', linkFields()),
     diagnosis(),
@@ -473,7 +478,7 @@ function roomView() {
   const behind = h('span', {});
   const recover = h('div', { class: 'banner inset', attrs: { 'aria-live': 'polite' } }, behind, button('Gravar o que falta', () => call('coop/recoverProgress')));
   for (const el of [compared, scenes, numbers, recover]) el.hidden = true;
-  body.append(linkNote, waiting, asks, h('h2', { text: 'Jogadores' }), people, status, hasLooks() ? setRow('Sua aparência', LOOK_HINT, lookPicker()) : '', skins.row, loot,
+  body.append(linkNote, waiting, asks, h('h2', { text: 'Jogadores' }), people, status, hasLooks() ? setRow('Sua aparência', LOOK_HINT, lookPicker()) : '', skins.row, noticesRow(), loot,
     ...(state.support.progress ? [h('h2', { text: 'Progresso dividido' }), compared, scenes, recover, isHost ? advanceRow() : '', ...progressFields(), topics, goBack.row, numbers, shared, sharedNote] : []),
     h('h2', { text: 'Conversa' }), chat,
     h('div', { class: 'coop-row' }, text, button('Enviar', send)));
