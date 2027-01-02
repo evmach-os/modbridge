@@ -564,6 +564,9 @@ impl Show {
                     "sem a geração da Intel ({}): a Reprojeção faz os quadros",
                     e.message()
                 ));
+                for said in mb_xess::said() {
+                    log.line(format!("a Intel avisou: {said}"));
+                }
                 stop(&mut self.flat, feed);
             }
             Err(e) => {

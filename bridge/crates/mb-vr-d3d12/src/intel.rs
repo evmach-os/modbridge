@@ -167,9 +167,14 @@ impl Count {
         self.last
     }
 
-    fn deliver(&mut self, at: Instant) -> Option<u32> {
-        let (number, when) = self.begun.back_mut()?;
-        when.replace(at).is_none().then_some(*number)
+    /// `first` roda com o número, na primeira entrega dele, antes de alguém poder mostrá-lo.
+    fn deliver(&mut self, at: Instant, first: impl FnOnce(u32)) {
+        if let Some((number, when)) = self.begun.back_mut()
+            && when.is_none()
+        {
+            first(*number);
+            *when = Some(at);
+        }
     }
 
     /// O quadro entregue mais perto de `at`, entre os que ainda não foram mostrados. Cada número vale uma vez, e eles só crescem.
@@ -206,11 +211,11 @@ impl Outside for Beat {
     }
 
     fn before_present(&self) {
-        let number = self.count().deliver(Instant::now());
-        if let Some(n) = number {
+        // Com a trava: a thread do monitor marca o fim do envio, e a Intel recusa um fim que chega antes do começo.
+        self.count().deliver(Instant::now(), |n| {
             let _ = self.latency.mark(n, Marker::SimulationEnd);
             let _ = self.latency.mark(n, Marker::SubmitStart);
-        }
+        });
     }
 }
 
@@ -388,12 +393,13 @@ impl Intel {
 
     /// Em volta do `Present`. Devolve quantas imagens foram para a tela.
     pub fn present(&self, number: u32, show: impl FnOnce() -> Result<()>) -> Result<u32> {
-        let mark = |m| self.beat.latency.mark(number, m).map_err(failed);
-        mark(Marker::SubmitEnd)?;
-        mark(Marker::PresentStart)?;
+        // As marcas só servem para medir o tempo: uma recusada não é motivo para ficar sem os quadros.
+        let mark = |m| drop(self.beat.latency.mark(number, m));
+        mark(Marker::SubmitEnd);
+        mark(Marker::PresentStart);
         self.frames.present_id(number).map_err(failed)?;
         show()?;
-        mark(Marker::PresentEnd)?;
+        mark(Marker::PresentEnd);
         Ok(self.frames.status().map_err(failed)?.presented)
     }
 
@@ -447,9 +453,11 @@ mod tests {
         assert_eq!(c.of(start), None);
         for n in 1..=3 {
             assert_eq!(c.begin(), n);
-            assert_eq!(c.deliver(start + ms(16) * n), Some(n));
+            let mut told = Vec::new();
+            c.deliver(start + ms(16) * n, |n| told.push(n));
             // Um segundo `Present` do mesmo quadro não conta.
-            assert_eq!(c.deliver(start + ms(16) * n + ms(1)), None);
+            c.deliver(start + ms(16) * n + ms(1), |n| told.push(n));
+            assert_eq!(told, [n]);
         }
         // O jogo já está no quatro, e a imagem que chega é a do dois.
         c.begin();

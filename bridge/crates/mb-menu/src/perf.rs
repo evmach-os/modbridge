@@ -268,6 +268,7 @@ fn maker(file: &toml::Table, vr: bool) -> Option<&'static str> {
     match file.get(section)?.get(key)?.as_str()? {
         "game" | "off" => None,
         "nvidia" => Some("NVIDIA"),
+        "xess" => Some("XeSS"),
         _ => Some("Reprojeção"),
     }
 }

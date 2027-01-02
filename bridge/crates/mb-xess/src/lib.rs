@@ -124,7 +124,7 @@ impl Latency {
         let mut handle = std::ptr::null_mut();
         // SAFETY: device vivo; `handle` recebe o resultado.
         let code = unsafe { (library.0.latency_new)(device.as_raw(), &mut handle) };
-        check("XeLL", code)?;
+        check("criar o XeLL", code)?;
         if handle.is_null() {
             return Err("XeLL: não respondeu".into());
         }
@@ -140,7 +140,7 @@ impl Latency {
             flags: u32::from(on),
         };
         // SAFETY: vivo; `mode` só é lido durante a chamada.
-        check("XeLL", unsafe {
+        check("ligar o XeLL", unsafe {
             (self.library.0.latency_set)(self.handle, &mode)
         })
     }
@@ -148,16 +148,17 @@ impl Latency {
     /// Espera a hora de o jogo começar o quadro. A primeira chamada de cada número.
     pub fn sleep(&self, frame: u32) -> Result<(), String> {
         // SAFETY: vivo.
-        check("XeLL", unsafe {
+        check("espera do XeLL", unsafe {
             (self.library.0.latency_sleep)(self.handle, frame)
         })
     }
 
     pub fn mark(&self, frame: u32, marker: Marker) -> Result<(), String> {
         // SAFETY: vivo.
-        check("XeLL", unsafe {
-            (self.library.0.latency_mark)(self.handle, frame, marker as i32)
-        })
+        check(
+            &format!("marca {marker:?} do quadro {frame} no XeLL"),
+            unsafe { (self.library.0.latency_mark)(self.handle, frame, marker as i32) },
+        )
     }
 }
 
