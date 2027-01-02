@@ -51,6 +51,21 @@ pub fn array(all: Object) -> Vec<Object> {
         .collect()
 }
 
+/// Quem um aviso do motor chama (`System.Delegate`), do primeiro ao último que entrou: o objeto de cada função. Vazio se não der para ler.
+pub fn targets(of: Object) -> Vec<Object> {
+    // Quantas são; depois, para cada uma, o objeto, o endereço e a linha dela no banco.
+    const EACH: usize = 3;
+    let at = of.addr() as u64;
+    let count = ProcessMemory.u32(at + ITEMS).filter(|n| *n <= 64);
+    let all = count.and_then(|n| ProcessMemory.block(at + SIZE, n as usize * EACH * 8));
+    let all = all.unwrap_or_default();
+    (all.as_chunks::<8>().0.iter().step_by(EACH))
+        .map(|b| u64::from_le_bytes(*b))
+        .filter(|at| is_user_address(*at))
+        .map(|at| std::ptr::with_exposed_provenance_mut(at as usize))
+        .collect()
+}
+
 /// Os números de 32 bits de um conjunto de tamanho fixo. Vazio se não der para ler.
 pub fn words(all: Object) -> Vec<u32> {
     let at = all.addr() as u64;
@@ -157,6 +172,18 @@ mod tests {
         all[3] = entries.as_ptr().expose_provenance() as u64;
         all[4] = MANY as u64;
         assert_eq!(by_number(all.as_mut_ptr().cast()).len(), MANY);
+    }
+
+    #[test]
+    fn a_delegate_says_who_it_calls() {
+        let who = [1u64, 2].map(|n| Box::leak(Box::new(n)) as *mut u64);
+        let [a, b] = who.map(|w| w.expose_provenance() as u64);
+        // Uma função sem objeto no meio: não conta.
+        let of = [0, 0, 3, a, 11, 12, 0, 21, 22, b, 31, 32];
+        let of = std::hint::black_box(&of);
+        let found = targets(of.as_ptr().cast_mut().cast());
+        assert_eq!(found, who.map(<*mut u64>::cast));
+        assert!(targets(std::ptr::null_mut()).is_empty());
     }
 
     #[test]

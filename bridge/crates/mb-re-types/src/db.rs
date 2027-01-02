@@ -60,6 +60,7 @@ pub struct Db {
     records: u64,
     /// De onde as funções são contadas.
     code: u64,
+    assumed: bool,
     /// O último nome (sem o do espaço) → os tipos.
     names: HashMap<String, Vec<u32>>,
 }
@@ -107,6 +108,7 @@ impl Db {
                 bytes: table(16, 1, count(21))?,
                 records: place(1)?,
                 code,
+                assumed: false,
                 names: HashMap::new(),
             })
         };
@@ -116,6 +118,15 @@ impl Db {
             db.names.entry(name).or_default().push(i);
         }
         Ok(db)
+    }
+
+    /// Só para os testes que leem o arquivo do jogo: lá as funções do motor ainda não têm endereço, e uma busca pararia na primeira delas sem
+    /// conferir o resto. Aqui todas têm um, que não serve para chamar.
+    pub fn assuming_code(self) -> Self {
+        Self {
+            assumed: true,
+            ..self
+        }
     }
 
     fn text(&self, at: usize) -> Option<&str> {
@@ -239,7 +250,8 @@ impl Db {
         let name = word(&self.method_impls, METHOD_IMPL, implementation, 8)?;
         Some(Method {
             name: self.text(name as usize)?.into(),
-            address: (offset != 0).then(|| self.code.wrapping_add_signed(offset.into())),
+            address: (offset != 0 || self.assumed)
+                .then(|| self.code.wrapping_add_signed(offset.into())),
             is_static: flags & STATIC != 0,
             slot: (word(&self.method_impls, METHOD_IMPL, implementation, 0)? >> 16) as i16,
             params: params.collect::<Option<_>>()?,

@@ -37,6 +37,7 @@ mod fight;
 mod fights;
 mod foe;
 mod grab;
+mod held;
 pub mod herd;
 pub mod hunt;
 mod loan;
@@ -68,6 +69,7 @@ mod switches;
 pub mod tape;
 mod tempo;
 mod terms;
+mod thrown;
 mod told;
 pub mod turns;
 mod veil;
@@ -105,6 +107,8 @@ pub use fight::{FightRules, Target};
 pub use fights::{Fighter, Fights};
 pub use foe::{Back, Lead, Led, Twin, notices, prey};
 pub use grab::{Grab, Hold, Holding, nearest};
+use held::Hands;
+pub use held::Held;
 pub use looks::{DEFAULT_LOOK, Look, choose, offered};
 pub use loot::Item;
 use loot::{Loot, Want};
@@ -131,6 +135,8 @@ use switches::Switches;
 pub use tempo::{Fix, Tempo};
 pub use terms::Harm;
 use terms::Terms;
+use thrown::Thrown;
+pub use thrown::{Throw, Toss};
 pub use told::Told;
 pub use veil::Kept;
 use veil::Veil;
@@ -374,6 +380,20 @@ pub trait Engine {
         self.place(id, std::array::from_fn(|i| at[i] + by[i]), yaw);
     }
     fn strike(&mut self, id: u32);
+    /// O que os inimigos que este jogo move arremessaram desde a última pergunta: o que nasceu, e onde cada um acabou. Uma cópia
+    /// feita por [`Engine::toss`] nunca entra.
+    fn throws(&mut self) -> Vec<Throw> {
+        Vec::new()
+    }
+    /// O que um inimigo arremessou voa, ou acabou, no jogo do amigo `by`: fazer aqui uma cópia, que só pode ferir quem joga aqui.
+    /// [`Toss::foe`] já vem com o número do inimigo daqui.
+    fn toss(&mut self, _by: u32, _throw: &Throw) {}
+    /// O que têm nas mãos os inimigos que este jogo move. Só com a sala aberta, dez vezes por segundo.
+    fn held(&mut self) -> Vec<Held> {
+        Vec::new()
+    }
+    /// O que este inimigo tem nas mãos no jogo que o move: repetido de tempos em tempos, também sem mudar nada.
+    fn arm(&mut self, _held: &Held) {}
     /// Este personagem pode seguir o de quem hospeda? Erro = o motivo, como ser de uma missão deste save.
     fn may_bind(&self, _id: u32) -> Result<(), String> {
         Ok(())
@@ -615,6 +635,8 @@ pub struct Coop {
     loot: Loot,
     veil: Veil,
     wake: Wake,
+    thrown: Thrown,
+    hands: Hands,
     /// Só nas provas.
     tape: Option<tape::Tape>,
 }
@@ -723,6 +745,8 @@ impl Coop {
             loot: Loot::default(),
             veil: Veil::default(),
             wake: Wake::default(),
+            thrown: Thrown::default(),
+            hands: Hands::default(),
             tape: None,
         }
     }
@@ -1018,6 +1042,21 @@ impl Coop {
                     if self.room.dressed(e.key, &e.body) && !game.dress(who, &e.body) {
                         self.redo.push(who);
                     }
+                }
+            }
+            Action::PuppetAction(a) if a.action == thrown::THROWN => {
+                let who = self.puppet(a.key)?;
+                let here = me(all).map_or([f32::NAN; 3], |me| me.at);
+                let throw = self.thrown.hear(a.key, &a.hand, here, now);
+                if let Some(throw) = throw {
+                    game.toss(who, &throw.of(|id| self.room.current(id)));
+                }
+            }
+            Action::PuppetAction(a) if a.action == held::HELD => {
+                self.puppet(a.key)?;
+                for h in held::read(&a.hand) {
+                    let foe = self.room.current(h.foe);
+                    game.arm(&Held { foe, ..h });
                 }
             }
             Action::PuppetAction(a) => {
@@ -1421,6 +1460,8 @@ impl Coop {
         self.own.again();
         self.redo.clear();
         self.states = States::default();
+        self.thrown = Thrown::default();
+        self.hands = Hands::default();
         if !std::mem::take(&mut self.worn).is_empty() {
             game.wear("");
         }
@@ -1621,6 +1662,25 @@ impl Coop {
             ]);
             out.events
                 .push(event(named, "coop.action", Some(player.id), None, data));
+        }
+        // Lidos também com a sala fechada: abrir não conta os de antes.
+        let throws = game.throws();
+        if self.room.is_open() {
+            let first = |id| self.room.first(id);
+            let thrown = self.thrown.tell(throws, first).into_iter();
+            let mut told: Vec<_> = thrown.map(|text| (thrown::THROWN, text)).collect();
+            if self.hands.due(now) {
+                let hands = self.hands.tell(&game.held(), now, first).into_iter();
+                told.extend(hands.map(|text| (held::HELD, text)));
+            }
+            for (action, text) in told {
+                let data = HashMap::from([
+                    ("action".to_string(), string_value(action)),
+                    ("hand".into(), string_value(&text)),
+                ]);
+                out.events
+                    .push(event(named, "coop.action", Some(player.id), None, data));
+            }
         }
         // Um jogo que não diz o que há na mão não conta nada.
         let held = self.hand.as_deref().unwrap_or_default();

@@ -207,6 +207,23 @@ def msb(b):
     return pecas, eventos
 
 
+def tae(b):
+    """As animações de um arquivo `.tae`, com o que cada uma faz: número -> ([(o que é, começo e fim em segundos, 16 bytes do pedido)], a
+    animação de que ela copia o movimento, ou `None`). 1 é um golpe e 2 é um tiro; o terceiro número do pedido diz qual, na tabela `BehaviorParam`."""
+    quantas, onde = struct.unpack_from("<IQ", b, 0x54) if b else (0, 0)
+    animacoes = {}
+    for i in range(quantas):
+        numero, lugar = struct.unpack_from("<2q", b, onde + 16 * i)
+        eventos, _, _, arquivo, n = struct.unpack_from("<4QI", b, lugar)
+        copia, _, _, de_quem = struct.unpack_from("<4q", b, arquivo)
+        animacoes[numero] = [], de_quem if copia == 1 else None
+        for k in range(n):
+            comeco, fim, dados = struct.unpack_from("<3Q", b, eventos + 24 * k)
+            tipo, pedido = struct.unpack_from("<i4xQ", b, dados)
+            animacoes[numero][0].append((tipo, *(struct.unpack_from("<f", b, t)[0] for t in (comeco, fim)), b[pedido : pedido + 16]))
+    return animacoes
+
+
 def chaves(programa, saida, segundos=120):
     """Espera o programa abrir e copia as chaves públicas que estão na memória dele. Só leitura."""
     k = ctypes.WinDLL("kernel32", use_last_error=True)
