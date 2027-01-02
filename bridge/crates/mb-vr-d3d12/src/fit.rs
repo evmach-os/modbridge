@@ -58,6 +58,21 @@ pub fn fit(size: (u32, u32)) -> Result<(), String> {
     settled(handle, size)
 }
 
+/// Guarda onde a janela está agora: é para ali que [`give_back`] a leva. Chame antes de o jogo sair da tela cheia.
+pub fn remember() {
+    let window = GAME.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let Some(window) = window.filter(Window::exists) else {
+        return;
+    };
+    let mut changed = CHANGED.lock().unwrap_or_else(PoisonError::into_inner);
+    let handle = window.handle();
+    if changed.as_ref().is_none_or(|(w, _)| w.handle() != handle)
+        && let Ok(outer) = outer(handle)
+    {
+        *changed = Some((window, outer));
+    }
+}
+
 /// Devolve a janela. Repetir não faz mal.
 pub fn give_back() -> Result<(), String> {
     let changed = CHANGED
