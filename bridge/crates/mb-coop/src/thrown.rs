@@ -44,9 +44,32 @@ pub enum Throw {
         /// Explodiu, ou fez o que faz ao bater. Falso: só sumiu.
         bang: bool,
     },
+    /// Um tiro daqui estourou o que este inimigo tinha na mão, e quem o move é outro jogo: é lá que ele tem de perdê-lo. A explosão de lá não
+    /// fere inimigo nenhum: a daqui já feriu.
+    Burst {
+        number: u32,
+        kind: u32,
+        foe: u32,
+    },
 }
 
 impl Throw {
+    /// O inimigo de quem se fala, trocado pelo número que vale do outro lado.
+    pub(crate) fn of(self, other: impl Fn(u32) -> u32) -> Self {
+        match self {
+            Self::Out(t) => Self::Out(Toss {
+                foe: t.foe.map(other),
+                ..t
+            }),
+            Self::Burst { number, kind, foe } => Self::Burst {
+                number,
+                kind,
+                foe: other(foe),
+            },
+            Self::End { .. } => self,
+        }
+    }
+
     pub(crate) fn write(&self) -> String {
         let join = |all: &[f32]| {
             let all = all.iter().map(|v| format!("{v:.3}"));
@@ -65,6 +88,7 @@ impl Throw {
             Self::End { number, at, bang } => {
                 format!("end {number} {} {}", join(at), u8::from(*bang))
             }
+            Self::Burst { number, kind, foe } => format!("burst {number} {kind} {foe}"),
         }
     }
 
@@ -95,6 +119,11 @@ impl Throw {
                 at: reals(at)?,
                 bang: *bang == "1",
             }),
+            ["burst", number, kind, foe] => Some(Self::Burst {
+                number: number.parse().ok()?,
+                kind: kind.parse().ok()?,
+                foe: foe.parse().ok().filter(|id| *id != 0)?,
+            }),
             _ => None,
         }
     }
@@ -120,12 +149,12 @@ impl Thrown {
             let throw = match throw {
                 Throw::Out(t) => {
                     let new = self.ours.len() < MOST && self.ours.insert(t.number);
-                    let foe = t.foe.map(&first);
-                    new.then_some(Throw::Out(Toss { foe, ..t }))
+                    new.then_some(throw)
                 }
+                Throw::Burst { .. } => Some(throw),
                 Throw::End { number, .. } => self.ours.remove(&number).then_some(throw),
             };
-            throw.map(|t| t.write())
+            throw.map(|t| t.of(&first).write())
         };
         news.into_iter().filter_map(one).collect()
     }
@@ -150,6 +179,16 @@ impl Thrown {
                     over: false,
                 };
                 self.theirs.insert((key, t.number), new);
+            }
+            Throw::Burst { number, .. } => {
+                if self.theirs.contains_key(&(key, number)) {
+                    return None;
+                }
+                let new = Heard {
+                    since: now,
+                    over: true,
+                };
+                self.theirs.insert((key, number), new);
             }
             Throw::End { number, .. } => {
                 let heard = self.theirs.get_mut(&(key, number)).filter(|h| !h.over)?;
@@ -219,6 +258,15 @@ mod tests {
         assert_eq!(bruno.hear(1, &told[0], ME, 50), Some(end(3)));
         assert_eq!(bruno.hear(1, &told[0], ME, 60), None, "já acabou");
         assert_eq!(bruno.hear(1, &toss(3).write(), ME, 70), None, "atrasado");
+        let burst = Throw::Burst {
+            number: 4,
+            kind: 7,
+            foe: 50,
+        };
+        let told = ana.tell(vec![burst], first);
+        let heard = bruno.hear(1, &told[0], ME, 75);
+        assert!(matches!(heard, Some(Throw::Burst { foe: 51, .. })));
+        assert_eq!(bruno.hear(1, &told[0], ME, 76), None, "estoura uma vez");
         // O mesmo número, de outro amigo, é outro objeto.
         assert!(bruno.hear(2, &toss(3).write(), ME, 80).is_some());
     }
