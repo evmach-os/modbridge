@@ -63,6 +63,7 @@ mod switches;
 pub mod tape;
 mod tempo;
 mod terms;
+mod thrown;
 mod told;
 pub mod translate;
 pub mod turns;
@@ -122,6 +123,8 @@ pub use swap::Swap;
 use switches::Switches;
 pub use tempo::{Fix, Tempo};
 use terms::Terms;
+use thrown::Thrown;
+pub use thrown::{Throw, Toss};
 pub use told::Told;
 pub use veil::Kept;
 use veil::Veil;
@@ -362,6 +365,14 @@ pub trait Engine {
         self.place(id, std::array::from_fn(|i| at[i] + by[i]), yaw);
     }
     fn strike(&mut self, id: u32);
+    /// O que foi arremessado neste jogo desde a última pergunta, pela pessoa ou por um inimigo que é este jogo que move: o que nasceu, e onde
+    /// cada um acabou. Uma cópia feita por [`Engine::toss`] nunca entra.
+    fn throws(&mut self) -> Vec<Throw> {
+        Vec::new()
+    }
+    /// Um objeto voa, ou acabou, no jogo do amigo `by`: fazer aqui uma cópia para ver e ouvir. A de uma pessoa não fere nem empurra ninguém,
+    /// que o golpe já vem pela sala; a de um inimigo só pode ferir quem joga aqui. [`Toss::foe`] já vem com o número do inimigo daqui.
+    fn toss(&mut self, _by: u32, _throw: &Throw) {}
     /// Este personagem pode seguir o de quem hospeda? Erro = o motivo, como ser de uma missão deste save.
     fn may_bind(&self, _id: u32) -> Result<(), String> {
         Ok(())
@@ -603,6 +614,7 @@ pub struct Coop {
     loot: Loot,
     veil: Veil,
     wake: Wake,
+    thrown: Thrown,
     /// Só nas provas.
     tape: Option<tape::Tape>,
 }
@@ -711,6 +723,7 @@ impl Coop {
             loot: Loot::default(),
             veil: Veil::default(),
             wake: Wake::default(),
+            thrown: Thrown::default(),
             tape: None,
         }
     }
@@ -1006,6 +1019,17 @@ impl Coop {
                     if self.room.dressed(e.key, &e.body) && !game.dress(who, &e.body) {
                         self.redo.push(who);
                     }
+                }
+            }
+            Action::PuppetAction(a) if a.action == thrown::THROWN => {
+                let who = self.puppet(a.key)?;
+                let here = me(all).map_or([f32::NAN; 3], |me| me.at);
+                let throw = self.thrown.hear(a.key, &a.hand, here, now);
+                if let Some(mut throw) = throw {
+                    if let Throw::Out(toss) = &mut throw {
+                        toss.foe = toss.foe.map(|id| self.room.current(id));
+                    }
+                    game.toss(who, &throw);
                 }
             }
             Action::PuppetAction(a) => {
@@ -1409,6 +1433,7 @@ impl Coop {
         self.own.again();
         self.redo.clear();
         self.states = States::default();
+        self.thrown = Thrown::default();
         if !std::mem::take(&mut self.worn).is_empty() {
             game.wear("");
         }
@@ -1599,6 +1624,18 @@ impl Coop {
             ]);
             out.events
                 .push(event(named, "coop.action", Some(player.id), None, data));
+        }
+        // Lidos também com a sala fechada: abrir não conta os de antes.
+        let throws = game.throws();
+        if self.room.is_open() {
+            for text in self.thrown.tell(throws, |id| self.room.first(id)) {
+                let data = HashMap::from([
+                    ("action".to_string(), string_value(thrown::THROWN)),
+                    ("hand".into(), string_value(&text)),
+                ]);
+                out.events
+                    .push(event(named, "coop.action", Some(player.id), None, data));
+            }
         }
         // Um jogo que não diz o que há na mão não conta nada.
         let held = self.hand.as_deref().unwrap_or_default();
