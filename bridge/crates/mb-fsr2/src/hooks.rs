@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::{GUID, HRESULT, Interface};
 
+use crate::lack::{self, Lack};
 use crate::uploads;
 use crate::views::{self, Texture, View};
 use crate::{feed, layout, programs};
@@ -119,7 +120,7 @@ unsafe fn original<F: std::marker::Copy>(slot: usize) -> F {
 
 /// Um erro nosso nunca chega ao jogo.
 fn quietly<T>(f: impl FnOnce() -> T) -> Option<T> {
-    catch_unwind(AssertUnwindSafe(f)).ok()
+    lack::or(catch_unwind(AssertUnwindSafe(f)).ok(), Lack::Mistake)
 }
 
 // SAFETY dos desvios: mesma assinatura da função trocada; os argumentos são os do jogo, repassados sem mudar, e os objetos dele
@@ -447,11 +448,12 @@ pub fn install() -> Result<bool, String> {
     };
     // O Direct3D devolve o mesmo device a quem pede duas vezes na mesma placa.
     // SAFETY: device vivo; a referência a mais é devolvida.
-    let first = unsafe {
+    let alone = || unsafe {
         let v = &device.vtable().base__.base__;
         (v.AddRef)(device.as_raw());
         (v.Release)(device.as_raw()) <= ALONE
     };
+    let first = alone();
     // SAFETY: device vivo.
     let step =
         unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
@@ -535,6 +537,8 @@ pub fn install() -> Result<bool, String> {
         // SAFETY: como acima; a original já está guardada. Se um falhar, soltar `made` desfaz os outros.
         unsafe { hook.install() }.map_err(|e| e.to_string())?;
     }
+    // O jogo também pode ter chegado enquanto os ganchos entravam: o que ele criou nesse meio não foi visto.
+    let first = first && alone();
     // A tabela fica viva enquanto a biblioteca estiver no processo; o device do jogo é outro objeto, ou este mesmo.
     std::mem::forget((device, list));
     *hooks = made;

@@ -1182,6 +1182,7 @@ dependencies = [
 name = "mb-fsr2"
 version = "0.0.0"
 dependencies = [
+ "mb-detail",
  "mb-dlss",
  "mb-loader",
  "windows",
@@ -1403,6 +1404,7 @@ dependencies = [
 name = "mb-vr-d3d12"
 version = "0.0.0"
 dependencies = [
+ "mb-detail",
  "mb-dlss",
  "mb-latency",
  "mb-loader",

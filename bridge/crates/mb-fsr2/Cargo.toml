@@ -9,6 +9,7 @@ publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 mb-dlss = { workspace = true }
+mb-detail = { workspace = true }
 mb-loader = { workspace = true }
 windows = { workspace = true, features = [
     "Win32_Foundation",

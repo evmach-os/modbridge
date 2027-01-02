@@ -469,7 +469,7 @@ mod tests {
     /// A linha dos quadros gerados só tem números com o jogo aberto: aqui, os maiores.
     #[test]
     fn the_pace_is_not_cut() {
-        use crate::pace::{Pace, Rate};
+        use crate::pace::{Lack, Pace, Rate};
         let most = |made, answer| Rate {
             game: 240,
             made,
@@ -477,9 +477,10 @@ mod tests {
         };
         let mut bad = Vec::new();
         for now in [None, Some(most(0, None)), Some(most(240, Some(188)))] {
-            for i in 0..8 {
+            let lacks = [None].into_iter().chain(Lack::ALL.map(Some));
+            for (i, lack) in lacks.flat_map(|l| (0..8).map(move |i| (i, l))) {
                 let [instead, nvidia, vr] = [0, 1, 2].map(|b| i >> b & 1 == 1);
-                let (value, hint) = Pace { now, instead }.words(nvidia, vr);
+                let (value, hint) = Pace { now, instead, lack }.words(nvidia, vr);
                 let view = View::Rows {
                     title: "Configuração de vídeo".into(),
                     rows: vec![Row {
@@ -508,6 +509,7 @@ mod tests {
             let (value, hint) = Pace {
                 now,
                 instead: false,
+                lack: None,
             }
             .words(true, false);
             let row = |label: &str, value: &str| Row {
