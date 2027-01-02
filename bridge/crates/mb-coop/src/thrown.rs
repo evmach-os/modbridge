@@ -1,5 +1,5 @@
-//! O que se arremessa: a granada de um amigo e o que os inimigos jogam no jogo dele. Quem conta é o jogo em que o objeto nasceu: que nasceu,
-//! e onde acabou. Os outros criam uma cópia só para ver e ouvir, que nunca é contada de volta.
+//! O que os inimigos arremessam no jogo de um amigo. O que uma pessoa arremessa não vai por aqui. Quem conta é o jogo em que o objeto
+//! nasceu: que nasceu, e onde acabou. Os outros criam uma cópia só para ver e ouvir, que nunca é contada de volta.
 //!
 //! Vai como mais uma ação da pessoa (`coop.action`, [`THROWN`]): uma versão que não a conhece a ignora.
 
@@ -18,15 +18,15 @@ const FASTEST: f32 = 400.0;
 /// No ar ao mesmo tempo, de um amigo só.
 const MOST: usize = 24;
 
-/// Um objeto que saiu da mão de alguém.
+/// Um objeto que saiu da mão de um inimigo.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Toss {
     /// Dado pelo jogo em que nasceu: não se repete na mesma partida.
     pub number: u32,
     /// O que é, no número que o mesmo jogo entende.
     pub kind: u32,
-    /// O inimigo que o jogou. `None` = a pessoa daquele jogo.
-    pub foe: Option<u32>,
+    /// O inimigo que o jogou.
+    pub foe: u32,
     pub at: [f32; 3],
     /// Em m/s.
     pub speed: [f32; 3],
@@ -58,7 +58,7 @@ impl Throw {
     pub(crate) fn of(self, other: impl Fn(u32) -> u32) -> Self {
         match self {
             Self::Out(t) => Self::Out(Toss {
-                foe: t.foe.map(other),
+                foe: other(t.foe),
                 ..t
             }),
             Self::Burst { number, kind, foe } => Self::Burst {
@@ -80,7 +80,7 @@ impl Throw {
                 "out {} {} {} {} {} {}",
                 t.number,
                 t.kind,
-                t.foe.unwrap_or(0),
+                t.foe,
                 join(&t.at),
                 join(&t.speed),
                 join(&t.turn)
@@ -108,7 +108,8 @@ impl Throw {
                 Some(Self::Out(Toss {
                     number: number.parse().ok()?,
                     kind: kind.parse().ok()?,
-                    foe: Some(foe.parse().ok()?).filter(|id| *id != 0),
+                    // Zero: foi uma pessoa, e isso não se copia.
+                    foe: foe.parse().ok().filter(|id| *id != 0)?,
                     at: reals(&rest[..3])?,
                     speed,
                     turn: reals(&rest[6..])?,
@@ -209,7 +210,7 @@ mod tests {
         Throw::Out(Toss {
             number,
             kind: 7,
-            foe: Some(0x1234_5678),
+            foe: 0x1234_5678,
             at: [1.0, 2.0, -3.5],
             speed: [0.0, 4.25, 12.0],
             turn: [0.0, 0.0, 0.0, 1.0],
@@ -234,8 +235,10 @@ mod tests {
             "out 1 2",
             "end 1 NaN 0 0 1",
             "end 1 0 0 1",
-            "out 1 2 0 0 0 0 9999 0 0 0 0 0 1",
-            "out 1 2 0 0 inf 0 1 0 0 0 0 0 1",
+            "out 1 2 5 0 0 0 9999 0 0 0 0 0 1",
+            "out 1 2 5 0 inf 0 1 0 0 0 0 0 1",
+            // De uma pessoa.
+            "out 1 2 0 0 0 0 1 0 0 0 0 0 1",
         ] {
             assert_eq!(Throw::read(bad), None, "{bad}");
         }
@@ -251,7 +254,7 @@ mod tests {
         let Some(Throw::Out(born)) = bruno.hear(1, &told[0], ME, 0) else {
             panic!("não nasceu");
         };
-        assert_eq!(born.foe, Some(0x1234_5679), "o número que vale nos dois");
+        assert_eq!(born.foe, 0x1234_5679, "o número que vale nos dois");
         assert_eq!(bruno.hear(1, &told[0], ME, 5), None, "outra vez");
         let told = ana.tell(vec![end(3), end(3)], first);
         assert_eq!(told.len(), 1);

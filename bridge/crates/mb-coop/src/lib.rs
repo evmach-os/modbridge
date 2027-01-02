@@ -368,13 +368,13 @@ pub trait Engine {
         self.place(id, std::array::from_fn(|i| at[i] + by[i]), yaw);
     }
     fn strike(&mut self, id: u32);
-    /// O que foi arremessado neste jogo desde a última pergunta, pela pessoa ou por um inimigo que é este jogo que move: o que nasceu, e onde
-    /// cada um acabou. Uma cópia feita por [`Engine::toss`] nunca entra.
+    /// O que os inimigos que este jogo move arremessaram desde a última pergunta: o que nasceu, e onde cada um acabou. Uma cópia
+    /// feita por [`Engine::toss`] nunca entra.
     fn throws(&mut self) -> Vec<Throw> {
         Vec::new()
     }
-    /// Um objeto voa, ou acabou, no jogo do amigo `by`: fazer aqui uma cópia para ver e ouvir. A de uma pessoa não fere nem empurra ninguém,
-    /// que o golpe já vem pela sala; a de um inimigo só pode ferir quem joga aqui. [`Toss::foe`] já vem com o número do inimigo daqui.
+    /// O que um inimigo arremessou voa, ou acabou, no jogo do amigo `by`: fazer aqui uma cópia, que só pode ferir quem joga aqui.
+    /// [`Toss::foe`] já vem com o número do inimigo daqui.
     fn toss(&mut self, _by: u32, _throw: &Throw) {}
     /// O que têm nas mãos os inimigos que este jogo move. Só com a sala aberta, dez vezes por segundo.
     fn held(&mut self) -> Vec<Held> {
