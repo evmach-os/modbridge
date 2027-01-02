@@ -35,9 +35,9 @@ Pedido do usuário em 01/01/2027: **todo jogo escolhido tem VR e co-op completo*
 | # | Jogo | O que falta fazer |
 | --- | --- | --- |
 | **1** | **RE4 remake** | No co-op, os inimigos que demoraram uns 3 minutos (causa desconhecida; o registro agora diz o que eles esperam). A campanha inteira no headset (abaixo) |
-| **2** | **Cyberpunk 2077** | Missões e escolhas no co-op. No VR: as armas de projétil seguirem a mão, e levantar o que o RE4 já tem e ele não |
+| **2** | **Cyberpunk 2077** | Fazer o co-op de novo, com o Kit de hoje (o antigo saiu). No VR: as armas de projétil seguirem a mão, e levantar o que o RE4 já tem e ele não |
 | **3** | **Dark Souls III** | VR, com a K3. Conferir se as missões andam juntas |
-| **4** | **Skyrim SE** | Provar o co-op que já está escrito; até lá, o manifesto não deve anunciá-lo. Dividir as missões. VR, aproveitando o do Dark Souls III |
+| **4** | **Skyrim SE** | Fazer o co-op de novo, com o Kit de hoje (o antigo saiu). VR, aproveitando o do Dark Souls III |
 | **5** | **Minecraft** | VR. O Kit não tem nada para OpenGL nem Vulkan: primeiro decidir o caminho |
 
 ### A decisão do inimigo (K1)

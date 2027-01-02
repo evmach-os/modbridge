@@ -6,7 +6,6 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use crate::Knows;
 use crate::aim::{GAP_S, Notice, ahead, apart};
 use crate::fight::REACTS;
 
@@ -372,19 +371,6 @@ impl Senses {
             in_sight: t.in_sight,
             first,
         })
-    }
-
-    /// O mesmo, para [`crate::Moods`]: sabe de alguém, desconfia de um lugar, ou nada.
-    #[must_use]
-    pub fn knows(&self, foe: u64) -> Knows {
-        let all = self.tracks.iter().filter(|((f, _), _)| *f == foe);
-        let saw = all.filter(|(_, t)| t.sure());
-        let last = saw.max_by_key(|((_, person), t)| (t.told, std::cmp::Reverse(*person)));
-        match (last, self.searches(foe)) {
-            (Some((_, t)), _) => Knows::Someone(t.place),
-            (None, Some(place)) => Knows::Suspects(place),
-            _ => Knows::Nothing,
-        }
     }
 
     /// Onde ele deve ir procurar: o último lugar de que soube. Vazio se está vendo alguém, ou se não desconfia de nada.

@@ -380,7 +380,7 @@ que vem depois, com os botões **Parar** e **Pode ir**.
 
 ### Jogar com amigos (botão Amigos)
 
-Funciona no Skyrim, no Cyberpunk 2077 e no [Dark Souls III](jogos/darksouls3/README.md#jogar-com-amigos). No Skyrim, de 2 a 8 pessoas, cada uma no seu computador, na mesma rede, por Hamachi, Radmin VPN ou parecido, ou por um link. Todos precisam da mesma
+Funciona no [Dark Souls III](jogos/darksouls3/README.md#jogar-com-amigos) e no Resident Evil 4 remake, que é para duas pessoas. No Dark Souls III, de 2 a 8 pessoas, cada uma no seu computador, na mesma rede, por Hamachi, Radmin VPN ou parecido, ou por um link. Todos precisam da mesma
 versão do jogo, do ModBridge e dos mesmos plugins; se algo diferir, a tela diz o quê.
 
 1. Quem recebe os amigos (o **host**) clica em **Amigos**, escolhe o jogo, que pode estar fechado, e o tamanho (até 2, 4 ou 8; o padrão é 4) e

@@ -2165,7 +2165,7 @@ modo autônomo só abre um baú com `owned = false`.
 ## 26. Co-op entre computadores (protocolo 1.11)
 
 De 2 a 8 jogadores, cada um com o próprio jogo e o próprio save, na mesma rede, por VPN ou por link (§26.12). Só para jogo que
-declare as três capacidades (hoje, o Skyrim, o Dark Souls III e, se o jogador ligar, o Cyberpunk) ou a do progresso (`coop.progress`, §26.8). Quem só
+declare as três capacidades (hoje, o Dark Souls III e o Resident Evil 4 remake) ou a do progresso (`coop.progress`, §26.8). Quem só
 tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece primitivas; as regras são do host C# (`ModBridge.Coop`).
 
 ### 26.1 Três caminhos
@@ -2184,7 +2184,7 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
   regras. Não entra nem avisa o host. Jogo, versões e regras são o que o host C# escreveu com `Coop.Describe`; `CoopRoomCard` lê e
   escreve.
 - **Convite para `127.0.0.1`** (testes): os dois lados abrem a porta só neste computador.
-- **Entrada**: jogo, versões do jogo, do ModBridge e do protocolo, e a lista de plugins na ordem (`Hello.extra["plugins"]`)
+- **Entrada**: jogo, versões do jogo, do ModBridge e do protocolo
   precisam ser iguais; a recusa diz o que difere.
 - **Queda**: só depois de 15 s sem nada do outro lado; numa falha menor, os avisos atrasam e chegam. A vaga então espera 10 s. O host saiu da sala: ela acaba. O jogo fechar não acaba com ela (§26.11).
 - O bridge do host só aceita de um convidado poses das chaves dele e descarta salto impossível, salvo
@@ -2300,7 +2300,6 @@ Quem recebe poses espera cerca de 75 ms e desliza entre elas. Bonecos em outro m
 
 ### 26.5 O que o jogo informa
 
-- `Hello.extra["plugins"]`: lista de nomes, na ordem de carga.
 - `EntityState.extra`: `dynamic` (criada na partida, o id não vale em outro computador), `in_combat`, e `appearance` (o avatar da companheira).
 - `EntityState.extra["worlds"]`, só em quem joga: os outros mapas que o jogo tem carregados no mesmo chão, com a mesma origem, separados por
   vírgula. A sala os trata como um só com o `world` da pessoa.
@@ -2362,7 +2361,7 @@ até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`.
   | `level` | **`Normal`** · `Hard`: multiplica a mecânica |
 
   `foeLife` (padrão **vazio**, ou de 0,5 a 5): um número só para a vida de todo inimigo, no lugar da conta por pessoas (§26.13).
-  `fallenSeconds` (padrão **45**): o tempo caído. Os nomes antigos, `enemyHealth`, `downedSeconds` e `target`, só são lidos.
+  `fallenSeconds` (padrão **45**): o tempo caído. 
 
   - Participou: acertou o inimigo, ou estava em combate na região do host quando ele morreu. Num baú, quem está na região.
   - O sorteio é feito quando alguém abre. O que era de quem saiu da sala é sorteado de novo na próxima abertura.
@@ -2595,11 +2594,11 @@ e o convite por código continua. Uma instância de teste começa sem endereço:
 
 ### 26.13 A luta com mais gente
 
-`terms { foe_health, boss_health, rank_health, rank_damage, players, difficulty, target, hard }`, só para o jogo que declara `foe_health`, `target` ou `difficulty` em `coop.combat`. Vai a cada jogo da
+`terms { rank_health, rank_damage, players, difficulty, target, hard }`, só para o jogo que declara `foe_health`, `target` ou `difficulty` em `coop.combat`. Vai a cada jogo da
 sala quando algo muda, e `reset` desfaz tudo.
 
 - **A mecânica vem em `target`**, e só o jogo de quem hospeda decide os alvos: `BALANCED` é a do ModBridge, `NEAREST` a simples e `GAME` a
-  nativa. `Aims::obey(coop.fight())` basta: com `GAME`, a lista volta vazia e o adaptador não mexe.
+  nativa. `Hunt::obey(coop.fight())` basta: com `GAME`, ninguém recebe ordem e o adaptador não mexe.
 - **A conta por pessoa é a nossa ou a do próprio jogo, e nunca as duas.** Só com `GAME` o adaptador recebe quantos jogam juntos em
   `Engine::balance`, para o jogo aplicar a dele; nas outras, recebe sempre 1. A do jogo pode mudar também o dano.
 - **Na do ModBridge**, a vida e o dano crescem com a categoria (`Rank`) e com as pessoas. O `Hard` multiplica o total por 1,10:
@@ -2614,13 +2613,16 @@ sala quando algo muda, e `reset` desfaz tudo.
 
   A conta para na sexta pessoa. O dano do fraco e do comum não muda nem no difícil. Na simples, todos têm 10% de vida por pessoa. Na nativa, o jogo faz a conta, e o
   difícil multiplica a vida por 1,10. Nas duas, o dano é o do jogo.
-- **`rank_health` e `rank_damage`** vêm nesta ordem. Um conector antigo usa `foe_health` (comum) e `boss_health`. O adaptador diz a categoria em
+- **`rank_health` e `rank_damage`** vêm nesta ordem: 1,15 = 15% a mais. O adaptador diz a categoria em
   `Someone::rank` e multiplica por `Coop::harm` o golpe que a pessoa daqui leva.
-
 - **A categoria e o tipo de cada inimigo** são do conector (`dados/tipos.csv`); o que eles fazem é do Kit (`Rank` e `Breed`).
-- **`hard`**, na do ModBridge: `FightRules::weights`, `nature` e `rest` devolvem o que usar com cada inimigo: percebe antes, avisa de mais longe, procura por mais
-  tempo, troca de pessoa mais vezes, e chefes e fortes aguentam melhor o golpe que os interromperia.
-- **`foe_health`**: 1,15 = 15% a mais. Vale com duas pessoas ou mais, uma vez para cada inimigo, também nos que nascem depois, e mantém a
+- **Quem decide é o Kit** (`hunt::Hunt`), a cada passo: o adaptador conta os inimigos (`Foe`) e as pessoas (`Prey`), e recebe de volta uma
+  `Order` para cada um: o alvo, se espera a vez de atacar, aonde ir e o estado. Num jogo que só conhece um jogador, `step`, com os sentidos do
+  Kit; num que já nota todos os jogadores por igual, `lead`, em que o jogo nota e procura, e o Kit escolhe o alvo e a vez.
+- **A vez de atacar**: atacam a mesma pessoa até 4 fracos, 2 comuns (3 no difícil) ou 1 elite; subchefe e chefe não esperam ninguém. Cada um
+  decide o golpe em 750 ms; no `Hard`, 500 ms, 5% menos por amigo, até 250 ms. Um golpe começado nunca é interrompido.
+- **`hard`** também os faz ver e ouvir 10% mais longe, notar 10% mais rápido e reagir em 200 ms em vez de 300.
+- **A vida a mais** vale com duas pessoas ou mais, uma vez para cada inimigo, também nos que nascem depois, e mantém a
   proporção da vida que ele tem. Um chefe que recebe outra vida cheia no meio da luta cresce a partir dela. Jogadores, amigos e aliados, não.
 - **Todos os jogos aumentam os seus**, e só quem hospeda decide quanto e quem morreu. O golpe de um convidado vai como uma parte da vida cheia:
   se só o jogo de quem hospeda aumentasse, o convidado derrubaria o inimigo com os mesmos golpes de antes. Com os dois, a escala é 1 e nada

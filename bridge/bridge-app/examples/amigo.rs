@@ -442,10 +442,12 @@ mod room {
                 }
                 "termos" => {
                     let terms = CoopTerms {
-                        foe_health: number(0).unwrap_or(1.0),
+                        rank_health: {
+                            let all = number(0).unwrap_or(1.0);
+                            vec![all, all, all, all, number(3).unwrap_or(all)]
+                        },
                         players: number(1).unwrap_or(1.0) as u32,
                         difficulty: text(2).replace('-', ""),
-                        boss_health: number(3).unwrap_or(0.0),
                         target: number(4).unwrap_or(0.0) as i32,
                         hard: number(5).is_some_and(|n| n > 0.0),
                         ..CoopTerms::default()

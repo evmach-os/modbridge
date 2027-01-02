@@ -306,7 +306,12 @@ impl Game {
                 Some(Lead::React { pose, .. }) => b.at = pose.at,
                 _ => {
                     self.ours |= id == FOE;
-                    let to = match prey(b.at, Some(me), &friends, None, false) {
+                    let to = match friends
+                        .iter()
+                        .filter(|(_, f)| apart(b.at, *f) < apart(b.at, me))
+                        .min_by(|(_, x), (_, y)| apart(b.at, *x).total_cmp(&apart(b.at, *y)))
+                        .map(|(id, _)| *id)
+                    {
                         Some(f) if self.host && id == FOE => self.all[&f].at,
                         _ => me,
                     };
