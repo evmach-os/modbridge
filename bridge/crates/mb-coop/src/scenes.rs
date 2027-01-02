@@ -25,6 +25,11 @@ const STARTS: Duration = Duration::from_secs(3);
 
 /// A esta distância de onde um amigo a acionou, a pessoa já chegou: ela vai para o lugar exato, e o jogo dela aciona a mesma cena.
 const ARRIVED_M: f32 = 3.0;
+/// Levada ao lugar, ela precisa de um instante para pousar antes de o jogo daqui acionar a mesma cena.
+const LANDS: Duration = Duration::from_millis(300);
+/// O jogo pode recusar na hora (ainda andando, arma na mão): tenta de novo, por pouco tempo. Depois, a própria pessoa a aciona.
+const AGAIN: Duration = Duration::from_millis(500);
+const TRIES: Duration = Duration::from_secs(5);
 /// No mesmo andar.
 const FLOOR_M: f32 = 1.5;
 
@@ -77,6 +82,8 @@ pub struct Scenes {
     /// As que o save daqui já tem, e as de um amigo a que a pessoa já foi levada.
     seen: HashSet<SceneId>,
     joined: HashSet<SceneId>,
+    /// A cena que o jogo daqui deve acionar: desde quando, e a próxima tentativa.
+    firing: Option<(SceneId, Instant, Instant)>,
 }
 
 /// O aviso de que a pessoa daqui acionou uma cena e espera os outros, no texto do que o corpo dela faz.
@@ -110,7 +117,13 @@ impl Scenes {
     }
 
     /// Um amigo espera numa cena a poucos passos daqui: para onde levar a pessoa. Uma vez por cena, e nunca a uma que ela já viu ou acionou.
-    pub fn joins(&mut self, me: [f32; 3], friends: &[(SceneId, [f32; 3])]) -> Option<[f32; 3]> {
+    /// Dali, o jogo daqui a aciona sozinho ([`Scenes::fires`]).
+    pub fn joins(
+        &mut self,
+        me: [f32; 3],
+        friends: &[(SceneId, [f32; 3])],
+        now: Instant,
+    ) -> Option<[f32; 3]> {
         if self.held.is_some() {
             return None;
         }
@@ -121,7 +134,25 @@ impl Scenes {
         let new = |which: &SceneId| !known.iter().any(|all| all.contains(which));
         let (which, at) = *friends.iter().find(|(w, at)| near(at) && new(w))?;
         self.joined.insert(which);
+        self.firing = Some((which, now, now + LANDS));
         Some(at)
+    }
+
+    /// Uma vez por quadro. A cena que o jogo daqui deve acionar agora, pelo mesmo caminho que o amigo usou. Para de pedir quando ela foi
+    /// acionada, quando nenhum amigo a espera mais, ou quando o jogo não a aceitou a tempo.
+    pub fn fires(&mut self, friends: &[(SceneId, [f32; 3])], now: Instant) -> Option<SceneId> {
+        let (which, since, next) = self.firing?;
+        let wanted = friends.iter().any(|(w, _)| *w == which);
+        let begun = self.held.is_some() || self.asked.contains_key(&which);
+        if begun || !wanted || now.saturating_duration_since(since) > TRIES {
+            self.firing = None;
+            return None;
+        }
+        if now < next {
+            return None;
+        }
+        self.firing = Some((which, since, now + AGAIN));
+        Some(which)
     }
 
     /// Uma vez por quadro: a pessoa daqui ainda veste a roupa de outro personagem?
@@ -462,17 +493,49 @@ mod tests {
         assert_eq!(told, (CART, spot));
         // O outro é levado uma vez só, e no mesmo andar.
         let mut other = together(t);
-        assert_eq!(other.joins([14.0, 2.0, -3.5], &[told]), None, "longe");
-        assert_eq!(other.joins([10.0, 5.0, -3.5], &[told]), None, "outro andar");
-        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told]), Some(spot));
-        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told]), None);
+        assert_eq!(other.joins([14.0, 2.0, -3.5], &[told], t), None, "longe");
+        assert_eq!(
+            other.joins([10.0, 5.0, -3.5], &[told], t),
+            None,
+            "outro andar"
+        );
+        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told], t), Some(spot));
+        assert_eq!(other.joins([12.5, 2.3, -3.5], &[told], t), None);
         // Quem já a viu, ou já a acionou, fica onde está.
         let mut seen = together(t);
         seen.lines(&[CART].into(), FIRST, t);
-        assert_eq!(seen.joins(spot, &[told]), None);
-        assert_eq!(first.joins(spot, &[told]), None);
+        assert_eq!(seen.joins(spot, &[told], t), None);
+        assert_eq!(first.joins(spot, &[told], t), None);
         first.write(&begin(CART));
         assert_eq!(first.text(), None, "já vai começar");
+    }
+
+    #[test]
+    fn who_was_taken_there_starts_the_same_scene() {
+        let t = Instant::now();
+        let told = [(CART, [10.0, 2.0, -3.5])];
+        let taken = || {
+            let mut s = together(t);
+            assert_eq!(s.fires(&told, t), None, "ninguém foi levado");
+            assert!(s.joins([11.0, 2.0, -3.5], &told, t).is_some());
+            assert_eq!(s.fires(&told, t), None, "ainda pousando");
+            assert_eq!(s.fires(&told, after(t, 300)), Some(CART));
+            s
+        };
+        // O jogo recusou: tenta de novo, e desiste.
+        let mut refused = taken();
+        assert_eq!(refused.fires(&told, after(t, 400)), None);
+        assert_eq!(refused.fires(&told, after(t, 800)), Some(CART));
+        assert_eq!(refused.fires(&told, after(t, 5_100)), None);
+        assert_eq!(refused.fires(&told, after(t, 5_200)), None);
+        // Acionada, não se aciona de novo.
+        let mut asked = taken();
+        assert!(asked.ask(7, CART, after(t, 350)));
+        assert_eq!(asked.fires(&told, after(t, 900)), None);
+        // O amigo desistiu dela.
+        let mut alone = taken();
+        assert_eq!(alone.fires(&[], after(t, 900)), None);
+        assert_eq!(alone.fires(&told, after(t, 1_500)), None);
     }
 
     #[test]
