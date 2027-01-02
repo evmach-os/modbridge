@@ -418,3 +418,87 @@ fn the_loss_is_of_the_last_packets_and_waits_for_enough_of_them() {
     assert_eq!(super::Loss::heard(-1.0).told(), super::Loss::UNKNOWN);
     assert_eq!(super::Loss::heard(f64::NAN).told(), super::Loss::UNKNOWN);
 }
+
+/// Uma medida, e não uma prova: `cargo test -p mb-peer -- --ignored --nocapture quanto_custa`. O que chega das poses em redes cada vez piores.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "medida, leva um minuto"]
+async fn quanto_custa_uma_rede_ruim() {
+    let wired = crate::Rough::wired(200.0);
+    let nets = [
+        ("200 ms, boa", wired),
+        ("perda de 5 %", crate::Rough { loss: 5.0, ..wired }),
+        (
+            "perda de 20 %",
+            crate::Rough {
+                loss: 20.0,
+                ..wired
+            },
+        ),
+        (
+            "engasgo de 800 ms a cada 4 s",
+            crate::Rough {
+                hiccup_ms: 800.0,
+                hiccup_every_ms: 4_000.0,
+                ..wired
+            },
+        ),
+        (
+            "some por 8 s a cada 13 s",
+            crate::Rough {
+                hiccup_ms: 8_000.0,
+                hiccup_every_ms: 13_000.0,
+                loss: 3.0,
+                ..wired
+            },
+        ),
+    ];
+    for (name, net) in nets {
+        let (a, _, invite) = host(2, 0.0).await;
+        let mut far = Invite::decode(&invite).unwrap();
+        let to = SocketAddr::new(far.address.parse().unwrap(), far.port);
+        far.port = net.stand_before(to, 7).unwrap();
+        let asked = Instant::now();
+        let (b, seen, _) = match guest(&far.encode()).await {
+            Ok(b) => b,
+            Err(e) => {
+                println!("{name}: poses 0, não entrou em {:?}: {e}", asked.elapsed());
+                continue;
+            }
+        };
+        let (begun, mut sent, mut told) = (Instant::now(), 0u32, 0u32);
+        let mut updates = b.watch();
+        let heard = tokio::spawn(async move {
+            let (mut n, mut worst) = (0u32, 0u128);
+            let end = tokio::time::Instant::now() + Duration::from_secs(32);
+            while let Ok(Ok(u)) = tokio::time::timeout_at(end, updates.recv()).await {
+                if let Some(Update::Message(m)) = u.update {
+                    let at: u128 = std::str::from_utf8(&m.data).unwrap().parse().unwrap();
+                    (n, worst) = (n + 1, worst.max(begun.elapsed().as_millis() - at));
+                }
+            }
+            (n, worst)
+        });
+        let mut tick = tokio::time::interval(Duration::from_millis(33));
+        while begun.elapsed() < Duration::from_secs(25) {
+            tick.tick().await;
+            a.poses("jogo", frame(HOST_ID, sent + 1, 0.0, None));
+            sent += 1;
+            if sent % 6 == 0
+                && a.send(0, "t", begun.elapsed().as_millis().to_string().into_bytes())
+                    .is_ok()
+            {
+                told += 1;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let line = b.room.lock().as_ref().and_then(|r| {
+            let link = r.members.get(&HOST_ID)?.link.as_ref()?;
+            Some(link.watch.lock().line())
+        });
+        let got = seen.lock().len();
+        let (n, worst) = heard.await.unwrap();
+        println!(
+            "{name}: poses {got} de {sent}; avisos {n} de {told}, o mais lento {worst} ms; {line:?}"
+        );
+    }
+}

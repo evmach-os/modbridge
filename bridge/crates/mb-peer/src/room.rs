@@ -18,6 +18,7 @@ use tracing::{debug, info, warn};
 
 use crate::reach::{self, Event, Path, ReachOptions};
 use crate::switch::{Machine, Net, Switch};
+use crate::watch::Watch;
 use crate::wire::{self, Body};
 use crate::{
     DEFAULT_PORT, Invite, MAX_MESSAGE, MAX_PLAYERS, MAX_RULES, PeerError, pose, random, same, tls,
@@ -29,7 +30,8 @@ pub const INCOMPLETE: &str = "incompleto";
 /// Quando o host não escolhe.
 const DEFAULT_PLAYERS: u32 = 4;
 const APPROVAL: Duration = Duration::from_secs(60);
-const HELLO: Duration = Duration::from_secs(5);
+/// Para se apresentar. Numa rede que perde um pacote em cada cinco, 5 s não bastavam.
+const HELLO: Duration = Duration::from_secs(12);
 /// De quantos em quantos segundos a sala aberta confere os endereços deste computador (uma VPN ligada depois, por exemplo).
 const LOOK_EVERY: u64 = 5;
 /// Quanto esperar os dois computadores se acharem.
@@ -143,6 +145,8 @@ impl Loss {
 struct Link {
     connection: Connection,
     out: mpsc::Sender<Body>,
+    /// Como anda a rede com ele, para o registro.
+    watch: Arc<Mutex<Watch>>,
 }
 
 struct Room {
@@ -536,9 +540,7 @@ impl PeerHub {
                 let entered = hub.greet(incoming, generation).await;
                 hub.with(generation, |r| r.knocking = r.knocking.saturating_sub(1));
                 match entered {
-                    Ok((id, connection, input)) => {
-                        hub.serve(generation, id, connection, input).await
-                    }
+                    Ok((id, link, input)) => hub.serve(generation, id, link, input).await,
                     Err(e) => debug!("entrada recusada: {e}"),
                 }
             });
@@ -550,7 +552,7 @@ impl PeerHub {
         &self,
         incoming: quinn::Incoming,
         generation: u64,
-    ) -> Result<(u32, Connection, quinn::RecvStream), PeerError> {
+    ) -> Result<(u32, Link, quinn::RecvStream), PeerError> {
         let lost = |e: &dyn std::fmt::Display| PeerError::Lost(e.to_string());
         // Quem veio pelo sinal já foi aprovado, mas só com o certificado combinado.
         let slot = reach::slot_of(incoming.remote_address());
@@ -662,23 +664,30 @@ impl PeerHub {
         let link = Link {
             connection: connection.clone(),
             out: tx,
+            watch: Arc::default(),
         };
         let old = self
             .with(generation, |r| {
                 r.asking.remove(&id);
-                r.members
-                    .insert(id, Member::present(name.clone(), resume, Some(link)))
-                    .and_then(|m| m.link)
+                r.members.insert(
+                    id,
+                    Member::present(name.clone(), resume, Some(link.clone())),
+                )
             })
             .ok_or(PeerError::NoRoom)?;
-        if let Some(old) = old {
+        // Quem volta por outra ligação antes de a velha ser dada por caída ainda não tem a hora da queda.
+        if let Some(m) = &old {
+            let out = m.lost_at.map_or(0, |at| at.elapsed().as_millis());
+            info!(peer = id, "voltou para a sala, {out} ms depois");
+        }
+        if let Some(old) = old.and_then(|m| m.link) {
             old.connection.close(0u8.into(), b"substituida");
         }
         tokio::spawn(writer(out, rx));
         info!(peer = id, "alguém entrou na sala");
         self.broadcast_roster(generation);
         self.publish_room();
-        Ok((id, connection, input))
+        Ok((id, link, input))
     }
 
     /// Host: mostra a sala a quem tem o convite e ainda não quer entrar.
@@ -716,11 +725,13 @@ impl PeerHub {
         self: Arc<Self>,
         generation: u64,
         id: u32,
-        connection: Connection,
+        link: Link,
         mut input: quinn::RecvStream,
     ) {
+        let (connection, watch) = (link.connection, link.watch);
         let poses = {
             let (hub, connection) = (self.clone(), connection.clone());
+            let watch = watch.clone();
             tokio::spawn(async move {
                 let mut max_speed = 0.0;
                 let mut motion = pose::Motion::new(max_speed);
@@ -728,6 +739,7 @@ impl PeerHub {
                     let Some(mut frame) = pose::accept(&raw, id) else {
                         continue;
                     };
+                    watch.lock().pose(Instant::now());
                     let Some((session, others, speed)) = hub.with(generation, |r| {
                         (r.session.clone(), r.links_except(id), r.max_speed)
                     }) else {
@@ -762,7 +774,11 @@ impl PeerHub {
                 Ok(Body::Bye(_)) => break true,
                 Ok(_) => {}
                 Err(e) => {
-                    debug!(peer = id, "ligação encerrada: {e}");
+                    let net = watch.lock().line();
+                    warn!(
+                        peer = id,
+                        "a ligação com um participante caiu: {e}; até ali, {net}"
+                    );
                     break false;
                 }
             }
@@ -986,12 +1002,14 @@ impl PeerHub {
         loop {
             let poses = {
                 let (hub, connection) = (self.clone(), entered.link.connection.clone());
+                let watch = entered.link.watch.clone();
                 tokio::spawn(async move {
                     while let Ok(raw) = connection.read_datagram().await {
                         // Tudo vem do host, que já conferiu quem mandou o quê.
                         let Some(frame) = pose::accept(&raw, HOST_ID) else {
                             continue;
                         };
+                        watch.lock().pose(Instant::now());
                         let Some((session, me)) =
                             hub.with(generation, |r| (r.session.clone(), r.self_id))
                         else {
@@ -1019,7 +1037,8 @@ impl PeerHub {
                     Ok(Body::Bye(reason)) => break Some(reason),
                     Ok(_) => {}
                     Err(e) => {
-                        debug!("ligação com o host caiu: {e}");
+                        let net = entered.link.watch.lock().line();
+                        warn!("a ligação com quem hospeda caiu: {e}; até ali, {net}");
                         break None;
                     }
                 }
@@ -1039,7 +1058,8 @@ impl PeerHub {
                 return;
             }
             self.publish_room();
-            let deadline = Instant::now() + RESUME;
+            let fell = Instant::now();
+            let deadline = fell + RESUME;
             entered = loop {
                 match knock(&endpoint, &invite, hello.clone(), Duration::from_secs(3)).await {
                     Ok(e) => break e,
@@ -1064,7 +1084,10 @@ impl PeerHub {
             if back.is_none() {
                 return;
             }
-            info!("voltou para a sala");
+            info!(
+                "voltou para a sala, {} ms depois",
+                fell.elapsed().as_millis()
+            );
             self.publish_room();
         }
     }
@@ -1078,13 +1101,21 @@ impl PeerHub {
                 let hub = self.clone();
                 tokio::task::spawn_blocking(move || hub.look());
             }
+            let mut lines = Vec::new();
             let Some(host) = self.with(generation, |r| {
-                for m in r.members.values_mut() {
+                for (id, m) in &mut r.members {
                     if let Some(l) = &m.link {
                         let path = l.connection.stats().path;
                         m.rtt_ms =
                             u32::try_from(l.connection.rtt().as_millis()).unwrap_or(u32::MAX);
                         m.loss.see(path.sent_packets, path.lost_packets);
+                        let mut watch = l.watch.lock();
+                        let (sent, lost) = (path.sent_packets, path.lost_packets);
+                        lines.extend(
+                            watch
+                                .second(m.rtt_ms, sent, lost, Instant::now())
+                                .map(|line| (*id, line)),
+                        );
                     }
                 }
                 let host = r.role == CoopRole::Host;
@@ -1096,6 +1127,9 @@ impl PeerHub {
             }) else {
                 return;
             };
+            for (peer, line) in lines {
+                info!(peer, "a rede no último minuto: {line}");
+            }
             if host {
                 self.broadcast_roster(generation);
             }
@@ -1509,6 +1543,7 @@ async fn knock(
         link: Link {
             connection,
             out: tx,
+            watch: Arc::default(),
         },
         input,
     })
