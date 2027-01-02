@@ -143,6 +143,8 @@ pub struct Options {
     pub default_stereo: StereoMode,
     /// O jogo tem o modo `depth` ("Desempenho"). `false` = ele não é oferecido, e quem o pedir no `vr.toml` recebe `default_stereo`.
     pub depth_mode: bool,
+    /// O jogo tem o modo `full` ("Qualidade"). `false` = o mesmo.
+    pub full_mode: bool,
     /// As escolhas que só este jogo tem, para a página "Mod" do menu: [`settings::of_manifest`].
     pub mods: fn(&[Setting]) -> Vec<Setting>,
     /// O jogo tem co-op: o menu tem a página "Sala".
@@ -192,6 +194,7 @@ impl Options {
             game_frames: false,
             default_stereo: StereoMode::Mono,
             depth_mode: true,
+            full_mode: true,
             mods: |_| Vec::new(),
             room: false,
             hotkeys: true,
@@ -206,7 +209,7 @@ fn catalog(o: &Options) -> mb_menu::Catalog {
         dlss: o.dlss,
         latency: o.latency,
         own: o.game_latency,
-        one_eye: o.depth_mode,
+        one_eye: o.depth_mode && o.full_mode,
         panel: true,
     };
     let comfort = settings::comfort(o.laser, o.body_items, o.palm.name());
@@ -221,17 +224,23 @@ fn catalog(o: &Options) -> mb_menu::Catalog {
 }
 
 /// O modo pedido, ou o do jogo se ninguém pediu ou se ele não tem o que pediram.
-fn offered(wish: Option<StereoMode>, default: StereoMode, depth: bool) -> StereoMode {
-    wish.filter(|w| depth || *w != StereoMode::Depth)
-        .unwrap_or(default)
+fn offered(wish: Option<StereoMode>, default: StereoMode, o: &Options) -> StereoMode {
+    wish.filter(|w| has(*w, o)).unwrap_or(default)
+}
+
+fn has(mode: StereoMode, o: &Options) -> bool {
+    match mode {
+        StereoMode::Mono => true,
+        StereoMode::Full => o.full_mode,
+        StereoMode::Depth => o.depth_mode,
+    }
 }
 
 /// Para qual modo o atalho e o painel passam. `None` = o jogo não tem outro.
-fn other(now: StereoMode, depth: bool) -> Option<StereoMode> {
-    match now {
-        StereoMode::Full => depth.then_some(StereoMode::Depth),
-        _ => Some(StereoMode::Full),
-    }
+fn other(now: StereoMode, o: &Options) -> Option<StereoMode> {
+    [StereoMode::Full, StereoMode::Depth]
+        .into_iter()
+        .find(|m| *m != now && has(*m, o))
 }
 
 /// O VR do processo. Soltar desliga e restaura tudo.
@@ -654,7 +663,7 @@ impl Control {
     fn wished_stereo(&self) -> (StereoMode, bool) {
         let default = self.options.default_stereo;
         let wish = self.chosen.or(self.config.stereo.mode);
-        let wish = offered(wish, default, self.options.depth_mode);
+        let wish = offered(wish, default, &self.options);
         let locked = |mode| (self.options.stereo_locked)(mode);
         match (locked(wish), locked(default)) {
             (false, _) => (wish, false),
@@ -682,7 +691,7 @@ impl Control {
             return self.sound(MB_ICONHAND);
         }
         let now = self.wished_stereo().0;
-        let Some(next) = other(now, self.options.depth_mode) else {
+        let Some(next) = other(now, &self.options) else {
             (self.options.notice)("Este jogo só tem este modo de 3D");
             return self.sound(MB_ICONHAND);
         };
@@ -1189,12 +1198,21 @@ mod tests {
     #[test]
     fn a_mode_the_game_lacks_is_never_used() {
         use StereoMode::*;
-        assert_eq!(offered(Some(Depth), Full, false), Full);
-        assert_eq!(offered(Some(Depth), Full, true), Depth);
-        assert_eq!(offered(Some(Mono), Full, false), Mono);
-        assert_eq!(offered(None, Full, false), Full);
-        assert_eq!(other(Full, false), None);
-        assert_eq!(other(Full, true), Some(Depth));
-        assert_eq!(other(Mono, false), Some(Full));
+        let game = |full_mode, depth_mode| Options {
+            full_mode,
+            depth_mode,
+            ..Options::new("", PathBuf::new(), Log::new(|_| {}))
+        };
+        let (both, full, depth) = (game(true, true), game(true, false), game(false, true));
+        assert_eq!(offered(Some(Depth), Full, &full), Full);
+        assert_eq!(offered(Some(Depth), Full, &both), Depth);
+        assert_eq!(offered(Some(Mono), Full, &full), Mono);
+        assert_eq!(offered(None, Full, &full), Full);
+        assert_eq!(offered(Some(Full), Depth, &depth), Depth);
+        assert_eq!(other(Full, &full), None);
+        assert_eq!(other(Full, &both), Some(Depth));
+        assert_eq!(other(Depth, &both), Some(Full));
+        assert_eq!(other(Mono, &full), Some(Full));
+        assert_eq!(other(Depth, &depth), None);
     }
 }

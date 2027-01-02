@@ -13,7 +13,7 @@ do `vr.toml` e um lugar para o log.
 
 ## Pelo controle
 
-- **Segurar o botão de menu por 1 segundo** abre ou fecha o menu do ModBridge, com uma vibração curta. Antes disso o botão é do jogo: um toque
+- **Segurar o botão de menu por 1 segundo, até vibrar, e soltar** abre ou fecha o menu do ModBridge. Segurado por mais de 2 segundos, o aperto é do Virtual Desktop. Antes disso o botão é do jogo: um toque
   é a pausa (Start), e soltar entre 0,5 e 1 segundo é o Back (o mapa, em muitos jogos). Se ele já serviu para outra coisa (menu e direção, menu e
   um analógico apertado), segurar não abre nada. Uma dica diz isso ao entrar no VR, uma vez por abertura do jogo.
 

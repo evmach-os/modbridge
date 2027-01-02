@@ -389,8 +389,10 @@ mod tests {
     fn without_keep_an_open_hand_stows() {
         let mut t = Try::new();
         t.seen.keep = false;
-        // A que já estava na mão espera o primeiro aperto.
-        (0..30).for_each(|_| assert!(!t.right(FAR, 0.0).stowed[1]));
+        // O jogo começa com a arma na mão, e a mão está aberta.
+        assert!((0..30).any(|_| t.right(FAR, 0.0).stowed[1]));
+        t.right(HIP, 0.0);
+        assert!(!t.right(HIP, 1.0).stowed[1]);
         t.right(FAR, 1.0);
         assert!(!t.right(FAR, 0.0).stowed[1], "um dedo que escorrega");
         assert!((0..30).any(|_| t.right(FAR, 0.0).stowed[1]));
