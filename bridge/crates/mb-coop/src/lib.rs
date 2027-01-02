@@ -27,6 +27,7 @@ mod campaign;
 mod chapter;
 mod chase;
 mod club;
+mod comers;
 mod defeats;
 pub mod doors;
 mod echo;
@@ -91,6 +92,7 @@ use campaign::Campaign;
 pub use campaign::{Line, Member, Now, To, Topic, When, Write};
 pub use chapter::{Chapter, Go, at as chapter_at, split as chapter_split};
 pub use club::Club;
+use comers::Comers;
 use defeats::Defeats;
 pub use echo::Echo;
 use fallen::{Fallen, News};
@@ -438,6 +440,11 @@ pub trait Engine {
     fn switch(&mut self, _id: u32, _on: bool) -> Result<bool, String> {
         Ok(false)
     }
+    /// Quem o jogo chamou só para a pessoa daqui e tem de estar no de todos, como um invasor: falso = já foi embora, vivo. Só do que o jogo tem
+    /// agora; no jogo dos amigos, é [`Engine::switch`] que o traz, com este número, de tempos em tempos enquanto ele estiver aqui.
+    fn comers(&mut self) -> Vec<(u32, bool)> {
+        Vec::new()
+    }
     /// A pasta dos saves.
     fn saves(&self) -> Option<String>;
     /// Dá a um inimigo outra vida, `[a de agora, a cheia]`, sem contar como golpe nem cura. `own` = a cheia que o jogo lhe deu: é essa que
@@ -576,6 +583,7 @@ pub struct Coop {
     owed: Option<(CoopPuppetSpawn, i64)>,
     looked_ms: i64,
     switches: Switches,
+    comers: Comers,
     turned_ms: i64,
     /// O que a pessoa tem na mão, como já foi contado.
     hand: Option<String>,
@@ -687,6 +695,7 @@ impl Coop {
             owed: None,
             looked_ms: 0,
             switches: Switches::default(),
+            comers: Comers::default(),
             turned_ms: 0,
             hand: None,
             worn: String::new(),
@@ -1187,6 +1196,9 @@ impl Coop {
                     return Err((ResultCode::Unsupported, why.into()));
                 }
                 self.switches.asked(id, d.open, now);
+                if !d.open {
+                    self.comers.left(id, now);
+                }
             }
         }
         Ok(Data::new())
@@ -1391,6 +1403,7 @@ impl Coop {
         game.balance(1);
         self.lives.clear();
         self.switches.leave();
+        self.comers.leave();
         self.progress.watching = false;
         self.hand = None;
         self.own.again();
@@ -1489,6 +1502,7 @@ impl Coop {
             self.progress.leave();
             self.campaign.leave();
             self.switches.leave();
+            self.comers.leave();
             self.room.leave();
             return out;
         };
@@ -1508,7 +1522,9 @@ impl Coop {
             .extend(fell.into_iter().map(|n| told_of(named, player.id, n)));
         if self.room.is_open() && now - self.turned_ms >= SWITCHES_MS {
             self.turned_ms = now;
-            for (id, on) in self.switches.read(game.switches(), now) {
+            let mut news = self.switches.read(game.switches(), now);
+            news.extend(self.comers.read(game.comers(), now));
+            for (id, on) in news {
                 let open = Value {
                     kind: Some(Kind::BoolValue(on)),
                 };
