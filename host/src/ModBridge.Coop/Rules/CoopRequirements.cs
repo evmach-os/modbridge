@@ -11,9 +11,12 @@ public static class CoopRequirements
     /// <summary>O jogo está fechado, e ainda não se sabe tudo: só conta o que os dois lados informaram. O bridge usa a mesma chave.</summary>
     public const string Incomplete = "incompleto";
 
+    /// <summary>A chave que diz qual é o jogo.</summary>
+    public const string Game = "jogo";
+
     /// <summary>O que já se sabe com o jogo fechado.</summary>
     public static Dictionary<string, string> Closed(string game, string modBridgeVersion) =>
-        new() { ["jogo"] = game, ["ModBridge"] = modBridgeVersion, [Incomplete] = "sim" };
+        new() { [Game] = game, ["ModBridge"] = modBridgeVersion, [Incomplete] = "sim" };
 
     /// <summary>O que difere, em frases, visto por <paramref name="mine"/>; vazio = tudo igual, no que os dois já informaram.</summary>
     public static IReadOnlyList<string> Differences(IReadOnlyDictionary<string, string> host, IReadOnlyDictionary<string, string> mine)
@@ -37,7 +40,7 @@ public static class CoopRequirements
         ArgumentNullException.ThrowIfNull(session);
         var list = new Dictionary<string, string>
         {
-            ["jogo"] = session.Game,
+            [Game] = session.Game,
             ["versão do jogo"] = session.GameVersion,
             ["ModBridge"] = modBridgeVersion,
             ["protocolo no jogo"] = $"{session.ProtocolVersion?.Major}.{session.ProtocolVersion?.Minor}",

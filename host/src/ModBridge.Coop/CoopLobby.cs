@@ -508,6 +508,9 @@ public sealed class CoopLobby : IAsyncDisposable
 
     // ------------------------------------------------------------ a partida
 
+    /// <summary>O jogo de quem hospeda, como ele disse; nulo = é este computador, ou ainda não se sabe.</summary>
+    public string? HostGame => IsHost ? null : _hostNeeds?.GetValueOrDefault(CoopRequirements.Game);
+
     private uint RunNow => IsHost ? _run : _host?.Run ?? 0;
 
     /// <summary>Por que este amigo (ou, no convidado, você) não pode entrar na partida; nulo = pode.</summary>

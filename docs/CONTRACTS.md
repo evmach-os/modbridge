@@ -2186,7 +2186,7 @@ tem a do progresso divide portas e chefes, sem mostrar os outros. O jogo oferece
 - **Convite para `127.0.0.1`** (testes): os dois lados abrem a porta só neste computador.
 - **Entrada**: jogo, versões do jogo, do ModBridge e do protocolo, e a lista de plugins na ordem (`Hello.extra["plugins"]`)
   precisam ser iguais; a recusa diz o que difere.
-- **Queda**: a vaga espera 10 s. O host saiu da sala: ela acaba. O jogo fechar não acaba com ela (§26.11).
+- **Queda**: só depois de 15 s sem nada do outro lado; numa falha menor, os avisos atrasam e chegam. A vaga então espera 10 s. O host saiu da sala: ela acaba. O jogo fechar não acaba com ela (§26.11).
 - O bridge do host só aceita de um convidado poses das chaves dele e descarta salto impossível, salvo
   outro mundo ou `TELEPORTED`, no máximo a cada 2 s. Insistindo 1 s no lugar novo, vale: o aviso pode ter se perdido.
 - **Salto impossível**: mais de 60 m/s, mais 8 m de folga. O jogo do host troca os 60 pelo parâmetro `max_speed_mps` da capacidade
@@ -2543,6 +2543,8 @@ liga a ela o jogo que abriu (ou, com `session` vazia, diz que fechou). `session.
   (`LobbyNote`), com o número da partida.
 - **O que precisa ser igual** é conferido assim que se sabe: o ModBridge, ao entrar; o jogo e os plugins, quando ele abre. Diferença não tira ninguém
   da sala: só não deixa entrar na partida, e a tela diz o quê. Com o jogo fechado, a exigência vai marcada como incompleta.
+- **A sala troca de jogo** sem fechar (`RoomGame`): passa a ser do último jogo com co-op que a pessoa abriu. Com o jogo fechado, o convidado segue o de quem hospeda. Enquanto os
+  dois estão em jogos diferentes, vale a linha de cima: a partida espera, e a tela diz o quê.
 - A cópia dos saves (§26.8) continua antes de cada partida.
 - O jogo entra na lista da tela se o instalador dele disser `HasCoop`.
 
