@@ -157,6 +157,17 @@ pub unsafe fn keep(of: Object) -> bool {
     count.try_update(AcqRel, Acquire, more).is_ok()
 }
 
+/// Desfaz um [`keep`]. Nunca tira o último dono: aí o objeto fica, porque só o jogo sabe destruí-lo.
+///
+/// # Safety
+/// `of` ainda tem o dono que [`keep`] lhe deu.
+pub unsafe fn let_go(of: Object) -> bool {
+    // SAFETY: contrato desta função; a contagem fica logo depois do endereço da classe.
+    let count = unsafe { AtomicI32::from_ptr(of.cast::<i32>().add(2)) };
+    let less = |n: i32| (n > 1).then_some(n - 1);
+    count.try_update(AcqRel, Acquire, less).is_ok()
+}
+
 /// Uma classe e todas as que vêm dela, para perguntar de qual é um objeto sem guardar o banco.
 pub struct Family(HashSet<u64>);
 
@@ -382,5 +393,13 @@ mod tests {
         let kept = unsafe { [keep(one.as_mut_ptr().cast()), keep(new.as_mut_ptr().cast())] };
         assert_eq!(kept, [true, false]);
         assert_eq!((one[1], new[1]), (2, 0));
+        // SAFETY: o mesmo; o segundo `let_go` tiraria o último dono.
+        let gone = unsafe {
+            [
+                let_go(one.as_mut_ptr().cast()),
+                let_go(one.as_mut_ptr().cast()),
+            ]
+        };
+        assert_eq!((gone, one[1]), ([true, false], 1));
     }
 }
