@@ -65,18 +65,18 @@ public sealed class CombatReflex : ReflexBrain
     protected override void Configure(ReflexBuilder r, ScriptContext ctx)
     {
         r.Subject(s => Partner.Id);                                    // quem age (o parceiro); vazio = não age
-        r.Perception(MinecraftLearning.CombatPerception);               // pacote pronto (características + frase)
+        r.Perception(CompanionLearning.CombatPerception);               // pacote pronto (características + frase)
         r.Feature("noite", s => s.World.IsNight);                       // e/ou características próprias
         r.Cross("ameaca_tipo", "ameaca_distancia");                     // combinação explícita (opcional)
 
-        r.Actions(MinecraftLearning.CompanionCombatActions);            // atacar, fugir, recuar, pular, ir_para_agua, bloquear, arco, nada
+        r.Actions(CompanionLearning.CompanionCombatActions);            // atacar, fugir, recuar, pular, ir_para_agua, bloquear, arco, nada
         r.Action("chamar_dono", "pede ajuda ao dono")
          .When(s => s.Owner is { Distance: > 8 })
          .Cooldown(TimeSpan.FromSeconds(10)).Duration(TimeSpan.FromSeconds(1))
          .Target(s => s.Owner?.Id)
          .Run((ctx, s, ct) => Partner.SayAsync(ctx, "Socorro!", ct));
 
-        r.Impacts(MinecraftLearning.CompanionImpacts);                  // tabela padrão (seção 4.4)
+        r.Impacts(CompanionLearning.CompanionImpacts);                  // tabela padrão (seção 4.4)
         r.Impact("dono_ferido").On(EventTypes.EntityDamaged).Victim(Who.Owner).PerAmount(-2);
 
         r.Prior("ameaca_tipo=creeper", "recuar", +2);                   // bom senso inicial
@@ -121,7 +121,7 @@ Três tipos:
 - **Contínuos**: `While(condição).PerSecond(v)` (ex.: dono com vida < 30%: −0,1/s; longe do dono > 24: −0,05/s).
 - **Manuais**: `ctx.Reflexes.Reward(...)` de qualquer script.
 
-Tabela padrão do Minecraft (`MinecraftLearning.CompanionImpacts`, editável no Studio):
+Tabela padrão do Minecraft (`CompanionLearning.CompanionImpacts`, editável no Studio):
 
 | Impacto | Valor |
 |---|---|
@@ -210,12 +210,12 @@ principal vê isso no contexto como qualquer memória.
   saqueadores, vindicador, evocador, devastador, blaze, ghast, cubo de magma, esqueleto wither, guardião, warden,
   breeze, bogged…), **provocável** (enderman, piglin-zumbi, piglin, lobo, abelha, golem de ferro, lhama, urso polar,
   panda, golfinho, cabra; aranha de dia), **passivo**, **jogador**, **parceiro**.
-- `MinecraftLearning.CombatPerception`: ameaça (tipo, categoria, distância em faixas, direção frente/atrás, quantas,
+- `CompanionLearning.CombatPerception`: ameaça (tipo, categoria, distância em faixas, direção frente/atrás, quantas,
   mirando em quem, creeper chiando, provocável irritado), minha vida, vida do dono, distância do dono, dono atacado
   recentemente, na água / água perto, queda perto, noite, mão (espada/machado/arco/nada), escudo, arco + flechas.
-- `MinecraftLearning.CompanionCombatActions`: atacar, fugir, recuar, pular, ir_para_agua, bloquear, arco, nada — com
+- `CompanionLearning.CompanionCombatActions`: atacar, fugir, recuar, pular, ir_para_agua, bloquear, arco, nada — com
   condições e executores pelo `CompanionApi`.
-- `MinecraftLearning.CompanionImpacts`: a tabela da seção 4.4.
+- `CompanionLearning.CompanionImpacts`: a tabela da seção 4.4.
 - No mod: `extra.swelling` (creeper chiando) e `extra.angry` (provocável irritado) no estado das entidades.
 
 ## 5. No motor-llm (delegado)

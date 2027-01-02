@@ -19,16 +19,15 @@ const AGAIN_MS: i64 = 1_500;
 const TRIES: u8 = 3;
 /// Quantas portas cabem no que se diz, as mais novas primeiro.
 const MOST: usize = 12;
-const DOORS: &str = "d:";
-const SIDES: &str = "l:";
-/// As que se abriram sem uma pessoa: porta e lado, aos pares. Um conector antigo não as lê, e para ele estão fechadas.
+/// As que uma pessoa abriu, e as que se abriram sozinhas: porta e lado, aos pares.
+const PEOPLE: &str = "d:";
 const ALONE: &str = "e:";
 
-/// Uma porta aberta: o número dela e o lado, no número do jogo. Quem tem um conector antigo não diz o lado.
+/// Uma porta aberta: o número dela e o lado, no número do jogo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Told {
     pub door: u32,
-    pub side: Option<i32>,
+    pub side: i32,
     /// Uma pessoa a abriu, e não um inimigo ou uma cena.
     pub person: bool,
 }
@@ -139,16 +138,18 @@ impl Doors {
                 (state, order) = (State::Theirs(now, 1), Some(Do::Open(Some(seen.side))));
             }
             (State::Ours { .. }, Some(t)) if shut => {
-                (state, order) = (State::Theirs(now, 1), Some(Do::Open(t.side)));
+                (state, order) = (State::Theirs(now, 1), Some(Do::Open(Some(t.side))));
             }
             (State::Ours { .. }, _) => {}
             (State::Shut | State::Closing(..), Some(t)) => {
-                (state, order) = (State::Theirs(now, 1), Some(Do::Open(t.side)));
+                (state, order) = (State::Theirs(now, 1), Some(Do::Open(Some(t.side))));
             }
             (State::Theirs(since, tries), Some(t)) => {
                 if shut && now - since >= AGAIN_MS {
                     (state, order) = match tries < TRIES {
-                        true if t.person => (State::Theirs(now, tries + 1), Some(Do::Open(t.side))),
+                        true if t.person => {
+                            (State::Theirs(now, tries + 1), Some(Do::Open(Some(t.side))))
+                        }
                         // Ninguém passa por ela: uma vez basta.
                         true => (State::Refused, Some(Do::Close)),
                         false => (State::Refused, Some(Do::GiveUp)),
@@ -202,17 +203,13 @@ impl Doors {
             all.truncate(MOST);
             all
         };
-        let join = |each: Vec<String>| each.join(".");
-        let (people, alone) = (of(true), of(false));
+        let pair = |(id, d): &(&u32, &Door)| format!("{id}.{}", d.side);
         let mut parts = Vec::new();
-        if !people.is_empty() {
-            let doors = join(people.iter().map(|(id, _)| id.to_string()).collect());
-            let sides = join(people.iter().map(|(_, d)| d.side.to_string()).collect());
-            parts.push(format!("{DOORS}{doors} {SIDES}{sides}"));
-        }
-        if !alone.is_empty() {
-            let pair = |(id, d): &(&u32, &Door)| format!("{id}.{}", d.side);
-            parts.push(format!("{ALONE}{}", join(alone.iter().map(pair).collect())));
+        for (name, all) in [(PEOPLE, of(true)), (ALONE, of(false))] {
+            if !all.is_empty() {
+                let pairs: Vec<_> = all.iter().map(pair).collect();
+                parts.push(format!("{name}{}", pairs.join(".")));
+            }
         }
         (!parts.is_empty()).then(|| parts.join(" "))
     }
@@ -243,8 +240,7 @@ impl Stays {
     /// O que os amigos têm aberto agora. Vêm todas as portas: só os portões passam por [`Self::look`].
     pub fn hear(&mut self, told: &[Told]) {
         for t in told {
-            let side = self.open.entry(t.door).or_default();
-            *side = t.side.or(*side);
+            self.open.insert(t.door, Some(t.side));
         }
     }
 
@@ -296,28 +292,21 @@ impl Stays {
 
 /// O que um amigo disse. Vem de outro computador: o que não é número não vale.
 pub fn read(text: &str) -> Vec<Told> {
-    let part = |name, most| {
+    let part = |name, person| {
         let part = text.split(' ').find_map(|p| p.strip_prefix(name));
-        part.unwrap_or_default().split('.').take(most)
-    };
-    let sides = part(SIDES, MOST).map(|s| s.parse().ok());
-    let people =
-        (part(DOORS, MOST).zip(sides.chain(std::iter::repeat(None)))).filter_map(|(door, side)| {
+        let pairs: Vec<_> = part.unwrap_or_default().split('.').take(2 * MOST).collect();
+        let told = |[door, side]: &[&str; 2]| {
             Some(Told {
                 door: door.parse().ok()?,
-                side,
-                person: true,
+                side: side.parse().ok()?,
+                person,
             })
-        });
-    let alone: Vec<_> = part(ALONE, 2 * MOST).collect();
-    let alone = alone.as_chunks::<2>().0.iter().filter_map(|[door, side]| {
-        Some(Told {
-            door: door.parse().ok()?,
-            side: side.parse().ok(),
-            person: false,
-        })
-    });
-    people.chain(alone).collect()
+        };
+        pairs.as_chunks::<2>().0.iter().filter_map(told).collect()
+    };
+    let (mut all, alone): (Vec<_>, Vec<_>) = (part(PEOPLE, true), part(ALONE, false));
+    all.extend(alone);
+    all
 }
 
 #[cfg(test)]
@@ -515,7 +504,7 @@ mod tests {
         // Alguém passa por ela: a partir daí é de uma pessoa, também depois de se afastar.
         there.look(open_with(true), &[], 200);
         there.look(open_with(false), &[], 300);
-        assert_eq!(there.text().unwrap(), "d:7 l:1");
+        assert_eq!(there.text().unwrap(), "d:7.1");
     }
 
     #[test]
@@ -627,20 +616,13 @@ mod tests {
             side,
             person: true,
         };
-        assert_eq!(
-            read("0:1.2 d:7.9 l:0.1"),
-            [told(7, Some(0)), told(9, Some(1))]
-        );
-        assert_eq!(read("d:7"), [told(7, None)], "um conector antigo");
-        assert!(read("0:1.2").is_empty() && read("d:x.-1 l:0").is_empty());
+        assert_eq!(read("0:1.2 d:7.0.9.1"), [told(7, 0), told(9, 1)]);
+        assert!(read("0:1.2").is_empty() && read("d:7").is_empty() && read("d:x.0").is_empty());
         let alone = |door, side| Told {
             person: false,
             ..told(door, side)
         };
-        assert_eq!(
-            read("d:7 l:1 e:9.0.4.x.8"),
-            [told(7, Some(1)), alone(9, Some(0)), alone(4, None)]
-        );
+        assert_eq!(read("d:7.1 e:9.0.4.x.8"), [told(7, 1), alone(9, 0)]);
     }
 
     fn gate(open: bool, locked: bool) -> Seen {
@@ -658,7 +640,7 @@ mod tests {
     #[test]
     fn a_gate_opened_by_a_friend_is_open_for_who_arrives_later() {
         let mut gates = Stays::default();
-        gates.hear(&read("d:7 l:1"));
+        gates.hear(&read("d:7.1"));
         // O do amigo já se fechou, e só agora o daqui carrega.
         gates.hear(&[]);
         assert_eq!(
@@ -686,9 +668,9 @@ mod tests {
     #[test]
     fn a_gate_the_story_locks_is_shut_again() {
         let mut gates = Stays::default();
-        gates.hear(&read("d:7 l:0"));
+        gates.hear(&read("d:7.0"));
         assert_eq!(gates.look(gate(false, true), 0), None, "trancado aqui");
-        gates.hear(&read("d:7 l:0"));
+        gates.hear(&read("d:7.0"));
         assert_eq!(gates.look(gate(false, false), 100), Some(Do::Open(Some(0))));
         assert_eq!(gates.look(gate(true, false), 200), None);
         assert_eq!(gates.look(gate(true, true), 300), Some(Do::Close));
@@ -699,7 +681,7 @@ mod tests {
     #[test]
     fn a_gate_that_never_opens_is_left_alone() {
         let mut gates = Stays::default();
-        gates.hear(&read("d:7 l:0"));
+        gates.hear(&read("d:7.0"));
         let all: Vec<_> = (0..200)
             .filter_map(|i| gates.look(gate(false, false), i * 100))
             .collect();

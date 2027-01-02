@@ -34,8 +34,7 @@ pub enum Act {
     Death,
     /// Um item-chave: um para cada um.
     Key,
-    /// Não é algo feito: um capítulo a que a sala pode voltar. Ligada = dá para voltar agora. Nunca vira novidade, e vai na lista com um
-    /// tipo à parte, que um programa mais velho ignora.
+    /// Não é algo feito: um capítulo a que a sala pode voltar. Ligada = dá para voltar agora. Nunca vira novidade.
     Back,
 }
 

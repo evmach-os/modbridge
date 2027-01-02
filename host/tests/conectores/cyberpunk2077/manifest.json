@@ -22,7 +22,6 @@
     "vrStart": true,
     "gameDlss": true,
     "bodyItems": false,
-    "coop": true,
     "abilities": [
       "player.query",
       "player.teleport",

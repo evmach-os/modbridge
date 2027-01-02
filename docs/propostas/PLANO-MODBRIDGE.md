@@ -34,8 +34,8 @@ O que já existe está em [CONTRACTS §26.8](../CONTRACTS.md).
 | --- | --- |
 | Dark Souls III | Chefes, fogueiras, portas, atalhos, alavancas, elevadores, itens de chefe. Missões e mortes de personagens: feitas, falta ver no jogo |
 | RE4 remake | História e capítulos, em teste |
-| Cyberpunk 2077 | Corpo, combate e saque. Nenhum progresso |
-| Skyrim | Declara o co-op, mas o plugin não divide progresso |
+| Cyberpunk 2077 | Sem co-op: o que havia saiu, e será feito de novo com o Kit de hoje |
+| Skyrim | Sem co-op, pelo mesmo motivo |
 
 ### As seis formas
 

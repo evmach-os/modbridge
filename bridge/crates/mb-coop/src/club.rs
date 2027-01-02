@@ -81,6 +81,15 @@ impl Club {
         (self.coop.answer(game, command, request, all, now)).map(done)
     }
 
+    /// As regras da luta que a sala escolheu, e quanto vale o dano de cada categoria.
+    pub fn fight(&self) -> crate::FightRules {
+        self.coop.fight()
+    }
+
+    pub fn harm(&self) -> crate::ByRank {
+        self.coop.harm()
+    }
+
     /// Com a sala fechada: há inimigos com a vida que ela lhes deu? Então [`Club::settle`] é chamada até não haver.
     pub fn owes(&self) -> bool {
         self.coop.owes()

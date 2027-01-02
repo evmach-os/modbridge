@@ -431,11 +431,9 @@ fn validate(r: &CoopRequest) -> Result<(), Status> {
             Some("`place` tem até 128 bytes, e `fallen`, até 256 chaves")
         }
         Some(Action::Terms(a))
-            if [a.foe_health, a.boss_health]
-                .iter()
-                .any(|n| !(*n == 0.0 || (0.1..=10.0).contains(n))) =>
+            if (a.rank_health.iter().chain(&a.rank_damage)).any(|n| !(0.1..=10.0).contains(n)) =>
         {
-            Some("`foe_health` e `boss_health` vão de 0.1 a 10, ou zero")
+            Some("`rank_health` e `rank_damage` vão de 0.1 a 10")
         }
         Some(Action::Terms(a)) if a.difficulty.len() > MAX_KEY => {
             Some("`difficulty` tem até 128 bytes")

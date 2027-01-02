@@ -3,8 +3,7 @@ using ModBridge.Protocol.V1;
 namespace ModBridge.Coop.Rules;
 
 /// <summary>
-/// O que precisa ser igual nos dois lados. O bridge do host compara e, se algo difere, recusa a entrada dizendo o quê. A
-/// ordem dos plugins entra porque os ids dos objetos dependem dela.
+/// O que precisa ser igual nos dois lados. O bridge do host compara e, se algo difere, recusa a entrada dizendo o quê.
 /// </summary>
 public static class CoopRequirements
 {
@@ -48,15 +47,6 @@ public static class CoopRequirements
         if (modVersion is not null)
         {
             list["mod"] = modVersion;
-        }
-
-        if (session.Extra.TryGetValue("plugins", out var plugins))
-        {
-            var at = 0;
-            foreach (var plugin in plugins.AsStringList())
-            {
-                list[$"plugin {plugin}"] = $"{++at}º da lista";
-            }
         }
 
         return list;

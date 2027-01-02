@@ -202,7 +202,7 @@ public sealed partial class ProgressBook
             }
             else
             {
-                _room.Remove(entry.Info.Key); // o jogo de antes das formas começa cada sala do que o save tem
+                _room.Remove(entry.Info.Key); // uma marca simples começa cada sala do que o save tem
                 Changes++;
             }
         }

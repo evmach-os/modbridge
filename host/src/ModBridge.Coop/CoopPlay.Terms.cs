@@ -28,18 +28,18 @@ public sealed partial class CoopPlay
         var life = support.FoeHealth && known ? players : 1;
         var terms = new CoopTerms
         {
-            FoeHealth = _options.Life(life, boss: false),
-            BossHealth = _options.Life(life, boss: true),
-            Target = !known ? CoopTarget.Balanced : _options.Target switch
+            Target = !known ? CoopTarget.Balanced : _options.Mechanics switch
             {
-                FoeTarget.Nearest => CoopTarget.Nearest,
-                FoeTarget.Game => CoopTarget.Game,
+                FoeMechanics.Simple => CoopTarget.Nearest,
+                FoeMechanics.Native => CoopTarget.Game,
                 _ => CoopTarget.Balanced,
             },
             Hard = known && _options.Level == FightLevel.Hard,
             Players = (uint)players,
             Difficulty = IsHost || !support.Difficulty ? "" : _difficulty,
         };
+        terms.RankHealth.Add(Enum.GetValues<FoeRank>().Select(r => _options.Life(life, r)));
+        terms.RankDamage.Add(Enum.GetValues<FoeRank>().Select(r => _options.Damage(known ? players : 1, r)));
         if (!terms.Equals(_terms))
         {
             await DoAsync(new CoopRequest { Terms = terms }, ct).ConfigureAwait(false);

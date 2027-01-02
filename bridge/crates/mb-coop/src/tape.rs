@@ -88,6 +88,7 @@ macro_rules! every {
             see comers() -> Vec<(u32, bool)> = Vec::new();
             see toughen(id: u32, life: [i32; 2], own: i32) -> bool = false;
             see balance(players: u32) -> bool = false;
+            peek grows() -> bool = false;
             peek difficulty() -> Option<String> = None;
             flow play_at(difficulty: Option<&str>);
             act say(text: &str);

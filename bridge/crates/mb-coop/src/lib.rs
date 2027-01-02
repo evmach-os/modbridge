@@ -21,6 +21,7 @@ mod arrive;
 mod blend;
 mod body;
 mod bounty;
+mod breed;
 pub mod busy;
 mod call;
 mod campaign;
@@ -30,7 +31,6 @@ mod club;
 mod comers;
 mod defeats;
 pub mod doors;
-mod echo;
 pub mod ends;
 mod fallen;
 mod fight;
@@ -39,6 +39,7 @@ mod foe;
 mod grab;
 mod held;
 pub mod herd;
+pub mod hunt;
 mod loan;
 pub mod locks;
 mod looks;
@@ -62,6 +63,7 @@ mod sides;
 mod spot;
 mod stand;
 mod state;
+mod strike;
 mod swap;
 mod switches;
 pub mod tape;
@@ -69,7 +71,6 @@ mod tempo;
 mod terms;
 mod thrown;
 mod told;
-pub mod translate;
 pub mod turns;
 mod veil;
 mod wake;
@@ -86,25 +87,25 @@ use mb_shim::v1::{
 };
 
 pub use acts::{Deed, Deeds};
-pub use aim::{Aims, Hunter, Notice, Rival, Weights};
+use aim::{Aims, Hunter, Notice, Rival, Weights};
 use ally::Allies;
 pub use ally::{Ally, AllyOrder, AllyState, captor};
 pub use around::{Pieces, around, changes as around_changes};
 use body::Own;
 pub use body::{BODY_MAX, body_is_fine};
 use bounty::Bounty;
+pub use breed::{Breed, Breeds, FoeKind, Rank};
 use campaign::Campaign;
 pub use campaign::{Line, Member, Now, To, Topic, When, Write};
 pub use chapter::{Chapter, Go, at as chapter_at, split as chapter_split};
 pub use club::Club;
 use comers::Comers;
 use defeats::Defeats;
-pub use echo::Echo;
 use fallen::{Fallen, News};
 pub use fallen::{Gaze, View};
 pub use fight::{FightRules, Target};
 pub use fights::{Fighter, Fights};
-pub use foe::{Back, Lead, Led, Twin, notices, prey};
+pub use foe::{Back, Lead, Led, Twin};
 pub use grab::{Grab, Hold, Holding, nearest};
 use held::Hands;
 pub use held::Held;
@@ -114,7 +115,8 @@ use loot::{Loot, Want};
 pub use mates::Mate;
 use mates::Mates;
 pub use mb_coop_pose::{Body, Ease, Eased, Hand, Limb, Pose};
-pub use mood::{Knows, Mood, Moods, Plan, Seeker};
+pub use mood::Mood;
+use mood::{Knows, Moods, Plan, Seeker};
 pub use nest::Nest;
 use progress::Progress;
 pub use progress::{Act, Mark};
@@ -122,15 +124,17 @@ use pulse::Pulse;
 pub use room::LOAD_MS;
 use room::{Kind as Role, Room, Step};
 pub use scenes::{Pull, SCENE_WAITS, SceneId, Scenes, calls as scene_calls, in_reach, scene_key};
-pub use sense::{Feels, Nature, Noise, Senses, Walker, Watcher};
+use sense::{Feels, Nature, Noise, Senses, Walker, Watcher};
 pub use shots::{Gun, Hurt};
 pub use sides::{Act as SideAct, Sides, Stance};
 pub use spot::{Ground, loaded};
 pub use stand::{Moves as StandMoves, Stand};
 use state::{States, What};
+use strike::{Striker, Strikes};
 pub use swap::Swap;
 use switches::Switches;
 pub use tempo::{Fix, Tempo};
+pub use terms::ByRank;
 use terms::Terms;
 use thrown::Thrown;
 pub use thrown::{Throw, Toss};
@@ -188,9 +192,9 @@ pub struct Someone {
     pub hand: String,
     /// Um inimigo do jogo. Só a vida destes pode mudar com o número de pessoas ([`Engine::toughen`]).
     pub foe: bool,
-    /// E é um chefe: a vida extra dele é outra.
+    /// A categoria dele: a vida a mais de cada uma é outra.
     #[serde(default)]
-    pub boss: bool,
+    pub rank: Rank,
     /// Um inimigo: já viu alguém para atacar? `None` = o jogo não diz.
     pub alert: Option<bool>,
     /// Um inimigo que o jogo já criou e que ainda não entrou no mundo: num armário, atrás de uma porta ([`Engine::rouse`]).
@@ -481,8 +485,12 @@ pub trait Engine {
     fn toughen(&mut self, _id: u32, _life: [i32; 2], _own: i32) -> bool {
         false
     }
-    /// O equilíbrio do próprio jogo para mais de um jogador, com quantos jogam juntos; 1 = sozinho, como sempre foi. Vem a cada passo.
-    /// Verdadeiro = o jogo tem um e ele está valendo: a sala não mexe na vida de ninguém.
+    /// O jogo refaz a vida cheia sozinho, e o adaptador põe na conta dele o que [`Coop::health`] diz. Falso = a sala a escreve, em [`Engine::toughen`].
+    fn grows(&self) -> bool {
+        false
+    }
+    /// O equilíbrio do próprio jogo para mais de um jogador, com quantos jogam juntos; 1 = sozinho, ou a sala escolheu outra mecânica. Vem a cada passo.
+    /// Verdadeiro = o jogo tem um, e ele obedece.
     fn balance(&mut self, _players: u32) -> bool {
         false
     }
@@ -1485,6 +1493,16 @@ impl Coop {
     /// As regras da luta que a sala escolheu. Sem sala, as do jogo.
     pub fn fight(&self) -> FightRules {
         self.terms.fight()
+    }
+
+    /// Quanto vale o dano que os inimigos dão a quem joga aqui, por categoria. Sem sala, o do jogo.
+    pub fn harm(&self) -> ByRank {
+        self.terms.harm()
+    }
+
+    /// Quanto da própria vida cada categoria tem agora, para o adaptador de [`Engine::grows`]. Sem sala, a do jogo.
+    pub fn health(&self) -> ByRank {
+        self.terms.health()
     }
 
     /// A sala acabou, mas há inimigos que ainda têm a vida que ela lhes deu: [`Coop::settle`] a devolve.

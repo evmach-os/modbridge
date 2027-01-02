@@ -1,6 +1,6 @@
 //! O progresso pelas seis formas (CONTRACTS §26.8), para o jogo que publica a lista inteira dele. O adaptador lê o save e escreve nele
 //! ([`crate::Engine::lines`] e [`crate::Engine::write`]); aqui se descobre o que mudou jogando, se confere o que veio de fora e se cuida de
-//! não repetir. Quem decide um conflito é o host C#. As marcas antigas ([`crate::Mark`]) continuam ao lado, sem mudar nada.
+//! não repetir. Quem decide um conflito é o host C#. As marcas ([`crate::Mark`]) continuam ao lado, sem mudar nada.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -152,7 +152,7 @@ impl Topic {
 /// Uma linha da lista do progresso.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Line {
-    /// Igual em todos os computadores com a mesma versão do jogo. `flag:` e `item:` no começo são das marcas antigas.
+    /// Igual em todos os computadores com a mesma versão do jogo. `flag:` e `item:` no começo são das marcas ([`crate::Mark`]).
     pub key: String,
     pub topic: Topic,
     /// O nome que o jogo mostra; vazio = divide sem avisar.
@@ -191,7 +191,6 @@ impl Line {
     fn fields(&self) -> HashMap<String, Value> {
         let kind = match (&self.now, self.topic) {
             (Now::Grant(_), _) => "loot",
-            // Um programa de antes das formas não as conhece, e deixa a linha de fora.
             (Now::Choice { .. } | Now::Value { .. } | Now::Group(_), _) => self.now.shape(),
             (_, Topic::World | Topic::Items) => "world",
             _ => "milestone",

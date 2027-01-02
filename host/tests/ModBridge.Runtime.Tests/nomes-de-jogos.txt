@@ -5,5 +5,4 @@
 19 bridge/bridge-app/src/cli.rs
 17 bridge/bridge-app/src/lib.rs
 1 host/src/ModBridge.Runtime/MockGame.cs
-1 host/src/ModBridge.Scripting/Learning/Companion/OldNames.cs
 1 host/src/ModBridge.Studio/Services/RuntimeService.cs

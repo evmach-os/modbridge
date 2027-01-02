@@ -25,25 +25,26 @@ export const lifeOf = (percent) => (String(percent).trim() === '' || !Number.isF
 // `needs`: o que o jogo precisa declarar para a escolha ter efeito.
 const CHOICES = [
   {
-    key: 'target',
+    key: 'mechanics',
     fight: true,
-    label: 'Quem o inimigo ataca',
-    hint: 'Equilibrada: conta a distância, os golpes e quem ele viu, e cada um tem a sua vez',
-    needs: 'target',
+    label: 'Mecânica dos inimigos',
+    hint: 'ModBridge: cada tipo de inimigo age e cresce de um jeito. Simples: atacam o mais perto, e todos crescem igual',
+    fuller: { needs: 'native', hint: 'ModBridge: cada tipo de inimigo age e cresce de um jeito. Nativa: as regras do próprio jogo para mais gente' },
+    needs: ['foeHealth', 'target'],
     options: [
-      { value: 'Balanced', text: 'Equilibrada' },
-      { value: 'Nearest', text: 'Mais perto' },
-      { value: 'Game', text: 'Do jogo', needs: 'ownTarget' },
+      { value: 'ModBridge', text: 'ModBridge' },
+      { value: 'Simple', text: 'Simples', lacks: 'native' },
+      { value: 'Native', text: 'Nativa do jogo', needs: 'native' },
     ],
   },
   {
     key: 'level',
     fight: true,
     label: 'Dificuldade do co-op',
-    hint: 'O dano é sempre o do jogo. Difícil: inimigos com mais vida',
+    hint: 'Multiplica a mecânica escolhida. Difícil: inimigos com mais vida',
     // Só onde o jogo obedece às regras da luta.
-    fuller: { needs: 'target', hint: 'O dano é sempre o do jogo. Difícil: mais vida, e inimigos que insistem mais e dividem a atenção' },
-    needs: 'foeHealth',
+    fuller: { needs: 'target', hint: 'Multiplica a mecânica escolhida. Difícil: mais vida e, na do ModBridge, inimigos que insistem mais e dividem a atenção' },
+    needs: ['foeHealth', 'target'],
     options: [
       { value: 'Normal', text: 'Normal' },
       { value: 'Hard', text: 'Difícil' },
@@ -82,8 +83,8 @@ const CHOICES = [
 /** As listas de escolha que têm efeito neste jogo. */
 export function choicesFor(support) {
   if (!dividesCombat(support)) return [];
-  const has = (needs) => !needs || Boolean(support && support[needs]);
-  return CHOICES.filter((c) => has(c.needs)).map((c) => ({ key: c.key, fight: Boolean(c.fight), label: c.label, hint: (c.fuller && has(c.fuller.needs) ? c.fuller.hint : c.hint) || '', options: c.options.filter((o) => has(o.needs)) }));
+  const has = (needs) => !needs || [needs].flat().some((n) => support && support[n]);
+  return CHOICES.filter((c) => has(c.needs)).map((c) => ({ key: c.key, fight: Boolean(c.fight), label: c.label, hint: (c.fuller && has(c.fuller.needs) ? c.fuller.hint : c.hint) || '', options: c.options.filter((o) => has(o.needs) && !(o.lacks && has(o.lacks))) }));
 }
 
 /** O valor a marcar na lista: o guardado, ou o padrão se este jogo não o oferece. */

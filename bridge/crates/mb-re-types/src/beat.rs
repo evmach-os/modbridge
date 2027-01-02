@@ -2,7 +2,7 @@
 //! ouve consegue seguir sozinho.
 //!
 //! ```text
-//! 0:1000.160.0.0.0.42.100.100.1        a camada, o banco, o movimento, as juntas, a soma, o recomeço; e, desde a versão nova,
+//! 0:1000.160.0.0.0.42.100.100.1        a camada, o banco, o movimento, as juntas, a soma, o recomeço,
 //!                                      o quadro, a velocidade e o peso em centésimos, e se dá a volta (1) ou é no espelho (2); e, por fim,
 //!                                      o último quadro do movimento e como se passou a ele ([`Fade`]): os quadros, o modo e a curva
 //! b:268435456                          a variação dos bancos
@@ -12,7 +12,6 @@
 //! j:3735928559                         de que arquivo são os movimentos que outra coisa lhe empresta agora ([`lent`])
 //! ```
 //!
-//! Quem não conhece o que é novo lê só o começo de cada parte, e quem ouve um texto antigo toca o movimento desde o começo.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -558,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn the_point_of_a_move_goes_and_comes_back_and_old_texts_still_work() {
+    fn the_point_of_a_move_goes_and_comes_back() {
         let now = Instant::now();
         let text = "0:1000.160.0.0.1.42.95.100.1 6:4000.90.12.1.0.7.100.50.2 b:512 d:7";
         let heard = Heard::read(text, now);
@@ -568,12 +567,9 @@ mod tests {
         let high = heard.beat(6).unwrap();
         assert!(high.weight == 0.5 && high.mirrored && !high.loops);
         assert_eq!(write(&heard.all[1]), "6:4000.90.12.1.0.7.100.50.2");
-        // De um conector antigo.
+        // Só o movimento, sem o ponto.
         let old = Heard::read("0:1000.160.0.0.1", now);
         assert_eq!((old.all.len(), old.beat(0), old.kind), (1, None, None));
-        // O antigo lê os cinco primeiros números e deixa o resto.
-        let first: Vec<_> = text.split(' ').next().unwrap().split('.').take(5).collect();
-        assert_eq!(first.join("."), "0:1000.160.0.0.1");
         let bad = Heard::read("0:1.2.0.0.0.9.4294967295.999.0 b:-3", now);
         let beat = bad.beat(0).unwrap();
         assert_eq!((beat.rate, beat.weight, bad.kind), (FASTEST, 1.0, None));
@@ -671,7 +667,7 @@ mod tests {
         assert_eq!(write(&new.all[0]), text);
         // Metade do movimento, seja qual for o tamanho dele aqui.
         assert_eq!(new.due(&beat, 130.0, now), 65.0);
-        // Um conector antigo não o manda: vale o quadro, como antes.
+        // Sem ele, vale o quadro.
         let old = Heard::read("0:2.160.0.0.0.100.100.100.1", now);
         let beat = old.beat(0).unwrap();
         assert_eq!((beat.end, old.due(&beat, 130.0, now)), (0.0, 100.0));

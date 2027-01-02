@@ -38,8 +38,6 @@ struct Body {
 struct Game {
     now: Instant,
     host: bool,
-    /// Uma versão antiga do conector não conhece o empréstimo.
-    old: bool,
     /// O jogo anda por ordens ([`Rules::guided`] falso): o rumo do inimigo, até quando vale, e o golpe pedido.
     walks: bool,
     course: Option<([f32; 2], Instant)>,
@@ -111,12 +109,10 @@ impl Engine for Game {
         }
     }
     fn lead(&mut self, id: u32, led: Led) {
-        if !self.old {
-            self.twins.entry(id).or_default().lead(led);
-        }
+        self.twins.entry(id).or_default().lead(led);
     }
     fn fights(&self, id: u32) -> Option<bool> {
-        let twin = self.twins.get(&id).filter(|_| !self.old)?;
+        let twin = self.twins.get(&id)?;
         Some(twin.fights(self.now))
     }
     fn allies(&mut self) -> Vec<Ally> {
@@ -310,7 +306,12 @@ impl Game {
                 Some(Lead::React { pose, .. }) => b.at = pose.at,
                 _ => {
                     self.ours |= id == FOE;
-                    let to = match prey(b.at, Some(me), &friends, None, false) {
+                    let to = match friends
+                        .iter()
+                        .filter(|(_, f)| apart(b.at, *f) < apart(b.at, me))
+                        .min_by(|(_, x), (_, y)| apart(b.at, *x).total_cmp(&apart(b.at, *y)))
+                        .map(|(id, _)| *id)
+                    {
                         Some(f) if self.host && id == FOE => self.all[&f].at,
                         _ => me,
                     };
@@ -365,15 +366,15 @@ struct Net {
 }
 
 impl Net {
-    fn new(old: &[usize]) -> Self {
-        Self::with(old, |_| None)
+    fn new() -> Self {
+        Self::with(|_| None)
     }
 
-    fn with(old: &[usize], tape: impl Fn(usize) -> Option<tape::Tape>) -> Self {
-        Self::of(old, tape, true)
+    fn with(tape: impl Fn(usize) -> Option<tape::Tape>) -> Self {
+        Self::of(tape, true)
     }
 
-    fn of(old: &[usize], tape: impl Fn(usize) -> Option<tape::Tape>, guided: bool) -> Self {
+    fn of(tape: impl Fn(usize) -> Option<tape::Tape>, guided: bool) -> Self {
         let base = Instant::now();
         let rules = Rules {
             game: "teste",
@@ -397,7 +398,6 @@ impl Net {
                 game: Game {
                     now: base,
                     host: i == 0,
-                    old: old.contains(&i),
                     walks: !guided,
                     course: None,
                     all,
@@ -560,12 +560,6 @@ impl Net {
             }
             if let Some(mut f) = out.poses {
                 f.peer = i as u32 + 1;
-                if pc.game.old {
-                    for p in &mut f.poses {
-                        assert_eq!(p.fight, 0);
-                        (p.led_by, p.phase, p.pace) = (0, 0.0, 0.0);
-                    }
-                }
                 self.asked |= f.poses.iter().any(|p| p.fight != 0);
                 // Um convidado só manda o que é dele, como na sala de verdade.
                 assert!(i == 0 || f.poses.iter().all(|p| p.key >> 24 == f.peer));
@@ -677,7 +671,7 @@ fn in_a_blow(g: &Game) -> bool {
 /// dono, e quantas no meio de um golpe.
 /// `every` = de quanto em quanto tempo cada um bate.
 fn contested(seconds: i64, seed: u32, every: [i64; 2]) -> (usize, usize) {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     (net.seed, net.loss, net.delay_ms) = (seed, 0.005, 75);
     for pc in &mut net.pcs {
         let foe = pc.game.all.get_mut(&FOE).unwrap();
@@ -744,7 +738,7 @@ fn circle(now: i64) -> [f32; 3] {
 
 #[test]
 fn a_fight_with_a_guest_is_in_the_same_place_in_every_game() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     // Quem hospeda e o terceiro estão longe; o convidado luta por dez segundos.
     let play = |now: i64, i: usize, g: &mut Game| {
         g.all.get_mut(&1).unwrap().at = match i {
@@ -774,7 +768,7 @@ fn a_fight_with_a_guest_is_in_the_same_place_in_every_game() {
 
 #[test]
 fn when_the_guest_leaves_the_fight_the_host_has_the_foe_back_moving() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     net.run(4_000, |now, i, g| {
         let at = if i == 1 {
             circle(now)
@@ -810,7 +804,7 @@ fn when_the_guest_leaves_the_fight_the_host_has_the_foe_back_moving() {
 
 #[test]
 fn two_guests_want_the_same_foe_and_only_one_has_it() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     net.run(8_000, |now, i, g| {
         let at = match i {
             0 => [-20.0, 0.0, 30.0],
@@ -832,7 +826,7 @@ fn two_guests_want_the_same_foe_and_only_one_has_it() {
 
 #[test]
 fn no_blow_is_lost_or_counted_twice() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     let mut given = 0;
     // O convidado e quem hospeda batem juntos, a cada um no seu ritmo.
     net.run(6_000, |now, i, g| {
@@ -857,7 +851,7 @@ fn no_blow_is_lost_or_counted_twice() {
 #[test]
 fn who_dies_in_one_game_dies_in_the_others_even_if_the_blow_is_lost() {
     for (who, lost) in [(0, 0), (1, 0), (1, 1), (1, 2)] {
-        let mut net = Net::new(&[]);
+        let mut net = Net::new();
         net.run(2_000, |_, _, _| {});
         net.lose_hits = lost;
         net.pcs[who].game.all.get_mut(&FOE).unwrap().health = 0;
@@ -870,7 +864,7 @@ fn who_dies_in_one_game_dies_in_the_others_even_if_the_blow_is_lost() {
 
 #[test]
 fn a_foe_the_host_healed_is_not_killed_by_an_old_blow() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     net.run(2_000, |_, _, _| {});
     net.pcs[0].game.all.get_mut(&FOE).unwrap().health = 400;
     net.run(500, |_, _, _| {});
@@ -882,34 +876,8 @@ fn a_foe_the_host_healed_is_not_killed_by_an_old_blow() {
     assert_eq!(net.pcs[0].game.all[&FOE].health, 1_000);
 }
 
-#[test]
-fn an_old_connector_plays_as_before() {
-    // O convidado é antigo: luta sozinho, e quem hospeda nunca lhe empresta nada.
-    let mut net = Net::new(&[1]);
-    net.run(5_000, |now, i, g| {
-        let at = if i == 1 {
-            circle(now)
-        } else {
-            [-20.0, 0.0, 30.0]
-        };
-        g.all.get_mut(&1).unwrap().at = at;
-    });
-    assert!(net.pcs[0].game.ours);
-
-    // Quem hospeda é antigo: ninguém lhe pede nada, e o convidado luta com a cópia dele, como antes.
-    let mut net = Net::new(&[0]);
-    net.run(5_000, |_, i, g| {
-        g.all.get_mut(&1).unwrap().at = if i == 1 {
-            [5.0, 0.0, 1.0]
-        } else {
-            [-3.0, 0.0, 30.0]
-        };
-    });
-    assert!(!net.asked && net.pcs[1].game.ours);
-}
-
 fn with_a_pal() -> Net {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     for pc in &mut net.pcs {
         let body = Body {
             at: [20.0, 0.0, 20.0],
@@ -1073,7 +1041,7 @@ fn an_ally_is_hurt_once_and_never_lost_by_a_guest() {
 /// Quantos golpes de 100 cada um dos que batem precisa dar, revezando, para derrubar o inimigo em todos os jogos. O do convidado nasceu
 /// com outra vida, como quando o jogo a sorteia.
 fn blows_to_kill(foe_health: f64, growing: usize, hitters: &[usize]) -> usize {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     for i in 1..3 {
         let foe = net.pcs[i].game.all.get_mut(&FOE).unwrap();
         (foe.health, foe.most) = (800, 800);
@@ -1097,7 +1065,7 @@ fn blows_to_kill(foe_health: f64, growing: usize, hitters: &[usize]) -> usize {
         net.ask(
             at,
             Action::Terms(CoopTerms {
-                foe_health,
+                rank_health: vec![foe_health; 5],
                 players: 3,
                 ..CoopTerms::default()
             }),
@@ -1136,14 +1104,14 @@ fn a_tougher_enemy_takes_the_same_blows_whoever_strikes() {
 
 #[test]
 fn a_blow_while_the_life_changes_counts_once() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     net.run(2_000, |_, _, g| g.strikes = true);
     net.pcs[1].game.add_health(FOE, -100);
     for at in 0..3 {
         net.ask(
             at,
             Action::Terms(CoopTerms {
-                foe_health: 1.5,
+                rank_health: vec![1.5; 5],
                 players: 3,
                 ..CoopTerms::default()
             }),
@@ -1167,7 +1135,7 @@ fn a_blow_while_the_life_changes_counts_once() {
 /// quem luta: 0 = quem hospeda. Devolve o que se vê
 /// de 2 a 6 s depois da volta: a maior distância entre os dois inimigos, em quantos quadros o golpe era outro, e o tempo com dois donos.
 fn after_a_fall(fights: usize, lost: f32, ms: i64, slower: i64) -> (f32, usize, i64) {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     (net.loss, net.delay_ms) = (0.005, 38);
     let play = |now: i64, i: usize, g: &mut Game| {
         g.all.get_mut(&1).unwrap().at = match i {
@@ -1216,7 +1184,7 @@ fn after_a_fall_the_foe_strikes_the_same_blow_in_both_games() {
 /// O mesmo, no jogo em que o corpo anda por ordens e só quem hospeda move os inimigos. Devolve, de 2 a 8 s depois da volta, a maior distância,
 /// quantos golpes o de lá deu e quantos deles o daqui repetiu logo.
 fn after_a_fall_on_foot(near: usize, lost: f32, ms: i64, slower: i64) -> (f32, usize, usize) {
-    let mut net = Net::of(&[], |_| None, false);
+    let mut net = Net::of(|_| None, false);
     (net.loss, net.delay_ms) = (0.005, 38);
     let play = |now: i64, i: usize, g: &mut Game| {
         g.all.get_mut(&1).unwrap().at = match i {
@@ -1305,7 +1273,7 @@ fn after_a_fall_a_foe_on_foot_strikes_the_same_blow_in_both_games() {
 fn a_foe_bound_again_with_another_key_has_one_leader() {
     const AGAIN: u32 = FOE_KEY + 1;
     for guided in [true, false] {
-        let mut net = Net::of(&[], |_| None, guided);
+        let mut net = Net::of(|_| None, guided);
         net.run(1_000, |_, _, _| {});
         net.ask(0, Action::Unshare(CoopUnshare { key: FOE_KEY }));
         net.share(0, AGAIN, Some(FOE));
@@ -1327,7 +1295,7 @@ fn defeats(net: &Net) -> Vec<u32> {
 fn a_defeat_counts_once_in_every_game_whoever_kills() {
     // Quem mata; quantos avisos do golpe se perdem; quanto se perde das poses.
     for (who, lost, loss) in [(0, 0, 0.0), (1, 0, 0.0), (1, 2, 0.08), (2, 1, 0.3)] {
-        let mut net = Net::new(&[]);
+        let mut net = Net::new();
         net.loss = loss;
         net.run(2_000, |_, _, _| {});
         net.lose_hits = lost;
@@ -1356,7 +1324,7 @@ fn dead() -> Action {
 fn a_foe_who_changes_owner_mid_fight_is_one_defeat() {
     // Os três se revezam ao lado dele e batem, até ele cair.
     for seed in [7, 11, 23] {
-        let mut net = Net::new(&[]);
+        let mut net = Net::new();
         net.seed = seed;
         net.run(14_000, |now, i, g| {
             let near = now / 1_500 % 3 == i as i64;
@@ -1375,7 +1343,7 @@ fn a_foe_who_changes_owner_mid_fight_is_one_defeat() {
 
 #[test]
 fn a_defeat_while_the_line_is_down_counts_when_it_is_back() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     net.run(2_000, |_, _, _| {});
     // O convidado sai no meio da luta, e quem hospeda mata.
     net.pcs[1].cut = true;
@@ -1403,7 +1371,7 @@ fn a_defeat_while_the_line_is_down_counts_when_it_is_back() {
 
 #[test]
 fn who_joins_after_the_death_does_not_count_it() {
-    let mut net = Net::new(&[]);
+    let mut net = Net::new();
     // Ele morreu antes de o convidado saber dele.
     net.ask(1, Action::PuppetRemove(CoopPuppetRemove { key: FOE_KEY }));
     net.pcs[0].game.hit_foe(5_000);
@@ -1418,7 +1386,7 @@ fn who_joins_after_the_death_does_not_count_it() {
 fn the_tape_of_a_fight_plays_back_the_same_and_shows_what_changes() {
     use std::sync::{Arc, Mutex};
     let tapes: [Arc<Mutex<String>>; 3] = Default::default();
-    let mut net = Net::with(&[], |i| {
+    let mut net = Net::with(|i| {
         let to = tapes[i].clone();
         Some(tape::Tape::new(move |line| {
             to.lock().unwrap().push_str(&line);
