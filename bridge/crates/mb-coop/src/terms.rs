@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use mb_shim::v1::CoopTerms;
 
-use crate::{Engine, FightRules, Someone};
+use crate::{Engine, FightRules, Rank, Someone, Target};
 
 /// Fora disto o pedido está errado.
 const SANE: std::ops::RangeInclusive<f64> = 0.1..=10.0;
@@ -27,8 +27,9 @@ pub struct Resized {
 }
 
 pub struct Terms {
-    health: f64,
-    boss: f64,
+    /// Por categoria ([`Rank`]): quanto da própria vida ela tem, e quanto vale o dano dela.
+    health: [f64; 5],
+    damage: [f64; 5],
     fight: FightRules,
     players: u32,
     /// A de quem hospeda; vazia = cada um na sua.
@@ -43,8 +44,8 @@ pub struct Terms {
 impl Default for Terms {
     fn default() -> Self {
         Self {
-            health: 1.0,
-            boss: 1.0,
+            health: [1.0; 5],
+            damage: [1.0; 5],
             fight: FightRules::default(),
             players: 1,
             difficulty: String::new(),
@@ -59,27 +60,70 @@ fn part(of: i32, by: f64, most: i32) -> i32 {
     ((f64::from(of) * by).round() as i32).clamp(1, most.max(1))
 }
 
+/// Quanto vale o dano de um inimigo de cada categoria. O adaptador só o aplica no golpe que a pessoa daqui leva.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Harm([f64; 5]);
+
+impl Default for Harm {
+    fn default() -> Self {
+        Self([1.0; 5])
+    }
+}
+
+impl Harm {
+    /// Nada muda em nenhuma categoria.
+    #[must_use]
+    pub fn is_the_games(self) -> bool {
+        self == Self::default()
+    }
+
+    /// O multiplicador, para um jogo que aceita um pronto.
+    #[must_use]
+    pub fn by(self, rank: Rank) -> f64 {
+        self.0[rank as usize]
+    }
+
+    /// O golpe de `damage` de um inimigo desta categoria. Nenhum golpe some.
+    #[must_use]
+    pub fn of(self, rank: Rank, damage: i32) -> i32 {
+        if damage <= 0 {
+            return damage;
+        }
+        ((f64::from(damage) * self.by(rank)).round() as i32).max(1)
+    }
+}
+
 impl Terms {
     pub fn set(&mut self, asked: &CoopTerms) -> Result<(), &'static str> {
-        // Zero é o campo que não veio: o jogo como é.
-        let health = match asked.foe_health {
-            0.0 => 1.0,
-            n => n,
+        // A lista que não veio: o jogo como é.
+        let each = |given: &[f64]| match given {
+            [] => Ok([1.0; 5]),
+            all => <[f64; 5]>::try_from(all).map_err(|_| "faltam categorias"),
         };
-        let boss = match asked.boss_health {
-            0.0 => health,
-            n => n,
-        };
-        if !SANE.contains(&health) || !SANE.contains(&boss) {
+        let health = each(&asked.rank_health)?;
+        let damage = each(&asked.rank_damage)?;
+        if !damage.iter().all(|n| (0.0..=10.0).contains(n)) {
+            return Err("dano dos inimigos inválido");
+        }
+        if !health.iter().all(|n| SANE.contains(n)) {
             return Err("vida dos inimigos inválida");
         }
         if asked.difficulty.len() > NAME_MAX {
             return Err("dificuldade inválida");
         }
         (self.health, self.players) = (health, asked.players.max(1));
-        (self.boss, self.fight) = (boss, FightRules::of(asked));
+        (self.damage, self.fight) = (damage, FightRules::of(asked));
         self.difficulty.clone_from(&asked.difficulty);
         Ok(())
+    }
+
+    /// Quanto vale o dano que os inimigos dão a uma pessoa.
+    pub fn harm(&self) -> Harm {
+        if self.players > 1 {
+            Harm(self.damage)
+        } else {
+            Harm::default()
+        }
     }
 
     pub fn fight(&self) -> FightRules {
@@ -123,9 +167,9 @@ impl Terms {
         let host = (open && !self.difficulty.is_empty()).then_some(self.difficulty.as_str());
         game.play_at(host);
         let players = if open { self.players } else { 1 };
-        // O equilíbrio do próprio jogo vem primeiro, e nunca se soma ao nosso.
-        let native = game.balance(players);
-        let ours = players > 1 && !native;
+        // O equilíbrio do próprio jogo só vale na mecânica dele: nas outras, fica como com uma pessoa.
+        let native = self.fight.target == Target::Game;
+        game.balance(if native { players } else { 1 });
         let mut all = Cow::Borrowed(all);
         let mut changed = Vec::new();
         for i in 0..all.len() {
@@ -138,10 +182,10 @@ impl Terms {
             // Outra vida cheia, que não a nossa, foi o jogo quem deu: ele nasceu de novo, ou é um chefe em outra fase.
             let known = self.lives.get(&id).filter(|l| l.now == most);
             let own = known.map_or(most, |l| l.own);
-            let by = match (ours, who.boss) {
-                (false, _) => 1.0,
-                (_, true) => self.boss,
-                _ => self.health,
+            let by = if players < 2 {
+                1.0
+            } else {
+                self.health[who.rank as usize]
             };
             let full = part(own, by, i32::MAX);
             if full == most {
@@ -260,7 +304,7 @@ mod tests {
     fn room(players: u32) -> Terms {
         let mut t = Terms::default();
         let asked = CoopTerms {
-            foe_health: 1.15,
+            rank_health: vec![1.15; 5],
             players,
             difficulty: "dificil".into(),
             ..CoopTerms::default()
@@ -310,11 +354,18 @@ mod tests {
         assert_eq!(g.lives[&7], [1000, 1000], "sozinho na sala");
         g.native = true;
         let mut t = room(3);
+        (t.fight.target, t.health) = (Target::Game, [1.0; 5]);
         step(&mut t, &mut g, true);
         assert_eq!((g.lives[&7], g.players), ([1000, 1000], 3));
         t.clear();
         step(&mut t, &mut g, false);
         assert_eq!((g.players, g.writes), (1, 0), "o do jogo também volta");
+        step(&mut room(3), &mut g, true);
+        assert_eq!(
+            (g.lives[&7], g.players),
+            ([1150; 2], 1),
+            "só se a sala quiser"
+        );
     }
 
     #[test]
@@ -323,7 +374,7 @@ mod tests {
         let mut t = room(2);
         step(&mut t, &mut g, true);
         t.set(&CoopTerms {
-            foe_health: 1.15,
+            rank_health: vec![1.15; 5],
             players: 1,
             ..CoopTerms::default()
         })
@@ -334,24 +385,45 @@ mod tests {
 
     #[test]
     fn a_boss_grows_more_than_the_others() {
-        let one = |id, boss| Someone {
+        let one = |id, rank| Someone {
             id,
-            boss,
+            rank,
             foe: true,
             health: [1000, 1000],
             ..Someone::default()
         };
         let (mut g, mut t) = (world(&[]), Terms::default());
         let mut asked = CoopTerms {
-            foe_health: 1.1,
-            boss_health: 1.4,
+            rank_health: vec![1.1, 1.1, 1.1, 1.1, 1.4],
             players: 2,
             ..CoopTerms::default()
         };
         t.set(&asked).unwrap();
-        t.step(&mut g, &[one(7, false), one(8, true)], true, |_| false);
+        t.step(
+            &mut g,
+            &[one(7, Rank::Common), one(8, Rank::Boss)],
+            true,
+            |_| false,
+        );
         assert_eq!((g.lives[&7], g.lives[&8]), ([1100; 2], [1400; 2]));
-        asked.boss_health = 99.0;
+        assert!(t.harm().is_the_games(), "sem a lista, o dano é o do jogo");
+        asked.rank_health = vec![1.1, 1.2, 1.3, 1.4, 1.5];
+        asked.rank_damage = vec![1.0, 1.0, 1.05, 1.07, 1.1];
+        t.set(&asked).unwrap();
+        t.step(
+            &mut g,
+            &[one(9, Rank::Weak), one(10, Rank::Elite)],
+            true,
+            |_| false,
+        );
+        assert_eq!((g.lives[&9], g.lives[&10]), ([1100; 2], [1300; 2]));
+        let of = |rank, damage| t.harm().of(rank, damage);
+        assert_eq!([of(Rank::Elite, 200), of(Rank::Boss, 200)], [210, 220]);
+        assert_eq!([of(Rank::Weak, 1), of(Rank::Boss, 0)], [1, 0]);
+        asked.rank_damage.pop();
+        assert!(t.set(&asked).is_err(), "falta uma categoria");
+        asked.rank_damage.clear();
+        asked.rank_health[4] = 99.0;
         assert!(t.set(&asked).is_err());
     }
 
@@ -418,13 +490,13 @@ mod tests {
         let mut t = room(2);
         for n in [f64::NAN, f64::INFINITY, -1.0, 0.01, 50.0] {
             let asked = CoopTerms {
-                foe_health: n,
+                rank_health: vec![n; 5],
                 ..CoopTerms::default()
             };
             assert!(t.set(&asked).is_err());
         }
-        assert!((t.health - 1.15).abs() < 1e-9, "o recusado não vale");
+        assert!((t.health[1] - 1.15).abs() < 1e-9, "o recusado não vale");
         t.set(&CoopTerms::default()).unwrap();
-        assert!((t.health - 1.0).abs() < 1e-9);
+        assert!((t.health[1] - 1.0).abs() < 1e-9);
     }
 }

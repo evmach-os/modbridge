@@ -52,27 +52,37 @@ public enum CoopAdvance
     HelpHost,
 }
 
-/// <summary>Quem o inimigo ataca (§26.13).</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<FoeTarget>))]
-public enum FoeTarget
+/// <summary>As regras que os inimigos seguem com mais gente na sala (§26.13).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FoeMechanics>))]
+public enum FoeMechanics
 {
-    /// <summary>A pontuação do ModBridge: distância, golpes, quem foi visto, e a vez de cada um.</summary>
-    Balanced,
+    /// <summary>As do ModBridge: cada tipo de inimigo se comporta e cresce de um jeito.</summary>
+    ModBridge,
 
-    /// <summary>Quem está mais perto.</summary>
-    Nearest,
+    /// <summary>Atacam quem está mais perto, e todos crescem igual.</summary>
+    Simple,
 
-    /// <summary>A escolha do próprio jogo, onde ele sabe escolher entre várias pessoas.</summary>
-    Game,
+    /// <summary>As do próprio jogo, onde ele sabe lutar contra várias pessoas.</summary>
+    Native,
 }
 
-/// <summary>Quanto a luta pesa com mais gente na sala (§26.13). O dano nunca muda.</summary>
+/// <summary>Quão forte um inimigo é, na ordem do contrato (§26.13).</summary>
+public enum FoeRank
+{
+    Weak,
+    Common,
+    Elite,
+    Miniboss,
+    Boss,
+}
+
+/// <summary>Multiplica a <see cref="FoeMechanics"/> escolhida (§26.13).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<FightLevel>))]
 public enum FightLevel
 {
     Normal,
 
-    /// <summary>Mais vida, e inimigos que percebem antes, procuram por mais tempo e dividem a atenção.</summary>
+    /// <summary>Mais vida; na do ModBridge, também inimigos que percebem antes, procuram por mais tempo e dividem a atenção.</summary>
     Hard,
 }
 
@@ -92,6 +102,12 @@ public static class CoopRoomSizes
 /// <summary>As regras da sala. Só o host muda; os convidados recebem uma cópia para mostrar.</summary>
 public sealed record CoopOptions
 {
+    /// <summary>Quanto o difícil multiplica.</summary>
+    private const double HardTimes = 1.1;
+
+    /// <summary>A conta para de crescer aqui: com mais gente, valem os números deste tanto.</summary>
+    private const int MostPeople = 6;
+
     /// <summary>Jogadores (e companheiras) se ferem entre si.</summary>
     public bool FriendlyFire { get; init; }
 
@@ -101,46 +117,63 @@ public sealed record CoopOptions
     /// <summary>Quanto vale o dano dos inimigos nos convidados.</summary>
     public double EnemyDamage { get; init; } = 1;
 
-    /// <summary>Quem o inimigo ataca.</summary>
-    public FoeTarget Target { get; init; }
+    /// <summary>As regras que os inimigos seguem.</summary>
+    public FoeMechanics Mechanics { get; init; }
 
     /// <summary>Luta normal ou difícil.</summary>
     public FightLevel Level { get; init; }
 
     /// <summary>
     /// Quanto da própria vida todo inimigo tem com mais alguém na sala, chefe ou não, se o host quis um número. Vazio = a conta de
-    /// <see cref="Life"/>. Só em jogo sem equilíbrio próprio para mais de um jogador: onde há um, vale o dele, e nunca os dois juntos.
+    /// <see cref="Life"/>. Na mecânica do jogo, multiplica a vida que ele dá.
     /// </summary>
     public double? FoeLife { get; init; }
-
-    /// <summary>O nome antigo de <see cref="FoeLife"/>, só para ler um <c>coop.json</c> antigo. 1,15 era o padrão, e não uma escolha.</summary>
-    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    internal double? EnemyHealth
-    {
-        get => null;
-        init => FoeLife = value is null or 1.15 ? FoeLife : value;
-    }
 
     /// <summary>
     /// Quanto da própria vida um inimigo tem com <paramref name="players"/> pessoas. O comum cresce pouco, para continuar caindo depressa; o
     /// chefe, mais, porque todos batem nele ao mesmo tempo.
     /// </summary>
-    public double Life(int players, bool boss)
+    public double Life(int players, FoeRank rank)
     {
         if (players < 2)
         {
             return 1;
         }
 
-        var (each, most) = (Level, boss) switch
+        var (first, each) = (Mechanics, rank) switch
         {
-            (FightLevel.Hard, true) => (0.6, 2.2),
-            (FightLevel.Hard, false) => (0.15, 0.6),
-            (_, true) => (0.4, 1.5),
-            _ => (0.1, 0.4),
+            // A conta por pessoa é a do jogo.
+            (FoeMechanics.Native, _) => (0, 0),
+            (FoeMechanics.Simple, _) => (0.1, 0.1),
+            (_, FoeRank.Weak) => (0.1, 0.05),
+            (_, FoeRank.Elite) => (0.3, 0.15),
+            (_, FoeRank.Miniboss) => (0.4, 0.2),
+            (_, FoeRank.Boss) => (0.5, 0.25),
+            _ => (0.2, 0.1),
         };
-        return FoeLife ?? Math.Round(1 + Math.Min(most, each * (players - 1)), 2);
+        return FoeLife ?? Scaled(players, first, each);
     }
+
+    /// <summary>Quanto vale o dano que um inimigo dá, com <paramref name="players"/> pessoas. Só na mecânica do ModBridge, e do elite para cima.</summary>
+    public double Damage(int players, FoeRank rank)
+    {
+        if (players < 2 || Mechanics != FoeMechanics.ModBridge)
+        {
+            return 1;
+        }
+
+        return rank switch
+        {
+            FoeRank.Elite => Scaled(players, 0.05, 0.02),
+            FoeRank.Miniboss => Scaled(players, 0.07, 0.03),
+            FoeRank.Boss => Scaled(players, 0.1, 0.05),
+            _ => 1,
+        };
+    }
+
+    /// <summary><paramref name="first"/> com a segunda pessoa, e mais <paramref name="each"/> com cada outra.</summary>
+    private double Scaled(int players, double first, double each) =>
+        Math.Round((1 + first + (each * (Math.Min(players, MostPeople) - 2))) * (Level == FightLevel.Hard ? HardTimes : 1), 3);
 
     /// <summary>De quem é o loot. Vale para o próximo corpo ou baú, não para os que já foram abertos.</summary>
     public LootShare Loot { get; init; }
@@ -151,26 +184,8 @@ public sealed record CoopOptions
     /// <summary>Quem ganha experiência. Vale para o próximo inimigo derrotado.</summary>
     public XpShare Xp { get; init; }
 
-    /// <summary>
-    /// O nome antigo de <see cref="Money"/>, só para ler um <c>coop.json</c> antigo. Nunca é escrito.
-    /// </summary>
-    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    internal bool? SplitMoney
-    {
-        get => null;
-        init => Money = value == true ? MoneyShare.Split : Money;
-    }
-
     /// <summary>Quanto tempo um caído espera ajuda, em segundos.</summary>
     public int FallenSeconds { get; init; } = 45;
-
-    /// <summary>O nome antigo de <see cref="FallenSeconds"/>, só para ler um <c>coop.json</c> antigo. 60 era o padrão, e não uma escolha.</summary>
-    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    internal int? DownedSeconds
-    {
-        get => null;
-        init => FallenSeconds = value is null or 60 ? FallenSeconds : value.Value;
-    }
 
     /// <summary>O avanço vale para todos, ou só para o host.</summary>
     public CoopAdvance Advance { get; init; }
@@ -189,7 +204,7 @@ public sealed record CoopOptions
     {
         PlayerDamage = Range(PlayerDamage, 0.1, 5),
         EnemyDamage = Range(EnemyDamage, 0, 5),
-        Target = Enum.IsDefined(Target) ? Target : FoeTarget.Balanced,
+        Mechanics = Enum.IsDefined(Mechanics) ? Mechanics : FoeMechanics.ModBridge,
         Level = Enum.IsDefined(Level) ? Level : FightLevel.Normal,
         FoeLife = FoeLife is { } life && double.IsFinite(life) ? Math.Clamp(life, 0.5, 5) : null,
         FallenSeconds = Math.Clamp(FallenSeconds, 10, 600),

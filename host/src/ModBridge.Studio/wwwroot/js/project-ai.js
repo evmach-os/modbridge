@@ -3,13 +3,11 @@
 import * as rpc from './rpc.js';
 import { state, on, emit } from './state.js';
 import { storageGet, storageSet } from './util.js';
-import { AGENT_PANELS, chooseModel, migrateAgentModels } from './ai-choice.js';
+import { AGENT_PANELS, chooseModel } from './ai-choice.js';
 import { defaultModelSetting } from './ai.js';
 
 const KEY = 'mb.agentModels';
 let loading = Promise.resolve();
-/** Escolhas antigas ainda sem o projeto que diz o modelo do perfil: valem, mas não são gravadas. */
-let provisional = null;
 
 export function initProjectAi() {
   on('project', refresh);
@@ -35,31 +33,12 @@ async function load() {
 
   if ((state.project ? state.project.directory : null) !== directory) return;
   state.projectAi = next;
-  await migrate();
   emit('projectAi', next);
-}
-
-/** Uma vez só: as escolhas antigas dos painéis passam para a chave nova. As chaves antigas ficam onde estão. */
-async function migrate() {
-  if (storageGet(KEY, null)) return;
-  const legacy = Object.fromEntries(Object.keys(AGENT_PANELS).map((key) => [key, storageGet(`mb.${key}`, null)]));
-  let profiles = null;
-  if (state.project) {
-    try {
-      profiles = await rpc.request('ai/profiles');
-    } catch (error) {
-      console.warn('ai/profiles', error);
-    }
-  }
-
-  const { models, pending } = migrateAgentModels(legacy, profiles);
-  if (pending) provisional = models;
-  else storageSet(KEY, models);
 }
 
 /** Um modelo por painel ('' = a do projeto). */
 export function agentModels() {
-  return storageGet(KEY, null) || provisional || {};
+  return storageGet(KEY, null) || {};
 }
 
 /** A mesma IA para os três painéis ('' = a do projeto). */

@@ -88,7 +88,7 @@
 | Item que o jogo só entrega uma vez: um para cada jogador da sala, sem repetir. O adaptador lê quais já foram recebidos e entrega os que `Coop::items` devolve | `mb-coop` (`progress`) |
 | Quem entra recebe o progresso que o host já tinha, sem perder o próprio: o jogo declara `host_base`. As portas de uma área que o jogo do host só carrega depois também chegam | `CoopPlay.Progress` (host) |
 | Dano de quem entrou na sala: aparece na hora no jogo dele, vale de perto e de longe, e só volta se quem hospeda não o contar. Quem cai no jogo dele cai no de quem hospeda, sem sobrar um resto de vida pelo arredondamento | `mb-coop` (`hits`, `impose`), `HitRules` (host) |
-| Inimigos mais resistentes com mais gente na sala, por pessoa a mais (10% o comum, 40% o chefe; no difícil, 15% e 60%; o host muda): uma vez cada um, também os que nascem depois, com a volta ao original no fim. O jogo que tem equilíbrio próprio usa o dele, nunca os dois. O adaptador marca `Someone::foe` e `Someone::boss`, e escreve a vida em `toughen` (sem mandar para o save), ou responde a `balance` | `mb-coop` (`Terms`), `CoopPlay.Terms` (host) |
+| Inimigos mais resistentes com mais gente na sala, pela categoria de cada um, de fraco a chefe (`Rank`; o host muda): uma vez cada um, também os que nascem depois, com a volta ao original no fim. O jogo que tem a própria conta para mais gente a oferece como mecânica nativa (`native`). O adaptador marca `Someone::foe` e `Someone::boss`, e escreve a vida em `toughen` (sem mandar para o save), ou responde a `balance` | `mb-coop` (`Terms`), `CoopPlay.Terms` (host) |
 | Todos jogam na dificuldade de quem hospeda, e o save de cada um guarda a sua. O adaptador diz a dele (`Engine::difficulty`) e joga na outra (`play_at`) | `mb-coop` (`Terms`), `CoopPlay.Terms` (host) |
 | Um valor do jogo que vale outro enquanto a sala está aberta sem ir para o save: em volta de cada função que grava, carrega ou anota, volta o da pessoa | `mb-coop` (`Swap`) |
 | O que vale derrotar um inimigo, uma vez para cada um que lutou: o adaptador segura o que o jogo daria (`earned`) e entrega `Out::rewards` | `mb-coop` (`bounty`) |
@@ -99,8 +99,9 @@
 | O inimigo sente o golpe de um amigo, sem ficar preso apanhando | `mb-coop` (`Hurt`) |
 | De quem cada inimigo vai atrás, por importância: perto, dano recente, quem está na frente, quem se cura, e a vez de quem espera na luta, sem ficar trocando. Só o jogo de quem hospeda decide; cada jogo pode dar os seus pesos, ou usar um perfil pronto: comum, chefe, bruto, caçador, atirador, guarda e perseguidor, que não desiste pela distância (`Weights`). Com furtividade, só é alvo quem ele viu ou quem o feriu (`choose_noticed`), e contam quem foi visto primeiro, a armadura, estar ferido e estar sozinho | `mb-coop` (`Aims`) |
 | O que cada inimigo sabe de cada pessoa: não notou, desconfia ou viu. Conta distância, campo de visão, parede (o jogo responde) e estar agachado; barulho e aviso de outro inimigo só fazem desconfiar; quem some é procurado onde estava (`searches`) e depois esquecido | `mb-coop` (`Senses`, `Nature`) |
+| O tipo de cada inimigo (comum, bruto, caçador, atirador, guarda, perseguidor, cego, bicho), a categoria (de fraco a chefe) e o que cada um faz. O conector só tem a lista, `dados/tipos.csv` | `mb-coop` (`Breed`, `Breeds`) |
 | O que cada inimigo está fazendo (normal, alerta, atacando, procurando, fugindo) e aonde ir: quem perde a pessoa vai ao último lugar em que a viu, anda em volta e se cansa; o perseguidor (`Nature::CHASER`) não se cansa. Só foge quem tem `flees_below` | `mb-coop` (`Moods`, `Senses::knows`) |
-| As escolhas da sala para a luta: quem o inimigo ataca (equilibrada, mais perto ou a do jogo) e normal ou difícil. O adaptador chama `Aims::obey(coop.fight())` e passa `Nature` e o descanso do susto por `FightRules` | `mb-coop` (`FightRules`, `Hurt::may_for`), `CoopOptions` (host) |
+| As escolhas da sala para a luta: a mecânica dos inimigos (ModBridge, simples ou a nativa do jogo) e normal ou difícil. O adaptador chama `Aims::obey(coop.fight())` e passa `Nature` e o descanso do susto por `FightRules` | `mb-coop` (`FightRules`, `Hurt::may_for`), `CoopOptions` (host) |
 | De que lado cada grupo está: amigo, neutro ou inimigo de cada pessoa, pelos pontos dela; grupos que brigam entre si ou cada um por si. Ainda sem jogo que use | `mb-coop` (`Sides`) |
 | A regra antiga, só pela distância: vai atrás do mais perto, e só larga por outro a menos da metade da distância. Jogo novo usa `Aims` | `mb-coop` (`prey`) |
 | Quem está distraído nota o amigo ao lado | `mb-coop` (`notices`) |
@@ -238,7 +239,6 @@
 | Personagem que não pode ser ligado ao de quem hospeda, como o de uma missão: fica o daqui, e o de lá ganha uma cópia | `mb-coop` (`Engine::may_bind`), `CoopPlay` (host) |
 | Jogo com carros: andar depressa não é teleporte | `mb-coop` (`Rules::fastest`) |
 | Jogo com números de 64 bits, ou com a altura no terceiro eixo, na mesma sala dos outros | `mb-coop` (`translate`) |
-| Jogo lido de fora, que leva uns quadros para mostrar a vida escrita nele: a diferença não vira golpe nem cura | `mb-coop` (`Echo`) |
 | O que vai pela rede do corpo de quem joga em VR (cabeça, mãos, cano da arma, segunda mão) e volta como corpo do amigo | `mb-vr-hands` (`sent`) |
 | Entrar na leitura do controle do jogo (XInput), somar os botões do headset e a vibração, com um gancho só | `mb-loader` (`pad`, `pad::hook`) |
 | Controle apertado por um arquivo, para as provas sem ninguém jogando: um formato só, em `MODBRIDGE_CONTROLE` | `mb-loader` (`pad::script`) |

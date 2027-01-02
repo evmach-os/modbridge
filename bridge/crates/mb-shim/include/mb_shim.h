@@ -102,13 +102,6 @@ void mb_shim_state_unchanged(MbShim *shim, int64_t captured_us);
 void mb_shim_emit_event(MbShim *shim, const char *event_json);
 
 /*
- * Protocolo 1.11 (co-op): poses, sem resposta. poll: próximo CoopPoseFrame (JSON) de outro computador, ou NULL; em laço,
- * uma vez por frame; liberar com mb_shim_free. send: o quadro com as entidades compartilhadas; desconectado, descarta.
- */
-char *mb_shim_poll_coop_poses(MbShim *shim);
-void mb_shim_send_coop_poses(MbShim *shim, const char *frame_json);
-
-/*
  * Protocolo 1.13 (VR, CONTRACTS 27): cabeça, mãos e botões (VrFrame em JSON), sem resposta. Chame a cada quadro com o VR
  * ligado, e uma vez quando ele desligar ou falhar (status.active = false, com o motivo em status.failure). Todo quadro vai
  * para a memória compartilhada; pelo bridge vão até 30 por segundo. A vibração chega em mb_shim_poll_command (vrHaptics).

@@ -12,16 +12,16 @@ public sealed class ScriptCompileCacheTests
     public void Projeto_feito_ate_a_v0_9_com_os_nomes_antigos_do_aprendizado_continua_compilando()
     {
         ScriptSourceFile old = new("C:/x/R.cs", """
-            using ModBridge.Scripting.Minecraft;
+            using ModBridge.Scripting.Learning;
 
             [Reflex("luta")]
-            public sealed class R : MinecraftCompanionReflex
+            public sealed class R : CompanionReflex
             {
                 protected override void Adjust(ReflexBuilder<CompanionSense> r, ScriptContext ctx)
                 {
-                    r.Perception(MinecraftLearning.CombatPerception);
-                    r.Impacts(MinecraftLearning.CompanionImpacts);
-                    r.Prior(CombatFeatures.ThreatCategory + "=" + MobKinds.Hostil, CombatActions.Attack, MinecraftLearning.CriticalHealth);
+                    r.Perception(CompanionLearning.CombatPerception);
+                    r.Impacts(CompanionLearning.CompanionImpacts);
+                    r.Prior(CombatFeatures.ThreatCategory + "=" + MobKinds.Hostil, CombatActions.Attack, CompanionLearning.CriticalHealth);
                 }
             }
             """);

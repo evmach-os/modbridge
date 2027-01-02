@@ -342,16 +342,12 @@ public sealed class SkseInstallerTests : IDisposable
     }
 
     [Fact]
-    public async Task AllowRemoteDesktop_WrittenToToml_SurvivesUpdate_LegacyDevKeyRead()
+    public async Task AllowRemoteDesktop_WrittenToToml_SurvivesUpdate()
     {
         var installer = NewInstaller();
         var target = await InstallReadyAsync(installer);
         var toml = Path.Combine(_game, "Data", "SKSE", "Plugins", "ModBridge.toml");
         Assert.False(installer.GetAllowRemoteDesktop());
-
-        // Nome antigo ([dev]) ainda vale.
-        File.AppendAllText(toml, "[dev]\nallow_remote_desktop = true # comentário\n");
-        Assert.True(installer.GetAllowRemoteDesktop());
 
         var result = await installer.SetAllowRemoteDesktopAsync(true, null, TestUtil.Ct);
         Assert.True(result.Success, result.Message);

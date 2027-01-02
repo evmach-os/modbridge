@@ -67,11 +67,12 @@ test('a vida extra e a dificuldade só aparecem onde o jogo as cumpre', () => {
   assert.ok(describeRules({ ...rules, level: 'Hard' }, { ...none, foeHealth: true }).includes('Dificuldade do co-op: difícil'));
 });
 
-test('quem o inimigo ataca: a escolha do jogo só onde ele sabe escolher', () => {
-  const values = (support) => choicesFor({ ...none, ...support }).find((c) => c.key === 'target')?.options.map((o) => o.value);
+test('a mecânica nativa só onde o jogo tem uma', () => {
+  const values = (support) => choicesFor({ ...none, ...support }).find((c) => c.key === 'mechanics')?.options.map((o) => o.value);
   assert.equal(values({}), undefined);
-  assert.deepEqual(values({ target: true }), ['Balanced', 'Nearest']);
-  assert.deepEqual(values({ target: true, ownTarget: true }), ['Balanced', 'Nearest', 'Game']);
+  assert.ok(choicesFor({ ...none, target: true }).some((c) => c.key === 'level'), 'difícil também onde a vida é a do jogo');
+  assert.deepEqual(values({ target: true }), ['ModBridge', 'Simple']);
+  assert.deepEqual(values({ foeHealth: true, native: true }), ['ModBridge', 'Native']);
 });
 
 test('a porcentagem da tela vai e volta sem perder nada', () => {

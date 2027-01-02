@@ -448,6 +448,7 @@ mod room {
                         boss_health: number(3).unwrap_or(0.0),
                         target: number(4).unwrap_or(0.0) as i32,
                         hard: number(5).is_some_and(|n| n > 0.0),
+                        ..CoopTerms::default()
                     };
                     self.a.ask(Action::Terms(terms)).await?;
                 }

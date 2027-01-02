@@ -46,8 +46,7 @@ message CoopPose {
   // Quem recebe repete o golpe quando a conta muda. `blows` 0 = nenhum.
   uint32 blow = 13;
   uint32 blows = 14;
-  // Só na pose de um inimigo mandada por quem hospeda: o participante cujo jogo o move agora (1 = o de quem hospeda). 0 = um conector
-  // antigo, que não empresta a luta.
+  // Só na pose de um inimigo mandada por quem hospeda: o participante cujo jogo o move agora (1 = o de quem hospeda). 0 = ainda não se sabe.
   uint32 led_by = 15;
   // Só na pose que um convidado manda de um inimigo de quem hospeda, com o próprio participante na chave e o mesmo número.
   CoopFight fight = 16;
@@ -155,20 +154,21 @@ message CoopPoseFrame {
 
 // As condições da luta com mais gente (§26.13). Só vai a jogos que declaram `foe_health` ou `difficulty` em "coop.combat"; o reset desfaz.
 message CoopTerms {
-  // Quanto da própria vida cada inimigo tem: 1,15 = 15% a mais. Só com alguém mais na sala, e nunca junto com o equilíbrio do próprio jogo.
-  // Zero ou 1 = a do jogo.
-  double foe_health = 1;
+  reserved 1, 4;
   // Quantos jogam juntos agora, com quem hospeda. Um jogo com equilíbrio próprio para mais de um jogador usa isto.
   uint32 players = 2;
   // A dificuldade de quem hospeda, no nome que o mesmo jogo deu no evento coop.difficulty. Vazia = a da própria pessoa. Vale só com a sala
   // aberta e nunca vai para o save dela.
   string difficulty = 3;
-  // O mesmo que `foe_health`, para os chefes. Zero = igual aos outros.
-  double boss_health = 4;
   // Quem o inimigo ataca. Só o jogo de quem hospeda decide.
   CoopTarget target = 5;
-  // A luta difícil: o inimigo percebe antes, procura por mais tempo, divide a atenção e aguenta melhor ser interrompido. O dano não muda.
+  // A luta difícil: o inimigo percebe antes, procura por mais tempo, divide a atenção e aguenta melhor ser interrompido.
   bool hard = 6;
+  // Quanto da própria vida um inimigo tem, por categoria (fraco, comum, elite, subchefe, chefe): 1,15 = 15% a mais. Só com alguém mais na
+  // sala. Com COOP_TARGET_GAME, multiplica a vida que o próprio jogo dá para esse número de pessoas. Vazio = a do jogo.
+  repeated double rank_health = 7;
+  // Quanto vale o dano que cada categoria dá, na mesma ordem. Vazio = o do jogo.
+  repeated double rank_damage = 8;
 }
 
 enum CoopTarget {
@@ -176,7 +176,7 @@ enum CoopTarget {
   COOP_TARGET_BALANCED = 0;
   // Só a distância.
   COOP_TARGET_NEAREST = 1;
-  // A do próprio jogo. Só em jogo que declara `own_target` em "coop.combat".
+  // A do próprio jogo. Só em jogo que declara `native` em "coop.combat".
   COOP_TARGET_GAME = 2;
 }
 

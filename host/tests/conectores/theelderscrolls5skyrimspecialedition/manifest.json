@@ -18,7 +18,6 @@
     "noPackage": "O mod do Skyrim ainda não pode ser baixado: ele usa código do SKSE, e a licença não deixa claro se podemos distribuir. Quem o compila continua usando o seu."
   },
   "supports": {
-    "coop": true,
     "abilities": [
       "player.query",
       "player.movement",

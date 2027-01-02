@@ -6,8 +6,8 @@ use mb_vr::math::{Pose, Vec3};
 
 use crate::puppet::{aim, around, axis, pack, space, turned, unpack};
 
-/// O que o jogo de um amigo faz com a arma dele por cima da animação. Vai com a pose dele, em `blend`, no `mb-coop`, que um conector
-/// antigo não lê. A ordem é fixa, e não é a dos inimigos, que vão no mesmo campo; só se acrescenta no fim:
+/// O que o jogo de um amigo faz com a arma dele por cima da animação. Vai com a pose dele, em `blend`, no `mb-coop`.
+/// A ordem é fixa, e não é a dos inimigos, que vão no mesmo campo; só se acrescenta no fim:
 ///
 /// 0. quanto o cano aponta mais para cima que a câmera dele, em radianos;
 /// 1. quanto aponta para o lado da frente do corpo dele, em radianos;
@@ -16,8 +16,8 @@ use crate::puppet::{aim, around, axis, pack, space, turned, unpack};
 /// 6. a 8. o giro dela a partir da arma: o eixo vezes o ângulo, em radianos.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Points {
-    /// O lado a partir do corpo e a altura a partir da câmera. `None` = corre, tem a arma solta, joga em VR ou é um conector antigo: vale
-    /// a animação e, mirando, a altura da câmera dele.
+    /// O lado a partir do corpo e a altura a partir da câmera. `None` = corre, tem a arma solta, ou joga em VR: vale a
+    /// animação e, mirando, a altura da câmera dele.
     pub barrel: Option<[f32; 2]>,
     /// Com que força a mão esquerda segura a arma, e onde. `None` = está solta.
     pub grip: Option<(f32, Pose)>,
@@ -151,7 +151,7 @@ mod tests {
         assert!(shown.body.pack().is_some_and(|b| b.left.is_none()));
     }
 
-    /// O que se diz da arma chega igual com o corpo virado para outro lado, e um conector antigo, que nada diz, não prende nem vira nada.
+    /// O que se diz da arma chega igual com o corpo virado para outro lado; quem nada diz não prende nem vira nada.
     #[test]
     fn where_the_barrel_points_goes_with_the_body() {
         let barrel = Vec3::new(-1.0, -0.5, 0.2);

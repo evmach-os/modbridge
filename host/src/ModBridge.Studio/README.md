@@ -165,7 +165,7 @@ O ModBridge usa só IAs locais do **motor-llm** (`MotorLLM.exe`); o motor é opc
 - **Perfis de IA do código** (Opções › Avançado): editor da seção `ai` (perfil padrão, endereço, rastro, e por perfil modelo,
   placa, preload, system, limites, chamadas/min e reserva), com teste por perfil.
 - **Qual IA responde** (`ai-choice.js`): a dos painéis de criar, se houver → a do projeto → a padrão → a do motor-llm. A dos painéis
-  fica em `localStorage` (`mb.agentModels`); as chaves antigas (`mb.mod`, `mb.coding`, `mb.blender`) são lidas uma vez e ficam.
+  fica em `localStorage` (`mb.agentModels`).
 - **Painel Execução** (direita): começa fechado; a escolha fica em `mb.sidePanel`. Sozinho, só abre com mais de um jogo conectado e
   nenhum escolhido.
 - **Explorador**: grupo **Cérebros** (`Cerebros/`, ícone próprio); **Novo arquivo** oferece **Cérebro** (`fs/newFile`

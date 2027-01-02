@@ -70,11 +70,11 @@ internal sealed class ExamplesService
             card.Games);
     }
 
-    /// <summary>Pasta do exemplo <paramref name="id"/> (dentro da raiz) e a categoria dele (<c>geral</c> no layout antigo).</summary>
+    /// <summary>Pasta do exemplo <paramref name="id"/> (dentro da raiz) e a categoria dele.</summary>
     private string ResolveSource(string id, out string group)
     {
         var segments = (id ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length is < 1 or > 2
+        if (segments.Length != 2
             || segments.Any(seg => seg is "." or ".." || seg.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
         {
             throw new StudioException("Exemplo inválido.");
@@ -86,7 +86,7 @@ internal sealed class ExamplesService
             throw new StudioException($"Exemplo não encontrado: {id}");
         }
 
-        group = segments.Length == 2 ? segments[0] : "geral";
+        group = segments[0];
         return source;
     }
 

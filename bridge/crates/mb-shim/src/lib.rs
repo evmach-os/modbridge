@@ -392,46 +392,6 @@ pub unsafe extern "C" fn mb_shim_state_unchanged(shim: *mut MbShim, captured_us:
     }
 }
 
-/// Protocolo 1.11: próximo CoopPoseFrame recebido (JSON), ou NULL. Liberar com [`mb_shim_free`].
-///
-/// # Safety
-/// Ver [`mb_shim_destroy`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mb_shim_poll_coop_poses(shim: *mut MbShim) -> *mut c_char {
-    // SAFETY: contrato da função.
-    let Some(s) = (unsafe { shim_ref(shim) }) else {
-        return std::ptr::null_mut();
-    };
-    guard(
-        "mb_shim_poll_coop_poses",
-        std::ptr::null_mut(),
-        || match s.link.poll_coop_poses() {
-            Some(f) => into_c(json::to_json(&f)),
-            None => std::ptr::null_mut(),
-        },
-    )
-}
-
-/// Protocolo 1.11: envia um CoopPoseFrame (JSON), sem resposta.
-///
-/// # Safety
-/// Ver [`mb_shim_set_capabilities`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mb_shim_send_coop_poses(shim: *mut MbShim, frame_json: *const c_char) {
-    // SAFETY: contrato da função.
-    let (Some(s), Some(text)) = (unsafe { shim_ref(shim) }, unsafe {
-        arg(frame_json, "mb_shim_send_coop_poses")
-    }) else {
-        return;
-    };
-    guard("mb_shim_send_coop_poses", (), || {
-        match json::from_json::<v1::CoopPoseFrame>(text, "CoopPoseFrame") {
-            Ok(f) => s.link.send_coop_poses(f),
-            Err(e) => warn!("mb_shim_send_coop_poses: {e}"),
-        }
-    })
-}
-
 /// Protocolo 1.13: envia um VrFrame (JSON), sem resposta.
 ///
 /// # Safety

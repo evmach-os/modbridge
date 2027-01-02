@@ -78,7 +78,7 @@ pub fn prey(
 /// De quem é o inimigo, pelo que a sala diz.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Led {
-    /// Quem hospeda tem um conector antigo, que não empresta: corpo a corpo, o jogo daqui luta sozinho.
+    /// Ainda não chegou nada de quem hospeda: corpo a corpo, o jogo daqui luta sozinho.
     #[default]
     Unsaid,
     /// Outro jogo o move.

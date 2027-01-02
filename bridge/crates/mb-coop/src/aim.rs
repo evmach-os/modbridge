@@ -22,6 +22,10 @@ const WAITS: f32 = -0.3;
 const WAITS_SLOWLY: f32 = 0.25;
 /// Uma leitura mais espaçada que isto não conta como tempo de luta: o jogo carregava.
 pub(crate) const GAP_S: f32 = 1.0;
+/// Na mecânica simples: quem está esta distância mais perto, por este tempo, vira o alvo, se ele já está há tanto com o atual.
+const NEARER_M: f32 = 2.0;
+const NEARER_FOR: Duration = Duration::from_secs(1);
+const STAYS: Duration = Duration::from_secs(3);
 /// Sem ninguém a esta distância, a pessoa está sozinha.
 const ALONE_M: f32 = 10.0;
 
@@ -99,18 +103,6 @@ impl Weights {
         holds: Duration::from_secs(4),
         ..Self::COMMON
     };
-    /// Só a distância, com uma folga para não ficar trocando.
-    pub const NEAREST: Self = Self {
-        hurt: 0.0,
-        front: 0.0,
-        keep: 0.07,
-        healing: 0.0,
-        tired: 0.0,
-        first: 0.0,
-        sight: 0.0,
-        armour: 0.0,
-        ..Self::COMMON
-    };
     /// Vai atrás de quem bate mais nele.
     pub const BRUTE: Self = Self {
         near: 0.6,
@@ -159,6 +151,8 @@ pub struct Hunter {
     /// Graus do contrato.
     pub yaw: f32,
     pub health: i32,
+    /// Está no meio de um golpe: não troca de alvo.
+    pub striking: bool,
     pub weights: Weights,
 }
 
@@ -185,6 +179,8 @@ struct Mind {
     health: i32,
     target: Option<u32>,
     since: Instant,
+    /// Quem está mais perto que o alvo, e desde quando.
+    nearer: Option<(u32, Instant)>,
     /// O dano recente de cada um, e quanto ele está cansado de cada um (até 1); abaixo de zero, há quanto tempo esse espera.
     hurt: HashMap<u32, f32>,
     tired: HashMap<u32, f32>,
@@ -196,6 +192,47 @@ pub struct Aims {
     minds: HashMap<u64, Mind>,
     seen: Option<Instant>,
     rules: FightRules,
+}
+
+/// A escolha da mecânica simples: o mais perto, sem ficar trocando. `far` = a distância de quem ele pode atacar; `crowd` = quantos inimigos
+/// já estão com a pessoa, para o grupo se dividir quando dois estão quase à mesma distância.
+fn nearest(
+    mind: &mut Mind,
+    striking: bool,
+    far: &[(u32, f32)],
+    crowd: impl Fn(u32) -> usize,
+    now: Instant,
+) -> Option<u32> {
+    let least = |all: &[(u32, f32)]| all.iter().map(|(_, m)| *m).min_by(f32::total_cmp);
+    let pick = |all: &[(u32, f32)]| {
+        let close = least(all)? + NEARER_M;
+        let even = all.iter().filter(|(_, m)| *m < close);
+        even.min_by(|a, b| {
+            let by = crowd(a.0).cmp(&crowd(b.0));
+            by.then(a.1.total_cmp(&b.1)).then(a.0.cmp(&b.0))
+        })
+        .map(|(id, _)| *id)
+    };
+    let passed = |at: Instant| now.saturating_duration_since(at);
+    let Some(&(target, mine)) = far.iter().find(|(id, _)| Some(*id) == mind.target) else {
+        mind.nearer = None;
+        return pick(far);
+    };
+    let better: Vec<_> = (far.iter().copied())
+        .filter(|(_, m)| m + NEARER_M <= mine)
+        .collect();
+    let known = mind
+        .nearer
+        .filter(|(id, _)| better.iter().any(|b| b.0 == *id));
+    mind.nearer = known.or_else(|| Some((pick(&better)?, now)));
+    let waited = mind.nearer.filter(|(_, at)| passed(*at) >= NEARER_FOR);
+    match waited {
+        Some((id, _)) if !striking && passed(mind.since) >= STAYS => {
+            mind.nearer = None;
+            Some(id)
+        }
+        _ => Some(target),
+    }
 }
 
 pub(crate) fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -216,12 +253,13 @@ impl Aims {
         self.rules = rules;
     }
 
-    /// O alvo de cada inimigo; quem não aparece na resposta não tem ninguém ao alcance. Aqui todos sabem de todos.
+    /// Todos sabem de todos.
+    #[cfg(test)]
     pub fn choose(&mut self, foes: &[Hunter], rivals: &[Rival], now: Instant) -> HashMap<u64, u32> {
         self.choose_noticed(foes, rivals, |_, _| Some(Notice::default()), |_| 0.0, now)
     }
 
-    /// O mesmo, com furtividade. `noticed` diz o que o inimigo sabe da pessoa, e vazio é quem ele não viu; `armour`, a armadura dela, de 0 a
+    /// O alvo de cada inimigo; quem não aparece na resposta não tem ninguém ao alcance. `noticed` diz o que o inimigo sabe da pessoa, e vazio é quem ele não viu; `armour`, a armadura dela, de 0 a
     /// 1. Quem o feriu há pouco é alvo mesmo sem ser visto.
     pub fn choose_noticed(
         &mut self,
@@ -262,6 +300,10 @@ impl Aims {
         let people = &self.people;
         let recent = |at: Option<Instant>, for_: Duration| at.is_some_and(|at| since(at) < for_);
         let mut aims = HashMap::new();
+        let mut crowds: HashMap<u32, usize> = HashMap::new();
+        for target in self.minds.values().filter_map(|m| m.target) {
+            *crowds.entry(target).or_default() += 1;
+        }
         for foe in foes {
             let w = rules.weights(foe.weights);
             let mind = self.minds.entry(foe.id).or_insert_with(|| Mind {
@@ -269,6 +311,7 @@ impl Aims {
                 health: foe.health,
                 target: None,
                 since: now,
+                nearer: None,
                 hurt: HashMap::new(),
                 tired: HashMap::new(),
             });
@@ -287,6 +330,28 @@ impl Aims {
                 if let Some(by) = by.min_by(|a, b| near(a).total_cmp(&near(b))) {
                     *mind.hurt.entry(by.id).or_default() += lost as f32;
                 }
+            }
+            if rules.target == Target::Nearest {
+                let far: Vec<_> = (rivals.iter())
+                    .map(|r| (r.id, apart(foe.at, r.at)))
+                    .filter(|(id, m)| {
+                        let knows = || noticed(foe.id, *id).is_some();
+                        (*m <= w.reach_m || w.chases) && (mind.hurt.contains_key(id) || knows())
+                    })
+                    .collect();
+                let crowd = |id| crowds.get(&id).copied().unwrap_or_default();
+                let target = nearest(mind, foe.striking, &far, crowd, now);
+                if target != mind.target {
+                    if let Some(old) = mind.target.and_then(|id| crowds.get_mut(&id)) {
+                        *old = old.saturating_sub(1);
+                    }
+                    if let Some(new) = target {
+                        *crowds.entry(new).or_default() += 1;
+                    }
+                    (mind.target, mind.since) = (target, now);
+                }
+                aims.extend(target.map(|t| (foe.id, t)));
+                continue;
             }
             let step = passed / w.tires_s;
             for r in rivals {
@@ -376,8 +441,74 @@ mod tests {
             at: [0.0; 3],
             yaw: 0.0,
             health,
+            striking: false,
             weights,
         }
+    }
+
+    /// Cada passo leva 100 ms. Devolve o alvo depois de `ms`.
+    fn simple(aims: &mut Aims, clock: &mut Instant, ms: u64, foe: Hunter, all: &[Rival]) -> u32 {
+        aims.obey(FightRules {
+            target: Target::Nearest,
+            together: true,
+            hard: false,
+            players: 2,
+        });
+        let mut last = 0;
+        for _ in 0..ms / 100 {
+            *clock += Duration::from_millis(100);
+            last = aims.choose(&[foe], all, *clock)[&foe.id];
+        }
+        last
+    }
+
+    #[test]
+    fn simple_goes_to_the_nearest_without_flickering() {
+        let (mut aims, mut clock) = (Aims::default(), Instant::now());
+        let foe = foe(Weights::BOSS, 100);
+        let strikes = Hunter {
+            striking: true,
+            ..foe
+        };
+        let two = |a, b| [rival(1, 0.0, a), rival(2, 0.0, b)];
+        let mut go = |ms, foe, all: &[Rival]| simple(&mut aims, &mut clock, ms, foe, all);
+        assert_eq!(go(5_000, foe, &two(5.0, 9.0)), 1);
+        assert_eq!(go(9_000, foe, &two(5.0, 3.5)), 1, "menos de 2 m de folga");
+        assert_eq!(go(800, foe, &two(5.0, 1.0)), 1, "ainda não faz 1 s");
+        assert_eq!(go(500, foe, &two(5.0, 9.0)), 1, "afastou: recomeça");
+        assert_eq!(go(4_000, strikes, &two(5.0, 1.0)), 1, "no meio do golpe");
+        assert_eq!(go(100, foe, &two(5.0, 1.0)), 2);
+        assert_eq!(go(2_500, foe, &two(1.0, 5.0)), 2, "está há menos de 3 s");
+        assert_eq!(go(1_000, foe, &two(1.0, 5.0)), 1);
+        assert_eq!(go(100, strikes, &[rival(2, 0.0, 5.0)]), 2, "o alvo caiu");
+    }
+
+    #[test]
+    fn simple_splits_the_group_between_two_side_by_side_and_only_sees_who_it_noticed() {
+        let mut aims = Aims::default();
+        aims.obey(FightRules {
+            target: Target::Nearest,
+            together: true,
+            hard: false,
+            players: 2,
+        });
+        let foes: Vec<_> = (0..6)
+            .map(|id| Hunter {
+                id,
+                ..foe(Weights::COMMON, 100)
+            })
+            .collect();
+        let all = [rival(1, 0.0, 5.0), rival(2, 0.0, 6.0)];
+        let now = Instant::now();
+        let chosen = aims.choose(&foes, &all, now);
+        assert_eq!(chosen.values().filter(|t| **t == 1).count(), 3);
+        let mut aims = Aims {
+            rules: aims.rules,
+            ..Aims::default()
+        };
+        let saw = |_, person| (person == 2).then(Notice::default);
+        let chosen = aims.choose_noticed(&foes, &all, saw, |_| 0.0, now);
+        assert!(chosen.values().all(|t| *t == 2));
     }
 
     /// Dois minutos de luta. `at` diz onde cada um está e se golpeia; cada golpe tira vida. Devolve a parte do tempo de cada um e as trocas.

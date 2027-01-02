@@ -6,8 +6,8 @@ using ModBridge.Scripting;
 namespace ModBridge.Studio.Services;
 
 /// <summary>Um exemplo da galeria: uma pasta com <c>modbridge.project.json</c>.</summary>
-/// <param name="Id"><c>"&lt;grupo&gt;/&lt;pasta&gt;"</c> (só a pasta no layout antigo, com o projeto solto na raiz).</param>
-/// <param name="Group">Categoria (pasta de cima: <c>geral</c>, <c>minecraft</c>, <c>ia</c>...; <c>geral</c> no layout antigo).</param>
+/// <param name="Id"><c>"&lt;grupo&gt;/&lt;pasta&gt;"</c>.</param>
+/// <param name="Group">Categoria (pasta de cima: <c>geral</c>, <c>minecraft</c>, <c>ia</c>...).</param>
 /// <param name="Folder">Nome da pasta do exemplo (ex.: <c>06-MemoriaDoParceiroIA</c>).</param>
 /// <param name="Directory">Caminho absoluto da pasta.</param>
 /// <param name="Name">Nome do projeto (manifesto).</param>
@@ -87,8 +87,7 @@ internal static class ExampleCatalog
 
     /// <summary>
     /// Exemplos em <c>&lt;raiz&gt;/&lt;grupo&gt;/&lt;exemplo&gt;</c> (grupos: <c>geral</c>, <c>midia</c>, <c>ia</c> e um por jogo,
-    /// ex.: <c>minecraft</c>, <c>vrchat</c>); projetos soltos na raiz (layout antigo) entram no grupo <c>geral</c>, com id =
-    /// nome da pasta. Pasta inexistente ou ilegível = lista vazia.
+    /// ex.: <c>minecraft</c>, <c>vrchat</c>). Pasta inexistente ou ilegível = lista vazia.
     /// </summary>
     public static IReadOnlyList<ExampleProject> Scan(string root)
     {
@@ -112,12 +111,6 @@ internal static class ExampleCatalog
         foreach (var dir in top)
         {
             var folder = Path.GetFileName(dir);
-            if (ScriptProject.IsProject(dir))
-            {
-                result.Add(Describe(dir, folder, "geral"));
-                continue;
-            }
-
             List<string> children;
             try
             {

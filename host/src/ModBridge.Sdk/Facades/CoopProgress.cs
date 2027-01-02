@@ -226,7 +226,7 @@ public sealed record CoopProgressCatalog(IReadOnlyList<CoopProgressInfo> Marks, 
     private static CoopProgressInfo Shaped(IDictionary<string, Value> f, string key, string kind, string shape)
     {
         var topic = Text(f, "topic");
-        // O tipo antigo continua dizendo o que se paga e o que se liga: sai do assunto quando o jogo só diz a forma.
+        // O tipo diz o que se paga e o que se liga: sai do assunto quando o jogo só diz a forma.
         kind = shape == CoopProgressShapes.Grant ? CoopProgressKinds.Loot
             : kind is CoopProgressKinds.World or CoopProgressKinds.Milestone ? kind
             : topic is CoopProgressTopics.World or CoopProgressTopics.Items ? CoopProgressKinds.World

@@ -19,12 +19,12 @@ namespace ModBridge.Coop;
 /// <param name="FoeHealth"><c>foe_health</c>: sabe dar outra vida aos inimigos com mais gente na sala.</param>
 /// <param name="Difficulty"><c>difficulty</c>: o convidado joga na dificuldade do host, sem mudar o save dele.</param>
 /// <param name="Target"><c>target</c>: obedece a quem a sala diz que o inimigo ataca, e à luta difícil.</param>
-/// <param name="OwnTarget"><c>own_target</c>: o próprio jogo sabe escolher entre várias pessoas.</param>
+/// <param name="Native"><c>native</c>: o próprio jogo sabe lutar contra várias pessoas: escolhe o alvo e dá a vida para quantas forem.</param>
 /// <param name="Confirmed"><c>confirmed</c>: o convidado só vê os inimigos que existem no jogo do host.</param>
 public sealed record CoopSupport(
     bool SingleLoot = false, bool Experience = false, bool GuestQuestItems = true, bool Bodies = true, bool Combat = true, bool Progress = false,
     bool Respawn = false, bool HostBase = false, bool WholeMap = false, bool Allies = false,
-    bool FoeHealth = false, bool Difficulty = false, bool Confirmed = false, bool Target = false, bool OwnTarget = false)
+    bool FoeHealth = false, bool Difficulty = false, bool Confirmed = false, bool Target = false, bool Native = false)
 {
     /// <summary>Lê o que o jogo declarou; o que faltar fica no padrão.</summary>
     public static CoopSupport Of(CapabilitySet capabilities)
@@ -38,7 +38,7 @@ public sealed record CoopSupport(
             capabilities.GetParam(CapabilityNames.CoopProgress, "host_base") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
             Flag("whole_map", false),
             capabilities.GetParam(CapabilityNames.CoopPuppet, "allies") is { KindCase: Value.KindOneofCase.BoolValue, BoolValue: true },
-            Flag("foe_health", false), Flag("difficulty", false), Flag("confirmed", false), Flag("target", false), Flag("own_target", false));
+            Flag("foe_health", false), Flag("difficulty", false), Flag("confirmed", false), Flag("target", false), Flag("native", false));
     }
 
     /// <summary>As regras que valem neste jogo: a que ele não sabe cumprir volta ao padrão.</summary>
@@ -52,7 +52,7 @@ public sealed record CoopSupport(
             Money = SingleLoot || clean.Money != MoneyShare.First ? clean.Money : MoneyShare.Each,
             Xp = Experience ? clean.Xp : XpShare.Fighters,
             FoeLife = FoeHealth ? clean.FoeLife : null,
-            Target = Target && (OwnTarget || clean.Target != FoeTarget.Game) ? clean.Target : FoeTarget.Balanced,
+            Mechanics = (FoeHealth || Target) && clean.Mechanics == (Native ? FoeMechanics.Native : FoeMechanics.Simple) ? clean.Mechanics : FoeMechanics.ModBridge,
             Level = FoeHealth || Target ? clean.Level : FightLevel.Normal,
         };
     }

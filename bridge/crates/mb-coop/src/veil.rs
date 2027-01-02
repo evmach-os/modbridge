@@ -1085,7 +1085,7 @@ mod tests {
     fn who_is_asked_for_is_born_where_the_other_game_put_him() {
         let mut p = Play::new(&[]);
         assert!(call(&mut p, 50, Some(born_at(5.0))).is_empty());
-        // O pedido de uma versão antiga vale como antes.
+        // Sem dizer onde, ele nasce no lugar da ficha.
         assert!(call(&mut p, 51, None).is_empty());
         // Os dois jogos o criaram: continua um só, como estava.
         assert!(call(&mut p, 50, Some(born_at(9.0))).is_empty());

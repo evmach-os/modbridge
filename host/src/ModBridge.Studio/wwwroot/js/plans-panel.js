@@ -178,7 +178,7 @@ async function loadNow() {
     try {
       now = await rpc.request('plans/now', {});
     } catch {
-      return; // Studio antigo ou projeto parando: fica o que estava
+      return; // projeto parando: fica o que estava
     }
   }
 

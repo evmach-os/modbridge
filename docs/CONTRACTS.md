@@ -2327,7 +2327,7 @@ não vale volta ao padrão. Todos são booleanos.
 | `whole_map` | falso | A região do host é o mapa inteiro em que ele está. Falso: só até 60 m dele |
 | `foe_health` | falso | Sabe dar outra vida aos inimigos, ou tem equilíbrio próprio para mais de um jogador (§26.13) |
 | `target` | falso | Obedece a quem a sala diz que o inimigo ataca, e à luta difícil (§26.13) |
-| `own_target` | falso | O próprio jogo sabe escolher entre várias pessoas: libera a opção "Do jogo" |
+| `native` | falso | O próprio jogo sabe lutar contra várias pessoas (escolhe o alvo e dá a vida para quantas forem): libera a mecânica "Nativa do jogo" |
 | `difficulty` | falso | Conta a dificuldade daqui e sabe jogar na de quem hospeda sem mudar o save da pessoa (§26.13) |
 | `confirmed` | falso | Sabe dizer que lugares tem carregados, esconder um inimigo por inteiro e fazer nascer um do mapa pelo número (§26.3.3) |
 
@@ -2358,11 +2358,11 @@ até 64 aparências). A primeira é a do herói. As de mods começam com `mod:`.
   | `money` | **`Each`** o valor inteiro para cada um · `Split` dividido · `First` quem pegar primeiro leva |
   | `xp` | **`Fighters`** todos que participaram do combate · `Killer` só quem deu o último golpe |
 
-  | `target` | **`Balanced`** a pontuação do ModBridge · `Nearest` só a distância · `Game` a do próprio jogo, com `own_target` |
-  | `level` | **`Normal`** · `Hard` |
+  | `mechanics` | **`ModBridge`** cada tipo de inimigo age e cresce de um jeito · `Simple` o mais perto, e todos crescem igual · `Native` as regras do próprio jogo, com `native`, que toma o lugar da simples |
+  | `level` | **`Normal`** · `Hard`: multiplica a mecânica |
 
   `foeLife` (padrão **vazio**, ou de 0,5 a 5): um número só para a vida de todo inimigo, no lugar da conta por pessoas (§26.13).
-  `fallenSeconds` (padrão **45**): o tempo caído. Os nomes antigos, `enemyHealth` e `downedSeconds`, só são lidos.
+  `fallenSeconds` (padrão **45**): o tempo caído. Os nomes antigos, `enemyHealth`, `downedSeconds` e `target`, só são lidos.
 
   - Participou: acertou o inimigo, ou estava em combate na região do host quando ele morreu. Num baú, quem está na região.
   - O sorteio é feito quando alguém abre. O que era de quem saiu da sala é sorteado de novo na próxima abertura.
@@ -2595,20 +2595,30 @@ e o convite por código continua. Uma instância de teste começa sem endereço:
 
 ### 26.13 A luta com mais gente
 
-`terms { foe_health, boss_health, players, difficulty, target, hard }`, só para o jogo que declara `foe_health`, `target` ou `difficulty` em `coop.combat`. Vai a cada jogo da
+`terms { foe_health, boss_health, rank_health, rank_damage, players, difficulty, target, hard }`, só para o jogo que declara `foe_health`, `target` ou `difficulty` em `coop.combat`. Vai a cada jogo da
 sala quando algo muda, e `reset` desfaz tudo.
 
-- **O equilíbrio do próprio jogo vem primeiro.** O adaptador recebe quantos jogam juntos em `Engine::balance` e responde se o jogo tem um
-  equilíbrio e se ele está valendo. Se está, `foe_health` não vale. Nunca os dois.
-- **A vida cresce com as pessoas, e o dano nunca muda.** O comum cresce pouco, para continuar caindo depressa; o chefe, mais:
+- **A mecânica vem em `target`**, e só o jogo de quem hospeda decide os alvos: `BALANCED` é a do ModBridge, `NEAREST` a simples e `GAME` a
+  nativa. `Aims::obey(coop.fight())` basta: com `GAME`, a lista volta vazia e o adaptador não mexe.
+- **A conta por pessoa é a nossa ou a do próprio jogo, e nunca as duas.** Só com `GAME` o adaptador recebe quantos jogam juntos em
+  `Engine::balance`, para o jogo aplicar a dele; nas outras, recebe sempre 1. A do jogo pode mudar também o dano.
+- **Na do ModBridge**, a vida e o dano crescem com a categoria (`Rank`) e com as pessoas. O `Hard` multiplica o total por 1,10:
 
-  | Por pessoa a mais (limite) | `Normal` | `Hard` |
+  | Categoria | Vida com 2, e por pessoa a mais | Dano com 2, e por pessoa a mais |
   | --- | --- | --- |
-  | Comum (`foe_health`) | 10% (40%) | 15% (60%) |
-  | Chefe (`boss_health`, em quem o adaptador marca `Someone::boss`) | 40% (150%) | 60% (220%) |
+  | Fraco | 10%, 5% | o do jogo |
+  | Comum | 20%, 10% | o do jogo |
+  | Elite | 30%, 15% | 5%, 2% |
+  | Subchefe | 40%, 20% | 7%, 3% |
+  | Chefe | 50%, 25% | 10%, 5% |
 
-- **`target`**: só o jogo de quem hospeda decide. `Aims::obey(coop.fight())` basta: com `GAME`, a lista volta vazia e o adaptador não mexe.
-- **`hard`**: `FightRules::weights`, `nature` e `rest` devolvem o que usar com cada inimigo: percebe antes, avisa de mais longe, procura por mais
+  A conta para na sexta pessoa. O dano do fraco e do comum não muda nem no difícil. Na simples, todos têm 10% de vida por pessoa. Na nativa, o jogo faz a conta, e o
+  difícil multiplica a vida por 1,10. Nas duas, o dano é o do jogo.
+- **`rank_health` e `rank_damage`** vêm nesta ordem. Um conector antigo usa `foe_health` (comum) e `boss_health`. O adaptador diz a categoria em
+  `Someone::rank` e multiplica por `Coop::harm` o golpe que a pessoa daqui leva.
+
+- **A categoria e o tipo de cada inimigo** são do conector (`dados/tipos.csv`); o que eles fazem é do Kit (`Rank` e `Breed`).
+- **`hard`**, na do ModBridge: `FightRules::weights`, `nature` e `rest` devolvem o que usar com cada inimigo: percebe antes, avisa de mais longe, procura por mais
   tempo, troca de pessoa mais vezes, e chefes e fortes aguentam melhor o golpe que os interromperia.
 - **`foe_health`**: 1,15 = 15% a mais. Vale com duas pessoas ou mais, uma vez para cada inimigo, também nos que nascem depois, e mantém a
   proporção da vida que ele tem. Um chefe que recebe outra vida cheia no meio da luta cresce a partir dela. Jogadores, amigos e aliados, não.

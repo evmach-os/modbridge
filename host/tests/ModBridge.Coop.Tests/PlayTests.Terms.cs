@@ -14,7 +14,10 @@ public sealed partial class PlayTests
     {
         await using var party = await Party.OpenAsync(new(), s_terms);
         CoopTerms? Last(uint peer) => party[peer].Requests.LastOrDefault(r => r.Terms is not null)?.Terms;
-        await party.Until(() => party.Games.All(g => g.Requests.LastOrDefault(r => r.Terms is not null)?.Terms is { FoeHealth: 1.2, BossHealth: 1.8, Players: 3, Target: CoopTarget.Balanced, Hard: false }), "a vida em cada jogo");
+        await party.Until(() => party.Games.All(g => g.Requests.LastOrDefault(r => r.Terms is not null)?.Terms is { Players: 3, Target: CoopTarget.Balanced, Hard: false }), "a vida em cada jogo");
+
+        Assert.Equal([1.15, 1.3, 1.45, 1.6, 1.75], Last(1)!.RankHealth);
+        Assert.Equal([1, 1, 1.07, 1.1, 1.15], Last(1)!.RankDamage);
 
         party[2].Emit(EventTypes.CoopDifficulty, "", "", ("difficulty", "assisted"));
         party[1].Emit(EventTypes.CoopDifficulty, "", "", ("difficulty", "hardcore"));
@@ -25,11 +28,12 @@ public sealed partial class PlayTests
         party[1].Emit(EventTypes.CoopDifficulty, "", "", ("difficulty", "professional"));
         await party.Until(() => Last(2)!.Difficulty == "professional", "o host mudou");
 
-        party.Plays[0].SetOptions(new() { Level = FightLevel.Hard, Target = FoeTarget.Nearest });
-        await party.Until(() => party.Games.All(g => g.Requests.Last(r => r.Terms is not null).Terms is { FoeHealth: 1.3, BossHealth: 2.2, Hard: true, Target: CoopTarget.Nearest }), "a luta difícil");
+        party.Plays[0].SetOptions(new() { Level = FightLevel.Hard, Mechanics = FoeMechanics.Simple });
+        await party.Until(() => party.Games.All(g => g.Requests.Last(r => r.Terms is not null).Terms is { Hard: true, Target: CoopTarget.Nearest }), "a luta difícil");
+        Assert.Equal([1.32, 1.32, 1.32, 1.32, 1.32], Last(1)!.RankHealth);
 
         party.Plays[0].SetOptions(new() { FoeLife = 1.5 });
-        await party.Until(() => Last(1)!.FoeHealth == 1.5 && Last(3)!.FoeHealth == 1.5, "a regra nova");
+        await party.Until(() => Last(1)!.RankHealth.All(l => l == 1.5) && Last(3)!.RankHealth.All(l => l == 1.5), "a regra nova");
     }
 
     [Fact]

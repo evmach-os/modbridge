@@ -1037,7 +1037,7 @@ public sealed class SkseInstaller : IConnectorGame
     }
 
     /// <summary>
-    /// <c>allow_remote_desktop</c> do <c>ModBridge.toml</c> instalado (<c>[game]</c>; o nome antigo em <c>[dev]</c> ainda vale).
+    /// <c>allow_remote_desktop</c> do <c>ModBridge.toml</c> instalado (<c>[game]</c>).
     /// Falso sem o arquivo.
     /// </summary>
     public bool GetAllowRemoteDesktop(string? gameDirectory = null)
@@ -1049,7 +1049,7 @@ public sealed class SkseInstaller : IConnectorGame
         }
 
         var toml = Path.Combine(game, SksePayload.PluginsFolder, SksePayload.PluginToml);
-        var value = GameIni.Get(toml, "game", RemoteDesktopKey) ?? GameIni.Get(toml, "dev", RemoteDesktopKey);
+        var value = GameIni.Get(toml, "game", RemoteDesktopKey);
         value = value?.Split('#')[0].Trim().Trim('"');
         return value is "true" or "1";
     }
@@ -1094,11 +1094,10 @@ public sealed class SkseInstaller : IConnectorGame
             toml);
     }
 
-    /// <summary>Grava a chave em <c>[game]</c> e tira o nome antigo de <c>[dev]</c> (que a chave nova sobrepõe de todo jeito).</summary>
+    /// <summary>Grava a chave em <c>[game]</c>.</summary>
     private static void WriteAllowRemoteDesktop(string game, bool enabled)
     {
         var toml = Path.Combine(game, SksePayload.PluginsFolder, SksePayload.PluginToml);
-        GameIni.Set(toml, "dev", RemoteDesktopKey, null);
         GameIni.Set(toml, "game", RemoteDesktopKey, enabled ? "true" : "false");
     }
 
