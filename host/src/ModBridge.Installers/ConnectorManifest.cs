@@ -134,6 +134,9 @@ public sealed record ConnectorManifest
     /// <summary>Em VR, os equipamentos aparecem no corpo se a pessoa não escolheu.</summary>
     public bool ShowsBodyItems { get; init; } = true;
 
+    /// <summary>Em VR, o painel da palma abre só com o olhar se a pessoa não escolheu.</summary>
+    public bool PalmByLook { get; init; }
+
     /// <summary>O mod só conhece o jogo vendido na Steam.</summary>
     public bool OnlySteam { get; init; }
 

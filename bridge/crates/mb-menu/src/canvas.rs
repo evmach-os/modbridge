@@ -2,7 +2,10 @@
 
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
-use windows::core::{Error, HSTRING, Result, w};
+use windows::core::{Error, HSTRING, Result};
+
+/// A letra de tudo o que não escolhe outra.
+pub const LETTER: &str = "Segoe UI";
 
 pub const GOOD: COLORREF = rgb(0x6f, 0xe0, 0x8a);
 pub const HURT: COLORREF = rgb(0xff, 0xc8, 0x4a);
@@ -29,6 +32,8 @@ pub struct Canvas {
     old: HGDIOBJ,
     bits: *const u8,
     pub size: (u32, u32),
+    /// O nome da letra, entre as que o Windows traz. Se faltar, ele usa a mais parecida.
+    pub letter: &'static str,
 }
 
 impl Canvas {
@@ -69,6 +74,7 @@ impl Canvas {
                 old,
                 bits: bits.cast(),
                 size: (width, height),
+                letter: LETTER,
             })
         }
     }
@@ -109,7 +115,7 @@ impl Canvas {
         }
         // SAFETY: contexto vivo; a fonte sai do contexto antes de ser solta.
         unsafe {
-            let font = letter((height, weight));
+            let font = letter(self.letter, (height, weight));
             let old = SelectObject(self.dc, font.into());
             SetTextColor(self.dc, color);
             let how = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | align;
@@ -180,7 +186,7 @@ impl Canvas {
         let mut found = SIZE::default();
         // SAFETY: contexto vivo; a fonte sai dele antes de ser solta.
         unsafe {
-            let font = letter((size, 600));
+            let font = letter(self.letter, (size, 600));
             let old = SelectObject(self.dc, font.into());
             let _ = GetTextExtentPoint32W(self.dc, &letters, &mut found);
             SelectObject(self.dc, old);
@@ -233,13 +239,19 @@ impl Canvas {
     pub fn lines(&self, text: &str, area: [i32; 4], font: (i32, u32), color: COLORREF) {
         // SAFETY: contexto vivo.
         unsafe { SetTextColor(self.dc, color) };
-        wrap(self.dc, text, area, font, DRAW_TEXT_FORMAT(0));
+        wrap(
+            (self.dc, self.letter),
+            text,
+            area,
+            font,
+            DRAW_TEXT_FORMAT(0),
+        );
     }
 }
 
 /// Escreve ou só mede (`DT_CALCRECT`), quebrando as linhas na largura de `area`.
 fn wrap(
-    dc: HDC,
+    (dc, name): (HDC, &str),
     text: &str,
     [left, top, right, bottom]: [i32; 4],
     font: (i32, u32),
@@ -258,7 +270,7 @@ fn wrap(
     };
     // SAFETY: contexto vivo; a fonte sai dele antes de ser solta.
     unsafe {
-        let font = letter(font);
+        let font = letter(name, font);
         let old = SelectObject(dc, font.into());
         DrawTextW(
             dc,
@@ -280,14 +292,14 @@ pub fn measure(text: &str, most: i32, font: (i32, u32)) -> Result<[i32; 2]> {
         if dc.is_invalid() {
             return Err(Error::from_thread());
         }
-        let size = wrap(dc, text, [0, 0, most, 0], font, DT_CALCRECT);
+        let size = wrap((dc, LETTER), text, [0, 0, most, 0], font, DT_CALCRECT);
         let _ = DeleteDC(dc);
         Ok(size)
     }
 }
 
-fn letter((height, weight): (i32, u32)) -> HFONT {
-    // SAFETY: só valores e um nome fixo; quem chama solta a fonte.
+fn letter(name: &str, (height, weight): (i32, u32)) -> HFONT {
+    // SAFETY: só valores e um nome que vive até o fim da chamada; quem chama solta a fonte.
     unsafe {
         CreateFontW(
             -height,
@@ -303,7 +315,7 @@ fn letter((height, weight): (i32, u32)) -> HFONT {
             CLIP_DEFAULT_PRECIS,
             ANTIALIASED_QUALITY,
             0,
-            w!("Segoe UI"),
+            &HSTRING::from(name),
         )
     }
 }

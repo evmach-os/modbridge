@@ -78,6 +78,9 @@ public sealed class ConnectorInstaller(ConnectorManifest manifest, DllGameInstal
     /// <inheritdoc />
     protected override bool ShowsBodyItems => Manifest.ShowsBodyItems;
 
+    /// <inheritdoc/>
+    protected override bool PalmByLook => Manifest.PalmByLook;
+
     /// <inheritdoc />
     public override bool VrOneEye => Manifest.VrOneEye;
 

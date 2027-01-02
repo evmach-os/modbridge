@@ -134,6 +134,7 @@ public static partial class ConnectorReader
             VrStart = supports.Flag("vrStart"),
             GameDlss = supports.Flag("gameDlss"),
             ShowsBodyItems = !supports.Has("bodyItems") || supports.Flag("bodyItems"),
+            PalmByLook = supports.Flag("palmByLook"),
             OnlySteam = root.Child("find").Flag("onlySteam"),
             Launch = install.Has("launch") ? Launch(install.Child("launch")) : null,
             Channel = needs.Kind == "none" ? install.Optional("channel", 20) : null,

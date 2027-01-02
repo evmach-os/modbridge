@@ -1,12 +1,13 @@
 //! As mesmas imagens do jogo, para o headset. O monitor e o headset não as dividem: quando o headset as pede, a nossa saída no monitor
 //! sai primeiro, e só volta um pouco depois de ele parar de pedir. Assim, o headset que dorme por um instante não desmonta nada.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use mb_vr_d3d12::capture::Picture;
 use mb_vr_d3d12::flat::Feed;
 use mb_vr_d3d12::window::Window;
+use mb_vr_d3d12::wrist::Layout;
 use windows::Win32::Graphics::Direct3D12::ID3D12Device;
 use windows::core::Result;
 
@@ -68,6 +69,19 @@ pub(crate) fn give() {
 
 pub(crate) fn is_ours() -> bool {
     share().given
+}
+
+type Wrist = fn() -> Option<&'static Layout>;
+
+static WRIST: OnceLock<Wrist> = OnceLock::new();
+
+/// O HUD da mão do jogo. Perguntado a cada imagem: `None` = agora ele fica todo no painel, como com um menu aberto.
+pub fn on_wrist(layout: Wrist) {
+    let _ = WRIST.set(layout);
+}
+
+pub(crate) fn wrist() -> Option<&'static Layout> {
+    WRIST.get().and_then(|layout| layout())
 }
 
 /// Para [`mb_vr_d3d12::Options::feed`].

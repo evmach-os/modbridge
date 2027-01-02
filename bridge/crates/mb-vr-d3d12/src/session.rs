@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use mb_vr::body::BODY;
 use mb_vr::hands::{FULL, HANDS, PALM, RUMBLE, RumbleOut};
 use mb_vr::head::{EYES, FOLLOWING, HeadTracker, SLOT};
-use mb_vr::math::{Fov, Pose, Vec3};
+use mb_vr::math::{Fov, Pose, Quat, Vec3};
 use mb_vr::openxr::{LEAKED, OpenXrRuntime};
 use mb_vr::{
     Alpha, EndReason, Eye, Hand, InputState, Layer, Phase, QuadId, QuadSpace, SessionConfig, View,
@@ -82,6 +82,8 @@ pub struct Shared {
     /// A direção do alvo da mira, no teste do olho principal, a partir da posição neutra.
     pub aim: Mutex<Option<Vec3>>,
     pub ground: Ground,
+    /// As barras embaixo da vista.
+    pub under: Option<&'static wrist::Slate>,
     pub scope: ImageScope,
     pub spot: ImageSpot,
     pub more_frames: MoreFrames,
@@ -710,6 +712,76 @@ impl Meter {
     }
 }
 
+/// As barras embaixo da vista: ver [`crate::bars::Heed`].
+#[derive(Default)]
+struct Under {
+    surface: Option<Surface>,
+    drawn: Option<ID3D12Resource>,
+    failed: bool,
+}
+
+/// Quantos graus abaixo do meio da vista, a que distância, e o tamanho de cada ponto, em metros.
+const UNDER_AT: f32 = 21.0;
+const UNDER_FAR: f32 = 1.2;
+const UNDER_DOT: f32 = 0.0006;
+
+impl Under {
+    fn layer(
+        &mut self,
+        shared: &Shared,
+        vr: &mut VrSession,
+        device: &ID3D12Device,
+        painter: &mut Painter,
+        old: &mut Vec<QuadId>,
+    ) -> Option<Layer> {
+        let slate = shared.under.filter(|_| !self.failed)?;
+        // Ocupada neste instante: vale a de antes.
+        let wanted = (slate.sheet(device)).unwrap_or_else(|()| self.drawn.clone());
+        let Some(texture) = wanted else {
+            old.extend(self.surface.take().map(|s| s.quad));
+            self.drawn = None;
+            return None;
+        };
+        if self.drawn.as_ref() != Some(&texture) {
+            // SAFETY: a textura está viva.
+            let desc = unsafe { texture.GetDesc() };
+            let size = (desc.Width as u32, desc.Height);
+            let drawn = paint(vr, &mut self.surface, old, size, |target, size| {
+                painter.draw(
+                    (&texture, Part::Whole, None),
+                    &Over::default(),
+                    InputColor::Linear,
+                    WHITE_NITS,
+                    target,
+                    size,
+                )
+            });
+            if drawn.is_err() {
+                shared
+                    .log
+                    .line("sem as barras embaixo da vista nesta sessão");
+                self.failed = true;
+                return None;
+            }
+            self.drawn = Some(texture);
+        }
+        let surface = self.surface.as_ref()?;
+        let size = [surface.size.0, surface.size.1].map(|v| v as f32 * UNDER_DOT);
+        let (down, away) = UNDER_AT.to_radians().sin_cos();
+        Some(Layer::Quad {
+            quad: surface.quad,
+            pose: Pose {
+                position: Vec3::new(0.0, -down, -away) * UNDER_FAR,
+                // De frente para os olhos.
+                rotation: Quat::from_axis_angle(Vec3::RIGHT, -UNDER_AT.to_radians()),
+            },
+            size: (size[0], size[1]),
+            space: QuadSpace::Head,
+            alpha: Alpha::Opaque,
+        })
+    }
+}
+
 /// O laser dos menus.
 #[derive(Default)]
 struct Line {
@@ -965,6 +1037,8 @@ fn show(
     let mut board = Board::default();
     let mut laser = Line::default();
     let mut meter = Meter::default();
+    let mut under = Under::default();
+    let _lent = sheet::Lent::new(device);
     let (mut glance, mut poke) = (Glance::default(), Poke::default());
     // O que o jogo disse do HUD na última imagem.
     let mut hud: Option<&'static wrist::Layout> = None;
@@ -1073,7 +1147,7 @@ fn show(
             hand: wrist_side,
             look,
             scale: config.hud_scale,
-            open: config.comfort.palm,
+            open: config.comfort.palm.unwrap_or_default(),
             busy: FULL.has(wrist_owner),
         };
         // Sem o HUD do jogo na mão, não há o que mostrar nem tocar. Também antes de o jogo ver os botões.
@@ -1110,7 +1184,8 @@ fn show(
         let on_wrist = look.is_some() && wrist_hand.grip.is_some();
         let pieces = hud.filter(|_| on_wrist).map_or(Vec::new(), |h| {
             // A folha pode estar ocupada neste instante: vale a de antes.
-            strip = h.strip.and_then(|s| s.sheet().or(strip.take()));
+            let before = strip.take();
+            strip = (h.strip).and_then(|s| s.sheet(device).unwrap_or(before));
             let mut all = wrist::arranged(h.patches, &config.hud_places);
             all.retain(|p| !wrist::ours(p) || strip.is_some());
             all
@@ -1151,8 +1226,23 @@ fn show(
         }
         #[cfg(debug_assertions)]
         wrist::note(dial.as_ref(), &patches);
+        #[cfg(debug_assertions)]
+        if let Ok(mut why) = wrist::WHY.try_lock() {
+            let hand = &frame.input.hands[wrist_owner.index()];
+            *why = format!(
+                "{wish:?}\nmostrador {dial:?}\nfolha {} pedaços {} coberto {covered}\ncabeça {:?}\nmão {:?} {:?}",
+                strip.is_some(),
+                patches.len(),
+                frame.head,
+                hand.grip,
+                hand.aim
+            );
+        }
+        let plated = hud.and_then(|h| h.strip).is_some_and(|s| s.has_plate());
         painter.glow = Glow {
             hologram: match look {
+                // A folha traz o próprio fundo.
+                Some(_) if plated => 3.0,
                 Some(HudLook::Hologram) => 1.0 + opened_at.elapsed().as_secs_f32().fract(),
                 _ => 0.0,
             },
@@ -1366,6 +1456,11 @@ fn show(
             // Por cima do jogo, e nunca sozinho: sem a imagem dele a pessoa não sabe onde está.
             if !layers.is_empty() {
                 let tools = (device, &queue);
+                // Só com a vista nos olhos: numa tela, o HUD do jogo está inteiro nela.
+                if still.is_none() {
+                    let old = &mut canvas.old;
+                    layers.extend(under.layer(shared, &mut vr, device, &mut painter, old));
+                }
                 layers.extend(meter.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
                 layers.extend(board.layer(shared, &mut vr, tools, &mut painter, &mut canvas.old));
                 // Com o painel do ModBridge aberto, a mão é dele.

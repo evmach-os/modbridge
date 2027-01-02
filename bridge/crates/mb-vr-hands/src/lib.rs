@@ -10,6 +10,7 @@
 //! | Módulo | O que é |
 //! | --- | --- |
 //! | [`body`] | os lugares do corpo, com os números do `mb-vr-rules` |
+//! | [`belt`] | as armas das duas mãos no corpo, pegar e guardar, e o frasco levado à boca |
 //! | [`holster`] | que arma fica em que lugar do corpo |
 //! | [`fingers`] | botões e toques → quanto cada dedo fecha |
 //! | [`pad`] | controles do headset → controle comum; volante; giro em passos |
@@ -41,6 +42,7 @@
 
 pub mod aim;
 pub mod arm;
+pub mod belt;
 pub mod body;
 pub mod bow;
 pub mod deflect;

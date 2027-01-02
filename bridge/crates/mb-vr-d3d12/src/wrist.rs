@@ -15,6 +15,7 @@ use mb_vr::math::{Pose, Vec3};
 use mb_vr::runtime::{HandInput, InputState};
 use mb_vr::{Eye, Hand};
 
+use crate::bars::Bar;
 use crate::config::Palm;
 use crate::news::Found;
 
@@ -97,6 +98,73 @@ pub struct Slot {
     pub on: bool,
     /// Onde ela está no corpo, em poucas letras: ver `mb_vr_hands::rack::mark`. Vazio = fora dele.
     pub mark: &'static str,
+}
+
+/// Quantos lugares de toque um [`Board`] tem.
+pub const CELLS: usize = 4;
+
+/// O HUD de um jogo de outro tipo, sem munição: barras com nome, quatro lugares e um número embaixo. Ver [`Slate::write_board`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Board {
+    pub bars: Vec<Bar>,
+    /// O toque em cada um é `cell.0` a `cell.3`: os de cima e os de baixo.
+    pub cells: [Option<Cell>; CELLS],
+    /// O que se junta no jogo, e quanto: almas, moedas.
+    pub purse: Option<(String, String)>,
+}
+
+/// Um lugar de um [`Board`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Cell {
+    /// O que é o lugar: "Feitiço".
+    pub kind: String,
+    /// O que há nele.
+    pub name: String,
+    pub count: Option<u32>,
+}
+
+/// O [`Board`] inteiro no mostrador. O desenho vem de [`Layout::strip`].
+pub const BOARD: Patch = Patch {
+    name: "board",
+    from: [0.0; 4],
+    to: [0.0, 0.0, 1.0, 1.0],
+    flush: false,
+    over: &[],
+    taps: &[
+        cell(0, "cell.0"),
+        cell(1, "cell.1"),
+        cell(2, "cell.2"),
+        cell(3, "cell.3"),
+    ],
+};
+
+/// Onde ficam os lugares do [`Board`], de 0 a 1: canto, largura e altura de cada um, dois por linha.
+pub(crate) const fn cell_area(i: usize) -> [f32; 4] {
+    [
+        0.05 + 0.455 * (i % 2) as f32,
+        0.385 + 0.235 * (i / 2) as f32,
+        0.445,
+        0.225,
+    ]
+}
+
+const fn cell(i: usize, does: &'static str) -> Tap {
+    Tap {
+        area: cell_area(i),
+        does,
+    }
+}
+
+/// Um pedaço do HUD do jogo que sai da vista enquanto o da mão o substitui: canto, largura e altura, de 0 a 1.
+pub const fn replaced(name: &'static str, from: [f32; 4]) -> Patch {
+    Patch {
+        name,
+        from,
+        to: [0.0; 4],
+        flush: false,
+        over: &[],
+        taps: &[],
+    }
 }
 
 /// A folha de um [`Status`], em pontos: 6 e 4 pontos por passo do pintor, que conta de 0 a 255.
@@ -627,6 +695,10 @@ pub(crate) fn tapped(patches: &[Patch], [x, y]: [f32; 2]) -> Option<&'static str
         Some(tap.does)
     })
 }
+
+/// Por que o HUD está ou não na mão, para o console de desenvolvimento.
+#[cfg(debug_assertions)]
+pub static WHY: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Onde está o meio de cada item tocável, no espaço da sessão, para o console de desenvolvimento.
 #[cfg(debug_assertions)]

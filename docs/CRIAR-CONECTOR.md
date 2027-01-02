@@ -151,6 +151,9 @@ let vr = mb_vr_d3d12::start(options)?;
 - **Lugar de cada arma:** `holster::stow` arruma sozinho; `rack` guarda o que a pessoa escolheu no painel da palma, num arquivo nosso.
 - **Segurar a arma:** quem usa `Moves` passa a escolha em `Moves::keep`; os outros usam `hold::Hold`, que decide pegar, guardar e sacar de
   novo. A escolha chega por `ComfortConfig::hold_weapon`, e já está no painel e na tela Jogar.
+- **Padrões do jogo:** `options.palm` diz se o painel da palma abre só com o olhar, para quem não escolheu. Ponha o mesmo em `supports.palmByLook` no
+  manifesto, para a tela Jogar mostrar certo.
+- **Aparência do HUD:** o padrão serve. Para a cara do jogo, `Slate::styled` com cores, letra, fundo e moldura, sem imagem do jogo.
 - **Painel da palma:** marque `mb_vr::hands::FULL` enquanto uma mão estiver ocupada, também com a arma: ele não abre por cima, e a mão cheia
   não toca nele. `Layout::hidden` esconde um pedaço do HUD do jogo que atrapalhe no VR, como um aviso de tecla.
 - **Mira e tiro:** a peça comum faz a conta; o jogo só precisa informar isto:

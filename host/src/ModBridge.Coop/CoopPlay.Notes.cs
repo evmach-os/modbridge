@@ -459,6 +459,7 @@ public sealed partial class CoopPlay
         }
 
         await UnlinkRisenAsync(ct).ConfigureAwait(false);
+        await UnlinkFallenAsync(ct).ConfigureAwait(false);
         await UnlinkCopiesAsync(ct).ConfigureAwait(false);
         var me = _where.GetValueOrDefault(Self);
         double Far(EnemyInfo e) => me is null ? 0 : new Vec3(me.X, me.Y, me.Z).DistanceTo(new Vec3(e.X, e.Y, e.Z));
@@ -545,6 +546,7 @@ public sealed partial class CoopPlay
     // Quem descansa aqui traz os inimigos de volta só neste jogo. O que segue morto no do host é ligado de novo, e cai.
     private async Task UnlinkRisenAsync(CancellationToken ct)
     {
+        await KillAgainAsync(ct).ConfigureAwait(false);
         // Com alguém esperando, o descanso traz todos de volta e o mundo do host recomeça: logo os inimigos dele também vivem.
         if (_dead.Count > 0)
         {
@@ -574,6 +576,55 @@ public sealed partial class CoopPlay
         }
 
         _risen = up;
+    }
+
+    // Morto no host e nunca visto morto aqui: a ordem se perdeu, e vai de novo. Quem já caiu aqui e está de pé voltou num descanso: não é com ela.
+    private async Task KillAgainAsync(CancellationToken ct)
+    {
+        _fellToo.RemoveWhere(k => !_enemyInfo.TryGetValue(k, out var e) || !e.Dead);
+        var dead = _enemyInfo.Values.Where(e => e.Dead && !CoopKeys.IsAlly(e.Key) && _puppets.Contains(e.Key) && !_fellToo.Contains(e.Key)).ToList();
+        if (dead.Count == 0 || !Due("mortes", 1))
+        {
+            return;
+        }
+
+        var alive = (await _game.NpcsAsync(ct).ConfigureAwait(false)).ToDictionary(n => n.Id, n => n.Alive, StringComparer.Ordinal);
+        foreach (var e in dead.Where(e => _entities.TryGetValue(e.Key, out var id) && alive.ContainsKey(id)))
+        {
+            if (alive[_entities[e.Key]])
+            {
+                await LifeAsync(e, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                _fellToo.Add(e.Key);
+            }
+        }
+    }
+
+    // O contrário: caiu aqui e segue de pé no do host, porque a morte se perdeu numa queda da ligação. O corpo daqui não se levanta: sem a
+    // ligação com ele, o do host ganha um corpo novo.
+    private async Task UnlinkFallenAsync(CancellationToken ct)
+    {
+        if (Now < _worldsMeet || !Due("caídos", 2))
+        {
+            return;
+        }
+
+        var up = _enemyInfo.Values.Where(e => !e.Dead && !CoopKeys.IsAlly(e.Key) && _puppets.Contains(e.Key)).ToList();
+        var fallen = up.Count == 0 ? [] : (await _game.NpcsAsync(ct).ConfigureAwait(false)).Where(n => !n.Alive).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+        var apart = up.Where(e => _entities.TryGetValue(e.Key, out var id) && fallen.Contains(id)).Select(e => e.Key).ToHashSet();
+        foreach (var key in _fallenHere.Keys.Where(k => !apart.Contains(k)).ToList())
+        {
+            _fallenHere.Remove(key);
+        }
+
+        // O golpe que o matou pode ainda estar a caminho do host.
+        foreach (var key in apart.Where(k => !_fallenHere.TryAdd(k, Now) && Now - _fallenHere[k] >= FellPatience).ToList())
+        {
+            _fallenHere.Remove(key);
+            await UnlinkEnemyAsync(key, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task LinkedAsync(uint key, CancellationToken ct)
