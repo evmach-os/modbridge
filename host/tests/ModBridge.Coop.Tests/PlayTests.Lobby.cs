@@ -133,6 +133,23 @@ public sealed partial class PlayTests
     }
 
     [Fact]
+    public async Task Lobby_EveryoneGoesToAnotherGame_InTheSameRoom()
+    {
+        await using var house = await House.PlayingAsync(2);
+        house[1].Go(CoopStage.Closed);
+        house[1].Title = "outro";
+        house[1].Go(CoopStage.World);
+        await house.Until(() => !house.View(2).Playing && house.View(2).Missing?.Contains("jogo (host: outro; você: jogo)", StringComparison.Ordinal) == true, "o motivo, enquanto só um trocou");
+
+        house[2].Go(CoopStage.Closed);
+        house[2].Title = "outro";
+        house[2].Go(CoopStage.World);
+        await house.TogetherAsync();
+        Assert.Equal(2, house[2].Opened);
+        Assert.Empty(house.Ended);
+    }
+
+    [Fact]
     public async Task Lobby_ADifferentVersion_IsToldWhenTheGameOpens_AndOnlyThatPersonWaits()
     {
         await using var house = new House(3);
@@ -407,6 +424,8 @@ public sealed partial class PlayTests
 
             public string Version { get; set; } = "2.5";
 
+            public string Title { get; set; } = "jogo";
+
             public string? Refusal { get; set; }
 
             public string Attached { get; set; } = "";
@@ -414,9 +433,9 @@ public sealed partial class PlayTests
             public int Opened { get; private set; }
 
             public CoopHere Here => _stage == CoopStage.Closed
-                ? new(_stage, "", "", CoopRequirements.Closed("jogo", "1.2.3"), new("jogo", "", "1.2.3", new()))
-                : new(_stage, $"s{peer}", _stage == CoopStage.Menu ? "" : Save,
-                    new Dictionary<string, string> { ["jogo"] = "jogo", ["ModBridge"] = "1.2.3", ["versão do jogo"] = Version }, Game.About);
+                ? new(_stage, "", "", CoopRequirements.Closed(Title, "1.2.3"), new(Title, "", "1.2.3", new()))
+                : new(_stage, $"{Title}-{peer}", _stage == CoopStage.Menu ? "" : Save,
+                    new Dictionary<string, string> { ["jogo"] = Title, ["ModBridge"] = "1.2.3", ["versão do jogo"] = Version }, Game.About);
 
             public void Go(CoopStage stage)
             {

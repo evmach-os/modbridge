@@ -16,6 +16,7 @@ mod rough;
 mod stun;
 mod switch;
 mod tls;
+mod watch;
 mod wire;
 
 pub use invite::Invite;

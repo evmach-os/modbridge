@@ -714,6 +714,19 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
         return games.FirstOrDefault(g => g.Open)?.Id ?? games.FirstOrDefault(g => g.Id == _settings.Game)?.Id ?? "";
     }
 
+    internal bool HasCoop(string game) => Games().Any(g => g.Id == game);
+
+    /// <summary>O jogo de quem hospeda a sala daqui; nulo = é este computador, ou ele ainda não disse.</summary>
+    internal string? HostGame => _lobby?.HostGame;
+
+    /// <summary>A sala passou para outro jogo: a tela e as aparências também.</summary>
+    internal void Moved(string game)
+    {
+        _game = game;
+        _diary.Add($"a sala passou para {GameInstallers.Find(game)?.DisplayName ?? game}");
+        Changed();
+    }
+
     internal CoopSupport KnownSupport(string game) => _settings.Known.GetValueOrDefault(game, new());
 
     // Guarda o que o jogo sabe dividir, para as regras certas aparecerem com ele fechado.
@@ -873,7 +886,8 @@ internal sealed class CoopStudioService : IAsyncDisposable, IInviteDoor, IMenuDo
                     request.Meeting = await meeting.AdmittedAsync(ct);
                 }
 
-                request.Requirements.Add(here.Needs.ToDictionary());
+                // O link pode ser de antes de a sala trocar de jogo. Com o jogo fechado aqui, entra-se, e a sala diz qual é o de agora.
+                request.Requirements.Add(here.Needs.Where(n => here.Session.Length > 0 || n.Key != CoopRequirements.Game).ToDictionary());
                 room = await client.Coop.JoinAsync(request, ct);
             }
 

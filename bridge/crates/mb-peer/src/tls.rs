@@ -26,7 +26,11 @@ fn provider() -> Arc<CryptoProvider> {
 fn transport(fixed: bool) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(Duration::from_secs(1)));
-    t.max_idle_timeout(Some(quinn::VarInt::from_u32(6_000).into()));
+    // Uma falha da internet menor que isto só atrasa os avisos. Dada a ligação por caída, o que se disse até a volta não chega: eram 6 s, e uma
+    // falha de 8 s perdia mais da metade deles. Vale o menor dos dois lados.
+    t.max_idle_timeout(Some(quinn::VarInt::from_u32(15_000).into()));
+    // Até a primeira resposta não se sabe o ping. Com o palpite de fábrica (333 ms), cada pacote perdido na entrada custa um segundo ou mais.
+    t.initial_rtt(Duration::from_millis(100));
     t.datagram_receive_buffer_size(Some(256 * 1024));
     // Pouca fila de propósito, uns três quadros de uma sala cheia: pose velha na fila vale menos que nada.
     t.datagram_send_buffer_size(12 * 1024);
