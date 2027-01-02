@@ -86,7 +86,7 @@ impl Club {
         self.coop.fight()
     }
 
-    pub fn harm(&self) -> crate::Harm {
+    pub fn harm(&self) -> crate::ByRank {
         self.coop.harm()
     }
 

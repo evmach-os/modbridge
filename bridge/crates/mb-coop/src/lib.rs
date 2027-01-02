@@ -134,7 +134,7 @@ use strike::{Striker, Strikes};
 pub use swap::Swap;
 use switches::Switches;
 pub use tempo::{Fix, Tempo};
-pub use terms::Harm;
+pub use terms::ByRank;
 use terms::Terms;
 use thrown::Thrown;
 pub use thrown::{Throw, Toss};
@@ -483,6 +483,10 @@ pub trait Engine {
     /// Dá a um inimigo outra vida, `[a de agora, a cheia]`, sem contar como golpe nem cura. `own` = a cheia que o jogo lhe deu: é essa que
     /// pode ir para um save. Falso = não deu, e a sala não insiste.
     fn toughen(&mut self, _id: u32, _life: [i32; 2], _own: i32) -> bool {
+        false
+    }
+    /// O jogo refaz a vida cheia sozinho, e o adaptador põe na conta dele o que [`Coop::health`] diz. Falso = a sala a escreve, em [`Engine::toughen`].
+    fn grows(&self) -> bool {
         false
     }
     /// O equilíbrio do próprio jogo para mais de um jogador, com quantos jogam juntos; 1 = sozinho, ou a sala escolheu outra mecânica. Vem a cada passo.
@@ -1492,8 +1496,13 @@ impl Coop {
     }
 
     /// Quanto vale o dano que os inimigos dão a quem joga aqui, por categoria. Sem sala, o do jogo.
-    pub fn harm(&self) -> Harm {
+    pub fn harm(&self) -> ByRank {
         self.terms.harm()
+    }
+
+    /// Quanto da própria vida cada categoria tem agora, para o adaptador de [`Engine::grows`]. Sem sala, a do jogo.
+    pub fn health(&self) -> ByRank {
+        self.terms.health()
     }
 
     /// A sala acabou, mas há inimigos que ainda têm a vida que ela lhes deu: [`Coop::settle`] a devolve.

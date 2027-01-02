@@ -60,17 +60,17 @@ fn part(of: i32, by: f64, most: i32) -> i32 {
     ((f64::from(of) * by).round() as i32).clamp(1, most.max(1))
 }
 
-/// Quanto vale o dano de um inimigo de cada categoria. O adaptador só o aplica no golpe que a pessoa daqui leva.
+/// Um multiplicador para cada categoria de inimigo: do dano, que o adaptador só aplica no golpe que a pessoa daqui leva, ou da vida.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Harm([f64; 5]);
+pub struct ByRank([f64; 5]);
 
-impl Default for Harm {
+impl Default for ByRank {
     fn default() -> Self {
         Self([1.0; 5])
     }
 }
 
-impl Harm {
+impl ByRank {
     /// Nada muda em nenhuma categoria.
     #[must_use]
     pub fn is_the_games(self) -> bool {
@@ -118,11 +118,20 @@ impl Terms {
     }
 
     /// Quanto vale o dano que os inimigos dão a uma pessoa.
-    pub fn harm(&self) -> Harm {
+    pub fn harm(&self) -> ByRank {
         if self.players > 1 {
-            Harm(self.damage)
+            ByRank(self.damage)
         } else {
-            Harm::default()
+            ByRank::default()
+        }
+    }
+
+    /// Quanto da própria vida cada categoria tem, para o jogo que faz essa conta ([`Engine::grows`]).
+    pub fn health(&self) -> ByRank {
+        if self.players > 1 {
+            ByRank(self.health)
+        } else {
+            ByRank::default()
         }
     }
 
@@ -172,6 +181,9 @@ impl Terms {
         game.balance(if native { players } else { 1 });
         let mut all = Cow::Borrowed(all);
         let mut changed = Vec::new();
+        if game.grows() {
+            return (all, changed);
+        }
         for i in 0..all.len() {
             let who = &all[i];
             let (id, before) = (who.id, who.health);
@@ -229,6 +241,7 @@ mod tests {
         /// A vida de cada um, e a cheia.
         lives: BTreeMap<u32, [i32; 2]>,
         native: bool,
+        grows: bool,
         stubborn: bool,
         own: &'static str,
         at: Option<String>,
@@ -269,6 +282,9 @@ mod tests {
                 self.lives.insert(id, life);
             }
             !self.stubborn
+        }
+        fn grows(&self) -> bool {
+            self.grows
         }
         fn balance(&mut self, players: u32) -> bool {
             self.players = players;
@@ -345,6 +361,17 @@ mod tests {
         assert_eq!((g.lives[&7], g.lives[&8]), ([1000, 1000], [500, 1000]));
         assert_eq!(g.lives[&10], [200, 200]);
         assert!(!t.owes());
+    }
+
+    #[test]
+    fn a_game_that_does_the_sum_itself_is_only_told_the_rates() {
+        let mut g = world(&[(7, [1000, 1000])]);
+        g.grows = true;
+        let mut t = room(2);
+        assert_eq!(step(&mut t, &mut g, true), 0);
+        assert_eq!((g.writes, t.health().by(Rank::Boss)), (0, 1.15));
+        t.clear();
+        assert!(t.health().is_the_games() && !t.owes());
     }
 
     #[test]

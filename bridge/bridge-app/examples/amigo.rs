@@ -11,7 +11,7 @@
 //! ```text
 //! vai 1 0 3 [segundos] | olha 180 | mira 1 | atira [golpe] | veste policial-passageiro | corpo ARQUIVO | troca ARQUIVO | some | volta | sala r101
 //! segura 1 | morreu 1 | solta [fogueira]
-//! termos 1.15 2 [hardcore|-] [1.4 chefe] [alvo 0-2] [1 = difícil] | acaba     (a vida dos inimigos com 2 pessoas e a dificuldade de quem hospeda; acaba = o fim da sala)
+//! termos 1.2 2 [hardcore|-] [1.5 chefe] [alvo 0-2] [1 = difícil] [1.1 dano] | acaba     (a vida dos inimigos com 2 pessoas e a dificuldade de quem hospeda; acaba = o fim da sala)
 //! mao wp4000 | imita 1     (o amigo faz o que a pessoa faz)
 //! divide ID | vistos     (o que o jogo do amigo recebe da pessoa e do inimigo dela)
 //! almas ID 50 | marca CHAVE [antiga]
@@ -450,6 +450,7 @@ mod room {
                         difficulty: text(2).replace('-', ""),
                         target: number(4).unwrap_or(0.0) as i32,
                         hard: number(5).is_some_and(|n| n > 0.0),
+                        rank_damage: number(6).map_or(Vec::new(), |n| vec![n; 5]),
                         ..CoopTerms::default()
                     };
                     self.a.ask(Action::Terms(terms)).await?;
