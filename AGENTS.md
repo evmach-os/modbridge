@@ -42,7 +42,10 @@ Os três ficam lado a lado, na mesma pasta.
 ### Uma regra, e não um conserto por caso
 
 - Conserte com uma regra que valha para todos os parecidos. Lista de casos só quando o caso for mesmo único, e dizendo isso.
-- Levantar **tudo** o que existe (itens, chefes, portas) só vale quando a regra precisa disso, ou quando o defeito trava o jogo. Não é passo obrigatório.
+- **Jogo novo começa pelas listas:** antes do código, extraia o que der (personagens, itens, mapas, portas, animações, endereços) para `dados/`, no conector
+  ([como](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/DADOS.md)). Depois, **olhe primeiro na lista**; se não estiver lá ou parecer errado, extraia de novo,
+  quantas vezes precisar, e corrija a lista. O que não der para extrair fica escrito como falta, e não trava o resto.
+- Num conector que já existe, levantar tudo só vale quando a regra precisa disso, ou quando o defeito trava o jogo.
 - Prefira chamar a função que o próprio jogo usa a imitar o resultado dela.
 - Procure um mod que já resolveu aquilo e use-o como **guia, nunca como dependência** ([como](docs/DESCOBRIR-O-JOGO.md)).
 - O que a regra não reconhecer vai para o log, uma vez, com o número.

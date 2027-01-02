@@ -38,8 +38,8 @@ Antes de escrever, descubra e anote no `README.md` do conector:
 
 `cargo run -p mb-loader --example inspecionar -- "<jogo>.exe"` ajuda com o executável.
 
-**Depois, levante as listas do jogo de que as regras precisarem:** itens, itens-chave, chefes, mapas, portas, personagens principais, animações e comandos, todos de uma vez, nos
-arquivos e no executável. O método, a tabela do que perguntar e a ferramenta (`tools/ler-jogo.py`) estão em
+**Depois, e antes do código, extraia as listas do jogo** para `dados/`, no conector: principais, aliados, inimigos, chefes, neutros, itens, itens-chave, mapas, portas, animações e
+endereços. O formato está em [DADOS.md](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/DADOS.md), e o Resident Evil 4 é o exemplo pronto. O método, a tabela do que perguntar e a ferramenta (`tools/ler-jogo.py`) estão em
 [DESCOBRIR-O-JOGO.md](DESCOBRIR-O-JOGO.md). O co-op e os mods dependem disso.
 
 ## 2. A DLL

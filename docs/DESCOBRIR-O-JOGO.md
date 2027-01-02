@@ -6,7 +6,8 @@ pessoa encontre cada falha jogando. Serve a pessoas e a IA, para qualquer jogo. 
 
 ## 1. Como achar a lista completa, quando ela for precisa
 
-Vale para o que trava o jogo ou quando a regra precisa de todos os casos. Para o resto, comece pelo código ([regra 8](../AGENTS.md)).
+Num jogo novo, é o primeiro passo. Num conector que já existe, vale para o que trava o jogo ou quando a regra precisa de todos os casos; para o resto, comece pelo código
+([regra 8](../AGENTS.md)). **Olhe antes se a resposta já está em `dados/`**, no conector ([formato](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/DADOS.md)).
 
 1. **Ache onde o jogo guarda a lista inteira.** Todo jogo tem uma tabela de itens, uma de chefes, uma de comandos. Ela tem começo e fim.
 2. **Leia a lista toda**, e só então decida o que fazer com cada grupo.
@@ -108,7 +109,7 @@ python tools/ler-jogo.py JOGO.exe chamam  5fb0c0   # quem a chama
 
 ## 6. Como anotar
 
-Uma tabela por assunto, com o número, o que é e **como se sabe**:
+As listas vão em `dados/`, no conector ([formato](https://github.com/evmach-os/modbridge-conectores/blob/main/docs/DADOS.md)). O que cada coisa faz vai nas notas, uma tabela por assunto, com o número, o que é e **como se sabe**:
 
 | Marca | Quer dizer |
 | --- | --- |
