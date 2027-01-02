@@ -81,6 +81,7 @@ macro_rules! every {
             see apart() -> Option<String> = None;
             see switches() -> Vec<(u32, bool)> = Vec::new();
             see switch(id: u32, on: bool) -> Result<bool, String> = Ok(false);
+            see comers() -> Vec<(u32, bool)> = Vec::new();
             see toughen(id: u32, life: [i32; 2], own: i32) -> bool = false;
             see balance(players: u32) -> bool = false;
             peek difficulty() -> Option<String> = None;
