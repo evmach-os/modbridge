@@ -68,8 +68,8 @@ enum Count {
 }
 
 pub struct OneEye {
-    /// Ver [`Self::centred`].
-    centred: bool,
+    /// Ver [`Self::on_screen`].
+    screen: Option<f32>,
     on: AtomicBool,
     /// A lente pedida ao jogo e a de antes. Fica depois de desligar, para as imagens que ainda vêm.
     lens: Mutex<Option<[Fov; 2]>>,
@@ -87,17 +87,19 @@ impl Default for OneEye {
 
 impl OneEye {
     pub const fn new() -> Self {
-        Self::made_for(false)
+        Self::made_for(None)
     }
 
-    /// Para o jogo que só tem lentes centradas: os dois lados iguais, e em cima igual a embaixo. Ela cobre a que os olhos pedem.
-    pub const fn centred() -> Self {
-        Self::made_for(true)
+    /// Para o jogo que só desenha na proporção da tela (`aspect`, largura por altura): os dois lados iguais, e em cima igual a embaixo. Ela
+    /// cobre a que os olhos pedem. Um jogo destes pode aceitar outra proporção na câmera dele e não a usar: a imagem chega achatada de lado, e o
+    /// mundo escorrega quando a cabeça vira.
+    pub const fn on_screen(aspect: f32) -> Self {
+        Self::made_for(Some(aspect))
     }
 
-    const fn made_for(centred: bool) -> Self {
+    const fn made_for(screen: Option<f32>) -> Self {
         Self {
-            centred,
+            screen,
             on: AtomicBool::new(false),
             lens: Mutex::new(None),
             last_shot: Mutex::new(None),
@@ -108,7 +110,7 @@ impl OneEye {
 
     fn lens_of(&self, eyes: &Eyes) -> Fov {
         let lens = lens_for(eyes.views, eyes.main, MARGIN);
-        if self.centred { centred(lens) } else { lens }
+        self.screen.map_or(lens, |aspect| on_screen(lens, aspect))
     }
 
     /// Roda na thread de controle: espera o headset dizer onde estão os olhos. A câmera só vai para o olho principal em
@@ -203,8 +205,10 @@ impl OneEye {
     }
 }
 
-fn centred(lens: Fov) -> Fov {
-    let (side, tall) = (lens.right.max(-lens.left), lens.up.max(-lens.down));
+fn on_screen(lens: Fov, aspect: f32) -> Fov {
+    let side = lens.right.max(-lens.left).tan();
+    let tall = lens.up.max(-lens.down).tan().max(side / aspect);
+    let (side, tall) = ((tall * aspect).atan(), tall.atan());
     Fov {
         left: -side,
         right: side,
@@ -275,7 +279,7 @@ mod tests {
         assert!(same(lens, image.fov));
         assert!(!same(lens, views[0].fov));
         assert_eq!(aside(eyes.views, Eye::Left), -0.032);
-        let even = OneEye::centred().lens_of(&eyes);
+        let even = OneEye::on_screen(16.0 / 9.0).lens_of(&eyes);
         assert_eq!((even.left, even.down), (-even.right, -even.up));
         assert!(even.left <= lens.left && even.right >= lens.right);
         assert!(even.up >= lens.up && even.down <= lens.down);
